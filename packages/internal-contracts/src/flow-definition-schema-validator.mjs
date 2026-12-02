@@ -35,6 +35,7 @@ const NODE_TYPE_DEFINITION = {
   wait: 'waitNode',
   approval: 'approvalNode',
   'sub-flow': 'subFlowNode',
+  map: 'mapNode',
 };
 const NODE_TYPES = Object.keys(NODE_TYPE_DEFINITION);
 const nodeValidators = Object.fromEntries(
