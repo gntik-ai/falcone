@@ -10,7 +10,7 @@
     "apiVersion": {
       "description": "Closed enum of supported DSL versions. Consumers detect incompatible documents at load time. Adding a backward-compatible version is an additive enum extension; removing a version is an explicit breaking change governed by the evolution policy.",
       "type": "string",
-      "enum": ["v1.0"]
+      "enum": ["v1.0", "v1.1"]
     },
     "name": {
       "type": "string",
@@ -33,6 +33,22 @@
     "canvasMetadata": {
       "$ref": "#/definitions/canvasMetadata"
     }
+  },
+  "if": {
+    "required": ["nodes"],
+    "properties": {
+      "nodes": {
+        "type": "array",
+        "contains": {
+          "type": "object",
+          "required": ["type"],
+          "properties": { "type": { "const": "map" } }
+        }
+      }
+    }
+  },
+  "then": {
+    "properties": { "apiVersion": { "const": "v1.1" } }
   },
   "definitions": {
     "inputs": {
@@ -169,7 +185,7 @@
         "id": { "$ref": "#/definitions/nodeId" },
         "type": {
           "type": "string",
-          "enum": ["sequence", "parallel", "task", "branch", "wait", "approval", "sub-flow"]
+          "enum": ["sequence", "parallel", "task", "branch", "wait", "approval", "sub-flow", "map"]
         }
       },
       "oneOf": [
@@ -179,7 +195,61 @@
         { "$ref": "#/definitions/branchNode" },
         { "$ref": "#/definitions/waitNode" },
         { "$ref": "#/definitions/approvalNode" },
-        { "$ref": "#/definitions/subFlowNode" }
+        { "$ref": "#/definitions/subFlowNode" },
+        { "$ref": "#/definitions/mapNode" }
+      ]
+    },
+    "mapNode": {
+      "description": "Applies the body to each collection item. Output position i holds the result of collection position i regardless of completion order.",
+      "type": "object",
+      "required": ["id", "type", "collection", "maxItems", "maxConcurrency", "failurePolicy", "body"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/nodeId" },
+        "type": { "const": "map" },
+        "name": { "type": "string" },
+        "collection": {
+          "description": "CEL expression that evaluates to the item collection.",
+          "type": "string",
+          "minLength": 1
+        },
+        "maxItems": { "type": "integer", "minimum": 1 },
+        "maxConcurrency": { "type": "integer", "minimum": 1 },
+        "failurePolicy": { "$ref": "#/definitions/mapFailurePolicy" },
+        "body": {
+          "oneOf": [
+            { "$ref": "#/definitions/taskNode" },
+            { "$ref": "#/definitions/subFlowNode" }
+          ]
+        },
+        "next": { "$ref": "#/definitions/nodeId" }
+      }
+    },
+    "mapFailurePolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": { "enum": ["fail-fast", "continue", "min-success-count", "min-success-ratio"] },
+        "minSuccessCount": { "type": "integer", "minimum": 1 },
+        "minSuccessRatio": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "mode": { "enum": ["fail-fast", "continue"] },
+            "minSuccessCount": false,
+            "minSuccessRatio": false
+          }
+        },
+        {
+          "properties": { "mode": { "const": "min-success-count" }, "minSuccessRatio": false },
+          "required": ["minSuccessCount"]
+        },
+        {
+          "properties": { "mode": { "const": "min-success-ratio" }, "minSuccessCount": false },
+          "required": ["minSuccessRatio"]
+        }
       ]
     },
     "sequenceNode": {

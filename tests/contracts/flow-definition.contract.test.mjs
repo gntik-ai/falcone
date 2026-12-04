@@ -71,7 +71,7 @@ test('flow-definition: schema artifact exposes the expected identity fields', ()
   assert.deepEqual(schema.required.includes('name'), true);
   assert.deepEqual(schema.required.includes('nodes'), true);
   assert.equal(schema.additionalProperties, false);
-  assert.deepEqual(schema.properties.apiVersion.enum, ['v1.0']);
+  assert.deepEqual(schema.properties.apiVersion.enum, ['v1.0', 'v1.1']);
 });
 
 test('flow-definition: all example fixtures validate with zero errors', () => {
@@ -179,10 +179,83 @@ test('flow-definition: canvasMetadata is optional and free-form', () => {
 
 test('flow-definition-mapping: carries all nine error codes bound to the schema', () => {
   assert.equal(mapping.schemaId, schema.$id);
-  const codes = mapping.errorCodes.map((e) => e.code);
-  for (let n = 1; n <= 9; n += 1) {
-    assert.ok(codes.includes(`FLW-E00${n}`), `mapping missing FLW-E00${n}`);
+  const bindings = mapping.errorCodes.map(({ code, rule, kind }) => [code, rule, kind]);
+  assert.deepEqual(bindings.slice(0, 9), [
+    ['FLW-E001', 'Node IDs MUST be unique within the flow document', 'graph'],
+    ['FLW-E002', 'The node graph MUST be acyclic (no cycle reachable via next, branches, steps, or arm edges)', 'graph'],
+    ['FLW-E003', 'Every node ID referenced in an edge MUST exist in the nodes array', 'graph'],
+    ['FLW-E004', "Every sub-flow node's flowId + flowVersion reference MUST be resolvable at validation time when a resolver is provided", 'reference'],
+    ['FLW-E005', 'Expression strings MUST be parseable by the configured expression engine', 'expression'],
+    ['FLW-E006', 'Every taskType value MUST exist in the task-type catalog provided to the validator', 'catalog'],
+    ['FLW-E007', 'A cron trigger schedule field MUST be a valid POSIX cron expression (5 or 6 fields)', 'trigger'],
+    ['FLW-E008', "A wait node's duration field MUST be a valid ISO 8601 duration string", 'node'],
+    ['FLW-E009', 'A branch node MUST have at least two condition arms or one condition arm plus a default arm', 'node']
+  ]);
+  assert.equal(new Set(bindings.map(([code]) => code)).size, bindings.length);
+  const mapBindings = bindings.slice(9);
+  assert.ok(mapBindings.length >= 3);
+  for (const [code, rule, kind] of mapBindings) {
+    assert.match(code, /^FLW-E\d{3}$/);
+    assert.ok(Number(code.slice(5)) > 9);
+    assert.ok(rule);
+    assert.ok(kind);
   }
+});
+
+test('flow-definition: map fields and failure policies are structurally constrained', () => {
+  const validate = compile();
+  const map = {
+    id: 'map-items',
+    type: 'map',
+    collection: '[1, 2]',
+    maxItems: 2,
+    maxConcurrency: 1,
+    failurePolicy: { mode: 'fail-fast' },
+    body: { id: 'process-item', type: 'task', taskType: 'noop' }
+  };
+  function check(node, expected, apiVersion = 'v1.1') {
+    assert.equal(validate(validDoc({ apiVersion, nodes: [node] })), expected, JSON.stringify(node));
+  }
+
+  check(map, true);
+  check(map, false, 'v1.0');
+  check({ ...map, body: { id: 'child', type: 'sub-flow', flowId: 'flow', flowVersion: '1' } }, true);
+  check({ ...map, body: { id: 'wait', type: 'wait', duration: 'PT1S' } }, false);
+  for (const field of ['collection', 'maxItems', 'maxConcurrency', 'failurePolicy', 'body']) {
+    const node = { ...map };
+    delete node[field];
+    check(node, false);
+  }
+
+  for (const field of ['maxItems', 'maxConcurrency']) {
+    for (const value of [1, 1_000_000]) check({ ...map, [field]: value }, true);
+    for (const value of [0, -1, 1.5, '1']) check({ ...map, [field]: value }, false);
+  }
+
+  for (const mode of ['fail-fast', 'continue']) {
+    check({ ...map, failurePolicy: { mode } }, true);
+    check({ ...map, failurePolicy: { mode, minSuccessCount: 1 } }, false);
+    check({ ...map, failurePolicy: { mode, minSuccessRatio: 1 } }, false);
+  }
+  check({ ...map, failurePolicy: { mode: 'unknown' } }, false);
+
+  for (const [mode, threshold, otherThreshold, validValues, invalidValues] of [
+    ['min-success-count', 'minSuccessCount', 'minSuccessRatio', [1], [0, 1.5]],
+    ['min-success-ratio', 'minSuccessRatio', 'minSuccessCount', [0.5, 1], [0, 1.01, '0.5']]
+  ]) {
+    check({ ...map, failurePolicy: { mode } }, false);
+    check({ ...map, failurePolicy: { mode, [otherThreshold]: 1 } }, false);
+    for (const value of validValues) {
+      check({ ...map, failurePolicy: { mode, [threshold]: value } }, true);
+      check({ ...map, failurePolicy: { mode, [threshold]: value, [otherThreshold]: 1 } }, false);
+    }
+    for (const value of invalidValues) {
+      check({ ...map, failurePolicy: { mode, [threshold]: value } }, false);
+    }
+  }
+
+  assert.equal(mapping.mapSemantics.outputOrder, 'item-index');
+  check({ ...map, outputOrder: 'completion' }, false);
 });
 
 test('flow-definition-mapping: Temporal mapping covers task->RetryPolicy and approval->signal', () => {
