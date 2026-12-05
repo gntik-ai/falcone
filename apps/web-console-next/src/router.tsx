@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ComponentType } from 'react'
+import { lazy, Suspense, useEffect, useState, type ComponentType, type ReactNode } from 'react'
 import { Outlet, type RouteObject, useRoutes } from 'react-router-dom'
 import { StatusPage } from './StatusPage'
 import { ProtectedRoute } from './shell/session'
@@ -49,9 +49,37 @@ function NotFoundLoading() {
 }
 
 // Namespace names are explicit so check:i18n validates the route/resource contract.
-function lazyPage(_namespace: string, load: () => Promise<{ default: ComponentType }>) {
-  const Page = lazy(load)
-  return <Page />
+function lazyPage(
+  _namespace: string,
+  load: () => Promise<{ default: ComponentType }>,
+  fallback: ReactNode = <StatusPage state="loading" />,
+) {
+  type LoadResult = { Page: ComponentType } | { error: unknown }
+  let pending: Promise<LoadResult> | undefined
+  let loaded: LoadResult | undefined
+
+  function LazyPage() {
+    const [result, setResult] = useState(loaded)
+    useEffect(() => {
+      if (result) return
+      let active = true
+      // Commit when the module arrives, without Suspense's timed fallback reveal.
+      pending ??= load().then(
+        ({ default: Page }) => (loaded = { Page }),
+        (error: unknown) => (loaded = { error }),
+      )
+      void pending.then((next) => {
+        if (active) setResult(next)
+      })
+      return () => { active = false }
+    }, [result])
+
+    if (!result) return fallback
+    if ('error' in result) throw result.error
+    return <result.Page />
+  }
+
+  return <LazyPage />
 }
 
 export function pendingRouteElement(guard?: GuardKind) {
@@ -63,15 +91,15 @@ export const appRoutes: RouteObject[] = [
   {
     element: <Outlet />,
     children: [
-      { path: '/', handle: { ownLayout: true }, element: <ShellErrorBoundary><Suspense fallback={<WelcomeLoading />}>{lazyPage('pages.welcome-page', () => import('./pages/welcome'))}</Suspense></ShellErrorBoundary> },
-      { path: '/login', handle: { ownLayout: true }, element: <ShellErrorBoundary><Suspense fallback={<LoginLoading />}>{lazyPage('pages.login-page', () => import('./pages/login'))}</Suspense></ShellErrorBoundary> },
-      { path: '/password-recovery', handle: { ownLayout: true }, element: <ShellErrorBoundary><Suspense fallback={<LoginLoading />}>{lazyPage('pages.password-recovery-page', () => import('./pages/recovery'))}</Suspense></ShellErrorBoundary> },
+      { path: '/', handle: { ownLayout: true }, element: <ShellErrorBoundary><Suspense fallback={<WelcomeLoading />}>{lazyPage('pages.welcome-page', () => import('./pages/welcome'), <WelcomeLoading />)}</Suspense></ShellErrorBoundary> },
+      { path: '/login', handle: { ownLayout: true }, element: <ShellErrorBoundary><Suspense fallback={<LoginLoading />}>{lazyPage('pages.login-page', () => import('./pages/login'), <LoginLoading />)}</Suspense></ShellErrorBoundary> },
+      { path: '/password-recovery', handle: { ownLayout: true }, element: <ShellErrorBoundary><Suspense fallback={<LoginLoading />}>{lazyPage('pages.password-recovery-page', () => import('./pages/recovery'), <LoginLoading />)}</Suspense></ShellErrorBoundary> },
       { path: '/invitations/:tenantId/:invitationId', element: lazyPage('invitation', () => import('./pages/invitation')) },
       { element: <SignupFeedbackLayout />, children: [
-        { path: '/signup', handle: { ownLayout: true }, element: <ShellErrorBoundary><Suspense fallback={<WelcomeLoading />}>{lazyPage('pages.signup-page', () => import('./pages/signup'))}</Suspense></ShellErrorBoundary> },
-        { path: '/signup/pending-activation', handle: { ownLayout: true }, element: <ShellErrorBoundary><Suspense fallback={<WelcomeLoading />}>{lazyPage('pages.pending-activation-page', () => import('./pages/pendingActivation'))}</Suspense></ShellErrorBoundary> },
+        { path: '/signup', handle: { ownLayout: true }, element: <ShellErrorBoundary><Suspense fallback={<WelcomeLoading />}>{lazyPage('pages.signup-page', () => import('./pages/signup'), <WelcomeLoading />)}</Suspense></ShellErrorBoundary> },
+        { path: '/signup/pending-activation', handle: { ownLayout: true }, element: <ShellErrorBoundary><Suspense fallback={<WelcomeLoading />}>{lazyPage('pages.pending-activation-page', () => import('./pages/pendingActivation'), <WelcomeLoading />)}</Suspense></ShellErrorBoundary> },
       ] },
-      { path: '*', handle: { ownLayout: true }, element: <ShellErrorBoundary><Suspense fallback={<NotFoundLoading />}>{lazyPage('pages.not-found-page', () => import('./pages/notFound'))}</Suspense></ShellErrorBoundary> }
+      { path: '*', handle: { ownLayout: true }, element: <ShellErrorBoundary><Suspense fallback={<NotFoundLoading />}>{lazyPage('pages.not-found-page', () => import('./pages/notFound'), <NotFoundLoading />)}</Suspense></ShellErrorBoundary> }
     ]
   },
   {
