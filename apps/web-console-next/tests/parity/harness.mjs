@@ -1,4 +1,5 @@
 import { test as base } from '@playwright/test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { startServer } from '../csp/server.mjs';
 import { endpoints, responseFor, sessionFor } from './fixtures/shell.ts';
 import { createEndpointRegistry } from './endpoint-registry.ts';
@@ -44,6 +45,37 @@ function instrumentActions(page) {
     }
     prototype.parityInstrumented = true;
   }
+}
+function trackPausedClock(clock) {
+  let paused = false;
+  for (const method of ['pauseAt', 'resume']) {
+    const original = clock[method].bind(clock);
+    clock[method] = async (...args) => {
+      await original(...args);
+      paused = method === 'pauseAt';
+    };
+  }
+  return async (busy) => {
+    const assertReady = () => baseExpect(busy).toHaveCount(0);
+    if (!paused) return assertReady();
+
+    // React delays a Suspense reveal after committing its fallback. Advance
+    // while waiting because the lazy import can schedule that timer at any point.
+    let waiting = true;
+    const advance = async () => {
+      while (waiting) {
+        await delay(50);
+        if (!waiting) break;
+        // The assertion may still be between retries after the route has rendered.
+        const count = await busy.count();
+        if (waiting && count > 0) await clock.runFor(50);
+      }
+    };
+    const readiness = assertReady().finally(() => { waiting = false; });
+    const advancing = advance();
+    try { await Promise.all([readiness, advancing]); }
+    finally { waiting = false; await advancing; }
+  };
 }
 // Journeys import this expect: it settles after every readiness assertion. The harness itself uses the plain one.
 export { expect };
@@ -137,6 +169,9 @@ export const test = base.extend({
       }
     });
     const network = { requests, setVariants, supplied };
+    // Page doubles in unit tests have no locators or document.
+    const live = typeof page.locator === 'function' && typeof page.evaluate === 'function';
+    const waitForNotBusy = live ? trackPausedClock(page.clock) : (busy) => baseExpect(busy).toHaveCount(0);
     const parity = {
       page, locale, role, network, faults,
       async open(route, variants = {}) {
@@ -144,7 +179,7 @@ export const test = base.extend({
         await page.goto(server.url(route.replace(/^\//, '')));
         await baseExpect(page.locator('main')).toBeVisible();
         await baseExpect(page.locator('main h1')).toBeVisible();
-        await baseExpect(page.locator('main section[aria-busy="true"]')).toHaveCount(0);
+        await waitForNotBusy(page.locator('main section[aria-busy="true"]'));
         // The region sits in the ConsoleShell sidebar header, which is display:none below lg. A role query skips hidden elements,
         // so match the region by markup: at 375 px it must still gate the settle, not pass vacuously.
         const context = page.locator(`section[aria-label="${locale === 'es' ? 'Contexto activo' : 'Active context'}"]`);
@@ -155,8 +190,6 @@ export const test = base.extend({
       },
       assertNoSampleData: () => assertNoSampleData(parity),
     };
-    // Page doubles in unit tests have no locators or document: nothing to instrument or inspect there.
-    const live = typeof page.locator === 'function' && typeof page.evaluate === 'function';
     if (live) instrumentActions(page);
     const release = trackParity(parity, live);
     try { await use(parity); await settle(); }
