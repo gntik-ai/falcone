@@ -68,7 +68,9 @@ function trackPausedClock(clock) {
         if (!waiting) break;
         // The assertion may still be between retries after the route has rendered.
         const count = await busy.count();
-        if (waiting && count > 0) await clock.runFor(50);
+        // Jump past React's 300 ms reveal delay. Timers started by the
+        // revealed route should begin at the new paused time.
+        if (waiting && count > 0) await clock.fastForward(300);
       }
     };
     const readiness = assertReady().finally(() => { waiting = false; });
