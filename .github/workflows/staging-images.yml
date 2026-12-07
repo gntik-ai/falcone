@@ -1,0 +1,172 @@
+name: staging-images
+
+# Build the Falcone application images of the commit a branch stands at and publish them to
+# GHCR as git-<commit>, for staging. Started by hand, or by Engineering Control after it merged
+# a pull request (workflow_dispatch on main, no inputs).
+#
+# The tag is a namespace of its own. release-images.yml keeps <version> and sha-<commit> as the
+# immutable pair of a release and refuses a release when one of the two exists alone, so a
+# staging build never publishes sha-<commit> and nothing here is copied to Docker Hub. An image
+# that is published already is left as it is: a second run for the same commit is a no-op.
+#
+# The steps are those of release-images.yml (same Dockerfiles, same build arguments, same
+# base-image login); the version built into the web console is git-<commit>.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  NODE_VERSION: '20'
+  PNPM_VERSION: '10.0.0'
+
+jobs:
+  build-push:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    concurrency:
+      group: staging-images-${{ matrix.image }}-${{ github.sha }}
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: in-falcone-control-plane
+            dockerfile: apps/control-plane/Dockerfile
+          - image: in-falcone-control-plane-executor
+            dockerfile: apps/control-plane-executor/Dockerfile
+          - image: in-falcone-web-console
+            dockerfile: apps/web-console-next/Dockerfile
+            build_spa: 'true'
+          - image: in-falcone-fn-runtime
+            dockerfile: apps/fn-runtime/Dockerfile
+          - image: in-falcone-workflow-worker
+            dockerfile: apps/workflow-worker/Dockerfile
+          - image: in-falcone-mcp-runtime
+            dockerfile: apps/mcp-runtime/Dockerfile
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # GHCR requires a lowercase namespace. Nothing a person typed reaches this script.
+      - name: Resolve tag and registry namespace
+        id: meta
+        env:
+          REPOSITORY_OWNER: ${{ github.repository_owner }}
+          SHA: ${{ github.sha }}
+          IMAGE: ${{ matrix.image }}
+        run: |
+          short_sha="${SHA:0:7}"
+          if ! [[ "$short_sha" =~ ^[0-9a-f]{7}$ ]]; then
+            echo "::error::github.sha did not provide a valid short commit SHA"
+            exit 1
+          fi
+          owner_lc="$(echo "$REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
+          {
+            echo "version=git-${short_sha}"
+            echo "ref=ghcr.io/${owner_lc}/${IMAGE}:git-${short_sha}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Publishing $IMAGE:git-${short_sha} to ghcr.io/${owner_lc}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Authenticated pulls of the docker.io base images, as in release-images.yml: anonymous
+      # pulls from shared runner IPs hit Docker Hub's rate limit.
+      - name: Log in to Docker Hub (base-image pulls)
+        uses: docker/login-action@v3
+        with:
+          registry: docker.io
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # Published already: nothing is built and nothing is overwritten. Fail closed on a
+      # reference that cannot be inspected.
+      - name: Check the existing image tag
+        id: existing
+        env:
+          REF: ${{ steps.meta.outputs.ref }}
+          IMAGE: ${{ matrix.image }}
+        run: |
+          stderr_file="$(mktemp)"
+          if digest="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$REF" 2>"$stderr_file")"; then
+            rm -f "$stderr_file"
+            echo 'skip=true' >> "$GITHUB_OUTPUT"
+            printf '### %s already published\n\n%s resolves to `%s`.\n' "$IMAGE" "$REF" "$digest" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          result="$(<"$stderr_file")"
+          rm -f "$stderr_file"
+          if printf '%s' "$result" | grep -Eqi '(not found|manifest unknown|name unknown)'; then
+            echo 'skip=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "::error::could not inspect $REF: $result"
+          exit 1
+
+      # Keep the host SPA build aligned with the Docker builder's version and commit, as the
+      # release does. Other images build straight from their Dockerfile (repo-root context).
+      - name: Setup pnpm
+        if: steps.existing.outputs.skip != 'true' && matrix.build_spa == 'true'
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        if: steps.existing.outputs.skip != 'true' && matrix.build_spa == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        if: steps.existing.outputs.skip != 'true' && matrix.build_spa == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Build web-console-next SPA (vite)
+        if: steps.existing.outputs.skip != 'true' && matrix.build_spa == 'true'
+        env:
+          VITE_BASE_PATH: /
+          VITE_APP_VERSION: ${{ steps.meta.outputs.version }}
+          VITE_APP_COMMIT_SHA: ${{ github.sha }}
+          CSP_TEST_HARNESS: ''
+        run: pnpm --filter @in-falcone/web-console-next exec vite build
+
+      - name: Build and push ${{ matrix.image }}
+        if: steps.existing.outputs.skip != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          tags: ${{ steps.meta.outputs.ref }}
+          build-args: |
+            APP_VERSION=${{ steps.meta.outputs.version }}
+            APP_COMMIT_SHA=${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+
+      - name: Verify the published image
+        env:
+          REF: ${{ steps.meta.outputs.ref }}
+          IMAGE: ${{ matrix.image }}
+        run: |
+          digest="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$REF")"
+          if ! [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::$IMAGE did not resolve to a valid immutable digest"
+            exit 1
+          fi
+          printf '### %s published for staging\n\n%s resolves to `%s`.\n' "$IMAGE" "$REF" "$digest" >> "$GITHUB_STEP_SUMMARY"
