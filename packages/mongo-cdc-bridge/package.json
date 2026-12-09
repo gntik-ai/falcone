@@ -12,7 +12,7 @@
   "dependencies": {
     "bson": "^7.2.0",
     "kafkajs": "^2.2.4",
-    "mongodb": "^6.17.0",
+    "mongodb": "7.8.0",
     "pg": "^8.11.0",
     "pg-logical-replication": "^2.5.0"
   }
