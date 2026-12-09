@@ -9,7 +9,8 @@
     "MD041": false
   },
   "ignores": [
-    "**/node_modules/**/*.md"
+    "**/node_modules/**/*.md",
+    "apps/web-console-next/test-results/parity/**/*.md"
   ],
   "globs": [
     "README*.md",

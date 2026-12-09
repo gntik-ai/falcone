@@ -11,6 +11,7 @@ overrides:
   fast-uri: ^3.1.6
   fast-xml-parser: ^5.7.0
   fast-xml-builder: ^1.1.7
+  react-router: 7.18.7
   minimatch@9>brace-expansion: ^2.1.6
   minimatch@10>brace-expansion: 5.0.11
   ip-address: ^10.4.0
@@ -21,11 +22,11 @@ overrides:
   '@vue/server-renderer': ^3.5.42
   vite: ^6.4.4
   ws: ^8.23.0
-  cross-spawn@7: ^7.1.1
   protobufjs: ^7.6.1
   form-data: ^4.0.6
   ajv: ^8.18.0
   dompurify: ^3.5.0
+  cross-spawn@7: ^7.1.1
   lodash-es: ^4.18.0
   markdown-it: 14.3.3
   nanoid: 3.3.18
@@ -174,7 +175,7 @@ importers:
         specifier: 15.5.1
         version: 15.5.1(i18next@25.0.1(typescript@5.9.3))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@5.9.3)
       react-router-dom:
-        specifier: ^7.18.3
+        specifier: 7.18.7
         version: 7.18.7(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
     devDependencies:
       '@axe-core/playwright':

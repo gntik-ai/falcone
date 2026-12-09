@@ -14,7 +14,7 @@ setConsoleSessionRetryUnauthorizedHandler(invalidateConsoleShellSession)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <BrowserRouter basename={routerBasename()}>
+    <BrowserRouter basename={routerBasename()} useTransitions={false}>
       <App />
     </BrowserRouter>
   </StrictMode>
