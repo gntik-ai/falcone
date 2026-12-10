@@ -57,8 +57,11 @@ async function assertLocale(p) {
   for (const value of ['Search...', 'Search…', 'No results found.', 'No results found', 'Loading...', 'Loading…', 'Select an option', 'Previous page', 'Next page']) forbidden.add(value);
   const scopes = [surface(p), dialog(p), p.page.getByRole('region', { name: c.notifications }), ...['polite', 'assertive'].map((mode) => p.page.locator(`[data-live-announcer="${mode}"]`))];
   for (const scope of scopes) {
-    if (!await scope.count()) continue;
-    const values = await scope.evaluate((root) => [root, ...root.querySelectorAll('*')].flatMap((node) => [node.textContent?.trim(), ...['aria-label', 'title', 'placeholder', 'alt'].map((key) => node.getAttribute(key))]).filter(Boolean));
+    // Read each scope in one operation because dialogs and notifications can unmount.
+    const values = await scope.evaluateAll((roots) => roots
+      .flatMap((root) => [root, ...root.querySelectorAll('*')])
+      .flatMap((node) => [node.textContent?.trim(), ...['aria-label', 'title', 'placeholder', 'alt'].map((key) => node.getAttribute(key))])
+      .filter(Boolean));
     expect(values.filter((value) => forbidden.has(value) || value.includes('pages.console-secret-rotation-page.')), 'locale: translated page copy').toEqual([]);
   }
 }

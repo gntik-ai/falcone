@@ -111,5 +111,8 @@
         "GHSA-fc5q-39xc-vjpf"
       ]
     }
+  },
+  "dependencies": {
+    "quickjs-emscripten": "0.32.0"
   }
 }
