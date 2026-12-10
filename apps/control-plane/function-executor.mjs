@@ -31,7 +31,7 @@ export const FUNCTION_OWNERSHIP_LABELS = Object.freeze({
 const KUBERNETES_LABEL_VALUE = /^(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$/;
 const KUBERNETES_SERVICE_NAME = /^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$/;
 const RESERVED_FUNCTION_ENV_NAMES = new Set([
-  'FN_SRC', 'FN_KSVC_NAME', 'FN_TENANT_ID', 'FN_WORKSPACE_ID',
+  'FN_SRC', 'FN_SECRET_ENV_NAMES', 'FN_KSVC_NAME', 'FN_TENANT_ID', 'FN_WORKSPACE_ID',
   'FN_INVOCATION_JWKS', 'FN_INVOCATION_PRIVATE_KEY', 'FN_INVOCATION_KEY_ID',
   'FN_INVOCATION_SECRET_DIR',
   'K_SERVICE', 'NODE_OPTIONS', 'NODE_PATH',
@@ -156,6 +156,7 @@ export function buildFunctionKsvcManifest(
       valueFrom: { secretKeyRef: { name: functionSecretName(name), key: envName, optional: false } },
     })),
     { name: 'FN_SRC', value: source },
+    { name: 'FN_SECRET_ENV_NAMES', value: secretEnvNames.join(',') },
     { name: 'FN_KSVC_NAME', value: name },
     { name: 'FN_TENANT_ID', value: tenantId },
     { name: 'FN_WORKSPACE_ID', value: workspaceId },
