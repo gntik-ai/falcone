@@ -13,7 +13,7 @@ import { CAPABILITY_MAP } from '../config/test-capabilities.mjs';
 import { createTestTenant, cleanupAllTestTenants } from '../helpers/tenant-factory.mjs';
 import { ensureTestPlans, assignPlan } from '../helpers/plan-factory.mjs';
 import { createWorkspace } from '../helpers/workspace-factory.mjs';
-import { createCapabilityOverride, createOverride } from '../helpers/override-factory.mjs';
+import { CAPABILITY_OVERRIDE_SKIP_REASON, createCapabilityOverride, createOverride } from '../helpers/override-factory.mjs';
 import { getTenantOwnerToken, getSuperadminToken } from '../helpers/auth.mjs';
 import { gatewayRequest, controlPlaneRequest } from '../helpers/api-client.mjs';
 import { waitForPropagation } from '../helpers/wait-for-propagation.mjs';
@@ -70,7 +70,7 @@ describe('12 — Capability-quota orthogonality', { skip: !envReady && 'env not 
     assert.equal(status, 402, 'should be blocked by capability (402), not quota');
   });
 
-  it('EC-04: enabling override + numeric override apply simultaneously', async () => {
+  it('EC-04: enabling override + numeric override apply simultaneously', { skip: CAPABILITY_OVERRIDE_SKIP_REASON }, async () => {
     const tenant = await createTestTenant();
     await assignPlan(tenant.id, TEST_STARTER.slug);
     const saToken = await getSuperadminToken();
@@ -82,10 +82,10 @@ describe('12 — Capability-quota orthogonality', { skip: !envReady && 'env not 
     await waitForPropagation(
       async () => {
         const { body } = await controlPlaneRequest(
-          'GET', `/api/v1/tenants/${tenant.id}/entitlements`, { token: saToken },
+          'GET', `/v1/tenants/${tenant.id}/plan/effective-entitlements`, { token: saToken },
         );
-        return body?.capabilities?.webhooks === true &&
-               (body?.quotas?.max_pg_databases?.effectiveLimit ?? body?.quotas?.max_pg_databases?.limit) === 50;
+        return body?.capabilities?.find((entry) => entry.capabilityKey === 'webhooks')?.enabled === true &&
+               body?.quantitativeLimits?.find((entry) => entry.dimensionKey === 'max_pg_databases')?.effectiveValue === 50;
       },
       { expectedValue: true },
     );

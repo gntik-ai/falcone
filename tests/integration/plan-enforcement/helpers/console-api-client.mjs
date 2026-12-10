@@ -4,6 +4,7 @@
  */
 
 import { env } from '../config/test-env.mjs';
+import { controlPlaneRequest } from './api-client.mjs';
 
 const MAX_RETRIES = 2;
 const BACKOFF_MS = 300;
@@ -46,8 +47,9 @@ export function getConsoleEntitlements(tenantId, token) {
  * @param {string} tenantId
  * @param {string} token
  */
-export function getConsoleCapabilities(tenantId, token) {
-  return consoleGet(`/tenants/${tenantId}/capabilities`, token);
+export async function getConsoleCapabilities(tenantId, token) {
+  const response = await controlPlaneRequest('GET', `/v1/tenants/${tenantId}/effective-capabilities`, { token });
+  return { ...response, body: response.status === 200 ? response.body.capabilities : response.body };
 }
 
 /**
@@ -55,8 +57,15 @@ export function getConsoleCapabilities(tenantId, token) {
  * @param {string} tenantId
  * @param {string} token
  */
-export function getConsoleQuotas(tenantId, token) {
-  return consoleGet(`/tenants/${tenantId}/quotas`, token);
+export async function getConsoleQuotas(tenantId, token) {
+  const response = await controlPlaneRequest(
+    'GET', `/v1/tenants/${tenantId}/plan/effective-entitlements?include=consumption`, { token },
+  );
+  if (response.status !== 200) return response;
+  const body = Object.fromEntries(response.body.quantitativeLimits.map((entry) => [
+    entry.dimensionKey, { limit: entry.effectiveValue, currentUsage: entry.currentUsage },
+  ]));
+  return { ...response, body };
 }
 
 /**

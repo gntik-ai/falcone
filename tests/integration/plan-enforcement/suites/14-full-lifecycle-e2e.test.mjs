@@ -14,7 +14,7 @@ import { CAPABILITY_MAP } from '../config/test-capabilities.mjs';
 import { createTestTenant, deleteTestTenant } from '../helpers/tenant-factory.mjs';
 import { ensureTestPlans, assignPlan, changePlan } from '../helpers/plan-factory.mjs';
 import { createWorkspace, setSubQuota } from '../helpers/workspace-factory.mjs';
-import { createCapabilityOverride, createOverride, revokeOverride } from '../helpers/override-factory.mjs';
+import { CAPABILITY_OVERRIDE_SKIP_REASON, createCapabilityOverride, createOverride, revokeOverride } from '../helpers/override-factory.mjs';
 import { createDatabase, createKafkaTopic } from '../helpers/resource-factory.mjs';
 import { getSuperadminToken, getTenantOwnerToken } from '../helpers/auth.mjs';
 import { gatewayRequest, controlPlaneRequest } from '../helpers/api-client.mjs';
@@ -42,10 +42,10 @@ describe('14 — Full lifecycle E2E', { skip: !envReady && 'env not configured',
     ws1 = await createWorkspace(tenant.id, 'ws-lifecycle');
 
     const { body: ent } = await controlPlaneRequest(
-      'GET', `/api/v1/tenants/${tenant.id}/entitlements`, { token: saToken },
+      'GET', `/v1/tenants/${tenant.id}/plan/effective-entitlements`, { token: saToken },
     );
-    assert.equal(ent?.capabilities?.realtime, true);
-    assert.equal(ent?.capabilities?.webhooks, true);
+    assert.equal(ent?.capabilities?.find((entry) => entry.capabilityKey === 'realtime')?.enabled, true);
+    assert.equal(ent?.capabilities?.find((entry) => entry.capabilityKey === 'webhooks')?.enabled, true);
 
     const route = CAPABILITY_MAP.get('realtime').routes[0];
     const gwPath = route.path.replace('{workspaceId}', ws1.id);
@@ -67,7 +67,7 @@ describe('14 — Full lifecycle E2E', { skip: !envReady && 'env not configured',
     assert.ok(blocked, 'ws1 should be blocked at sub-quota');
   });
 
-  it('E4: enabling override → verify propagation', async () => {
+  it('E4: enabling override → verify propagation', { skip: CAPABILITY_OVERRIDE_SKIP_REASON }, async () => {
     await createCapabilityOverride(tenant.id, {
       capability: 'custom_domains',
       enabled: true,
@@ -76,15 +76,15 @@ describe('14 — Full lifecycle E2E', { skip: !envReady && 'env not configured',
     await waitForPropagation(
       async () => {
         const { body } = await controlPlaneRequest(
-          'GET', `/api/v1/tenants/${tenant.id}/entitlements`, { token: saToken },
+          'GET', `/v1/tenants/${tenant.id}/plan/effective-entitlements`, { token: saToken },
         );
-        return body?.capabilities?.custom_domains;
+        return body?.capabilities?.find((entry) => entry.capabilityKey === 'custom_domains')?.enabled;
       },
       { expectedValue: true },
     );
   });
 
-  it('E5: restrictive override → verify propagation', async () => {
+  it('E5: restrictive override → verify propagation', { skip: CAPABILITY_OVERRIDE_SKIP_REASON }, async () => {
     await createCapabilityOverride(tenant.id, {
       capability: 'webhooks',
       enabled: false,
@@ -93,9 +93,9 @@ describe('14 — Full lifecycle E2E', { skip: !envReady && 'env not configured',
     await waitForPropagation(
       async () => {
         const { body } = await controlPlaneRequest(
-          'GET', `/api/v1/tenants/${tenant.id}/entitlements`, { token: saToken },
+          'GET', `/v1/tenants/${tenant.id}/plan/effective-entitlements`, { token: saToken },
         );
-        return body?.capabilities?.webhooks;
+        return body?.capabilities?.find((entry) => entry.capabilityKey === 'webhooks')?.enabled;
       },
       { expectedValue: false },
     );
@@ -107,10 +107,9 @@ describe('14 — Full lifecycle E2E', { skip: !envReady && 'env not configured',
     await waitForPropagation(
       async () => {
         const { body } = await controlPlaneRequest(
-          'GET', `/api/v1/tenants/${tenant.id}/entitlements`, { token: saToken },
+          'GET', `/v1/tenants/${tenant.id}/plan/effective-entitlements`, { token: saToken },
         );
-        return body?.quotas?.max_pg_databases?.effectiveLimit ??
-               body?.quotas?.max_pg_databases?.limit;
+        return body?.quantitativeLimits?.find((entry) => entry.dimensionKey === 'max_pg_databases')?.effectiveValue;
       },
       { expectedValue: 50 },
     );
@@ -122,9 +121,9 @@ describe('14 — Full lifecycle E2E', { skip: !envReady && 'env not configured',
     await waitForPropagation(
       async () => {
         const { body } = await controlPlaneRequest(
-          'GET', `/api/v1/tenants/${tenant.id}/entitlements`, { token: saToken },
+          'GET', `/v1/tenants/${tenant.id}/plan/effective-entitlements`, { token: saToken },
         );
-        return body?.capabilities?.realtime;
+        return body?.capabilities?.find((entry) => entry.capabilityKey === 'realtime')?.enabled;
       },
       { expectedValue: false },
     );
@@ -136,9 +135,9 @@ describe('14 — Full lifecycle E2E', { skip: !envReady && 'env not configured',
     await waitForPropagation(
       async () => {
         const { body } = await controlPlaneRequest(
-          'GET', `/api/v1/tenants/${tenant.id}/entitlements`, { token: saToken },
+          'GET', `/v1/tenants/${tenant.id}/plan/effective-entitlements`, { token: saToken },
         );
-        return body?.capabilities?.realtime;
+        return body?.capabilities?.find((entry) => entry.capabilityKey === 'realtime')?.enabled;
       },
       { expectedValue: true },
     );

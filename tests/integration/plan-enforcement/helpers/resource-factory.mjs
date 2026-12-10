@@ -7,10 +7,8 @@ import { getSuperadminToken } from './auth.mjs';
 import { controlPlaneRequest } from './api-client.mjs';
 
 const RESOURCE_PATHS = {
-  database: (tid, wid) => `/api/v1/tenants/${tid}/workspaces/${wid}/databases`,
-  kafka_topic: (tid, wid) => `/api/v1/tenants/${tid}/workspaces/${wid}/kafka-topics`,
-  function: (tid, wid) => `/api/v1/tenants/${tid}/workspaces/${wid}/functions`,
-  webhook: (tid, wid) => `/api/v1/tenants/${tid}/workspaces/${wid}/webhooks`,
+  database: (tid, wid) => `/v1/workspaces/${wid}/databases`,
+  kafka_topic: (tid, wid) => `/v1/events/workspaces/${wid}/topics`,
 };
 
 /**
@@ -34,13 +32,11 @@ async function createResource(type, tenantId, workspaceId) {
     err.body = body;
     throw err;
   }
-  return { id: body.id ?? body.resourceId ?? randomUUID(), type };
+  return { id: body.databaseId ?? body.id ?? body.resourceId ?? randomUUID(), type };
 }
 
 export const createDatabase = (tid, wid) => createResource('database', tid, wid);
 export const createKafkaTopic = (tid, wid) => createResource('kafka_topic', tid, wid);
-export const createFunction = (tid, wid) => createResource('function', tid, wid);
-export const createWebhook = (tid, wid) => createResource('webhook', tid, wid);
 
 /**
  * Delete a specific resource.

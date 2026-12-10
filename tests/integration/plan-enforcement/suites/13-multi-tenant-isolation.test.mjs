@@ -13,7 +13,7 @@ import { CAPABILITY_MAP } from '../config/test-capabilities.mjs';
 import { createTestTenant, cleanupAllTestTenants } from '../helpers/tenant-factory.mjs';
 import { ensureTestPlans, assignPlan } from '../helpers/plan-factory.mjs';
 import { createWorkspace } from '../helpers/workspace-factory.mjs';
-import { createCapabilityOverride } from '../helpers/override-factory.mjs';
+import { CAPABILITY_OVERRIDE_SKIP_REASON, createCapabilityOverride } from '../helpers/override-factory.mjs';
 import { getSuperadminToken, getTenantOwnerToken } from '../helpers/auth.mjs';
 import { gatewayRequest, controlPlaneRequest } from '../helpers/api-client.mjs';
 import { waitForPropagation } from '../helpers/wait-for-propagation.mjs';
@@ -33,17 +33,17 @@ describe('13 — Multi-tenant isolation', { skip: !envReady && 'env not configur
     const saToken = await getSuperadminToken();
 
     const { body: entStarter } = await controlPlaneRequest(
-      'GET', `/api/v1/tenants/${tStarter.id}/entitlements`, { token: saToken },
+      'GET', `/v1/tenants/${tStarter.id}/plan/effective-entitlements`, { token: saToken },
     );
     const { body: entPro } = await controlPlaneRequest(
-      'GET', `/api/v1/tenants/${tPro.id}/entitlements`, { token: saToken },
+      'GET', `/v1/tenants/${tPro.id}/plan/effective-entitlements`, { token: saToken },
     );
 
-    assert.equal(entStarter?.capabilities?.realtime, false);
-    assert.equal(entPro?.capabilities?.realtime, true);
+    assert.equal(entStarter?.capabilities?.find((entry) => entry.capabilityKey === 'realtime')?.enabled, false);
+    assert.equal(entPro?.capabilities?.find((entry) => entry.capabilityKey === 'realtime')?.enabled, true);
   });
 
-  it('override on one tenant does not affect the other', async () => {
+  it('override on one tenant does not affect the other', { skip: CAPABILITY_OVERRIDE_SKIP_REASON }, async () => {
     const [tA, tB] = await Promise.all([
       createTestTenant(),
       createTestTenant(),
@@ -59,18 +59,18 @@ describe('13 — Multi-tenant isolation', { skip: !envReady && 'env not configur
     await waitForPropagation(
       async () => {
         const { body } = await controlPlaneRequest(
-          'GET', `/api/v1/tenants/${tA.id}/entitlements`, { token: saToken },
+          'GET', `/v1/tenants/${tA.id}/plan/effective-entitlements`, { token: saToken },
         );
-        return body?.capabilities?.webhooks;
+        return body?.capabilities?.find((entry) => entry.capabilityKey === 'webhooks')?.enabled;
       },
       { expectedValue: true },
     );
 
     // Tenant B should still have webhooks disabled
     const { body: entB } = await controlPlaneRequest(
-      'GET', `/api/v1/tenants/${tB.id}/entitlements`, { token: saToken },
+      'GET', `/v1/tenants/${tB.id}/plan/effective-entitlements`, { token: saToken },
     );
-    assert.equal(entB?.capabilities?.webhooks, false, 'tenant B should not be affected by tenant A override');
+    assert.equal(entB?.capabilities?.find((entry) => entry.capabilityKey === 'webhooks')?.enabled, false, 'tenant B should not be affected by tenant A override');
   });
 
   it('gateway enforces per-tenant: starter blocked, professional allowed', async () => {

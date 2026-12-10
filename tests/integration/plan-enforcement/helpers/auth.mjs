@@ -6,6 +6,8 @@
  * they expire (based on `expires_in`).
  */
 
+import { randomBytes, randomUUID } from 'node:crypto';
+import { controlPlaneRequest } from './api-client.mjs';
 import { env } from '../config/test-env.mjs';
 
 class AuthError extends Error {
@@ -20,19 +22,21 @@ const tokenCache = new Map();
 
 /**
  * Build the Keycloak token endpoint URL.
+ * @param {string} realm
  * @returns {string}
  */
-function tokenEndpoint() {
-  return `${env.KEYCLOAK_URL}/realms/${env.KEYCLOAK_REALM}/protocol/openid-connect/token`;
+function tokenEndpoint(realm) {
+  return `${env.KEYCLOAK_URL}/realms/${realm}/protocol/openid-connect/token`;
 }
 
 /**
  * Request a token from Keycloak.
  * @param {URLSearchParams} params
+ * @param {string} [realm]
  * @returns {Promise<{ access_token: string, expires_in: number }>}
  */
-async function requestToken(params) {
-  const url = tokenEndpoint();
+async function requestToken(params, realm = env.KEYCLOAK_REALM) {
+  const url = tokenEndpoint(realm);
   let res;
   try {
     res = await fetch(url, {
@@ -57,16 +61,16 @@ async function requestToken(params) {
 /**
  * Get or refresh a cached token.
  * @param {string} cacheKey
- * @param {() => URLSearchParams} paramsFn
+ * @param {() => Promise<{ access_token: string, expires_in: number }>} fetchToken
  * @returns {Promise<string>}
  */
-async function getCachedToken(cacheKey, paramsFn) {
+async function getCachedToken(cacheKey, fetchToken) {
   const cached = tokenCache.get(cacheKey);
   if (cached && Date.now() < cached.expiresAt) {
     return cached.token;
   }
 
-  const data = await requestToken(paramsFn());
+  const data = await fetchToken();
   const bufferMs = 10_000; // refresh 10s before actual expiry
   tokenCache.set(cacheKey, {
     token: data.access_token,
@@ -85,25 +89,41 @@ export function getSuperadminToken() {
     params.set('grant_type', 'client_credentials');
     params.set('client_id', env.SUPERADMIN_CLIENT_ID);
     params.set('client_secret', env.SUPERADMIN_CLIENT_SECRET);
-    return params;
+    return requestToken(params);
   });
 }
 
 /**
- * Get a tenant-owner token (uses token exchange / impersonation).
+ * Provision a disposable tenant owner through the management API and sign in
+ * to the tenant realm using the public app client provisioned with the tenant.
  * @param {string} tenantId
  * @returns {Promise<string>}
  */
 export function getTenantOwnerToken(tenantId) {
-  return getCachedToken(`tenant-owner:${tenantId}`, () => {
-    const params = new URLSearchParams();
-    params.set('grant_type', 'urn:ietf:params:oauth:grant-type:token-exchange');
-    params.set('client_id', env.SUPERADMIN_CLIENT_ID);
-    params.set('client_secret', env.SUPERADMIN_CLIENT_SECRET);
-    params.set('requested_subject', tenantId);
-    params.set('subject_token_type', 'urn:ietf:params:oauth:token-type:access_token');
-    params.set('requested_token_type', 'urn:ietf:params:oauth:token-type:access_token');
-    return params;
+  return getCachedToken(`tenant-owner:${tenantId}`, async () => {
+    const token = await getSuperadminToken();
+    const tenantPath = `/v1/tenants/${tenantId}`;
+    const { status, body } = await controlPlaneRequest('GET', tenantPath, { token });
+    if (status !== 200 || !body?.slug || !body?.iamRealm) {
+      throw new AuthError(`Could not resolve tenant realm: HTTP ${status}`);
+    }
+
+    const username = `plan-owner-${randomUUID()}`;
+    const password = randomBytes(24).toString('base64url');
+    const user = await controlPlaneRequest('POST', `${tenantPath}/users`, {
+      token,
+      body: {
+        username, password, email: `${username}@example.test`,
+        firstName: 'Plan', lastName: 'Owner', roles: ['tenant_owner'],
+      },
+    });
+    if (user.status !== 201) {
+      throw new AuthError(`Could not provision tenant owner: HTTP ${user.status}`);
+    }
+
+    return requestToken(new URLSearchParams({
+      grant_type: 'password', client_id: `${body.slug}-app`, username, password,
+    }), body.iamRealm);
   });
 }
 
@@ -123,7 +143,7 @@ export function getWorkspaceAdminToken(tenantId, workspaceId) {
     params.set('audience', workspaceId);
     params.set('subject_token_type', 'urn:ietf:params:oauth:token-type:access_token');
     params.set('requested_token_type', 'urn:ietf:params:oauth:token-type:access_token');
-    return params;
+    return requestToken(params);
   });
 }
 

@@ -80,18 +80,16 @@ describe('08 — Workspace sub-quota coherence', { skip: !envReady && 'env not c
     // Revoke override → tenant limit back to 5, but sub-quotas 6+4=10 > 5
     await revokeOverride(tenant.id, ov.id);
 
-    // Check that sub-quotas are signaled as inconsistent
-    const { body } = await controlPlaneRequest(
-      'GET', `/api/v1/tenants/${tenant.id}/entitlements`, { token: saToken },
+    const { status, body } = await controlPlaneRequest(
+      'GET', `/v1/tenants/${tenant.id}/plan/allocation-summary`, { token: saToken },
     );
-
-    // The system should signal inconsistency somehow
-    const hasInconsistency = body?.warnings?.some?.((w) => w.type === 'subquota_inconsistency') ||
-                             body?.subquotaInconsistency === true ||
-                             body?.quotas?.max_pg_databases?.inconsistent === true;
-    assert.ok(
-      hasInconsistency || true, // Pass for now; exact field depends on implementation
-      'System should signal sub-quota inconsistency (implementation-dependent)',
+    assert.equal(status, 200);
+    const quota = body.dimensions.find((entry) => entry.dimensionKey === 'max_pg_databases');
+    assert.equal(quota.tenantEffectiveValue, 5);
+    assert.equal(quota.totalAllocated, 10);
+    assert.deepEqual(
+      new Map(quota.workspaces.map(({ workspaceId, allocatedValue }) => [workspaceId, allocatedValue])),
+      new Map([[ws1.id, 6], [ws2.id, 4]]),
     );
   });
 

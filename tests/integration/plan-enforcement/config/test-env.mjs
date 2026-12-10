@@ -32,7 +32,7 @@ export const env = Object.freeze({
   GATEWAY_BASE_URL: process.env.GATEWAY_BASE_URL ?? 'http://localhost:9080',
   CONTROL_PLANE_URL: process.env.CONTROL_PLANE_URL ?? 'http://localhost:3233',
   CONSOLE_API_URL: process.env.CONSOLE_API_URL ?? 'http://localhost:3000/api',
-  KEYCLOAK_URL: process.env.KEYCLOAK_URL ?? 'http://localhost:8080',
+  KEYCLOAK_URL: process.env.PLAN_ENFORCEMENT_KEYCLOAK_URL ?? process.env.KEYCLOAK_URL ?? 'http://localhost:8080',
   KEYCLOAK_REALM: process.env.KEYCLOAK_REALM ?? 'falcone',
 
   // Superadmin credentials (client credentials grant)

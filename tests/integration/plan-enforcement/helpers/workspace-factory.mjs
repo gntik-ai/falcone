@@ -17,11 +17,11 @@ export async function createWorkspace(tenantId, name) {
   const token = await getSuperadminToken();
   const { status, body } = await controlPlaneRequest(
     'POST',
-    `/api/v1/tenants/${tenantId}/workspaces`,
+    `/v1/tenants/${tenantId}/workspaces`,
     { token, body: { name: wsName } },
   );
   if (status >= 400) {
-    throw new Error(`createWorkspace failed: ${status} ${JSON.stringify(body)}`);
+    throw Object.assign(new Error(`createWorkspace failed: ${status} ${JSON.stringify(body)}`), { status, body });
   }
   return { id: body.id ?? body.workspaceId ?? wsName, name: wsName };
 }
@@ -36,9 +36,9 @@ export async function createWorkspace(tenantId, name) {
 export async function setSubQuota(tenantId, workspaceId, dimension, value) {
   const token = await getSuperadminToken();
   const { status, body } = await controlPlaneRequest(
-    'PUT',
-    `/api/v1/tenants/${tenantId}/workspaces/${workspaceId}/subquotas/${dimension}`,
-    { token, body: { value } },
+    'POST',
+    '/v1/workspace-sub-quotas',
+    { token, body: { tenantId, workspaceId, dimensionKey: dimension, allocatedValue: value } },
   );
   if (status >= 400) {
     throw new Error(`setSubQuota failed: ${status} ${JSON.stringify(body)}`);
@@ -55,7 +55,7 @@ export async function deleteWorkspace(tenantId, workspaceId) {
     const token = await getSuperadminToken();
     await controlPlaneRequest(
       'DELETE',
-      `/api/v1/tenants/${tenantId}/workspaces/${workspaceId}`,
+      `/v1/workspaces/${workspaceId}`,
       { token },
     );
   } catch {
