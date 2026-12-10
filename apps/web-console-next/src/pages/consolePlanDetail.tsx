@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type JSX } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react'
 import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { Button, EmptyState, Page, Stepper, Tabs, TabsList, TabsPanel, TabsTab, Text, ToastProvider, useAnnounce, useToast } from '@gntik-ai/ui'
@@ -94,7 +94,7 @@ function PlanDetail({ routeId }: { routeId: string }) {
   useEffect(() => {
     if (load.phase === 'error' && load.failure.status !== 401) loadErrorBox.current?.focus()
   }, [load])
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (feedback && feedback.failure.status !== 401) feedbackBox.current?.focus()
   }, [feedback])
 
