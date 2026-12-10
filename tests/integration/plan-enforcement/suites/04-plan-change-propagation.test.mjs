@@ -42,9 +42,9 @@ describe('04 — Plan change propagation', { skip: !envReady && 'env not configu
     await waitForPropagation(
       async () => {
         const { body } = await controlPlaneRequest(
-          'GET', `/api/v1/tenants/${tenant.id}/entitlements`, { token: saToken },
+          'GET', `/v1/tenants/${tenant.id}/plan/effective-entitlements`, { token: saToken },
         );
-        return body?.capabilities?.realtime;
+        return body?.capabilities?.find((entry) => entry.capabilityKey === 'realtime')?.enabled;
       },
       { expectedValue: true },
     );
@@ -59,10 +59,9 @@ describe('04 — Plan change propagation', { skip: !envReady && 'env not configu
 
     // max_workspaces should be 10
     const { body: ent } = await controlPlaneRequest(
-      'GET', `/api/v1/tenants/${tenant.id}/entitlements`, { token: saToken },
+      'GET', `/v1/tenants/${tenant.id}/plan/effective-entitlements`, { token: saToken },
     );
-    const wsLimit = ent?.quotas?.max_workspaces?.effectiveLimit ??
-                    ent?.quotas?.max_workspaces?.limit;
+    const wsLimit = ent?.quantitativeLimits?.find((entry) => entry.dimensionKey === 'max_workspaces')?.effectiveValue;
     assert.equal(wsLimit, 10);
   });
 
@@ -85,9 +84,9 @@ describe('04 — Plan change propagation', { skip: !envReady && 'env not configu
     await waitForPropagation(
       async () => {
         const { body } = await controlPlaneRequest(
-          'GET', `/api/v1/tenants/${tenant.id}/entitlements`, { token: saToken },
+          'GET', `/v1/tenants/${tenant.id}/plan/effective-entitlements`, { token: saToken },
         );
-        return body?.capabilities?.realtime;
+        return body?.capabilities?.find((entry) => entry.capabilityKey === 'realtime')?.enabled;
       },
       { expectedValue: false },
     );
@@ -100,10 +99,9 @@ describe('04 — Plan change propagation', { skip: !envReady && 'env not configu
 
     // Resolution should show max_workspaces: 3
     const { body: ent } = await controlPlaneRequest(
-      'GET', `/api/v1/tenants/${tenant.id}/entitlements`, { token: saToken },
+      'GET', `/v1/tenants/${tenant.id}/plan/effective-entitlements`, { token: saToken },
     );
-    const wsLimit = ent?.quotas?.max_workspaces?.effectiveLimit ??
-                    ent?.quotas?.max_workspaces?.limit;
+    const wsLimit = ent?.quantitativeLimits?.find((entry) => entry.dimensionKey === 'max_workspaces')?.effectiveValue;
     assert.equal(wsLimit, 3);
 
     // Existing 8 workspaces should NOT be deleted

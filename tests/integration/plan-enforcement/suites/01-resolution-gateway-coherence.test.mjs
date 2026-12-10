@@ -38,11 +38,11 @@ describe('01 — Resolution ↔ Gateway coherence (capabilities)', { skip: !envR
         const saToken = await getSuperadminToken();
         const { body: entitlements } = await controlPlaneRequest(
           'GET',
-          `/api/v1/tenants/${tenant.id}/entitlements`,
+          `/v1/tenants/${tenant.id}/plan/effective-entitlements`,
           { token: saToken },
         );
         assert.equal(
-          entitlements?.capabilities?.[entry.capability],
+          entitlements?.capabilities?.find((capability) => capability.capabilityKey === entry.capability)?.enabled,
           true,
           `resolution should report ${entry.capability} = true`,
         );
@@ -66,11 +66,11 @@ describe('01 — Resolution ↔ Gateway coherence (capabilities)', { skip: !envR
         const saToken = await getSuperadminToken();
         const { body: entitlements } = await controlPlaneRequest(
           'GET',
-          `/api/v1/tenants/${tenant.id}/entitlements`,
+          `/v1/tenants/${tenant.id}/plan/effective-entitlements`,
           { token: saToken },
         );
         assert.equal(
-          entitlements?.capabilities?.[entry.capability],
+          entitlements?.capabilities?.find((capability) => capability.capabilityKey === entry.capability)?.enabled,
           false,
           `resolution should report ${entry.capability} = false`,
         );

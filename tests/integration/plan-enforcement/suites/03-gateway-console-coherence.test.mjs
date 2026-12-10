@@ -95,14 +95,11 @@ describe('03 — Gateway ↔ Console API coherence', { skip: !envReady && 'env n
       await createWorkspace(tenant.id, `ws-fill-${i}`);
     }
 
-    // 4th should be blocked
-    let blocked = false;
-    try {
-      await createWorkspace(tenant.id, 'ws-over-limit');
-    } catch (err) {
-      blocked = err.message.includes('400') || err.message.includes('429') || err.message.includes('403');
-    }
-    assert.ok(blocked, 'gateway should block workspace creation at limit');
+    await assert.rejects(
+      createWorkspace(tenant.id, 'ws-over-limit'),
+      (error) => error.status === 402 && error.body?.code === 'QUOTA_EXCEEDED',
+      'control plane should block workspace creation at limit',
+    );
 
     // Console should show at-limit
     await waitForPropagation(

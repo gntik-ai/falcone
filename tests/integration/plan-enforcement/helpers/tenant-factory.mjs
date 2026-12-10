@@ -19,7 +19,7 @@ const createdTenants = new Set();
 export async function createTestTenant(options = {}) {
   const name = options.name ?? `${env.TEST_TENANT_PREFIX}-${randomUUID()}`;
   const token = await getSuperadminToken();
-  const { status, body } = await controlPlaneRequest('POST', '/api/v1/tenants', {
+  const { status, body } = await controlPlaneRequest('POST', '/v1/tenants', {
     token,
     body: { name },
   });
@@ -38,7 +38,7 @@ export async function createTestTenant(options = {}) {
 export async function deleteTestTenant(tenantId) {
   try {
     const token = await getSuperadminToken();
-    await controlPlaneRequest('DELETE', `/api/v1/tenants/${tenantId}`, { token });
+    await controlPlaneRequest('POST', `/v1/tenants/${tenantId}/purge`, { token });
   } catch {
     // Idempotent: ignore errors if already deleted.
   }

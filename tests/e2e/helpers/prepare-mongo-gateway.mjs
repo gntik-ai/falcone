@@ -33,5 +33,11 @@ async function create(path, name) {
 const tenantId = await create('/v1/tenants', `mongo-980-${randomUUID()}`);
 const workspaceId = await create(`/v1/tenants/${tenantId}/workspaces`, 'mongo-980-a');
 const otherWorkspaceId = await create(`/v1/tenants/${tenantId}/workspaces`, 'mongo-980-b');
-appendFileSync(process.env.GITHUB_ENV,
-  `FALCONE_MONGO_REALM=${tenantId}\nFALCONE_MONGO_WORKSPACE_ID=${workspaceId}\nFALCONE_MONGO_OTHER_WORKSPACE_ID=${otherWorkspaceId}\n`);
+// Reuse the Keycloak origin that issued the accepted platform token.
+appendFileSync(process.env.GITHUB_ENV, [
+  `FALCONE_MONGO_REALM=${tenantId}`,
+  `FALCONE_MONGO_WORKSPACE_ID=${workspaceId}`,
+  `FALCONE_MONGO_OTHER_WORKSPACE_ID=${otherWorkspaceId}`,
+  `PLAN_ENFORCEMENT_KEYCLOAK_URL=${new URL(process.env.KEYCLOAK_URL).origin}`,
+  '',
+].join('\n'));

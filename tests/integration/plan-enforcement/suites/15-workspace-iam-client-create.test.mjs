@@ -10,9 +10,10 @@ test('workspace IAM creation through the real API supports PKCE S256 and rejects
   skip: !configured && 'real control-plane/Keycloak test environment is not configured',
 }, async () => {
   const { getSuperadminToken } = await import('../helpers/auth.mjs');
+  const { env } = await import('../config/test-env.mjs');
   const superToken = await getSuperadminToken();
   const cp = process.env.CONTROL_PLANE_URL;
-  const kc = process.env.KEYCLOAK_URL;
+  const kc = env.KEYCLOAK_URL;
   const tenants = [];
   async function api(method, path, token, body) {
     const response = await fetch(`${cp}${path}`, {

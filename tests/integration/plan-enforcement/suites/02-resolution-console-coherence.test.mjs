@@ -30,9 +30,9 @@ describe('02 — Resolution ↔ Console API coherence', { skip: !envReady && 'en
       const ownerToken = await getTenantOwnerToken(tenant.id);
 
       const { body: entitlements } = await controlPlaneRequest(
-        'GET', `/api/v1/tenants/${tenant.id}/entitlements`, { token: saToken },
+        'GET', `/v1/tenants/${tenant.id}/plan/effective-entitlements`, { token: saToken },
       );
-      assert.equal(entitlements?.capabilities?.[cap], true);
+      assert.equal(entitlements?.capabilities?.find((entry) => entry.capabilityKey === cap)?.enabled, true);
 
       await waitForPropagation(
         async () => {
@@ -50,9 +50,9 @@ describe('02 — Resolution ↔ Console API coherence', { skip: !envReady && 'en
       const ownerToken = await getTenantOwnerToken(tenant.id);
 
       const { body: entitlements } = await controlPlaneRequest(
-        'GET', `/api/v1/tenants/${tenant.id}/entitlements`, { token: saToken },
+        'GET', `/v1/tenants/${tenant.id}/plan/effective-entitlements`, { token: saToken },
       );
-      assert.equal(entitlements?.capabilities?.[cap], false);
+      assert.equal(entitlements?.capabilities?.find((entry) => entry.capabilityKey === cap)?.enabled, false);
 
       await waitForPropagation(
         async () => {
@@ -74,10 +74,9 @@ describe('02 — Resolution ↔ Console API coherence', { skip: !envReady && 'en
       const ownerToken = await getTenantOwnerToken(tenant.id);
 
       const { body: entitlements } = await controlPlaneRequest(
-        'GET', `/api/v1/tenants/${tenant.id}/entitlements`, { token: saToken },
+        'GET', `/v1/tenants/${tenant.id}/plan/effective-entitlements`, { token: saToken },
       );
-      const expectedLimit = entitlements?.quotas?.[dim]?.effectiveLimit ??
-                            entitlements?.quotas?.[dim]?.limit ??
+      const expectedLimit = entitlements?.quantitativeLimits?.find((entry) => entry.dimensionKey === dim)?.effectiveValue ??
                             TEST_PROFESSIONAL.quotas[dim].limit;
 
       await waitForPropagation(

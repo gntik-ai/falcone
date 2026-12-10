@@ -10,8 +10,8 @@ import { createTestTenant, cleanupAllTestTenants } from '../helpers/tenant-facto
 import { ensureTestPlans, assignPlan } from '../helpers/plan-factory.mjs';
 import { createWorkspace } from '../helpers/workspace-factory.mjs';
 import { createKafkaTopic } from '../helpers/resource-factory.mjs';
-import { getTenantOwnerToken } from '../helpers/auth.mjs';
-import { gatewayRequest } from '../helpers/api-client.mjs';
+import { getSuperadminToken } from '../helpers/auth.mjs';
+import { controlPlaneRequest } from '../helpers/api-client.mjs';
 import { createAuditConsumer, waitForAuditEvent, disconnectConsumer } from '../helpers/kafka-consumer.mjs';
 
 describe('07 — Soft quota grace enforcement', { skip: !envReady && 'env not configured' }, () => {
@@ -32,7 +32,6 @@ describe('07 — Soft quota grace enforcement', { skip: !envReady && 'env not co
     const tenant = await createTestTenant();
     await assignPlan(tenant.id, TEST_STARTER.slug);
     const ws = await createWorkspace(tenant.id);
-    const token = await getTenantOwnerToken(tenant.id);
 
     // Create 5 topics (within limit — normal)
     for (let i = 0; i < 5; i++) {
@@ -67,7 +66,7 @@ describe('07 — Soft quota grace enforcement', { skip: !envReady && 'env not co
     } catch (err) {
       blocked = true;
       assert.ok(
-        err.message.includes('429') || err.message.includes('403') || err.message.includes('400'),
+        err.status === 402 && err.body?.code === 'QUOTA_EXCEEDED',
         `Expected grace-exhausted error, got: ${err.message}`,
       );
     }
@@ -78,20 +77,16 @@ describe('07 — Soft quota grace enforcement', { skip: !envReady && 'env not co
     const tenant = await createTestTenant();
     await assignPlan(tenant.id, TEST_STARTER.slug);
 
-    const { default: { getSuperadminToken: getSA } } = await import('../helpers/auth.mjs');
-    const saToken = await getSA();
+    const saToken = await getSuperadminToken();
 
-    const { default: { controlPlaneRequest: cpReq } } = await import('../helpers/api-client.mjs');
-    const { body: ent } = await cpReq(
-      'GET', `/api/v1/tenants/${tenant.id}/entitlements`, { token: saToken },
+    const { body: ent } = await controlPlaneRequest(
+      'GET', `/v1/tenants/${tenant.id}/quota/effective-limits`, { token: saToken },
     );
 
-    const kafkaQuota = ent?.quotas?.max_kafka_topics;
+    const kafkaQuota = ent?.effectiveLimits?.find((entry) => entry.dimensionKey === 'max_kafka_topics');
     assert.ok(kafkaQuota, 'entitlements should include max_kafka_topics');
     // Verify soft-quota-specific fields exist
-    assert.ok(
-      kafkaQuota.type === 'soft' || kafkaQuota.graceMargin != null,
-      'should report soft type or grace margin',
-    );
+    assert.equal(kafkaQuota.quotaType, 'soft');
+    assert.equal(kafkaQuota.graceMargin, TEST_STARTER.quotas.max_kafka_topics.graceMargin);
   });
 });

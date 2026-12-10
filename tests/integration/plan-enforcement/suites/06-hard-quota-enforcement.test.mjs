@@ -19,7 +19,7 @@ describe('06 — Hard quota enforcement', { skip: !envReady && 'env not configur
   before(() => ensureTestPlans());
   after(() => cleanupAllTestTenants());
 
-  it('max_workspaces hard limit: allows N, blocks N+1 with QUOTA_HARD_LIMIT_REACHED', async () => {
+  it('max_workspaces hard limit: allows N, blocks N+1 with QUOTA_EXCEEDED', async () => {
     const tenant = await createTestTenant();
     await assignPlan(tenant.id, TEST_STARTER.slug); // max_workspaces: 3 hard
 
@@ -36,10 +36,8 @@ describe('06 — Hard quota enforcement', { skip: !envReady && 'env not configur
       error = err;
     }
     assert.ok(error, '4th workspace creation should fail');
-    assert.ok(
-      error.message.includes('400') || error.message.includes('429') || error.message.includes('403'),
-      `Expected quota error, got: ${error.message}`,
-    );
+    assert.equal(error.status, 402);
+    assert.equal(error.body?.code, 'QUOTA_EXCEEDED');
   });
 
   it('error body includes dimension, current_usage, effective_limit', async () => {
@@ -53,16 +51,13 @@ describe('06 — Hard quota enforcement', { skip: !envReady && 'env not configur
 
     const { status, body } = await controlPlaneRequest(
       'POST',
-      `/api/v1/tenants/${tenant.id}/workspaces`,
+      `/v1/tenants/${tenant.id}/workspaces`,
       { token: saToken, body: { name: 'ws-over' } },
     );
 
-    assert.ok(status >= 400, `Expected rejection, got ${status}`);
-    // Verify error structure (at least one of these patterns)
-    const hasFields = body?.dimension || body?.error?.dimension ||
-                      body?.code === 'QUOTA_HARD_LIMIT_REACHED' ||
-                      body?.error?.code === 'QUOTA_HARD_LIMIT_REACHED';
-    assert.ok(hasFields, `Error body should include quota fields: ${JSON.stringify(body)}`);
+    assert.equal(status, 402);
+    assert.equal(body?.code, 'QUOTA_EXCEEDED');
+    assert.match(body?.message, /max_workspaces.*3\/3/);
   });
 
   it('resolution effective_limit matches the limit used by gateway for blocking', async () => {
@@ -71,10 +66,9 @@ describe('06 — Hard quota enforcement', { skip: !envReady && 'env not configur
     const saToken = await getSuperadminToken();
 
     const { body: ent } = await controlPlaneRequest(
-      'GET', `/api/v1/tenants/${tenant.id}/entitlements`, { token: saToken },
+      'GET', `/v1/tenants/${tenant.id}/quota/effective-limits`, { token: saToken },
     );
-    const effectiveLimit = ent?.quotas?.max_workspaces?.effectiveLimit ??
-                           ent?.quotas?.max_workspaces?.limit;
+    const effectiveLimit = ent?.effectiveLimits?.find((entry) => entry.dimensionKey === 'max_workspaces')?.effectiveLimit;
     assert.equal(effectiveLimit, 3, 'resolution should report max_workspaces = 3');
   });
 
