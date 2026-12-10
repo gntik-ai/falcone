@@ -107,8 +107,7 @@
     "auditConfig": {
       "ignoreGhsas": [
         "GHSA-r5fr-rjxr-66jc",
-        "GHSA-gv7w-rqvm-qjhr",
-        "GHSA-fc5q-39xc-vjpf"
+        "GHSA-gv7w-rqvm-qjhr"
       ]
     }
   },
