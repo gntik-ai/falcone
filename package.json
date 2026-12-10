@@ -64,9 +64,9 @@
     "glob": "10.5.0",
     "kafkajs": "2.2.4",
     "markdownlint-cli2": "0.22.0",
-    "mongodb": "6.15.0",
+    "mongodb": "7.8.0",
     "pg": "8.14.1",
-    "ws": "8.18.1",
+    "ws": "8.23.1",
     "yaml": "2.8.3"
   },
   "pnpm": {
@@ -108,7 +108,6 @@
       "ignoreGhsas": [
         "GHSA-r5fr-rjxr-66jc",
         "GHSA-gv7w-rqvm-qjhr",
-        "GHSA-vfj7-8cjw-p6xm",
         "GHSA-fc5q-39xc-vjpf"
       ]
     }
