@@ -1,0 +1,22 @@
+{
+  "specversion": "1.0",
+  "id": "example-id",
+  "source": "schedule://example-resource",
+  "type": "schedule",
+  "subject": "ticks/example-tick",
+  "time": "2026-01-01T00:00:00Z",
+  "datacontenttype": "application/json",
+  "envelopeversion": "1",
+  "tenantid": "example-tenantid",
+  "workspaceid": "example-workspaceid",
+  "triggerid": "example-triggerid",
+  "deliveryid": "example-deliveryid",
+  "idempotencykey": "example-idempotencykey",
+  "attempt": 1,
+  "orderingkey": "example-orderingkey",
+  "data": {
+    "tenantid": "untrusted-example-tenant",
+    "workspaceid": "untrusted-example-workspace"
+  },
+  "scheduleid": "example-scheduleid"
+}

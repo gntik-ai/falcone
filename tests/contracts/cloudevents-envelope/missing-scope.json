@@ -1,0 +1,21 @@
+{
+  "specversion": "1.0",
+  "id": "example-id",
+  "source": "kafka://example-resource",
+  "type": "kafka",
+  "subject": "topics/example-topic/partitions/0/offsets/1",
+  "time": "2026-01-01T00:00:00Z",
+  "datacontenttype": "application/json",
+  "envelopeversion": "1",
+  "triggerid": "example-triggerid",
+  "deliveryid": "example-deliveryid",
+  "idempotencykey": "example-idempotencykey",
+  "attempt": 1,
+  "orderingkey": "example-orderingkey",
+  "data": {
+    "tenantid": "untrusted-example-tenant",
+    "workspaceid": "untrusted-example-workspace"
+  },
+  "clusterid": "example-clusterid",
+  "topic": "example-topic"
+}
