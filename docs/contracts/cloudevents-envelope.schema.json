@@ -1,0 +1,211 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ctr-cloudevents-envelope v1",
+  "type": "object",
+  "required": [
+    "specversion",
+    "id",
+    "source",
+    "type",
+    "subject",
+    "time",
+    "datacontenttype",
+    "envelopeversion",
+    "tenantid",
+    "workspaceid",
+    "triggerid",
+    "deliveryid",
+    "idempotencykey",
+    "attempt",
+    "orderingkey"
+  ],
+  "properties": {
+    "specversion": {
+      "const": "1.0"
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "enum": [
+        "kafka",
+        "storage",
+        "webhook",
+        "schedule"
+      ]
+    },
+    "subject": {
+      "type": "string",
+      "minLength": 1
+    },
+    "time": {
+      "type": "string",
+      "minLength": 1
+    },
+    "datacontenttype": {
+      "type": "string",
+      "minLength": 1
+    },
+    "envelopeversion": {
+      "const": "1"
+    },
+    "tenantid": {
+      "type": "string",
+      "minLength": 1,
+      "x-falcone-scope-source": "trigger-binding"
+    },
+    "workspaceid": {
+      "type": "string",
+      "minLength": 1,
+      "x-falcone-scope-source": "trigger-binding"
+    },
+    "triggerid": {
+      "type": "string",
+      "minLength": 1
+    },
+    "deliveryid": {
+      "type": "string",
+      "minLength": 1
+    },
+    "idempotencykey": {
+      "type": "string",
+      "minLength": 1
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "orderingkey": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "kafka"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "source": {
+            "pattern": "^kafka://[^/]+$"
+          },
+          "subject": {
+            "pattern": "^topics/[^/]+/partitions/[0-9]+/offsets/[0-9]+$"
+          },
+          "clusterid": {
+            "type": "string",
+            "minLength": 1
+          },
+          "topic": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "clusterid",
+          "topic"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "storage"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "source": {
+            "pattern": "^storage://[^/]+$"
+          },
+          "subject": {
+            "pattern": "^objects/.+$"
+          },
+          "bucketid": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "bucketid"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "webhook"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "source": {
+            "pattern": "^webhook://[^/]+$"
+          },
+          "subject": {
+            "pattern": "^requests/[^/]+$"
+          },
+          "webhookid": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "webhookid"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "schedule"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "source": {
+            "pattern": "^schedule://[^/]+$"
+          },
+          "subject": {
+            "pattern": "^ticks/[^/]+$"
+          },
+          "scheduleid": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "scheduleid"
+        ]
+      }
+    }
+  ]
+}
