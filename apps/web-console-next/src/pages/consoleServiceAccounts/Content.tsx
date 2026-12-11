@@ -162,20 +162,20 @@ export function Content({ workspaceId, tenantActive, heading, focusHeading, onCh
   }
   // Escape dismisses a create or Revelar failure from wherever focus rests (the failure surface, the
   // name field, Crear or the row's Revelar button). An open dialog keeps its own Escape.
-  const dismissals = useRef({ create: dismissCreate, issue: dismissIssue })
-  dismissals.current = { create: dismissCreate, issue: dismissIssue }
-  const hasDialog = confirm !== null || disclosure !== null
-  const hasCreateFailure = create.failure !== null, hasIssueFailure = Boolean(issue?.failure)
+  const dismissals = useRef(() => {})
+  dismissals.current = () => {
+    if (confirm !== null || disclosure !== null) return
+    if (create.failure) dismissCreate()
+    if (issue?.failure) dismissIssue()
+  }
   useEffect(() => {
-    if (hasDialog || (!hasCreateFailure && !hasIssueFailure)) return
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return
-      if (hasCreateFailure) dismissals.current.create()
-      if (hasIssueFailure) dismissals.current.issue()
+      dismissals.current()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [hasDialog, hasCreateFailure, hasIssueFailure])
+  }, [])
 
   const rows = list.rows
   return <div className="min-w-0 space-y-6">
