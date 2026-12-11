@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:falcone:namespace-bindings:v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "tenants"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "tenants": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["tenant_id", "pools"],
+        "properties": {
+          "tenant_id": { "type": "string", "minLength": 1 },
+          "oci_namespace": { "$ref": "#/$defs/namespace" },
+          "pools": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["profile", "namespace"],
+              "properties": {
+                "profile": { "type": "string", "minLength": 1 },
+                "namespace": { "$ref": "#/$defs/namespace" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "namespace": {
+      "type": "string",
+      "maxLength": 63,
+      "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+    }
+  }
+}

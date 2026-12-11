@@ -1,0 +1,136 @@
+{
+  "bindings": {
+    "schema_version": 1,
+    "tenants": [
+      {
+        "tenant_id": "tenant-a",
+        "pools": [
+          {
+            "profile": "python",
+            "namespace": "workers-a-python"
+          }
+        ],
+        "oci_namespace": "oci-a"
+      },
+      {
+        "tenant_id": "tenant-b",
+        "pools": [
+          {
+            "profile": "python",
+            "namespace": "workers-b-python"
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "valid",
+      "identity": {
+        "tenantId": "tenant-a"
+      },
+      "revision": {
+        "profile": "python",
+        "runtime_mode": "wasm"
+      },
+      "namespace": "kube-system",
+      "expected": "workers-a-python"
+    },
+    {
+      "name": "unknown-tenant",
+      "identity": {
+        "tenantId": "missing"
+      },
+      "revision": {
+        "profile": "python",
+        "runtime_mode": "wasm"
+      },
+      "namespace": "kube-system",
+      "expected": null
+    },
+    {
+      "name": "unknown-profile",
+      "identity": {
+        "tenantId": "tenant-a"
+      },
+      "revision": {
+        "profile": "missing",
+        "runtime_mode": "wasm"
+      },
+      "namespace": "kube-system",
+      "expected": null
+    },
+    {
+      "name": "with-oci",
+      "identity": {
+        "tenantId": "tenant-a"
+      },
+      "revision": {
+        "profile": "python",
+        "runtime_mode": "oci"
+      },
+      "namespace": "kube-system",
+      "expected": "oci-a"
+    },
+    {
+      "name": "without-oci",
+      "identity": {
+        "tenantId": "tenant-b"
+      },
+      "revision": {
+        "profile": "python",
+        "runtime_mode": "oci"
+      },
+      "namespace": "kube-system",
+      "expected": null
+    },
+    {
+      "name": "without-oci-wasm",
+      "identity": {
+        "tenantId": "tenant-b"
+      },
+      "revision": {
+        "profile": "python",
+        "runtime_mode": "wasm"
+      },
+      "namespace": "kube-system",
+      "expected": "workers-b-python"
+    },
+    {
+      "name": "caller-namespace",
+      "identity": {
+        "tenantId": "tenant-a"
+      },
+      "revision": {
+        "profile": "python",
+        "runtime_mode": "wasm"
+      },
+      "namespace": "kube-system",
+      "expected": "workers-a-python"
+    }
+  ],
+  "collision": {
+    "schema_version": 1,
+    "tenants": [
+      {
+        "tenant_id": "tenant-a",
+        "pools": [
+          {
+            "profile": "python",
+            "namespace": "workers-a-python"
+          }
+        ],
+        "oci_namespace": "oci-a"
+      },
+      {
+        "tenant_id": "tenant-b",
+        "pools": [
+          {
+            "profile": "python",
+            "namespace": "oci-a"
+          }
+        ]
+      }
+    ]
+  }
+}
