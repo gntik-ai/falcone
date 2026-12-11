@@ -21,6 +21,9 @@ COPY apps/control-plane/package.json ./
 RUN npm install --omit=dev --no-audit --no-fund \
   && ln -sfn /app/node_modules /node_modules
 
+COPY apps/control-plane/namespace-resolver.mjs apps/control-plane/serverless-admission-dispatch.mjs ./
+COPY docs/contracts/serverless/namespace-bindings/namespace-bindings.v1.schema.json /docs/contracts/serverless/namespace-bindings/namespace-bindings.v1.schema.json
+
 # Server source + domain-B modules + the verified runtime route table.
 COPY apps/control-plane/server.mjs apps/control-plane/routes.mjs \
      apps/control-plane/route-table.mjs apps/control-plane/route-invoke.mjs \
