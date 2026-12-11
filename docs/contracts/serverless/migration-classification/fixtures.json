@@ -1,0 +1,25 @@
+{
+  "valid": {
+    "valid-wasm-target": { "wasm_verdict": "wasm-candidate", "oci_verdict": "blocked", "target_mode": "wasm", "retirement_blocker": false },
+    "valid-oci-target": { "wasm_verdict": "blocked", "oci_verdict": "oci-candidate", "target_mode": "oci", "retirement_blocker": false },
+    "valid-both-blocked": { "wasm_verdict": "blocked", "oci_verdict": "blocked", "retirement_blocker": true },
+    "valid-candidate-untargeted": { "wasm_verdict": "wasm-candidate", "oci_verdict": "blocked", "retirement_blocker": true }
+  },
+  "invalid": {
+    "invalid-missing-wasm_verdict": { "oci_verdict": "blocked", "target_mode": "wasm", "retirement_blocker": false },
+    "invalid-missing-oci_verdict": { "wasm_verdict": "wasm-candidate", "target_mode": "wasm", "retirement_blocker": false },
+    "invalid-missing-retirement_blocker": { "wasm_verdict": "wasm-candidate", "oci_verdict": "blocked", "target_mode": "wasm" },
+    "invalid-wasm_verdict-unknown": { "wasm_verdict": "unknown", "oci_verdict": "blocked", "target_mode": "wasm", "retirement_blocker": false },
+    "invalid-oci_verdict-candidate": { "wasm_verdict": "wasm-candidate", "oci_verdict": "candidate", "target_mode": "wasm", "retirement_blocker": false },
+    "invalid-target_mode-native": { "wasm_verdict": "wasm-candidate", "oci_verdict": "blocked", "target_mode": "native", "retirement_blocker": false },
+    "invalid-target_mode-auto": { "wasm_verdict": "wasm-candidate", "oci_verdict": "blocked", "target_mode": "auto", "retirement_blocker": false },
+    "invalid-target_mode-null": { "wasm_verdict": "wasm-candidate", "oci_verdict": "blocked", "target_mode": null, "retirement_blocker": false },
+    "invalid-retirement_blocker-string": { "wasm_verdict": "wasm-candidate", "oci_verdict": "blocked", "target_mode": "wasm", "retirement_blocker": "false" },
+    "invalid-retirement_blocker-zero": { "wasm_verdict": "wasm-candidate", "oci_verdict": "blocked", "target_mode": "wasm", "retirement_blocker": 0 },
+    "invalid-retirement_blocker-null": { "wasm_verdict": "wasm-candidate", "oci_verdict": "blocked", "target_mode": "wasm", "retirement_blocker": null },
+    "invalid-oci-target-blocked": { "wasm_verdict": "wasm-candidate", "oci_verdict": "blocked", "target_mode": "oci", "retirement_blocker": false },
+    "invalid-wasm-target-blocked": { "wasm_verdict": "blocked", "oci_verdict": "oci-candidate", "target_mode": "wasm", "retirement_blocker": false },
+    "invalid-both-blocked-not-blocker": { "wasm_verdict": "blocked", "oci_verdict": "blocked", "retirement_blocker": false },
+    "invalid-candidate-untargeted-not-blocker": { "wasm_verdict": "wasm-candidate", "oci_verdict": "blocked", "retirement_blocker": false }
+  }
+}

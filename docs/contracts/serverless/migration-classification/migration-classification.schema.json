@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:falcone:migration-classification",
+  "title": "ctr-migration-classification",
+  "type": "object",
+  "required": ["wasm_verdict", "oci_verdict", "retirement_blocker"],
+  "properties": {
+    "wasm_verdict": { "enum": ["wasm-candidate", "blocked"] },
+    "oci_verdict": { "enum": ["oci-candidate", "blocked"] },
+    "target_mode": {
+      "enum": ["wasm", "oci"],
+      "description": "Optional, no default, null not allowed. Only an explicit operator choice sets it; when absent, no explicit choice was made (ADR 0010). Never selected automatically."
+    },
+    "retirement_blocker": { "type": "boolean" }
+  },
+  "allOf": [
+    {
+      "if": { "required": ["target_mode"], "properties": { "target_mode": { "const": "oci" } } },
+      "then": { "properties": { "oci_verdict": { "const": "oci-candidate" } } }
+    },
+    {
+      "if": { "required": ["target_mode"], "properties": { "target_mode": { "const": "wasm" } } },
+      "then": { "properties": { "wasm_verdict": { "const": "wasm-candidate" } } }
+    },
+    {
+      "if": { "not": { "required": ["target_mode"] } },
+      "then": { "properties": { "retirement_blocker": { "const": true } } }
+    }
+  ]
+}
