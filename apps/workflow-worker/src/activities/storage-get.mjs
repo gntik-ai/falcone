@@ -51,7 +51,8 @@ export async function storageGet(input, deps = {}) {
   } catch {
     throw toNonRetryable('UPSTREAM_ERROR', 'storage.get received an invalid object response');
   }
-  if (typeof envelope?.contentBase64 !== 'string') {
+  if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope)
+      || typeof envelope.contentBase64 !== 'string') {
     throw toNonRetryable('UPSTREAM_ERROR', 'storage.get received an invalid object response');
   }
   const contentType = typeof envelope.contentType === 'string' ? envelope.contentType : 'application/octet-stream';
