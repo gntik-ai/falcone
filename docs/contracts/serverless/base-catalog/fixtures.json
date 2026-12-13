@@ -1,0 +1,516 @@
+{
+  "valid": {
+    "wasm-profile": {
+      "kind": "wasm-profile",
+      "name": "python-standard",
+      "version": "1.0.0",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "source": "registry.example/profiles/python:1.0.0",
+      "verification": {
+        "signature": "passed",
+        "provenance": "not_checked"
+      },
+      "status": "enabled",
+      "window_end": null,
+      "replacement": null,
+      "visibility": {},
+      "default_aliases": [
+        {
+          "mode": "wasm",
+          "language": "python"
+        }
+      ]
+    },
+    "oci-base": {
+      "kind": "oci-base",
+      "name": "python-oci",
+      "version": "1.0.0",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "source": "registry.example/bases/python:1.0.0",
+      "verification": {
+        "signature": "passed",
+        "provenance": "not_checked"
+      },
+      "status": "enabled",
+      "window_end": "2027-03-13T00:00:00Z",
+      "replacement": {
+        "name": "python-oci",
+        "version": "2.0.0"
+      },
+      "visibility": {
+        "allowlist": [
+          {
+            "tenant_id": "tenant-a"
+          },
+          {
+            "tenant_id": "tenant-b",
+            "workspace_id": "workspace-b"
+          }
+        ]
+      },
+      "default_aliases": [
+        {
+          "mode": "oci",
+          "language": "python"
+        }
+      ]
+    }
+  },
+  "invalid": {
+    "missing-kind": {
+      "name": "python-standard",
+      "version": "1.0.0",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "source": "registry.example/profiles/python:1.0.0",
+      "verification": {
+        "signature": "passed",
+        "provenance": "not_checked"
+      },
+      "status": "enabled",
+      "window_end": null,
+      "replacement": null,
+      "visibility": {},
+      "default_aliases": [
+        {
+          "mode": "wasm",
+          "language": "python"
+        }
+      ]
+    },
+    "missing-name": {
+      "kind": "wasm-profile",
+      "version": "1.0.0",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "source": "registry.example/profiles/python:1.0.0",
+      "verification": {
+        "signature": "passed",
+        "provenance": "not_checked"
+      },
+      "status": "enabled",
+      "window_end": null,
+      "replacement": null,
+      "visibility": {},
+      "default_aliases": [
+        {
+          "mode": "wasm",
+          "language": "python"
+        }
+      ]
+    },
+    "missing-version": {
+      "kind": "wasm-profile",
+      "name": "python-standard",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "source": "registry.example/profiles/python:1.0.0",
+      "verification": {
+        "signature": "passed",
+        "provenance": "not_checked"
+      },
+      "status": "enabled",
+      "window_end": null,
+      "replacement": null,
+      "visibility": {},
+      "default_aliases": [
+        {
+          "mode": "wasm",
+          "language": "python"
+        }
+      ]
+    },
+    "missing-digest": {
+      "kind": "wasm-profile",
+      "name": "python-standard",
+      "version": "1.0.0",
+      "source": "registry.example/profiles/python:1.0.0",
+      "verification": {
+        "signature": "passed",
+        "provenance": "not_checked"
+      },
+      "status": "enabled",
+      "window_end": null,
+      "replacement": null,
+      "visibility": {},
+      "default_aliases": [
+        {
+          "mode": "wasm",
+          "language": "python"
+        }
+      ]
+    },
+    "missing-source": {
+      "kind": "wasm-profile",
+      "name": "python-standard",
+      "version": "1.0.0",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "verification": {
+        "signature": "passed",
+        "provenance": "not_checked"
+      },
+      "status": "enabled",
+      "window_end": null,
+      "replacement": null,
+      "visibility": {},
+      "default_aliases": [
+        {
+          "mode": "wasm",
+          "language": "python"
+        }
+      ]
+    },
+    "missing-verification": {
+      "kind": "wasm-profile",
+      "name": "python-standard",
+      "version": "1.0.0",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "source": "registry.example/profiles/python:1.0.0",
+      "status": "enabled",
+      "window_end": null,
+      "replacement": null,
+      "visibility": {},
+      "default_aliases": [
+        {
+          "mode": "wasm",
+          "language": "python"
+        }
+      ]
+    },
+    "missing-status": {
+      "kind": "wasm-profile",
+      "name": "python-standard",
+      "version": "1.0.0",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "source": "registry.example/profiles/python:1.0.0",
+      "verification": {
+        "signature": "passed",
+        "provenance": "not_checked"
+      },
+      "window_end": null,
+      "replacement": null,
+      "visibility": {},
+      "default_aliases": [
+        {
+          "mode": "wasm",
+          "language": "python"
+        }
+      ]
+    },
+    "missing-visibility": {
+      "kind": "wasm-profile",
+      "name": "python-standard",
+      "version": "1.0.0",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "source": "registry.example/profiles/python:1.0.0",
+      "verification": {
+        "signature": "passed",
+        "provenance": "not_checked"
+      },
+      "status": "enabled",
+      "window_end": null,
+      "replacement": null,
+      "default_aliases": [
+        {
+          "mode": "wasm",
+          "language": "python"
+        }
+      ]
+    },
+    "unknown-kind": {
+      "kind": "byo",
+      "name": "python-standard",
+      "version": "1.0.0",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "source": "registry.example/profiles/python:1.0.0",
+      "verification": {
+        "signature": "passed",
+        "provenance": "not_checked"
+      },
+      "status": "enabled",
+      "window_end": null,
+      "replacement": null,
+      "visibility": {},
+      "default_aliases": [
+        {
+          "mode": "wasm",
+          "language": "python"
+        }
+      ]
+    },
+    "unknown-status": {
+      "kind": "wasm-profile",
+      "name": "python-standard",
+      "version": "1.0.0",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "source": "registry.example/profiles/python:1.0.0",
+      "verification": {
+        "signature": "passed",
+        "provenance": "not_checked"
+      },
+      "status": "active",
+      "window_end": null,
+      "replacement": null,
+      "visibility": {},
+      "default_aliases": [
+        {
+          "mode": "wasm",
+          "language": "python"
+        }
+      ]
+    },
+    "tag-digest": {
+      "kind": "wasm-profile",
+      "name": "python-standard",
+      "version": "1.0.0",
+      "digest": "python:latest",
+      "source": "registry.example/profiles/python:1.0.0",
+      "verification": {
+        "signature": "passed",
+        "provenance": "not_checked"
+      },
+      "status": "enabled",
+      "window_end": null,
+      "replacement": null,
+      "visibility": {},
+      "default_aliases": [
+        {
+          "mode": "wasm",
+          "language": "python"
+        }
+      ]
+    },
+    "short-digest": {
+      "kind": "wasm-profile",
+      "name": "python-standard",
+      "version": "1.0.0",
+      "digest": "sha256:abc",
+      "source": "registry.example/profiles/python:1.0.0",
+      "verification": {
+        "signature": "passed",
+        "provenance": "not_checked"
+      },
+      "status": "enabled",
+      "window_end": null,
+      "replacement": null,
+      "visibility": {},
+      "default_aliases": [
+        {
+          "mode": "wasm",
+          "language": "python"
+        }
+      ]
+    },
+    "workspace-without-tenant": {
+      "kind": "wasm-profile",
+      "name": "python-standard",
+      "version": "1.0.0",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "source": "registry.example/profiles/python:1.0.0",
+      "verification": {
+        "signature": "passed",
+        "provenance": "not_checked"
+      },
+      "status": "enabled",
+      "window_end": null,
+      "replacement": null,
+      "visibility": {
+        "allowlist": [
+          {
+            "workspace_id": "workspace-a"
+          }
+        ]
+      },
+      "default_aliases": [
+        {
+          "mode": "wasm",
+          "language": "python"
+        }
+      ]
+    },
+    "non-hex-digest": {
+      "kind": "wasm-profile",
+      "name": "python-standard",
+      "version": "1.0.0",
+      "digest": "sha256:zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+      "source": "registry.example/profiles/python:1.0.0",
+      "verification": {
+        "signature": "passed",
+        "provenance": "not_checked"
+      },
+      "status": "enabled",
+      "window_end": null,
+      "replacement": null,
+      "visibility": {},
+      "default_aliases": [
+        {
+          "mode": "wasm",
+          "language": "python"
+        }
+      ]
+    }
+  },
+  "sets": [
+    {
+      "name": "same-pin",
+      "entries": [
+        {
+          "kind": "wasm-profile",
+          "name": "python-standard",
+          "version": "1.0.0",
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "source": "registry.example/profiles/python:1.0.0",
+          "verification": {
+            "signature": "passed",
+            "provenance": "not_checked"
+          },
+          "status": "enabled",
+          "window_end": null,
+          "replacement": null,
+          "visibility": {},
+          "default_aliases": [
+            {
+              "mode": "wasm",
+              "language": "python"
+            }
+          ]
+        },
+        {
+          "kind": "wasm-profile",
+          "name": "python-standard",
+          "version": "1.0.0",
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "source": "registry.example/profiles/python:1.0.0",
+          "verification": {
+            "signature": "passed",
+            "provenance": "not_checked"
+          },
+          "status": "enabled",
+          "window_end": null,
+          "replacement": null,
+          "visibility": {},
+          "default_aliases": [
+            {
+              "mode": "wasm",
+              "language": "python"
+            }
+          ]
+        }
+      ],
+      "valid": true
+    },
+    {
+      "name": "changed-pin",
+      "entries": [
+        {
+          "kind": "wasm-profile",
+          "name": "python-standard",
+          "version": "1.0.0",
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "source": "registry.example/profiles/python:1.0.0",
+          "verification": {
+            "signature": "passed",
+            "provenance": "not_checked"
+          },
+          "status": "enabled",
+          "window_end": null,
+          "replacement": null,
+          "visibility": {},
+          "default_aliases": [
+            {
+              "mode": "wasm",
+              "language": "python"
+            }
+          ]
+        },
+        {
+          "kind": "wasm-profile",
+          "name": "python-standard",
+          "version": "1.0.0",
+          "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "source": "registry.example/profiles/python:1.0.0",
+          "verification": {
+            "signature": "passed",
+            "provenance": "not_checked"
+          },
+          "status": "enabled",
+          "window_end": null,
+          "replacement": null,
+          "visibility": {},
+          "default_aliases": [
+            {
+              "mode": "wasm",
+              "language": "python"
+            }
+          ]
+        }
+      ],
+      "valid": false
+    }
+  ],
+  "invalid_operation": {
+    "name": "update",
+    "effect": "mutation",
+    "allowed_callers": [
+      "superadmin",
+      "tenant"
+    ]
+  },
+  "reads": [
+    {
+      "name": "absent",
+      "entry": null,
+      "caller": {
+        "tenant_id": "tenant-c",
+        "workspace_id": "workspace-b"
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "code": "BASE_CATALOG_NOT_FOUND"
+        }
+      }
+    },
+    {
+      "name": "invisible",
+      "entry": {
+        "kind": "oci-base",
+        "name": "python-oci",
+        "version": "1.0.0",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "source": "registry.example/bases/python:1.0.0",
+        "verification": {
+          "signature": "passed",
+          "provenance": "not_checked"
+        },
+        "status": "enabled",
+        "window_end": null,
+        "replacement": null,
+        "visibility": {
+          "allowlist": [
+            {
+              "tenant_id": "tenant-a"
+            },
+            {
+              "tenant_id": "tenant-b",
+              "workspace_id": "workspace-b"
+            }
+          ]
+        },
+        "default_aliases": [
+          {
+            "mode": "oci",
+            "language": "python"
+          }
+        ]
+      },
+      "caller": {
+        "tenant_id": "tenant-c",
+        "workspace_id": "workspace-b"
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "code": "BASE_CATALOG_NOT_FOUND"
+        }
+      }
+    }
+  ]
+}
