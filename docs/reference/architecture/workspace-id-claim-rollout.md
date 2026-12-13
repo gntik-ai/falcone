@@ -144,7 +144,48 @@ explicit with `workspaceId: null` and `principalScope: 'tenant'`; a bound princi
 the canonical `workspaceId` and `principalScope: 'workspace'`. Console-created users remain
 tenant-level until the console adds a workspace picker.
 
-Each needs its binding written through the admin path, which requires deciding **which** workspace
+### Choose the scope for a new tenant user
+
+When calling `POST /v1/tenants/{tenantId}/users`, explicitly choose whether the new user needs a
+workspace binding. The caller must be a superadmin or an owner/admin of the resolved tenant.
+
+To create a **tenant-level user without a workspace binding**, deliberately omit the `workspaceId`
+property from the request body:
+
+```json
+{
+  "username": "tenant-member",
+  "roles": ["tenant_developer"]
+}
+```
+
+This creates the user in the tenant realm with only the canonical `tenant_id` attribute. The 201
+response includes `"workspaceId": null` and `"principalScope": "tenant"`. No default workspace is
+selected. This is a supported scope choice; it does not grant a workspace binding, and access still
+depends on the assigned roles and the endpoint's authorization rules.
+
+To create a **workspace-bound user**, supply the intended workspace's id or slug in the same request:
+
+```json
+{
+  "username": "workspace-member",
+  "roles": ["tenant_developer"],
+  "workspaceId": "default"
+}
+```
+
+The route resolves that workspace within the tenant, stores its canonical id as `workspace_id`, and
+returns the canonical `workspaceId` with `"principalScope": "workspace"`. An unknown workspace or
+one belonging to another tenant returns 400 `WORKSPACE_NOT_IN_TENANT` before user creation.
+
+Omission is the way to request tenant scope: sending `workspaceId: null`, an empty string, whitespace
+or a non-string value returns 400 `VALIDATION_ERROR`. Caller-supplied `attributes` cannot select or
+override either binding. These choices apply to this admin creation route; signup continues to
+stamp a validated workspace binding.
+
+### Repair users intended to have a workspace binding
+
+Each such user needs its binding written through the admin path, which requires deciding **which** workspace
 each principal belongs to — the platform did not record it anywhere else, so this is not mechanical.
 Options, in order of preference:
 
