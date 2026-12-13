@@ -157,7 +157,7 @@ test('storage.get: non-JSON success fails non-retryably without exposing the raw
 });
 
 test('storage.get: success requires a string contentBase64', async () => {
-  for (const envelope of [{ objectKey: 'private-key', sizeBytes: 1 }, { contentBase64: 123 }, null]) {
+  for (const envelope of [{ objectKey: 'private-key', sizeBytes: 1 }, { contentBase64: 123 }, null, [], 'private-payload', 123, true]) {
     await assert.rejects(
       () => storageGet(
         { params: { bucketId: 'b1', objectKey: 'k' }, tenant },
@@ -166,7 +166,7 @@ test('storage.get: success requires a string contentBase64', async () => {
       (err) => {
         assert.equal(err.type, 'UPSTREAM_ERROR');
         assert.equal(err.nonRetryable, true);
-        assert.doesNotMatch(err.message, /private-key|sizeBytes|123/);
+        assert.equal(err.message, 'storage.get received an invalid object response');
         return true;
       },
     );
@@ -195,6 +195,22 @@ test('storage.get: 404 → non-retryable OBJECT_NOT_FOUND', async () => {
   } catch (err) {
     assert.equal(err.type, 'OBJECT_NOT_FOUND');
     assert.equal(err.nonRetryable, true);
+  }
+});
+
+test('storage.get: every 404 body maps to OBJECT_NOT_FOUND without decoding', async () => {
+  for (const body of ['', 'private backend error', '{invalid', '{"contentBase64":"AP+A"}']) {
+    await assert.rejects(
+      () => storageGet(
+        { params: { bucketId: 'b1', objectKey: 'missing' }, tenant },
+        { http: async () => {
+          const response = new Response(body, { status: 404 });
+          response.json = () => { assert.fail('404 bodies must not be decoded'); };
+          return response;
+        } },
+      ),
+      (err) => err.type === 'OBJECT_NOT_FOUND' && err.nonRetryable === true,
+    );
   }
 });
 
@@ -244,6 +260,23 @@ test('storage.get: the serialized output remains bounded by MAX_OUTPUT_BYTES', a
     () => storageGet(input, { http: async () => Response.json({ contentBase64: 'A'.repeat(MAX_OUTPUT_BYTES) }) }),
     (err) => err.type === 'PAYLOAD_TOO_LARGE' && err.nonRetryable === true,
   );
+});
+
+test('storage.get: output cap includes serialized metadata and accepts the exact boundary', async () => {
+  const objectKey = 'folder/é"file';
+  const contentType = 'application/custom; label="é"';
+  const input = { params: { bucketId: 'b1', objectKey }, tenant };
+  const overhead = Buffer.byteLength(JSON.stringify({ status: 'success', objectKey, body: '', contentType }));
+  for (const extra of [0, 1]) {
+    const result = storageGet(input, {
+      http: async () => Response.json({ contentBase64: 'A'.repeat(MAX_OUTPUT_BYTES - overhead + extra), contentType }),
+    });
+    if (extra) {
+      await assert.rejects(result, (err) => err.type === 'PAYLOAD_TOO_LARGE' && err.nonRetryable === true);
+    } else {
+      assert.equal(Buffer.byteLength(JSON.stringify(await result)), MAX_OUTPUT_BYTES);
+    }
+  }
 });
 
 // -- functions.invoke --------------------------------------------------------------------
