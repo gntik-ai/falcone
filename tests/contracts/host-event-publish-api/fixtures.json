@@ -1,0 +1,12 @@
+{
+  "request": {"destination":"orders","type":"order.created","payload":{"tenantid":"forged","workspaceid":"forged","order":42},"sequence":1,"tenant":"forged","workspace":"forged"},
+  "accepted": {"status":202,"body":{"eventId":"event-a"}},
+  "errors": [
+    {"status":400,"body":{"error":{"code":"invalid-request"}}},
+    {"status":401,"body":{"error":{"code":"expired-or-stale-credential"}}},
+    {"status":403,"body":{"error":{"code":"denied-destination"}}},
+    {"status":409,"body":{"error":{"code":"publication-conflict"}}},
+    {"status":413,"body":{"error":{"code":"payload-too-large"}}},
+    {"status":503,"body":{"error":{"code":"unavailable"}}}
+  ]
+}
