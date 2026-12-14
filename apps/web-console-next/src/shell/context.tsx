@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, useRef, useCallback, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useState, useRef, useCallback, useMemo, type ReactNode } from 'react'
 import { listAccessibleTenants, listAccessibleWorkspaces } from '@in-falcone/console-api/loaders'
 import type { Tenant, Workspace } from '@in-falcone/console-api/clients'
 import { useSession } from './session'
@@ -55,6 +55,8 @@ export function useConsoleContext() {
 export function ConsoleContextProvider({ children, routeWorkspaceId }: { children: ReactNode; routeWorkspaceId?: string | null }) {
   const session = useSession()!
   const userId = session.principal?.userId?.trim() || ''
+  // Storage seeds this user's context; live switches are represented by selection.
+  const stored = useMemo(() => readSelection(userId), [userId])
   const routeId = normalizeId(routeWorkspaceId)
   const tenantRequest = useRef<{ session: typeof session; promise: ReturnType<typeof listAccessibleTenants> } | null>(null)
   const [tenants, setTenants] = useState<Tenant[] | null>(null)
@@ -127,7 +129,6 @@ export function ConsoleContextProvider({ children, routeWorkspaceId }: { childre
   const resolveWorkspaces = useCallback(async () => {
     if (!tenants || !userId) return
     const token = ++workspaceToken.current
-    const stored = readSelection(userId)
     const membership = session.principal?.workspaceIds?.filter(Boolean) ?? []
     const load = async (tenantId: string) => {
       const result = await listAccessibleWorkspaces(tenantId)
@@ -168,7 +169,7 @@ export function ConsoleContextProvider({ children, routeWorkspaceId }: { childre
       } finally { if (token === workspaceToken.current) setLoading(false) }
     }
     await resolve()
-  }, [tenants, userId, session, routeId, selection])
+  }, [tenants, userId, session, routeId, selection, stored])
   useEffect(() => {
     void resolveWorkspaces()
     return () => { workspaceToken.current++ }

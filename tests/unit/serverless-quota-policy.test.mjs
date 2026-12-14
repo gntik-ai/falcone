@@ -47,3 +47,32 @@ test('operator writes validate policies and use distinct records', async () => {
   await assert.rejects(setTenantQuotaPolicy(pool, 'own', { policy: {} }), TypeError);
   assert.equal(calls.length, 2);
 });
+
+test('invocation rate and execution, connection and message limits resolve independently', async () => {
+  const resolve = async tenantPolicy => effectiveQuotaPolicy({
+    query: async () => ({ rows: [{ enabled: true, tenant_policy: tenantPolicy }] }),
+  }, 'own');
+  const configured = { ...policy(30), invocations_per_second: 37 };
+  assert.deepEqual(await resolve(configured), configured);
+  assert.deepEqual(await resolve({ ...configured, invocations_per_second: 81 }),
+    { ...configured, invocations_per_second: 81 });
+  const changed = { ...configured, slots: { total: 15, interactive: 2, batch: 3 },
+    websocket: { connections: 42, messages_per_minute: 700 } };
+  assert.deepEqual(await resolve(changed), changed);
+  const absent = await resolve(policy(30));
+  assert.equal(Object.hasOwn(absent, 'invocations_per_second'), false);
+  assert.equal(absent.slots.total, 30);
+});
+
+test('invocation rate follows selected plan or tenant policy without cross-tenant leakage', async () => {
+  const records = {
+    a: { enabled: true, tenant_policy: { ...policy(10), invocations_per_second: 17 } },
+    b: { enabled: true, plan_policy: { ...policy(30), invocations_per_second: 93 } },
+    c: { enabled: true, tenant_policy: policy(10),
+      plan_policy: { ...policy(30), invocations_per_second: 93 } },
+  };
+  const pool = { query: async (sql, [tenantId]) => ({ rows: [records[tenantId]] }) };
+  assert.equal((await effectiveQuotaPolicy(pool, 'a')).invocations_per_second, 17);
+  assert.equal((await effectiveQuotaPolicy(pool, 'b')).invocations_per_second, 93);
+  assert.equal(Object.hasOwn(await effectiveQuotaPolicy(pool, 'c'), 'invocations_per_second'), false);
+});
