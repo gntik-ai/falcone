@@ -1,0 +1,161 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://falcone.dev/contracts/serverless/function-manifest/v1",
+  "title": "Function manifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "v1",
+      "type": "string"
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "wasm",
+            "oci"
+          ],
+          "default": "wasm"
+        }
+      }
+    },
+    "base": {
+      "description": "Optional execution base. Omitted means the per-mode, per-language default alias, resolved and pinned at deploy. A catalog base names a catalog entry as name@version with its digest; a byo base names a customer image by digest with the signer identity and attestation reference that vouch for it.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "digest": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "id": {
+              "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?@(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$",
+              "type": "string"
+            },
+            "kind": {
+              "const": "catalog",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "digest"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "attestation_ref": {
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            },
+            "image_digest": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "kind": {
+              "const": "byo",
+              "type": "string"
+            },
+            "signer_identity": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "image_digest",
+            "signer_identity",
+            "attestation_ref"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "image": {
+      "type": "string",
+      "pattern": "^[^\\s@]+@sha256:[0-9a-f]{64}$"
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cpu": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "CPU cores."
+        },
+        "memory": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Memory in bytes."
+        },
+        "ephemeral_storage": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Ephemeral storage in bytes."
+        },
+        "tmp_size": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "/tmp size in bytes."
+        }
+      }
+    },
+    "grants": {
+      "$ref": "https://falcone.dev/contracts/serverless/capability-grants/v1"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "runtime"
+        ],
+        "properties": {
+          "runtime": {
+            "type": "object",
+            "required": [
+              "mode"
+            ],
+            "properties": {
+              "mode": {
+                "const": "oci"
+              }
+            }
+          }
+        }
+      },
+      "then": {},
+      "else": {
+        "properties": {
+          "image": false,
+          "resources": false,
+          "base": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "catalog"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

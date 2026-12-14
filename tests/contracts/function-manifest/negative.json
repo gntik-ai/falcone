@@ -1,0 +1,410 @@
+[
+  {
+    "name": "missing-version",
+    "manifest": {},
+    "path": "/schemaVersion",
+    "keyword": "required"
+  },
+  {
+    "name": "unsupported-version",
+    "manifest": {
+      "schemaVersion": "v2"
+    },
+    "path": "/schemaVersion",
+    "keyword": "const"
+  },
+  {
+    "name": "unknown-mode",
+    "manifest": {
+      "schemaVersion": "v1",
+      "runtime": {
+        "mode": "native"
+      }
+    },
+    "path": "/runtime/mode",
+    "keyword": "enum"
+  },
+  {
+    "name": "unknown-root",
+    "manifest": {
+      "schemaVersion": "v1",
+      "extra": true
+    },
+    "path": "/extra",
+    "keyword": "additionalProperties"
+  },
+  {
+    "name": "unknown-runtime",
+    "manifest": {
+      "schemaVersion": "v1",
+      "runtime": {
+        "extra": true
+      }
+    },
+    "path": "/runtime/extra",
+    "keyword": "additionalProperties"
+  },
+  {
+    "name": "unknown-resources",
+    "manifest": {
+      "schemaVersion": "v1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "resources": {
+        "gpu": 1
+      }
+    },
+    "path": "/resources/gpu",
+    "keyword": "additionalProperties"
+  },
+  {
+    "name": "unknown-catalog",
+    "manifest": {
+      "schemaVersion": "v1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "base": {
+        "kind": "catalog",
+        "id": "node22@1.0.0",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "extra": true
+      }
+    },
+    "path": "/base/extra",
+    "keyword": "additionalProperties"
+  },
+  {
+    "name": "unknown-byo",
+    "manifest": {
+      "schemaVersion": "v1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "base": {
+        "kind": "byo",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signer_identity": "https://issuer.example/team",
+        "attestation_ref": "oci://registry.example/attestations/123",
+        "extra": true
+      }
+    },
+    "path": "/base/extra",
+    "keyword": "additionalProperties"
+  },
+  {
+    "name": "unknown-kind",
+    "manifest": {
+      "schemaVersion": "v1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "base": {
+        "kind": "default"
+      }
+    },
+    "path": "/base/kind",
+    "keyword": "const"
+  },
+  {
+    "name": "catalog-missing-id",
+    "manifest": {
+      "schemaVersion": "v1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "base": {
+        "kind": "catalog",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    "path": "/base/id",
+    "keyword": "required"
+  },
+  {
+    "name": "catalog-empty-id",
+    "manifest": {
+      "schemaVersion": "v1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "base": {
+        "kind": "catalog",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "id": ""
+      }
+    },
+    "path": "/base/id",
+    "keyword": "pattern"
+  },
+  {
+    "name": "catalog-missing-digest",
+    "manifest": {
+      "schemaVersion": "v1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "base": {
+        "kind": "catalog",
+        "id": "node22@1.0.0"
+      }
+    },
+    "path": "/base/digest",
+    "keyword": "required"
+  },
+  {
+    "name": "catalog-empty-digest",
+    "manifest": {
+      "schemaVersion": "v1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "base": {
+        "kind": "catalog",
+        "id": "node22@1.0.0",
+        "digest": ""
+      }
+    },
+    "path": "/base/digest",
+    "keyword": "pattern"
+  },
+  {
+    "name": "byo-missing-image_digest",
+    "manifest": {
+      "schemaVersion": "v1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "base": {
+        "kind": "byo",
+        "signer_identity": "https://issuer.example/team",
+        "attestation_ref": "oci://registry.example/attestations/123"
+      }
+    },
+    "path": "/base/image_digest",
+    "keyword": "required"
+  },
+  {
+    "name": "byo-empty-image_digest",
+    "manifest": {
+      "schemaVersion": "v1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "base": {
+        "kind": "byo",
+        "signer_identity": "https://issuer.example/team",
+        "attestation_ref": "oci://registry.example/attestations/123",
+        "image_digest": ""
+      }
+    },
+    "path": "/base/image_digest",
+    "keyword": "pattern"
+  },
+  {
+    "name": "byo-missing-signer_identity",
+    "manifest": {
+      "schemaVersion": "v1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "base": {
+        "kind": "byo",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attestation_ref": "oci://registry.example/attestations/123"
+      }
+    },
+    "path": "/base/signer_identity",
+    "keyword": "required"
+  },
+  {
+    "name": "byo-empty-signer_identity",
+    "manifest": {
+      "schemaVersion": "v1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "base": {
+        "kind": "byo",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attestation_ref": "oci://registry.example/attestations/123",
+        "signer_identity": ""
+      }
+    },
+    "path": "/base/signer_identity",
+    "keyword": "minLength"
+  },
+  {
+    "name": "byo-missing-attestation_ref",
+    "manifest": {
+      "schemaVersion": "v1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "base": {
+        "kind": "byo",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signer_identity": "https://issuer.example/team"
+      }
+    },
+    "path": "/base/attestation_ref",
+    "keyword": "required"
+  },
+  {
+    "name": "byo-empty-attestation_ref",
+    "manifest": {
+      "schemaVersion": "v1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "base": {
+        "kind": "byo",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signer_identity": "https://issuer.example/team",
+        "attestation_ref": ""
+      }
+    },
+    "path": "/base/attestation_ref",
+    "keyword": "minLength"
+  },
+  {
+    "name": "default-wasm-image",
+    "manifest": {
+      "schemaVersion": "v1",
+      "image": "registry.example/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "path": "/image",
+    "keyword": "false schema"
+  },
+  {
+    "name": "default-wasm-resources",
+    "manifest": {
+      "schemaVersion": "v1",
+      "resources": {}
+    },
+    "path": "/resources",
+    "keyword": "false schema"
+  },
+  {
+    "name": "default-wasm-base",
+    "manifest": {
+      "schemaVersion": "v1",
+      "base": {
+        "kind": "byo",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signer_identity": "https://issuer.example/team",
+        "attestation_ref": "oci://registry.example/attestations/123"
+      }
+    },
+    "path": "/base/kind",
+    "keyword": "enum"
+  },
+  {
+    "name": "explicit-wasm-image",
+    "manifest": {
+      "schemaVersion": "v1",
+      "runtime": {
+        "mode": "wasm"
+      },
+      "image": "registry.example/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "path": "/image",
+    "keyword": "false schema"
+  },
+  {
+    "name": "explicit-wasm-resources",
+    "manifest": {
+      "schemaVersion": "v1",
+      "runtime": {
+        "mode": "wasm"
+      },
+      "resources": {}
+    },
+    "path": "/resources",
+    "keyword": "false schema"
+  },
+  {
+    "name": "explicit-wasm-base",
+    "manifest": {
+      "schemaVersion": "v1",
+      "runtime": {
+        "mode": "wasm"
+      },
+      "base": {
+        "kind": "byo",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signer_identity": "https://issuer.example/team",
+        "attestation_ref": "oci://registry.example/attestations/123"
+      }
+    },
+    "path": "/base/kind",
+    "keyword": "enum"
+  },
+  {
+    "name": "empty-runtime-wasm-image",
+    "manifest": {
+      "schemaVersion": "v1",
+      "runtime": {},
+      "image": "registry.example/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "path": "/image",
+    "keyword": "false schema"
+  },
+  {
+    "name": "empty-runtime-wasm-resources",
+    "manifest": {
+      "schemaVersion": "v1",
+      "runtime": {},
+      "resources": {}
+    },
+    "path": "/resources",
+    "keyword": "false schema"
+  },
+  {
+    "name": "empty-runtime-wasm-base",
+    "manifest": {
+      "schemaVersion": "v1",
+      "runtime": {},
+      "base": {
+        "kind": "byo",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signer_identity": "https://issuer.example/team",
+        "attestation_ref": "oci://registry.example/attestations/123"
+      }
+    },
+    "path": "/base/kind",
+    "keyword": "enum"
+  },
+  {
+    "name": "tag-only-image",
+    "manifest": {
+      "schemaVersion": "v1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "image": "registry.example/app:latest"
+    },
+    "path": "/image",
+    "keyword": "pattern"
+  },
+  {
+    "name": "unknown-grant",
+    "manifest": {
+      "schemaVersion": "v1",
+      "grants": [
+        {
+          "family": "unknown",
+          "interface": "unknown",
+          "scope": {
+            "hosts": [
+              "example.com"
+            ]
+          }
+        }
+      ]
+    },
+    "path": "/grants/0/family",
+    "keyword": "enum"
+  }
+]
