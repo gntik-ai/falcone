@@ -9,6 +9,8 @@ import { createHash, randomUUID } from 'node:crypto';
 // minimal table compatible with that check; `tenant_id` mirrors `id` so a caller
 // passing the tenant uuid as tenantId matches.
 export async function ensureSchema(pool) {
+  const { ensureQuotaPolicySchema } = await import('./quota-policy.mjs');
+  await ensureQuotaPolicySchema(pool);
   await pool.query('CREATE EXTENSION IF NOT EXISTS pgcrypto');
   // id is TEXT (not uuid): the product actions compare `id = $1` with a text
   // param (e.g. plan-assign.ensureTenantExists `WHERE id=$1 OR tenant_id=$1`),
@@ -1384,7 +1386,7 @@ export async function purgeWorkspace(pool, workspaceId) {
 export const TENANT_PURGE_TABLES = Object.freeze([
   'flow_versions', 'flow_schedules', 'flow_trigger_secrets', 'flow_trigger_registrations', 'flow_definitions',
   'tenant_plan_quota_impacts', 'tenant_plan_capability_impacts', 'tenant_plan_change_history',
-  'workspace_sub_quotas', 'quota_overrides', 'billing_usage_records',
+  'workspace_sub_quotas', 'quota_overrides', 'billing_usage_records', 'serverless_tenant_quota_policies',
   'workspace_embedding_mappings', 'workspace_embedding_providers', 'workspace_llm_usage',
   'workspace_llm_batch_items', 'workspace_llm_batches',
   'workspace_llm_prices', 'workspace_llm_price_lists', 'workspace_llm_budgets', 'workspace_llm_ledger_settings',
