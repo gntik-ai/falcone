@@ -1,0 +1,61 @@
+[
+  {
+    "name": "create",
+    "effect": "mutation",
+    "allowed_callers": [
+      "superadmin"
+    ]
+  },
+  {
+    "name": "update",
+    "effect": "mutation",
+    "allowed_callers": [
+      "superadmin"
+    ]
+  },
+  {
+    "name": "delete",
+    "effect": "mutation",
+    "allowed_callers": [
+      "superadmin"
+    ]
+  },
+  {
+    "name": "set-default-alias",
+    "effect": "mutation",
+    "allowed_callers": [
+      "superadmin"
+    ]
+  },
+  {
+    "name": "remove-default-alias",
+    "effect": "mutation",
+    "allowed_callers": [
+      "superadmin"
+    ]
+  },
+  {
+    "name": "get",
+    "effect": "read",
+    "allowed_callers": [
+      "superadmin",
+      "tenant"
+    ]
+  },
+  {
+    "name": "list",
+    "effect": "read",
+    "allowed_callers": [
+      "superadmin",
+      "tenant"
+    ]
+  },
+  {
+    "name": "resolve-default-alias",
+    "effect": "read",
+    "allowed_callers": [
+      "superadmin",
+      "tenant"
+    ]
+  }
+]
