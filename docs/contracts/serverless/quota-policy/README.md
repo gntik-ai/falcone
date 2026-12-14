@@ -1,4 +1,15 @@
-# ctr-quota-policy v1
+# ctr-quota-policy v1.1
+
+Revision v1.1 adds optional `invocations_per_second`: admitted invocations per
+second, independent of `slots.total`, `websocket.connections` and
+`websocket.messages_per_minute`. Absence means no invocation-rate limit; zero
+expresses a zero limit. There is no numeric default, throughput guarantee or
+scaler input. This contract defines and resolves policy only, without enforcement.
+Resolution preserves this field when configured and leaves it absent otherwise.
+
+The v1 schema is retained unchanged. The v1.1 schema accepts all v1 documents
+unchanged; `schema_version: 1` identifies the compatible major version.
+The two `v1.1-*.json` fixtures demonstrate absent and configured invocation limits.
 
 Quota policies are complete records, never partial patches. Unknown fields are
 rejected. All numeric limits are finite nonnegative safe integers; queue bounds

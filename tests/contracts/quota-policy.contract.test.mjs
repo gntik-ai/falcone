@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { validateQuotaPolicy, quotaPolicySchema } from '../../apps/control-plane/quota-policy.mjs';
 const fixture = (name = 'default-plan') => JSON.parse(readFileSync(new URL(`../../docs/contracts/serverless/quota-policy/fixtures/${name}.json`, import.meta.url)));
-for (const name of ['default-plan', 'overridden-tenant', 'disabled-tenant', 'oci-tenant']) {
-  test(`${name} conforms to v1`, () => assert.equal(validateQuotaPolicy(fixture(name)), true));
+for (const name of ['default-plan', 'overridden-tenant', 'disabled-tenant', 'oci-tenant', 'v1.1-unlimited-invocations', 'v1.1-limited-invocations']) {
+  test(`${name} conforms to v1.1`, () => assert.equal(validateQuotaPolicy(fixture(name)), true));
 }
 test('default plan has 20 shared slots and independent WebSocket quotas', () => {
   const policy = fixture();
@@ -14,6 +14,10 @@ test('default plan has 20 shared slots and independent WebSocket quotas', () => 
   assert.equal(validateQuotaPolicy(policy), true);
 });
 const mutations = {
+  'negative invocation rate': p => p.invocations_per_second = -1,
+  'non-numeric invocation rate': p => p.invocations_per_second = '37',
+  'null invocation rate': p => p.invocations_per_second = null,
+  'fractional invocation rate': p => p.invocations_per_second = 1.5,
   'missing total': p => delete p.slots.total,
   'negative value': p => p.storage.bytes = -1,
   'missing queue': p => delete p.fair_queue.batch,
@@ -51,4 +55,19 @@ for (const category of categories) for (const value of [undefined, '', 12, 'exte
 const malformed = new URL('../../docs/contracts/serverless/quota-policy/fixtures/malformed/', import.meta.url);
 for (const name of readdirSync(malformed)) test(`malformed fixture ${name} is rejected`, () => {
   assert.equal(validateQuotaPolicy(JSON.parse(readFileSync(new URL(name, malformed)))), false);
+});
+
+test('v1.1 adds only an optional independent invocation limit to v1', () => {
+  const previous = JSON.parse(readFileSync(new URL('../../docs/contracts/serverless/quota-policy/quota-policy.v1.schema.json', import.meta.url)));
+  const current = structuredClone(quotaPolicySchema);
+  assert.deepEqual(current.properties.invocations_per_second.type, 'integer');
+  assert.equal(current.required.includes('invocations_per_second'), false);
+  assert.equal(Object.hasOwn(current.properties.invocations_per_second, 'default'), false);
+  delete current.properties.invocations_per_second;
+  current.$id = previous.$id;
+  assert.deepEqual(current, previous);
+  const policy = fixture('v1.1-limited-invocations');
+  assert.deepEqual([policy.invocations_per_second, policy.slots.total,
+    policy.websocket.connections, policy.websocket.messages_per_minute], [37, 20, 100, 10000]);
+  assert.equal(validateQuotaPolicy(policy), true);
 });

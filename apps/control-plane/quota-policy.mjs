@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import Ajv2020 from 'ajv/dist/2020.js';
 
 const contract = new URL('../../docs/contracts/serverless/quota-policy/', import.meta.url);
-export const quotaPolicySchema = JSON.parse(readFileSync(new URL('quota-policy.v1.schema.json', contract), 'utf8'));
+export const quotaPolicySchema = JSON.parse(readFileSync(new URL('quota-policy.v1.1.schema.json', contract), 'utf8'));
 const ajv = new Ajv2020({ allErrors: true });
 // JSON Schema has no arithmetic over sibling properties. This required vocabulary
 // implements the shared-slot invariant without introducing per-runtime caps.
@@ -13,7 +13,7 @@ export const validateQuotaPolicy = ajv.compile(quotaPolicySchema);
 const builtin = JSON.parse(readFileSync(new URL('fixtures/default-plan.json', contract), 'utf8'));
 
 export function checkedPolicy(policy) {
-  if (!validateQuotaPolicy(policy)) throw new TypeError('Invalid ctr-quota-policy v1');
+  if (!validateQuotaPolicy(policy)) throw new TypeError('Invalid ctr-quota-policy v1.1');
   return structuredClone(policy);
 }
 
