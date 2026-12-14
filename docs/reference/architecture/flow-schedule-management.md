@@ -186,3 +186,73 @@ curl -sS -X POST \
 | `403` | `CROSS_TENANT_VIOLATION` | The path workspace does not belong to the caller's tenant (enforced by the request gate before the handler runs). |
 | `401` | `UNAUTHENTICATED` | No verified tenant identity. |
 | `501` | `FLOW_SCHEDULING_DISABLED` | The flow trigger plane (and therefore the schedule gateway) is not wired in this deployment. |
+
+## Schedule ownership epoch contract
+
+The schedule portion of `ctr-admission-ownership-epoch` is defined by the pure
+`apps/control-plane-executor/src/runtime/schedule-ownership-epoch.mjs` module.
+It has no callers yet and does not change the schedule API above.
+
+### Contract fields
+
+| Field | Meaning |
+| --- | --- |
+| tenantId | Tenant identity. |
+| workspaceId | Workspace identity. |
+| scheduleId | Schedule identity. |
+| owningBackend | Backend currently owning admission. |
+| targetBackend | Backend selected for the handover. |
+| epoch | Monotonically increasing ownership generation. |
+| handoverState | Current contract state. |
+| handoverBoundary | Occurrence boundary supplied by the orchestrator. |
+| actor | Actor identity only; no credential material. |
+| reason | Reason for the handover. |
+
+### Contract states
+
+| State | Meaning |
+| --- | --- |
+| active | Initial owner admits occurrences. |
+| admission_paused | Old admission is paused. |
+| fenced | Stale owners are fenced. |
+| reconciling | Occurrences are being reconciled. |
+| enabled | New owner admits occurrences. |
+
+### Contract errors
+
+| Error | Meaning |
+| --- | --- |
+| STALE_EPOCH | Supplied epoch differs from the current epoch. |
+| FORBIDDEN_TRANSITION | State pair is not allowed, or pause has no target backend. |
+| CONCURRENT_HANDOVER | Pause requested during an unfinished handover. |
+| STALE_OWNER | Backend is not the current owner. |
+| ADMISSION_PAUSED | Current state does not allow admission. |
+
+### Contract transitions
+
+| From | To | Step |
+| --- | --- | --- |
+| active | admission_paused | pause |
+| enabled | admission_paused | pause |
+| admission_paused | fenced | fence |
+| fenced | reconciling | reconcile |
+| reconciling | enabled | enable |
+
+These are the only transitions, following ADR-0010's pause, fence, reconcile,
+and enable sequence. `transition(record, expectedEpoch, target)` takes a target
+object with `handoverState` and, for pause, a required `targetBackend`. It returns
+`{ ok: true, record: nextRecord }` or `{ ok: false, error: code }`, without
+mutating the input. Epoch comparison comes first, then concurrent handover
+checking, then transition validation. Pause increments the epoch exactly once and
+sets the target backend. Enable copies the target backend to the owning backend.
+Other fields are preserved. Durable compare-and-set storage and engine operations
+belong to later work; this module only computes the candidate record.
+
+`admit(record, backend, epoch)` returns `{ ok: true }` only for the current owner
+at the current epoch in `active` or `enabled`. Failure returns the same error
+shape as transition, checking epoch, then owner, then admission state.
+
+Rollback (ADR-0010) starts a new handover from `enabled` to the previous backend,
+using the same four steps and a higher epoch. No field transfers native runs;
+existing runs stay on their original engine. Trigger registration, persistence,
+tenancy enforcement, credentials, and admission-path wiring are outside this module.
