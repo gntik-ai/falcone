@@ -40,6 +40,8 @@ export async function ensureSchema(pool) {
       created_by TEXT,
       UNIQUE (tenant_id, slug)
     )`);
+  const { ensureOciAuthorizationSchema } = await import('./oci-authorization.mjs');
+  await ensureOciAuthorizationSchema(pool);
   // First-class environment (add-environment-first-class-isolation, #503): a workspace is the
   // delivery boundary for ONE runtime environment (prod/staging/dev/...). Backfill the column on
   // pre-existing tables; carry it on the workspace_databases registry so the per-workspace
@@ -1386,7 +1388,7 @@ export async function purgeWorkspace(pool, workspaceId) {
 export const TENANT_PURGE_TABLES = Object.freeze([
   'flow_versions', 'flow_schedules', 'flow_trigger_secrets', 'flow_trigger_registrations', 'flow_definitions',
   'tenant_plan_quota_impacts', 'tenant_plan_capability_impacts', 'tenant_plan_change_history',
-  'workspace_sub_quotas', 'quota_overrides', 'billing_usage_records', 'serverless_tenant_quota_policies',
+  'tenant_oci_authorizations', 'workspace_sub_quotas', 'quota_overrides', 'billing_usage_records', 'serverless_tenant_quota_policies',
   'workspace_embedding_mappings', 'workspace_embedding_providers', 'workspace_llm_usage',
   'workspace_llm_batch_items', 'workspace_llm_batches',
   'workspace_llm_prices', 'workspace_llm_price_lists', 'workspace_llm_budgets', 'workspace_llm_ledger_settings',

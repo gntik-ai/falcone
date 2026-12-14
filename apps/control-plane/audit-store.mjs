@@ -68,6 +68,7 @@ export const ACTION_CATEGORY_BY_TYPE = Object.freeze({
   'workspace.storage.credential.revoke': 'access_control_modification',
   'workspace.storage.credential.rotate': 'configuration_change',
 
+  'tenant.oci-authorization.update': 'access_control_modification',
   'tenant.create': 'resource_creation',
   'tenant.delete': 'resource_deletion',
   'tenant.purge': 'resource_deletion',
