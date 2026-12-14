@@ -89,7 +89,7 @@ export default function ConsoleFunctionsPage() {
   const context = useConsoleContext()
   let body
   // The shell sets the tenant only after its workspace load succeeds, so loading and failure take precedence over the blocked state.
-  if (context.activeTenantId && context.activeWorkspaceId) body = <Console key={context.activeWorkspaceId} tenantId={context.activeTenantId} workspaceId={context.activeWorkspaceId} />
+  if (context.activeTenantId && context.activeWorkspaceId) body = <Console key={`${context.activeTenantId}:${context.activeWorkspaceId}`} tenantId={context.activeTenantId} workspaceId={context.activeWorkspaceId} />
   else if (context.loading || context.error || context.activeTenantId) body = <><Header onDeploy={null} /><WorkspaceGate /></>
   else body = <><Header onDeploy={null} /><EmptyState icon={undefined} role="status" title={t('gate.orgRequired')} description={null} titleAs="h2" bordered={false} primaryAction={null} secondaryAction={null} className="min-w-0" /></>
   return <I18nProvider locale={language.language} messages={{ 'common.close': t('closeToast'), 'common.cancel': t('delete.cancel'), 'actionBar.saving': t('form.saving') }}><LiveAnnouncer><ToastProvider timeout={5000} limit={3} toastManager={undefined}>

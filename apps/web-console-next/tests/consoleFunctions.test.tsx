@@ -132,7 +132,7 @@ test('selecting a function loads its detail and versions, and the detail shows e
   setup(); open(); await select()
   expect(calls().slice(1)).toEqual([{ method: 'GET', path: detailPath, body: undefined }, { method: 'GET', path: versionsPath, body: undefined }])
   const panel = screen.getByTestId('functions-detail')
-  for (const text of ['synthetic-hello', 'synthetic-function-1', 'synthetic-package', 'synthetic-namespace', 'synthetic-version-3', 'sha256:synthetic-digest', 'nodejs:20', 'main', '30000', '256', '5', '7', 'inline_code', 'https://synthetic.example.test/hello', 'bearer', 'synthetic-secret', '2026-05-01T10:00:00Z', '2026-05-30T10:00:00Z']) expect(panel).toHaveTextContent(text)
+  for (const text of ['synthetic-hello', 'synthetic-function-1', 'synthetic-package', 'synthetic-version-3', 'sha256:synthetic-digest', 'nodejs:20', 'main', '30000', '256', '5', '7', 'inline_code', 'https://synthetic.example.test/hello', 'bearer', 'synthetic-secret', '2026-05-01T10:00:00Z', '2026-05-30T10:00:00Z']) expect(panel).toHaveTextContent(text)
   expect(panel).toHaveTextContent(es.fields.yes)
   for (const heading of [es.identity.title, es.execution.title, es.advanced.title, es.secrets.title, es.snippets.title]) expect(within(panel).getByRole('heading', { name: heading })).toBeVisible()
   expect(screen.getByRole('radio', { name: 'synthetic-hello' })).toBeChecked()
@@ -619,3 +619,19 @@ test.each(['http', 'network'] as const)('delete retries after a %s failure with 
 })
 
 test('unused request helpers stay referenced', () => { expect([createPath, accepted(), act]).toHaveLength(3) })
+
+test('tenant inventory excludes foreign resources and cluster identifiers', async () => {
+  const own = { ...action(1, 'synthetic-hello'), namespaceName: 'sentinel-namespace', podName: 'sentinel-pod', deploymentName: 'sentinel-deployment', serviceName: 'sentinel-service', leaseName: 'sentinel-lease' }
+  const foreign = { ...action(2, 'foreign-name'), resourceId: 'foreign-id', tenantId: 'foreign-tenant' }
+  setup({ [`GET ${inventoryPath}`]: { workspaceId: 'synthetic-workspace', actions: [own, foreign] }, [`GET ${detailPath}`]: own })
+  open(); await select()
+  for (const value of ['foreign-name', 'foreign-id', 'foreign-tenant', 'sentinel-namespace', 'sentinel-pod', 'sentinel-deployment', 'sentinel-service', 'sentinel-lease']) expect(document.body).not.toHaveTextContent(value)
+})
+
+test('a detail response from another tenant never reaches the detail view', async () => {
+  setup({ [`GET ${detailPath}`]: { ...action(1, 'foreign-detail'), tenantId: 'foreign-tenant' } })
+  open(); await ready(); pick('synthetic-hello')
+  await screen.findByText(es.errors['404'])
+  expect(document.body).not.toHaveTextContent('foreign-detail')
+  expect(document.body).not.toHaveTextContent('foreign-tenant')
+})

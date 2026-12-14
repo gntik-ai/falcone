@@ -94,7 +94,6 @@ export function DetailTab({ s }: { s: Fn }) {
       { id: 'actionName', label: t('identity.actionName'), value: a.actionName },
       { id: 'resourceId', label: t('identity.resourceId'), value: a.resourceId, mono: true },
       { id: 'packageName', label: t('identity.packageName'), value: a.packageName },
-      { id: 'namespace', label: t('identity.namespace'), value: a.namespaceName },
       { id: 'activeVersion', label: t('identity.activeVersion'), value: a.activeVersionId, mono: true },
       { id: 'digest', label: t('identity.digest'), value: a.deploymentDigest, mono: true },
     ])}

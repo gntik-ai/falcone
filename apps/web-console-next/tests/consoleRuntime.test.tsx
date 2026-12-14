@@ -226,3 +226,13 @@ test('NavLink and navigate enter the lazy runtime page without losing the shell'
   expect(runtimeCalls()).toHaveLength(2)
   expect(screen.getByRole('navigation', { name: 'Navegación de consola' })).toBeVisible()
 })
+
+
+test.each([403, 500])('operator data stays hidden when server authorization or the request fails (%s)', async (status) => {
+  mock(() => Response.json({ code: `HTTP_${status}`, message: 'Denied', owner: 'sentinel-operator-owner', version: 'sentinel-operator-version' }, { status }))
+  open('platform_operator')
+  await screen.findByRole('heading', { name: status === 403 ? es.noAccess : es.errorTitle })
+  expect(screen.queryByRole('tab', { name: es.overview })).toBeNull()
+  expect(document.body).not.toHaveTextContent('sentinel-operator-owner')
+  expect(document.body).not.toHaveTextContent('sentinel-operator-version')
+})
