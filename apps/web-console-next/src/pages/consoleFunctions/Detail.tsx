@@ -1,6 +1,8 @@
 import { useRef, type JSX } from 'react'
 import { Trash2 } from 'lucide-react'
 import { Badge, Button, EmptyState, Tabs, TabsList, TabsPanel, TabsTab } from '@gntik-ai/ui'
+import { functionState } from './api'
+import { RuntimeState } from './RuntimeState'
 import { ActivationsTab } from './ActivationsTab'
 import { DeleteConfirm } from './DeleteConfirm'
 import { DeployTab } from './DeployTab'
@@ -24,7 +26,7 @@ export function Detail({ s }: { s: Fn }) {
   const action = s.effective
   const creating = s.mode === 'create' && !s.selectedId
   const title = creating ? t('detail.newFunction') : action?.actionName ?? t('detail.selected')
-  const state = action?.provisioning?.state ?? action?.status
+  const state = action ? functionState(action) : undefined
   const reason = s.writeReason
   const deleting = s.deleteOp.busy
   const idle = !s.selectedId ? <Empty title={t('detail.empty')} /> : null
@@ -46,6 +48,7 @@ export function Detail({ s }: { s: Fn }) {
       {action && s.selectedId && <Button ref={trigger} type="button" variant="destructive" size="sm" loading={false} disabled={s.writeBlocked || deleting} iconOnly={false} icon={Trash2 as never} trailingIcon={undefined}
         aria-busy={deleting} aria-describedby={reason ? WRITE_REASON_ID : undefined} aria-label={t(deleting ? 'delete.ariaBusy' : 'delete.aria', { name: action.actionName })} className={`w-full sm:w-auto ${focusRing}`} onClick={s.openDelete}>{deleting ? t('delete.busy') : t('delete.action')}</Button>}
     </div>
+    {action && <RuntimeState action={action} retry={s.retryDetail} />}
     {reason && <WriteBlocked id={WRITE_REASON_ID} reason={t(`write.${reason}`)} />}
     <Tabs value={s.tab} defaultValue={undefined} variant="underline" orientation="horizontal" onValueChange={(value) => s.changeTab(value as Tab)} className="min-w-0">
       <TabsList activateOnFocus={true} indicator={false} fullWidth={false} aria-label={t('detail.tabs')} className="flex max-w-full flex-nowrap overflow-x-auto">

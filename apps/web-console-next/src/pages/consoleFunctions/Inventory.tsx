@@ -1,6 +1,6 @@
 import { Meter, Skeleton } from '@gntik-ai/ui'
 import { DataTable, KpiRow, PageToolbar, type DataTableColumn } from '@gntik-ai/blocks'
-import type { FunctionAction, FunctionInventory } from './api'
+import { functionState, type FunctionAction, type FunctionInventory } from './api'
 import { describeFailure, formatValue, useCopy } from './copy'
 import { Empty, FailurePanel, FunctionStatus, Loading, NoAccess } from './States'
 import type { Fn } from './useFunctions'
@@ -39,8 +39,8 @@ export function Inventory({ s }: { s: Fn }) {
   const rows = inventory.data?.actions ?? []
   const columns: DataTableColumn<FunctionAction>[] = [
     { id: 'name', header: t('inventory.name'), sortable: false, hideable: false, className: 'font-medium text-foreground', cell: (row) => <span className="block max-w-48 break-words whitespace-normal">{row.actionName}</span> },
-    { id: 'status', header: t('inventory.status'), sortable: false, cell: (row) => <FunctionStatus value={row.provisioning?.state ?? row.status} /> },
-    { id: 'runtime', header: t('inventory.runtime'), sortable: false, variant: 'mono', cell: (row) => row.execution?.runtime ?? t('fields.none') },
+    { id: 'status', header: t('inventory.status'), sortable: false, cell: (row) => <FunctionStatus value={functionState(row)} /> },
+    { id: 'runtime', header: t('inventory.runtime'), sortable: false, variant: 'mono', cell: (row) => row.provisioning?.runtimeMode ? t(`runtimeMode.${row.provisioning.runtimeMode}`) : row.execution?.runtime ?? t('fields.none') },
     { id: 'version', header: t('inventory.version'), sortable: false, variant: 'mono', cell: (row) => <span className="block max-w-32 break-all whitespace-normal">{row.activeVersionId ?? t('fields.none')}</span> },
   ]
   let body

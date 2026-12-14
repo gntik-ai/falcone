@@ -7,7 +7,7 @@ import { consoleAuthConfig } from '@in-falcone/console-api/config'
 import { App } from '../src/App'
 import { isMigratedRoute } from '../src/shell/navigation'
 import { login, strictFetch, tenantUrl, workspaceUrl } from './shell-support'
-import { inventory, inventoryPath } from './parity/pages/console-functions-page.manifest'
+import { action, inventory, inventoryPath } from './parity/pages/console-functions-page.manifest'
 import es from '../src/locales/es/pages.console-functions-page.json'
 import common from '../src/locales/es/common.json'
 import i18n from '../src/i18n'
@@ -76,7 +76,7 @@ test('the cross-link to quick deploy opens that route in the router', async () =
 })
 
 test('selecting a function inside the routed app requests exactly the detail and the versions', async () => {
-  setup('success', 'superadmin', { 'GET /v1/functions/actions/synthetic-function-1': {}, 'GET /v1/functions/actions/synthetic-function-1/versions?page[size]=50': { items: [] } })
+  setup('success', 'superadmin', { 'GET /v1/functions/actions/synthetic-function-1': action(1, 'synthetic-hello'), 'GET /v1/functions/actions/synthetic-function-1/versions?page[size]=50': { items: [] } })
   open(); await screen.findByRole('table', {}, timeout)
   fireEvent.click(screen.getByRole('radio', { name: 'synthetic-hello' }))
   await screen.findByTestId('functions-history', {}, timeout)

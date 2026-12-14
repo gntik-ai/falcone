@@ -135,7 +135,9 @@
     "degraded": "Las acciones de escritura están deshabilitadas porque el aprovisionamiento de la función está degradado.",
     "suspended": "Las acciones de escritura están deshabilitadas porque la función está suspendida.",
     "unavailable": "Las acciones de escritura están deshabilitadas porque el runtime de Knative no está disponible.",
-    "deletion_pending": "Las acciones de escritura están deshabilitadas porque la eliminación de la función está pendiente de limpieza."
+    "deletion_pending": "Las acciones de escritura están deshabilitadas porque la eliminación de la función está pendiente de limpieza.",
+    "disabled": "Las acciones de escritura están deshabilitadas porque el entorno está deshabilitado.",
+    "deploying": "Las acciones de escritura están deshabilitadas mientras se despliega la función."
   },
   "fields": {
     "yes": "Sí",
@@ -364,11 +366,21 @@
     "historical": "Histórica",
     "inactive": "Inactiva",
     "unavailable": "No disponible",
-    "deletion_pending": "Eliminación pendiente"
+    "deletion_pending": "Eliminación pendiente",
+    "disabled": "Deshabilitado"
   },
   "toast": {
     "deployed": "Solicitud de despliegue aceptada.",
     "invoked": "Invocación aceptada.",
     "rolledBack": "Solicitud de reversión aceptada."
+  },
+  "runtimeMode": {
+    "wasm": "Wasm",
+    "oci": "OCI"
+  },
+  "runtimeFailure": {
+    "oci_not_authorized": "La ejecución OCI no está autorizada.",
+    "base_disabled": "La base seleccionada está deshabilitada.",
+    "base_mismatch": "La base seleccionada no coincide con el entorno de ejecución."
   }
 }

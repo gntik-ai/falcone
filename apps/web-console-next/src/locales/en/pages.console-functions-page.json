@@ -135,7 +135,9 @@
     "degraded": "Write actions are disabled because the function provisioning is degraded.",
     "suspended": "Write actions are disabled because the function is suspended.",
     "unavailable": "Write actions are disabled because the Knative runtime is unavailable.",
-    "deletion_pending": "Write actions are disabled because the function deletion is pending cleanup."
+    "deletion_pending": "Write actions are disabled because the function deletion is pending cleanup.",
+    "disabled": "Write actions are disabled because the runtime is disabled.",
+    "deploying": "Write actions are disabled while the function is deploying."
   },
   "fields": {
     "yes": "Yes",
@@ -364,11 +366,21 @@
     "historical": "Historical",
     "inactive": "Inactive",
     "unavailable": "Unavailable",
-    "deletion_pending": "Deletion pending"
+    "deletion_pending": "Deletion pending",
+    "disabled": "Disabled"
   },
   "toast": {
     "deployed": "Deploy request accepted.",
     "invoked": "Invocation accepted.",
     "rolledBack": "Rollback request accepted."
+  },
+  "runtimeMode": {
+    "wasm": "Wasm",
+    "oci": "OCI"
+  },
+  "runtimeFailure": {
+    "oci_not_authorized": "OCI execution is not authorized.",
+    "base_disabled": "The selected base is disabled.",
+    "base_mismatch": "The selected base does not match the runtime."
   }
 }

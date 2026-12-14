@@ -47,7 +47,8 @@ export interface FunctionAction {
   execution: FunctionExecution
   activationPolicy?: ActivationPolicy
   source: FunctionSource
-  provisioning?: { state?: string; failureClass?: string; gatingMode?: string }
+  provisioning?: { state?: string; runtimeMode?: 'wasm' | 'oci'; failureReason?: string; failureClass?: string; gatingMode?: string }
+  runtimeDependency?: { state?: string; mode?: string; ready?: boolean; reason?: string }
   httpExposure?: { enabled?: boolean; publicUrl?: string; authPolicy?: string; status?: string }
   kafkaTriggers?: { triggerId?: string; topicRef?: string; status?: string; deliveryMode?: string }[]
   cronTriggers?: { triggerId?: string; schedule?: string; timezone?: string; status?: string; overlapPolicy?: string }[]
@@ -98,10 +99,10 @@ export type ResponseMode = 'accepted' | 'wait_for_result'
 export interface DeployDraft { actionName: string; runtime: string; entrypoint: string; inlineCode: string; timeoutMs: string; memoryMb: string }
 
 // What a failed request keeps for display: the status picks the copy, the ids go to the error panel.
-export interface Failure { status?: number; code?: string; requestId?: string }
+export interface Failure { status?: number; code?: string; message?: string; reason?: string; requestId?: string }
 export function failureOf(cause: unknown): Failure {
   const error = (cause && typeof cause === 'object' ? cause : {}) as Partial<ApiError>
-  return { status: typeof error.status === 'number' ? error.status : undefined, code: typeof error.code === 'string' ? error.code : undefined, requestId: error.requestId ?? error.correlationId }
+  return { status: typeof error.status === 'number' ? error.status : undefined, message: typeof error.message === 'string' ? error.message : undefined, reason: error.detail && typeof error.detail === 'object' && !Array.isArray(error.detail) && typeof error.detail.reason === 'string' ? error.detail.reason : undefined, code: typeof error.code === 'string' ? error.code : undefined, requestId: error.requestId ?? error.correlationId }
 }
 export const isAbort = (cause: unknown) => cause instanceof DOMException && cause.name === 'AbortError'
 
@@ -182,3 +183,18 @@ export function rollbackFunction(resourceId: string, versionId: string, reason: 
 // Legacy functionsApi.ts:145-150.
 export const deleteFunction = (resourceId: string, key: string) =>
   requestConsoleSessionJson<MutationAccepted>(actionBase(resourceId), { method: 'DELETE', headers: { 'Idempotency-Key': key } })
+
+// Scope checks also cover detail responses; server authorization remains authoritative.
+export function scopedAction(action: FunctionAction, tenantId: string, workspaceId: string): FunctionAction {
+  if (action.tenantId !== tenantId || action.workspaceId !== workspaceId) throw { status: 404 }
+  return action
+}
+export function scopedInventory(data: FunctionInventory, tenantId: string, workspaceId: string): FunctionInventory {
+  const actions = data.actions.filter((action) => action.tenantId === tenantId && action.workspaceId === workspaceId)
+  return actions.length === data.actions.length ? data : { workspaceId, actions, counts: { actions: actions.length } }
+}
+export function functionState(action: FunctionAction) {
+  if (action.status === 'deletion_pending') return action.status
+  if (action.runtimeDependency?.state === 'disabled') return 'disabled'
+  return action.provisioning?.state ?? action.status
+}

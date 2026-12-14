@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  buildIdempotencyKey, deleteFunction, deployFunction, failureOf, getAction, getActivation, getActivationLogs, getActivationResult, invokeFunction, listActivations, listVersions, loadInventory,
+  scopedAction, scopedInventory, buildIdempotencyKey, deleteFunction, deployFunction, failureOf, getAction, getActivation, getActivationLogs, getActivationResult, invokeFunction, listActivations, listVersions, loadInventory,
   rollbackFunction, ROLLBACK_REASON, InventoryError,
   type ActivationCollection, type ActivationLog, type ActivationResult, type DeployDraft, type Failure, type FunctionAction, type FunctionActivation, type FunctionInventory, type InvocationAccepted,
   type MutationAccepted, type ResponseMode, type RollbackAccepted, type VersionCollection,
@@ -22,7 +22,7 @@ function useSect<T>() {
   const token = useRef(0)
   const run = useCallback(async (load: () => Promise<T>, options: { retry?: boolean; failure?: (cause: unknown) => Failure } = {}): Promise<T | null> => {
     const mine = ++token.current
-    setState((current) => ({ phase: 'loading', data: null, failure: options.retry ? current.failure : null, retrying: Boolean(options.retry) }))
+    setState((current) => ({ phase: 'loading', data: options.retry ? current.data : null, failure: options.retry ? current.failure : null, retrying: Boolean(options.retry) }))
     try {
       const data = await load()
       if (token.current !== mine) return null
@@ -126,7 +126,7 @@ export function useFunctions({ tenantId, workspaceId, notify }: Options) {
   selected.current = selectedId
   const started = useRef(false)
 
-  const loadInventoryNow = useCallback((retry = false) => runInventory(() => loadInventory(workspaceId), { retry, failure: inventoryFailure }), [runInventory, workspaceId])
+  const loadInventoryNow = useCallback((retry = false) => runInventory(async () => scopedInventory(await loadInventory(workspaceId), tenantId, workspaceId), { retry, failure: inventoryFailure }), [runInventory, tenantId, workspaceId])
   useEffect(() => {
     // One load per workspace, also under StrictMode's repeated effect run.
     if (started.current) return
@@ -150,7 +150,7 @@ export function useFunctions({ tenantId, workspaceId, notify }: Options) {
     setDraft(EMPTY_DRAFT); setIssues([]); setTab('detail')
   }, [resetDetail, resetVersions, resetActivations, resetActivation, resetLogs, resetResult])
 
-  const loadDetail = useCallback((id: string, retry = false) => runDetail(() => getAction(id), { retry }), [runDetail])
+  const loadDetail = useCallback((id: string, retry = false) => runDetail(async () => scopedAction(await getAction(id), tenantId, workspaceId), { retry }), [runDetail, tenantId, workspaceId])
   const loadVersions = useCallback(async (id: string, retry = false) => {
     const data = await runVersions(() => listVersions(id), { retry })
     // The first eligible version is preselected on every load (legacy :563-564).

@@ -3,7 +3,7 @@ import type { TFunction } from 'i18next'
 import i18n from '../../i18n'
 import es from '../../locales/es/pages.console-functions-page.json'
 import en from '../../locales/en/pages.console-functions-page.json'
-import type { Failure, FunctionAction } from './api'
+import { functionState, type Failure, type FunctionAction } from './api'
 
 i18n.addResourceBundle('es', 'pages.console-functions-page', es)
 i18n.addResourceBundle('en', 'pages.console-functions-page', en)
@@ -32,9 +32,9 @@ export const titleKey = (section: Section) => `errors.title${section[0].toUpperC
 export const showLimitsHint = (failure: Failure) => failure.status === 429 || failure.code === 'QUOTA_EXCEEDED'
 
 // Legacy :392-419: the provisioning state, else the status, decides whether writes are blocked.
-export function writeDisabledKey(action: FunctionAction | null): 'provisioning' | 'degraded' | 'suspended' | 'unavailable' | 'deletion_pending' | null {
-  const state = action?.provisioning?.state?.toLowerCase().trim() || action?.status?.toLowerCase().trim() || null
-  return state === 'provisioning' || state === 'degraded' || state === 'suspended' || state === 'unavailable' || state === 'deletion_pending' ? state : null
+export function writeDisabledKey(action: FunctionAction | null): 'provisioning' | 'degraded' | 'suspended' | 'unavailable' | 'deletion_pending' | 'disabled' | 'deploying' | null {
+  const state = action ? functionState(action)?.toLowerCase().trim() : null
+  return state === 'disabled' || state === 'deploying' || state === 'provisioning' || state === 'degraded' || state === 'suspended' || state === 'unavailable' || state === 'deletion_pending' ? state : null
 }
 
 export const formatEnumLabel = (value?: string | null) => (value ? value.replace(/_/g, ' ') : '—')

@@ -15,6 +15,24 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
   test.describe(`console-functions-page | superadmin | ${locale} | ${width}`, () => {
     test.use({ role: 'superadmin', locale, viewport: { width, height: 900 }, pageEndpoints: manifest.endpoints });
 
+    test('unavailable runtime retry supports Tab, Enter and Space', async ({ parity }) => {
+      const c = copy(parity);
+      await parity.open(manifest.route, { 'functions-detail': 'unavailable' }); await select(parity);
+      const retry = pane(parity).getByRole('button', { name: c.retry, exact: true });
+      const heading = pane(parity).getByRole('heading', { level: 2, name: 'synthetic-hello', exact: true });
+      await heading.evaluate((node) => { node.tabIndex = -1; node.focus(); });
+      await parity.page.keyboard.press('Tab'); await expect(retry).toBeFocused();
+      const detailReads = () => calls(parity).filter((call) => call.method === 'GET' && call.path === detailPath).length;
+      for (const key of ['Enter', 'Space']) {
+        const before = detailReads();
+        await parity.page.keyboard.press(key);
+        await expect.poll(detailReads).toBe(before + 1);
+        await expect(retry).toBeFocused();
+      }
+      await check.assertAccessibility(parity);
+      await check.assertResponsive(parity, width);
+    });
+
     test('data', { tag: '@legacy-parity' }, async ({ parity }) => {
       const c = copy(parity);
       await parity.open(manifest.route); await ready(parity);
@@ -31,7 +49,8 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
       await parity.open(manifest.route, { 'functions-inventory': '500', 'functions-actions': 'actions-60' }); await ready(parity);
       await expect(surface(parity).getByRole('radio')).toHaveCount(60); await expect(surface(parity).getByRole('navigation', { name: /pagin/i })).toHaveCount(0);
       await parity.open(manifest.route); await select(parity);
-      for (const text of ['synthetic-package', 'synthetic-namespace', 'sha256:synthetic-digest', 'https://synthetic.example.test/hello', 'synthetic-secret']) await expect(pane(parity)).toContainText(text);
+      for (const text of ['synthetic-package', 'sha256:synthetic-digest', 'https://synthetic.example.test/hello', 'synthetic-secret']) await expect(pane(parity)).toContainText(text);
+      await expect(pane(parity)).not.toContainText('synthetic-namespace');
       await expect(surface(parity).getByRole('list', { name: c.history.label, exact: true }).getByRole('listitem')).toHaveCount(3);
       await openTab(parity, 'versions'); await expect(surface(parity).getByTestId('functions-versions').getByRole('radio')).toHaveCount(3);
       await parity.open(manifest.route, { 'functions-activations': 'activations-50' }); await select(parity); await openTab(parity, 'activations');
