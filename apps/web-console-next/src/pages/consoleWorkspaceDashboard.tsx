@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { Badge, Button, Card, Grid, I18nProvider, Link, Meter, Page, StatusTag, Text, Timestamp } from '@gntik-ai/ui'
@@ -37,21 +37,24 @@ function WorkspaceDashboard({ workspaceId }: { workspaceId: string }) {
     inFlight.current = true
     setLoading(true)
     setData(null)
-    void getWorkspaceConsumption(workspaceId).then((next) => {
-      if (!active) return
-      setData(next)
-      setFailure(null)
-    }).catch((cause: unknown) => {
-      if (!active) return
-      const error = (cause && typeof cause === 'object' ? cause : {}) as Partial<ApiError>
-      setFailure({ status: typeof error.status === 'number' ? error.status : undefined,
-        requestId: typeof error.requestId === 'string' ? error.requestId : undefined })
-    }).finally(() => {
-      if (active) { inFlight.current = false; setLoading(false) }
-    })
+    void (async () => {
+      try {
+        const next = await getWorkspaceConsumption(workspaceId)
+        if (!active) return
+        setData(next)
+        setFailure(null)
+      } catch (cause: unknown) {
+        if (!active) return
+        const error = (cause && typeof cause === 'object' ? cause : {}) as Partial<ApiError>
+        setFailure({ status: typeof error.status === 'number' ? error.status : undefined,
+          requestId: typeof error.requestId === 'string' ? error.requestId : undefined })
+      } finally {
+        if (active) { inFlight.current = false; setLoading(false) }
+      }
+    })()
     return () => { active = false }
   }, [workspaceId, attempt])
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (loading || !retryRequested.current) return
     if (failure && ![401, 403, 404].includes(failure.status ?? 0)) retry.current?.focus()
     else heading.current?.focus()

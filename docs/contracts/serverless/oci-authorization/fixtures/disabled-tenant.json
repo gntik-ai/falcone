@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "mode": "none",
+  "workspaces": [],
+  "acknowledgedRiskVersion": "",
+  "revocationGraceSeconds": 0
+}
