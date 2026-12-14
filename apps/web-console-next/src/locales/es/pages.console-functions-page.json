@@ -378,6 +378,7 @@
     "wasm": "Wasm",
     "oci": "OCI"
   },
+  "runtimeFailureSeparator": ": ",
   "runtimeFailure": {
     "oci_not_authorized": "La ejecución OCI no está autorizada.",
     "base_disabled": "La base seleccionada está deshabilitada.",

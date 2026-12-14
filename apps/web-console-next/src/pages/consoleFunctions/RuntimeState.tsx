@@ -11,7 +11,7 @@ export function RuntimeState({ action, retry }: { action: FunctionAction; retry:
   if (!mode && !knownReason && !unavailable) return null
   return <div className="min-w-0 space-y-2">
     {mode && <p>{t(`runtimeMode.${mode}`)}</p>}
-    {knownReason && <p><span>{reason}</span>{': '}<span>{t(`runtimeFailure.${reason}`)}</span></p>}
+    {knownReason && <p><span>{reason}</span>{t('runtimeFailureSeparator')}<span>{t(`runtimeFailure.${reason}`)}</span></p>}
     {unavailable && <button type="button" className={`rounded-md border border-border px-3 py-2 text-sm font-medium ${focusRing}`} onClick={retry}>{t('retry')}</button>}
   </div>
 }
