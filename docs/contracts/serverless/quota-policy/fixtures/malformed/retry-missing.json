@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "enabled": true,
+  "runtime_mode": "wasm",
+  "slots": {
+    "total": 20,
+    "interactive": 1,
+    "batch": 0
+  },
+  "fair_queue": {
+    "interactive": 100,
+    "batch": 100
+  },
+  "websocket": {
+    "connections": 100,
+    "messages_per_minute": 10000
+  },
+  "long_running": {
+    "jobs": 10,
+    "duration_seconds": 3600
+  },
+  "build": {
+    "concurrent": 2,
+    "per_day": 100
+  },
+  "storage": {
+    "bytes": 1073741824
+  },
+  "usage": [
+    {
+      "category": "failed_attempt",
+      "charging_rule_id": "falcone:failed_attempt"
+    },
+    {
+      "category": "retry"
+    },
+    {
+      "category": "cold_start",
+      "charging_rule_id": "falcone:cold_start"
+    },
+    {
+      "category": "warm_idle",
+      "charging_rule_id": "falcone:warm_idle"
+    }
+  ]
+}

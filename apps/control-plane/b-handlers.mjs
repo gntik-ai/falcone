@@ -3,6 +3,7 @@
 // (workflows/wf-con-002.mjs). Each handler: async (ctx) => { statusCode, body }
 // where ctx = { params, query, body, identity, pool, callerContext }.
 import { randomUUID } from 'node:crypto';
+import { getEffectiveQuotaPolicy } from './quota-policy.mjs';
 import { can } from './model-authz.mjs';
 import { deriveRealmTopology } from './jwt-verify.mjs';
 import { resolveWorkspaceForManage, kcBackedErr, statusFromError } from './workspace-iam-context.mjs';
@@ -1770,6 +1771,7 @@ function consoleSession(ctx) {
 }
 
 export const LOCAL_HANDLERS = {
+  getEffectiveQuotaPolicy,
   consoleSession,
   createTenant, listTenants, getTenant, deleteTenant, purgeTenant, listEnvironments, createTenantUser, listTenantUsers,
   ...INVITATION_HANDLERS,

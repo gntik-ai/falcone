@@ -21,6 +21,9 @@ COPY apps/control-plane/package.json ./
 RUN npm install --omit=dev --no-audit --no-fund \
   && ln -sfn /app/node_modules /node_modules
 
+COPY apps/control-plane/quota-policy.mjs ./
+COPY docs/contracts/serverless/quota-policy/ /docs/contracts/serverless/quota-policy/
+
 COPY apps/control-plane/namespace-resolver.mjs apps/control-plane/serverless-admission-dispatch.mjs ./
 COPY docs/contracts/serverless/namespace-bindings/namespace-bindings.v1.schema.json /docs/contracts/serverless/namespace-bindings/namespace-bindings.v1.schema.json
 
@@ -99,6 +102,8 @@ COPY scripts/rollback-workspace-service-accounts.mjs /repo/scripts/rollback-work
 COPY scripts/rebind-workspace-user.mjs             /repo/scripts/rebind-workspace-user.mjs
 COPY scripts/lib/workspace-service-accounts.mjs    /repo/scripts/lib/workspace-service-accounts.mjs
 COPY apps/control-plane/tenant-store.mjs           /repo/apps/control-plane/tenant-store.mjs
+COPY apps/control-plane/quota-policy.mjs /repo/apps/control-plane/quota-policy.mjs
+COPY docs/contracts/serverless/quota-policy/ /repo/docs/contracts/serverless/quota-policy/
 COPY apps/control-plane/function-secret-refs.mjs   /repo/apps/control-plane/function-secret-refs.mjs
 COPY apps/control-plane/vault-secrets.mjs          /repo/apps/control-plane/vault-secrets.mjs
 

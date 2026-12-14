@@ -386,4 +386,5 @@ export const routes = [ // Every mutation declares dispatch, self-recorded or ex
   { method: 'GET',    path: '/v1/auth/signups/policy', localHandler: 'signupPolicy', auth: 'public' },
 
   { method: 'POST', path: '/v1/workspaces/{workspaceId}/quota-decisions', localHandler: 'productQuotaDecision', auth: 'authenticated', audit: { self: 'Denials recorded by recordQuotaEnforcement; allowed decisions do not mutate state' } },
+  { method: 'GET', path: '/v1/tenant/serverless/quota-policy', localHandler: 'getEffectiveQuotaPolicy', auth: 'authenticated' },
 ];
