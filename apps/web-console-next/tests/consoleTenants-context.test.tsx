@@ -1,4 +1,4 @@
-import { StrictMode } from 'react'
+import { StrictMode, useLayoutEffect, useRef } from 'react'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, test } from 'vitest'
 import { readConsoleShellSession } from '@in-falcone/console-api/session'
@@ -18,6 +18,32 @@ function open(role = 'superadmin', own: string[] = []) {
   renderWithSession(<StrictMode><ConsoleContextProvider><Probe /></ConsoleContextProvider></StrictMode>)
 }
 const value = () => JSON.parse(screen.getByRole('status').textContent!)
+
+test('a tenant selection before workspace effects flush sends only one workspace request', async () => {
+  function SelectOnInventory() {
+    const context = useConsoleContext()
+    const selected = useRef(false)
+    useLayoutEffect(() => {
+      if (context.tenants.length && !selected.current) {
+        selected.current = true
+        context.selectTenant('t1')
+      }
+    }, [context])
+    return <Probe />
+  }
+  let finish!: (response: Response) => void
+  requests = strictFetch({
+    [`GET ${tenantUrl}`]: { items: [tenant('t1'), tenant('t2')], page: { after: null } },
+    [`GET ${workspaceUrl('t1')}`]: () => new Promise<Response>((resolve) => { finish = resolve }),
+  })
+  login()
+  renderWithSession(<StrictMode><ConsoleContextProvider><SelectOnInventory /></ConsoleContextProvider></StrictMode>)
+  await waitFor(() => expect(requests.mock.mock.calls.filter(([url]) => url === workspaceUrl('t1'))).toHaveLength(1))
+  await act(async () => finish(Response.json({ items: [] })))
+  await waitFor(() => expect(value().loading).toBe(false))
+  expect(value().activeTenantId).toBe('t1')
+  expect(requests.mock.mock.calls.filter(([url]) => url === workspaceUrl('t1'))).toHaveLength(1)
+})
 
 test('StrictMode dedupes bootstrap, retains cursor, and reload bypasses the cache and replaces inventory', async () => {
   let count = 0
