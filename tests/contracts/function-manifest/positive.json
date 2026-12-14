@@ -1,0 +1,91 @@
+[
+  {
+    "name": "minimal",
+    "manifest": {
+      "schemaVersion": "v1"
+    }
+  },
+  {
+    "name": "empty-runtime",
+    "manifest": {
+      "schemaVersion": "v1",
+      "runtime": {}
+    }
+  },
+  {
+    "name": "wasm-catalog",
+    "manifest": {
+      "schemaVersion": "v1",
+      "runtime": {
+        "mode": "wasm"
+      },
+      "base": {
+        "kind": "catalog",
+        "id": "node22@1.0.0",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    }
+  },
+  {
+    "name": "oci-catalog",
+    "manifest": {
+      "schemaVersion": "v1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "base": {
+        "kind": "catalog",
+        "id": "node22@1.0.0",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "image": "registry.example/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "resources": {
+        "cpu": 0.5,
+        "memory": 1024,
+        "ephemeral_storage": 2048,
+        "tmp_size": 512
+      }
+    }
+  },
+  {
+    "name": "oci-byo",
+    "manifest": {
+      "schemaVersion": "v1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "base": {
+        "kind": "byo",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signer_identity": "https://issuer.example/team",
+        "attestation_ref": "oci://registry.example/attestations/123"
+      }
+    }
+  },
+  {
+    "name": "oci-default-alias",
+    "manifest": {
+      "schemaVersion": "v1",
+      "runtime": {
+        "mode": "oci"
+      }
+    }
+  },
+  {
+    "name": "grants",
+    "manifest": {
+      "schemaVersion": "v1",
+      "grants": [
+        {
+          "family": "http",
+          "interface": "falcone:host/http@0.1.0",
+          "scope": {
+            "hosts": [
+              "example.com"
+            ]
+          }
+        }
+      ]
+    }
+  }
+]
