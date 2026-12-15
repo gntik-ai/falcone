@@ -1,172 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:falcone:serverless:audit-events:v1",
-  "type": "object",
-  "additionalProperties": false,
-  "properties": {
-    "event_id": {
-      "type": "string",
-      "format": "uuid"
-    },
-    "schema_version": {
-      "const": "1"
-    },
-    "event_type": {
-      "type": "string",
-      "enum": [
-        "oci_authorization.mode_changed",
-        "oci_authorization.revoked",
-        "oci_authorization.byo_flag_changed",
-        "catalog.entry_created",
-        "catalog.entry_status_changed",
-        "catalog.visibility_changed",
-        "catalog.default_alias_changed",
-        "security.shim_delivery_refused",
-        "host_call.denied",
-        "egress.denied",
-        "credential.verification_failed",
-        "credential.renewal_failed",
-        "network_isolation.qualification_recorded",
-        "secret_grant.used",
-        "workflow.started",
-        "workflow.signaled"
-      ]
-    },
-    "occurred_at": {
-      "type": "string",
-      "format": "date-time"
-    },
-    "actor": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "kind": {
-          "type": "string",
-          "enum": [
-            "user",
-            "superadmin",
-            "service",
-            "system"
-          ]
-        },
-        "id": {
-          "type": "string",
-          "pattern": "^[a-z][a-z0-9_.:-]{0,63}$"
-        }
-      },
-      "required": [
-        "kind",
-        "id"
-      ]
-    },
-    "scope": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "level": {
-          "type": "string",
-          "enum": [
-            "platform",
-            "tenant",
-            "workspace"
-          ]
-        },
-        "tenant_id": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "workspace_id": {
-          "type": "string",
-          "format": "uuid"
-        }
-      },
-      "required": [
-        "level"
-      ],
-      "allOf": [
-        {
-          "if": {
-            "properties": {
-              "level": {
-                "const": "tenant"
-              }
-            }
-          },
-          "then": {
-            "required": [
-              "tenant_id"
-            ],
-            "not": {
-              "required": [
-                "workspace_id"
-              ]
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "level": {
-                "const": "workspace"
-              }
-            }
-          },
-          "then": {
-            "required": [
-              "tenant_id",
-              "workspace_id"
-            ]
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "level": {
-                "const": "platform"
-              }
-            }
-          },
-          "then": {
-            "not": {
-              "anyOf": [
-                {
-                  "required": [
-                    "tenant_id"
-                  ]
-                },
-                {
-                  "required": [
-                    "workspace_id"
-                  ]
-                }
-              ]
-            }
-          }
-        }
-      ]
-    },
-    "outcome": {
-      "type": "string",
-      "enum": [
-        "allowed",
-        "denied",
-        "failed"
-      ]
-    },
-    "before": {},
-    "after": {}
-  },
-  "required": [
-    "event_id",
-    "schema_version",
-    "event_type",
-    "occurred_at",
-    "actor",
-    "scope",
-    "outcome",
-    "before",
-    "after"
-  ],
   "$defs": {
     "oci_authorization.mode_changed_before": {
       "anyOf": [
@@ -889,338 +723,768 @@
         "workflow_id",
         "signal_name"
       ]
-    }
-  },
-  "allOf": [
-    {
-      "if": {
-        "properties": {
-          "event_type": {
-            "const": "oci_authorization.mode_changed"
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "before": {
-            "$ref": "#/$defs/oci_authorization.mode_changed_before"
-          },
-          "after": {
-            "$ref": "#/$defs/oci_authorization.mode_changed_after"
-          }
-        }
-      }
     },
-    {
-      "if": {
-        "properties": {
-          "event_type": {
-            "const": "oci_authorization.revoked"
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "before": {
-            "$ref": "#/$defs/oci_authorization.revoked_before"
+    "legacy_event": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "event_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "schema_version": {
+          "const": "1"
+        },
+        "event_type": {
+          "type": "string",
+          "enum": [
+            "oci_authorization.mode_changed",
+            "oci_authorization.revoked",
+            "oci_authorization.byo_flag_changed",
+            "catalog.entry_created",
+            "catalog.entry_status_changed",
+            "catalog.visibility_changed",
+            "catalog.default_alias_changed",
+            "security.shim_delivery_refused",
+            "host_call.denied",
+            "egress.denied",
+            "credential.verification_failed",
+            "credential.renewal_failed",
+            "network_isolation.qualification_recorded",
+            "secret_grant.used",
+            "workflow.started",
+            "workflow.signaled"
+          ]
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "actor": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "user",
+                "superadmin",
+                "service",
+                "system"
+              ]
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_.:-]{0,63}$"
+            }
           },
-          "after": {
-            "$ref": "#/$defs/oci_authorization.revoked_after"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "event_type": {
-            "const": "oci_authorization.byo_flag_changed"
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "before": {
-            "$ref": "#/$defs/oci_authorization.byo_flag_changed_before"
+          "required": [
+            "kind",
+            "id"
+          ]
+        },
+        "scope": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "level": {
+              "type": "string",
+              "enum": [
+                "platform",
+                "tenant",
+                "workspace"
+              ]
+            },
+            "tenant_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "workspace_id": {
+              "type": "string",
+              "format": "uuid"
+            }
           },
-          "after": {
-            "$ref": "#/$defs/oci_authorization.byo_flag_changed_after"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "event_type": {
-            "const": "catalog.entry_created"
-          }
-        }
+          "required": [
+            "level"
+          ],
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "level": {
+                    "const": "tenant"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "tenant_id"
+                ],
+                "not": {
+                  "required": [
+                    "workspace_id"
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "level": {
+                    "const": "workspace"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "tenant_id",
+                  "workspace_id"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "level": {
+                    "const": "platform"
+                  }
+                }
+              },
+              "then": {
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "tenant_id"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "workspace_id"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "allowed",
+            "denied",
+            "failed"
+          ]
+        },
+        "before": {},
+        "after": {}
       },
-      "then": {
-        "properties": {
-          "before": {
-            "$ref": "#/$defs/catalog.entry_created_before"
-          },
-          "after": {
-            "$ref": "#/$defs/catalog.entry_created_after"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "event_type": {
-            "const": "catalog.entry_status_changed"
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "before": {
-            "$ref": "#/$defs/catalog.entry_status_changed_before"
-          },
-          "after": {
-            "$ref": "#/$defs/catalog.entry_status_changed_after"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "event_type": {
-            "const": "catalog.visibility_changed"
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "before": {
-            "$ref": "#/$defs/catalog.visibility_changed_before"
-          },
-          "after": {
-            "$ref": "#/$defs/catalog.visibility_changed_after"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "event_type": {
-            "const": "catalog.default_alias_changed"
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "before": {
-            "$ref": "#/$defs/catalog.default_alias_changed_before"
-          },
-          "after": {
-            "$ref": "#/$defs/catalog.default_alias_changed_after"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "event_type": {
-            "const": "security.shim_delivery_refused"
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "before": {
-            "$ref": "#/$defs/security.shim_delivery_refused_before"
-          },
-          "after": {
-            "$ref": "#/$defs/security.shim_delivery_refused_after"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "event_type": {
-            "const": "host_call.denied"
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "before": {
-            "$ref": "#/$defs/host_call.denied_before"
-          },
-          "after": {
-            "$ref": "#/$defs/host_call.denied_after"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "event_type": {
-            "const": "egress.denied"
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "before": {
-            "$ref": "#/$defs/egress.denied_before"
-          },
-          "after": {
-            "$ref": "#/$defs/egress.denied_after"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "event_type": {
-            "const": "credential.verification_failed"
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "before": {
-            "$ref": "#/$defs/credential.verification_failed_before"
-          },
-          "after": {
-            "$ref": "#/$defs/credential.verification_failed_after"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "event_type": {
-            "const": "credential.renewal_failed"
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "before": {
-            "$ref": "#/$defs/credential.renewal_failed_before"
-          },
-          "after": {
-            "$ref": "#/$defs/credential.renewal_failed_after"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "event_type": {
-            "const": "network_isolation.qualification_recorded"
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "before": {
-            "$ref": "#/$defs/network_isolation.qualification_recorded_before"
-          },
-          "after": {
-            "$ref": "#/$defs/network_isolation.qualification_recorded_after"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "event_type": {
-            "const": "secret_grant.used"
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "before": {
-            "$ref": "#/$defs/secret_grant.used_before"
-          },
-          "after": {
-            "$ref": "#/$defs/secret_grant.used_after"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "event_type": {
-            "const": "workflow.started"
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "before": {
-            "$ref": "#/$defs/workflow.started_before"
-          },
-          "after": {
-            "$ref": "#/$defs/workflow.started_after"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "event_type": {
-            "const": "workflow.signaled"
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "before": {
-            "$ref": "#/$defs/workflow.signaled_before"
-          },
-          "after": {
-            "$ref": "#/$defs/workflow.signaled_after"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "scope": {
+      "required": [
+        "event_id",
+        "schema_version",
+        "event_type",
+        "occurred_at",
+        "actor",
+        "scope",
+        "outcome",
+        "before",
+        "after"
+      ],
+      "allOf": [
+        {
+          "if": {
             "properties": {
-              "level": {
-                "const": "platform"
+              "event_type": {
+                "const": "oci_authorization.mode_changed"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "before": {
+                "$ref": "#/$defs/oci_authorization.mode_changed_before"
+              },
+              "after": {
+                "$ref": "#/$defs/oci_authorization.mode_changed_after"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event_type": {
+                "const": "oci_authorization.revoked"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "before": {
+                "$ref": "#/$defs/oci_authorization.revoked_before"
+              },
+              "after": {
+                "$ref": "#/$defs/oci_authorization.revoked_after"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event_type": {
+                "const": "oci_authorization.byo_flag_changed"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "before": {
+                "$ref": "#/$defs/oci_authorization.byo_flag_changed_before"
+              },
+              "after": {
+                "$ref": "#/$defs/oci_authorization.byo_flag_changed_after"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event_type": {
+                "const": "catalog.entry_created"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "before": {
+                "$ref": "#/$defs/catalog.entry_created_before"
+              },
+              "after": {
+                "$ref": "#/$defs/catalog.entry_created_after"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event_type": {
+                "const": "catalog.entry_status_changed"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "before": {
+                "$ref": "#/$defs/catalog.entry_status_changed_before"
+              },
+              "after": {
+                "$ref": "#/$defs/catalog.entry_status_changed_after"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event_type": {
+                "const": "catalog.visibility_changed"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "before": {
+                "$ref": "#/$defs/catalog.visibility_changed_before"
+              },
+              "after": {
+                "$ref": "#/$defs/catalog.visibility_changed_after"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event_type": {
+                "const": "catalog.default_alias_changed"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "before": {
+                "$ref": "#/$defs/catalog.default_alias_changed_before"
+              },
+              "after": {
+                "$ref": "#/$defs/catalog.default_alias_changed_after"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event_type": {
+                "const": "security.shim_delivery_refused"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "before": {
+                "$ref": "#/$defs/security.shim_delivery_refused_before"
+              },
+              "after": {
+                "$ref": "#/$defs/security.shim_delivery_refused_after"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event_type": {
+                "const": "host_call.denied"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "before": {
+                "$ref": "#/$defs/host_call.denied_before"
+              },
+              "after": {
+                "$ref": "#/$defs/host_call.denied_after"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event_type": {
+                "const": "egress.denied"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "before": {
+                "$ref": "#/$defs/egress.denied_before"
+              },
+              "after": {
+                "$ref": "#/$defs/egress.denied_after"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event_type": {
+                "const": "credential.verification_failed"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "before": {
+                "$ref": "#/$defs/credential.verification_failed_before"
+              },
+              "after": {
+                "$ref": "#/$defs/credential.verification_failed_after"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event_type": {
+                "const": "credential.renewal_failed"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "before": {
+                "$ref": "#/$defs/credential.renewal_failed_before"
+              },
+              "after": {
+                "$ref": "#/$defs/credential.renewal_failed_after"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event_type": {
+                "const": "network_isolation.qualification_recorded"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "before": {
+                "$ref": "#/$defs/network_isolation.qualification_recorded_before"
+              },
+              "after": {
+                "$ref": "#/$defs/network_isolation.qualification_recorded_after"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event_type": {
+                "const": "secret_grant.used"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "before": {
+                "$ref": "#/$defs/secret_grant.used_before"
+              },
+              "after": {
+                "$ref": "#/$defs/secret_grant.used_after"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event_type": {
+                "const": "workflow.started"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "before": {
+                "$ref": "#/$defs/workflow.started_before"
+              },
+              "after": {
+                "$ref": "#/$defs/workflow.started_after"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event_type": {
+                "const": "workflow.signaled"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "before": {
+                "$ref": "#/$defs/workflow.signaled_before"
+              },
+              "after": {
+                "$ref": "#/$defs/workflow.signaled_after"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "scope": {
+                "properties": {
+                  "level": {
+                    "const": "platform"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "event_type": {
+                "type": "string",
+                "enum": [
+                  "catalog.entry_created",
+                  "catalog.entry_status_changed",
+                  "catalog.visibility_changed",
+                  "catalog.default_alias_changed"
+                ]
               }
             }
           }
         }
-      },
-      "then": {
-        "properties": {
-          "event_type": {
+      ]
+    },
+    "oci_state": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": [
+            "none",
+            "all",
+            "selected"
+          ]
+        },
+        "workspace_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
             "type": "string",
-            "enum": [
-              "catalog.entry_created",
-              "catalog.entry_status_changed",
-              "catalog.visibility_changed",
-              "catalog.default_alias_changed"
+            "format": "uuid"
+          }
+        },
+        "byo_flags": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "workspace_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "byo_enabled": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "workspace_id",
+              "byo_enabled"
             ]
           }
         }
-      }
+      },
+      "required": [
+        "mode",
+        "workspace_ids",
+        "byo_flags"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "selected"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "workspace_ids": {
+                "minItems": 1
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "workspace_ids": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    "oci_committed_change": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "event_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "schema_version": {
+          "const": "1"
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "actor": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "superadmin"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_.:-]{0,63}$"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ]
+        },
+        "scope": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "level": {
+              "const": "tenant"
+            },
+            "tenant_id": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "required": [
+            "level",
+            "tenant_id"
+          ]
+        },
+        "outcome": {
+          "const": "allowed"
+        },
+        "event_type": {
+          "enum": [
+            "oci_authorization.mode_changed",
+            "oci_authorization.workspace_set_changed",
+            "oci_authorization.byo_flag_changed",
+            "oci_authorization.revoked",
+            "oci_authorization.reauthorized"
+          ]
+        },
+        "before": {
+          "$ref": "#/$defs/oci_state"
+        },
+        "after": {
+          "$ref": "#/$defs/oci_state"
+        },
+        "acknowledged_risk_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "grace_window_seconds": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 86400
+        }
+      },
+      "required": [
+        "event_id",
+        "schema_version",
+        "occurred_at",
+        "actor",
+        "scope",
+        "outcome",
+        "event_type",
+        "before",
+        "after",
+        "acknowledged_risk_version",
+        "grace_window_seconds"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "event_type": {
+                "const": "oci_authorization.revoked"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "before": {
+                "properties": {
+                  "mode": {
+                    "enum": [
+                      "all",
+                      "selected"
+                    ]
+                  }
+                }
+              },
+              "after": {
+                "properties": {
+                  "mode": {
+                    "const": "none"
+                  }
+                }
+              },
+              "grace_window_seconds": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "properties": {
+                  "before": {
+                    "properties": {
+                      "mode": {
+                        "const": "all"
+                      }
+                    }
+                  },
+                  "after": {
+                    "properties": {
+                      "mode": {
+                        "enum": [
+                          "none",
+                          "selected"
+                        ]
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "before": {
+                    "properties": {
+                      "mode": {
+                        "const": "selected"
+                      }
+                    }
+                  },
+                  "after": {
+                    "properties": {
+                      "mode": {
+                        "const": "none"
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "then": {
+            "properties": {
+              "grace_window_seconds": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/legacy_event"
+    },
+    {
+      "$ref": "#/$defs/oci_committed_change"
     }
   ]
 }

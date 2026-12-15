@@ -8,12 +8,13 @@ import Ajv2020 from 'ajv/dist/2020.js';
 const require = createRequire(import.meta.url);
 const addFormats = createRequire(require.resolve('ajv'))('ajv-formats');
 const read = name => JSON.parse(readFileSync(new URL(name, import.meta.url), 'utf8'));
-const schema = read('./v1/audit-event.schema.json');
+const publishedSchema = read('./v1/audit-event.schema.json');
+const schema = publishedSchema.$defs.legacy_event;
 const valid = read('./v1/fixtures/valid.json');
 const invalid = read('./v1/fixtures/invalid.json');
 const ajv = new Ajv2020({ strict: true, strictRequired: false, strictTypes: false, allErrors: true, validateFormats: true });
 addFormats(ajv, { mode: 'full' });
-const validate = ajv.compile(schema);
+const validate = ajv.compile(publishedSchema);
 const keys = value => Object.keys(value).sort();
 const expected = {
   'oci_authorization.mode_changed': ['mode workspace_ids', 'mode workspace_ids acknowledged_risk_version'],

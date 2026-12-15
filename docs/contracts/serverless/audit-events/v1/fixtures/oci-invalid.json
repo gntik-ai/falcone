@@ -1,0 +1,1595 @@
+[
+  {
+    "name": "missing actor",
+    "event": {
+      "event_id": "00000001-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.mode_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "none",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "after": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": null
+    }
+  },
+  {
+    "name": "missing event_id",
+    "event": {
+      "schema_version": "1",
+      "event_type": "oci_authorization.mode_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "superadmin",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "none",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "after": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": null
+    }
+  },
+  {
+    "name": "missing before",
+    "event": {
+      "event_id": "00000001-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.mode_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "superadmin",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "after": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": null
+    }
+  },
+  {
+    "name": "missing after",
+    "event": {
+      "event_id": "00000001-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.mode_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "superadmin",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "none",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": null
+    }
+  },
+  {
+    "name": "missing acknowledged_risk_version",
+    "event": {
+      "event_id": "00000001-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.mode_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "superadmin",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "none",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "after": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "grace_window_seconds": null
+    }
+  },
+  {
+    "name": "missing tenant_id",
+    "event": {
+      "event_id": "00000001-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.mode_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "superadmin",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "none",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "after": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": null
+    }
+  },
+  {
+    "name": "oci_authorization.mode_changed non-superadmin",
+    "event": {
+      "event_id": "00000001-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.mode_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "none",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "after": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": null
+    }
+  },
+  {
+    "name": "oci_authorization.mode_changed additional property",
+    "event": {
+      "event_id": "00000001-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.mode_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "superadmin",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "none",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "after": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ],
+        "private_key": "undeclared"
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": null
+    }
+  },
+  {
+    "name": "oci_authorization.workspace_set_changed non-superadmin",
+    "event": {
+      "event_id": "00000002-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.workspace_set_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "selected",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111",
+          "22222222-2222-4222-8222-222222222222"
+        ],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "after": {
+        "mode": "selected",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111"
+        ],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": 86400
+    }
+  },
+  {
+    "name": "oci_authorization.workspace_set_changed additional property",
+    "event": {
+      "event_id": "00000002-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.workspace_set_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "superadmin",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "selected",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111",
+          "22222222-2222-4222-8222-222222222222"
+        ],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "after": {
+        "mode": "selected",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111"
+        ],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ],
+        "private_key": "undeclared"
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": 86400
+    }
+  },
+  {
+    "name": "oci_authorization.byo_flag_changed non-superadmin",
+    "event": {
+      "event_id": "00000003-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.byo_flag_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "after": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": true
+          }
+        ]
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": null
+    }
+  },
+  {
+    "name": "oci_authorization.byo_flag_changed additional property",
+    "event": {
+      "event_id": "00000003-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.byo_flag_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "superadmin",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "after": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": true
+          }
+        ],
+        "private_key": "undeclared"
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": null
+    }
+  },
+  {
+    "name": "oci_authorization.revoked non-superadmin",
+    "event": {
+      "event_id": "00000004-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.revoked",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "after": {
+        "mode": "none",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": 0
+    }
+  },
+  {
+    "name": "oci_authorization.revoked additional property",
+    "event": {
+      "event_id": "00000004-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.revoked",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "superadmin",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "after": {
+        "mode": "none",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ],
+        "private_key": "undeclared"
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": 0
+    }
+  },
+  {
+    "name": "oci_authorization.reauthorized non-superadmin",
+    "event": {
+      "event_id": "00000005-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.reauthorized",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "none",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "after": {
+        "mode": "selected",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111"
+        ],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": null
+    }
+  },
+  {
+    "name": "oci_authorization.reauthorized additional property",
+    "event": {
+      "event_id": "00000005-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.reauthorized",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "superadmin",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "none",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "after": {
+        "mode": "selected",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111"
+        ],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ],
+        "private_key": "undeclared"
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": null
+    }
+  },
+  {
+    "name": "oci_authorization.mode_changed non-superadmin",
+    "event": {
+      "event_id": "00000006-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.mode_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "after": {
+        "mode": "selected",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111"
+        ],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": 0
+    }
+  },
+  {
+    "name": "oci_authorization.mode_changed additional property",
+    "event": {
+      "event_id": "00000006-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.mode_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "superadmin",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "after": {
+        "mode": "selected",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111"
+        ],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ],
+        "private_key": "undeclared"
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": 0
+    }
+  },
+  {
+    "name": "oci_authorization.workspace_set_changed non-superadmin",
+    "event": {
+      "event_id": "00000007-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.workspace_set_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "selected",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111"
+        ],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "after": {
+        "mode": "selected",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111",
+          "22222222-2222-4222-8222-222222222222"
+        ],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": null
+    }
+  },
+  {
+    "name": "oci_authorization.workspace_set_changed additional property",
+    "event": {
+      "event_id": "00000007-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.workspace_set_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "superadmin",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "selected",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111"
+        ],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "after": {
+        "mode": "selected",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111",
+          "22222222-2222-4222-8222-222222222222"
+        ],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ],
+        "private_key": "undeclared"
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": null
+    }
+  },
+  {
+    "name": "oci_authorization.byo_flag_changed non-superadmin",
+    "event": {
+      "event_id": "00000008-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.byo_flag_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": true
+          }
+        ]
+      },
+      "after": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": 0
+    }
+  },
+  {
+    "name": "oci_authorization.byo_flag_changed additional property",
+    "event": {
+      "event_id": "00000008-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.byo_flag_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "superadmin",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": true
+          }
+        ]
+      },
+      "after": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ],
+        "private_key": "undeclared"
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": 0
+    }
+  },
+  {
+    "name": "invalid removal grace missing",
+    "event": {
+      "event_id": "00000002-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.workspace_set_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "superadmin",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "selected",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111",
+          "22222222-2222-4222-8222-222222222222"
+        ],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "after": {
+        "mode": "selected",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111"
+        ],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "acknowledged_risk_version": "oci-risk-v1"
+    }
+  },
+  {
+    "name": "invalid removal grace None",
+    "event": {
+      "event_id": "00000002-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.workspace_set_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "superadmin",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "selected",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111",
+          "22222222-2222-4222-8222-222222222222"
+        ],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "after": {
+        "mode": "selected",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111"
+        ],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": null
+    }
+  },
+  {
+    "name": "invalid removal grace -1",
+    "event": {
+      "event_id": "00000002-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.workspace_set_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "superadmin",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "selected",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111",
+          "22222222-2222-4222-8222-222222222222"
+        ],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "after": {
+        "mode": "selected",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111"
+        ],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": -1
+    }
+  },
+  {
+    "name": "invalid removal grace 86401",
+    "event": {
+      "event_id": "00000002-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.workspace_set_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "superadmin",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "selected",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111",
+          "22222222-2222-4222-8222-222222222222"
+        ],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "after": {
+        "mode": "selected",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111"
+        ],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": 86401
+    }
+  },
+  {
+    "name": "invalid removal grace missing",
+    "event": {
+      "event_id": "00000004-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.revoked",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "superadmin",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "after": {
+        "mode": "none",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "acknowledged_risk_version": "oci-risk-v1"
+    }
+  },
+  {
+    "name": "invalid removal grace None",
+    "event": {
+      "event_id": "00000004-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.revoked",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "superadmin",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "after": {
+        "mode": "none",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": null
+    }
+  },
+  {
+    "name": "invalid removal grace -1",
+    "event": {
+      "event_id": "00000004-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.revoked",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "superadmin",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "after": {
+        "mode": "none",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": -1
+    }
+  },
+  {
+    "name": "invalid removal grace 86401",
+    "event": {
+      "event_id": "00000004-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.revoked",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "superadmin",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "after": {
+        "mode": "none",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": 86401
+    }
+  },
+  {
+    "name": "invalid removal grace missing",
+    "event": {
+      "event_id": "00000006-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.mode_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "superadmin",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "after": {
+        "mode": "selected",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111"
+        ],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "acknowledged_risk_version": "oci-risk-v1"
+    }
+  },
+  {
+    "name": "invalid removal grace None",
+    "event": {
+      "event_id": "00000006-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.mode_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "superadmin",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "after": {
+        "mode": "selected",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111"
+        ],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": null
+    }
+  },
+  {
+    "name": "invalid removal grace -1",
+    "event": {
+      "event_id": "00000006-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.mode_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "superadmin",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "after": {
+        "mode": "selected",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111"
+        ],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": -1
+    }
+  },
+  {
+    "name": "invalid removal grace 86401",
+    "event": {
+      "event_id": "00000006-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.mode_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "superadmin",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "after": {
+        "mode": "selected",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111"
+        ],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": 86401
+    }
+  },
+  {
+    "name": "invalid removal grace missing",
+    "event": {
+      "event_id": "00000008-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.byo_flag_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "superadmin",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": true
+          }
+        ]
+      },
+      "after": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "acknowledged_risk_version": "oci-risk-v1"
+    }
+  },
+  {
+    "name": "invalid removal grace None",
+    "event": {
+      "event_id": "00000008-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.byo_flag_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "superadmin",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": true
+          }
+        ]
+      },
+      "after": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": null
+    }
+  },
+  {
+    "name": "invalid removal grace -1",
+    "event": {
+      "event_id": "00000008-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.byo_flag_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "superadmin",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": true
+          }
+        ]
+      },
+      "after": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": -1
+    }
+  },
+  {
+    "name": "invalid removal grace 86401",
+    "event": {
+      "event_id": "00000008-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.byo_flag_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "superadmin",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": true
+          }
+        ]
+      },
+      "after": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": 86401
+    }
+  },
+  {
+    "name": "grace without removal",
+    "event": {
+      "event_id": "00000001-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.mode_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "superadmin",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "none",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "after": {
+        "mode": "all",
+        "workspace_ids": [],
+        "byo_flags": [
+          {
+            "workspace_id": "11111111-1111-4111-8111-111111111111",
+            "byo_enabled": false
+          }
+        ]
+      },
+      "acknowledged_risk_version": "oci-risk-v1",
+      "grace_window_seconds": 0
+    }
+  }
+]

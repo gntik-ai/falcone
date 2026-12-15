@@ -1,6 +1,7 @@
 # Serverless audit event contract v1
 
-The published v1 contract is immutable. Audit records form an append-only stream:
+The published v1 payloads remain supported unchanged; the committed OCI change
+shape is an additive extension. Audit records form an append-only stream:
 never update or replace an existing record. Each record has a UUID `event_id`,
 used as its stable identity, and `schema_version` equal to `"1"`.
 
@@ -64,3 +65,49 @@ Valid fixtures cover every event and optional property. Invalid fixtures name th
 failing JSON Pointer in `path`; format cases also pin the `format` error keyword.
 This contract defines no emitter, storage, query, retention or credential delivery
 implementation.
+
+## Committed OCI authorization changes
+
+New producers emit exactly one event per committed ctr-oci-authorization change,
+using the `oci_committed_change` definition in the v1 schema. Existing partial
+OCI payloads remain accepted for compatibility and are not sufficient for the
+new producer contract. Validate new producers against that definition, not just
+the compatibility union. The original fixtures are retained unchanged.
+
+| Change | Event |
+| --- | --- |
+| Tenant mode set | `oci_authorization.mode_changed` |
+| Selected workspace set changed | `oci_authorization.workspace_set_changed` |
+| Workspace BYO flag changed | `oci_authorization.byo_flag_changed` |
+| Authorization revoked | `oci_authorization.revoked` |
+| Authorization restored | `oci_authorization.reauthorized` |
+
+The existing envelope names are preserved: `scope.tenant_id` identifies the
+tenant and `actor.kind` must be `superadmin`, with `actor.id` identifying the
+platform superadmin principal. Scope is tenant and outcome is allowed, because
+these events describe committed changes. `event_id` is the stable UUID of that
+commit; retries reuse it. Deduplication and one-event-per-commit enforcement
+belong to the producer.
+
+Both `before` and `after` are required complete authorization snapshots, including
+on initial authorization (the initial mode is none). Their mode values match
+ctr-oci-authorization: `none`, `all`, `selected`. `workspace_ids` is the unique
+selected workspace set, nonempty only in selected mode. `byo_flags` contains
+workspace_id/byo_enabled pairs with unique workspace IDs; producers include all
+configured flags, including false values. Signing keys are deliberately omitted.
+`acknowledged_risk_version` records the acknowledged residual-risk text version.
+
+`grace_window_seconds` is always present: an integer from 0 to 86400 when any
+workspace loses authorization (including a BYO permission), and null otherwise.
+The producer defaults a removal grace to 0; consumers must not silently default a
+missing field. The 86400 cap is provisional and requires a contract change if
+ADR 0010 changes it. Revocation transitions an authorized mode to none;
+re-authorization transitions none to all or selected.
+
+Validation has two normative steps: JSON Schema validation against
+`oci_committed_change`, followed by [validateOciChange](validate-oci-change.mjs).
+The second step compares arbitrary workspace sets and BYO flags across snapshots,
+which JSON Schema 2020-12 cannot express. Contract tests exercise both steps.
+All objects are closed. Excluding secret content from permitted strings remains
+the producer's FR-SEC-06 obligation; this contract does not detect secret content
+or implement event emission.
