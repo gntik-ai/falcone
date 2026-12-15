@@ -57,3 +57,23 @@ bash tests/blackbox/run.sh
 Some gates require installed workspace dependencies, a paired charts checkout or
 integration services. Report unavailable prerequisites and let the PR CI checks
 complete them. Keep the lint, test, integration and documentation-build gates intact.
+
+### Root test discovery
+
+The root commands use `scripts/run-root-tests.mjs` and run each matching file once:
+
+| Command | Test files |
+| --- | --- |
+| `pnpm test:contracts` | `tests/contracts/*.test.mjs` and `docs/contracts/serverless/**/*.contract.test.mjs` |
+| `pnpm test:unit` | `tests/unit/*.test.mjs`, `apps/control-plane/test/**/*.test.mjs` excluding any `adapters/` folder, and the executor runtime files `flow-audit-relay.test.mjs` and `flow-audit-schema.test.mjs` |
+| `pnpm test:adapters` | `tests/adapters/*.test.mjs` and `apps/control-plane/test/adapters/**/*.test.mjs` |
+
+`**` includes all directory depths. The executor runtime files live in
+`apps/control-plane-executor/src/runtime/`. The discovery regression test is
+`tests/unit/serverless-test-discovery.test.mjs`.
+
+For issue #2137, the existing file newly included by contracts is
+`docs/contracts/serverless/migration-classification/migration-classification.contract.test.mjs`
+(21 tests passing independently before widening). No existing files are newly
+included by unit or adapters: unit already listed the three serverless auth test
+files explicitly, and the control-plane adapters directory has no tests yet.
