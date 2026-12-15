@@ -1,0 +1,733 @@
+[
+  {
+    "name": "/after/acknowledged_risk_version undefined",
+    "path": "/after/acknowledged_risk_version",
+    "event": {
+      "event_id": "11111111-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.mode_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "workspace",
+        "tenant_id": "11111111-1111-4111-8111-111111111111",
+        "workspace_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": null,
+      "after": {
+        "mode": "selected_projects",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    }
+  },
+  {
+    "name": "/after/acknowledged_risk_version undefined",
+    "path": "/after/acknowledged_risk_version",
+    "event": {
+      "event_id": "11111111-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.revoked",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "workspace",
+        "tenant_id": "11111111-1111-4111-8111-111111111111",
+        "workspace_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "selected_projects",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      },
+      "after": {
+        "grace_window_seconds": 86400
+      }
+    }
+  },
+  {
+    "name": "/after/acknowledged_risk_version undefined",
+    "path": "/after/acknowledged_risk_version",
+    "event": {
+      "event_id": "11111111-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.byo_flag_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "workspace",
+        "tenant_id": "11111111-1111-4111-8111-111111111111",
+        "workspace_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "workspace_id": "11111111-1111-4111-8111-111111111111",
+        "byo_enabled": false
+      },
+      "after": {
+        "workspace_id": "11111111-1111-4111-8111-111111111111",
+        "byo_enabled": true
+      }
+    }
+  },
+  {
+    "name": "/after/mode \"all_tenants\"",
+    "path": "/after/mode",
+    "event": {
+      "event_id": "11111111-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.mode_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "workspace",
+        "tenant_id": "11111111-1111-4111-8111-111111111111",
+        "workspace_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": null,
+      "after": {
+        "mode": "all_tenants",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111"
+        ],
+        "acknowledged_risk_version": "v1"
+      }
+    }
+  },
+  {
+    "name": "/after/workspace_ids []",
+    "path": "/after/workspace_ids",
+    "event": {
+      "event_id": "11111111-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.mode_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "workspace",
+        "tenant_id": "11111111-1111-4111-8111-111111111111",
+        "workspace_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": null,
+      "after": {
+        "mode": "selected_projects",
+        "workspace_ids": [],
+        "acknowledged_risk_version": "v1"
+      }
+    }
+  },
+  {
+    "name": "/before/mode \"none\"",
+    "path": "/before/mode",
+    "event": {
+      "event_id": "11111111-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.revoked",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "workspace",
+        "tenant_id": "11111111-1111-4111-8111-111111111111",
+        "workspace_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "none",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      },
+      "after": {
+        "grace_window_seconds": 86400,
+        "acknowledged_risk_version": "v1"
+      }
+    }
+  },
+  {
+    "name": "/after/grace_window_seconds -1",
+    "path": "/after/grace_window_seconds",
+    "event": {
+      "event_id": "11111111-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.revoked",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "workspace",
+        "tenant_id": "11111111-1111-4111-8111-111111111111",
+        "workspace_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "selected_projects",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      },
+      "after": {
+        "grace_window_seconds": -1,
+        "acknowledged_risk_version": "v1"
+      }
+    }
+  },
+  {
+    "name": "/after/grace_window_seconds 86401",
+    "path": "/after/grace_window_seconds",
+    "event": {
+      "event_id": "11111111-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.revoked",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "workspace",
+        "tenant_id": "11111111-1111-4111-8111-111111111111",
+        "workspace_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "selected_projects",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      },
+      "after": {
+        "grace_window_seconds": 86401,
+        "acknowledged_risk_version": "v1"
+      }
+    }
+  },
+  {
+    "name": "/after/grace_window_seconds 1.5",
+    "path": "/after/grace_window_seconds",
+    "event": {
+      "event_id": "11111111-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.revoked",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "workspace",
+        "tenant_id": "11111111-1111-4111-8111-111111111111",
+        "workspace_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "selected_projects",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      },
+      "after": {
+        "grace_window_seconds": 1.5,
+        "acknowledged_risk_version": "v1"
+      }
+    }
+  },
+  {
+    "name": "/after/status \"archived\"",
+    "path": "/after/status",
+    "event": {
+      "event_id": "11111111-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "catalog.entry_status_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "workspace",
+        "tenant_id": "11111111-1111-4111-8111-111111111111",
+        "workspace_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "entry_ref": "python@1.0",
+        "status": "enabled"
+      },
+      "after": {
+        "entry_ref": "python@1.0",
+        "status": "archived",
+        "window_end": "2026-12-15T00:00:00Z",
+        "replacement": "python@2.0"
+      }
+    }
+  },
+  {
+    "name": "/after/window_end undefined",
+    "path": "/after/window_end",
+    "event": {
+      "event_id": "11111111-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "catalog.entry_status_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "workspace",
+        "tenant_id": "11111111-1111-4111-8111-111111111111",
+        "workspace_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "entry_ref": "python@1.0",
+        "status": "enabled"
+      },
+      "after": {
+        "entry_ref": "python@1.0",
+        "status": "deprecated",
+        "replacement": "python@2.0"
+      }
+    }
+  },
+  {
+    "name": "/after/replacement undefined",
+    "path": "/after/replacement",
+    "event": {
+      "event_id": "11111111-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "catalog.entry_status_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "workspace",
+        "tenant_id": "11111111-1111-4111-8111-111111111111",
+        "workspace_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "entry_ref": "python@1.0",
+        "status": "enabled"
+      },
+      "after": {
+        "entry_ref": "python@1.0",
+        "status": "deprecated",
+        "window_end": "2026-12-15T00:00:00Z"
+      }
+    }
+  },
+  {
+    "name": "/after/block_invocations true",
+    "path": "/after/block_invocations",
+    "event": {
+      "event_id": "11111111-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "catalog.entry_status_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "workspace",
+        "tenant_id": "11111111-1111-4111-8111-111111111111",
+        "workspace_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "entry_ref": "python@1.0",
+        "status": "enabled"
+      },
+      "after": {
+        "entry_ref": "python@1.0",
+        "status": "deprecated",
+        "window_end": "2026-12-15T00:00:00Z",
+        "replacement": "python@2.0",
+        "block_invocations": true
+      }
+    }
+  },
+  {
+    "name": "/after/visibility \"global\"",
+    "path": "/after/visibility",
+    "event": {
+      "event_id": "11111111-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "catalog.visibility_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "workspace",
+        "tenant_id": "11111111-1111-4111-8111-111111111111",
+        "workspace_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "entry_ref": "python@1.0",
+        "visibility": "global",
+        "allowlist": [
+          {
+            "tenant_id": "11111111-1111-4111-8111-111111111111",
+            "workspace_id": "11111111-1111-4111-8111-111111111111"
+          }
+        ]
+      },
+      "after": {
+        "entry_ref": "python@1.0",
+        "visibility": "global",
+        "allowlist": [
+          {
+            "tenant_id": "11111111-1111-4111-8111-111111111111",
+            "workspace_id": "11111111-1111-4111-8111-111111111111"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "/after/reason \"Bearer abc\"",
+    "path": "/after/reason",
+    "event": {
+      "event_id": "11111111-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "host_call.denied",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "workspace",
+        "tenant_id": "11111111-1111-4111-8111-111111111111",
+        "workspace_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": null,
+      "after": {
+        "capability": "http.fetch",
+        "reason": "Bearer abc"
+      }
+    }
+  },
+  {
+    "name": "/scope/tenant_id undefined",
+    "path": "/scope/tenant_id",
+    "event": {
+      "event_id": "11111111-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.mode_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "workspace",
+        "workspace_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": null,
+      "after": {
+        "mode": "selected_projects",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111"
+        ],
+        "acknowledged_risk_version": "v1"
+      }
+    }
+  },
+  {
+    "name": "/scope/workspace_id undefined",
+    "path": "/scope/workspace_id",
+    "event": {
+      "event_id": "11111111-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.mode_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "workspace",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": null,
+      "after": {
+        "mode": "selected_projects",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111"
+        ],
+        "acknowledged_risk_version": "v1"
+      }
+    }
+  },
+  {
+    "name": "/scope/tenant_id undefined",
+    "path": "/scope/tenant_id",
+    "event": {
+      "event_id": "11111111-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.revoked",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "tenant"
+      },
+      "outcome": "allowed",
+      "before": {
+        "mode": "selected_projects",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      },
+      "after": {
+        "grace_window_seconds": 0,
+        "acknowledged_risk_version": "v1"
+      }
+    }
+  },
+  {
+    "name": "/scope/tenant_id \"11111111-1111-4111-8111-111111111111\"",
+    "path": "/scope/tenant_id",
+    "event": {
+      "event_id": "11111111-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "catalog.visibility_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "platform",
+        "tenant_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "entry_ref": "python@1.0",
+        "visibility": "global",
+        "allowlist": []
+      },
+      "after": {
+        "entry_ref": "python@1.0",
+        "visibility": "allowlist",
+        "allowlist": [
+          {
+            "tenant_id": "11111111-1111-4111-8111-111111111111",
+            "workspace_id": "11111111-1111-4111-8111-111111111111"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "/scope {\"level\":\"platform\"}",
+    "path": "/scope",
+    "event": {
+      "event_id": "11111111-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.mode_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "platform"
+      },
+      "outcome": "allowed",
+      "before": null,
+      "after": {
+        "mode": "selected_projects",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111"
+        ],
+        "acknowledged_risk_version": "v1"
+      }
+    }
+  },
+  {
+    "name": "/event_id \"not-a-uuid\"",
+    "path": "/event_id",
+    "keyword": "format",
+    "event": {
+      "event_id": "not-a-uuid",
+      "schema_version": "1",
+      "event_type": "oci_authorization.mode_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "workspace",
+        "tenant_id": "11111111-1111-4111-8111-111111111111",
+        "workspace_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": null,
+      "after": {
+        "mode": "selected_projects",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111"
+        ],
+        "acknowledged_risk_version": "v1"
+      }
+    }
+  },
+  {
+    "name": "/scope/tenant_id \"123\"",
+    "path": "/scope/tenant_id",
+    "keyword": "format",
+    "event": {
+      "event_id": "11111111-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.mode_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "workspace",
+        "tenant_id": "123",
+        "workspace_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": null,
+      "after": {
+        "mode": "selected_projects",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111"
+        ],
+        "acknowledged_risk_version": "v1"
+      }
+    }
+  },
+  {
+    "name": "/occurred_at \"2026-13-45T00:00:00Z\"",
+    "path": "/occurred_at",
+    "keyword": "format",
+    "event": {
+      "event_id": "11111111-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.mode_changed",
+      "occurred_at": "2026-13-45T00:00:00Z",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "workspace",
+        "tenant_id": "11111111-1111-4111-8111-111111111111",
+        "workspace_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": null,
+      "after": {
+        "mode": "selected_projects",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111"
+        ],
+        "acknowledged_risk_version": "v1"
+      }
+    }
+  },
+  {
+    "name": "/occurred_at \"yesterday\"",
+    "path": "/occurred_at",
+    "keyword": "format",
+    "event": {
+      "event_id": "11111111-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "oci_authorization.mode_changed",
+      "occurred_at": "yesterday",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "workspace",
+        "tenant_id": "11111111-1111-4111-8111-111111111111",
+        "workspace_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": null,
+      "after": {
+        "mode": "selected_projects",
+        "workspace_ids": [
+          "11111111-1111-4111-8111-111111111111"
+        ],
+        "acknowledged_risk_version": "v1"
+      }
+    }
+  },
+  {
+    "name": "/after/window_end \"yesterday\"",
+    "path": "/after/window_end",
+    "keyword": "format",
+    "event": {
+      "event_id": "11111111-1111-4111-8111-111111111111",
+      "schema_version": "1",
+      "event_type": "catalog.entry_status_changed",
+      "occurred_at": "2026-12-15T00:00:00Z",
+      "actor": {
+        "kind": "user",
+        "id": "operator"
+      },
+      "scope": {
+        "level": "workspace",
+        "tenant_id": "11111111-1111-4111-8111-111111111111",
+        "workspace_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "outcome": "allowed",
+      "before": {
+        "entry_ref": "python@1.0",
+        "status": "enabled"
+      },
+      "after": {
+        "entry_ref": "python@1.0",
+        "status": "deprecated",
+        "window_end": "yesterday",
+        "replacement": "python@2.0"
+      }
+    }
+  }
+]
