@@ -1,0 +1,31 @@
+import { spawnSync } from 'node:child_process';
+import { globSync } from 'glob';
+
+const suites = {
+  contracts: {
+    patterns: ['tests/contracts/*.test.mjs', 'docs/contracts/serverless/**/*.contract.test.mjs']
+  },
+  unit: {
+    patterns: [
+      'tests/unit/*.test.mjs',
+      'apps/control-plane/test/**/*.test.mjs',
+      'apps/control-plane-executor/src/runtime/flow-audit-relay.test.mjs',
+      'apps/control-plane-executor/src/runtime/flow-audit-schema.test.mjs'
+    ],
+    ignore: ['apps/control-plane/test/**/adapters/**']
+  },
+  adapters: {
+    patterns: ['tests/adapters/*.test.mjs', 'apps/control-plane/test/adapters/**/*.test.mjs']
+  }
+};
+
+const suite = suites[process.argv[2]];
+if (!suite) throw new Error(`Unknown test suite: ${process.argv[2]}`);
+const files = globSync(suite.patterns, { ignore: suite.ignore }).sort();
+if (!files.length) throw new Error('No test files found');
+const env = { ...process.env };
+// This command starts a new test runner, including when invoked by another test.
+delete env.NODE_TEST_CONTEXT;
+const result = spawnSync(process.execPath, ['--test', ...files], { stdio: 'inherit', env });
+if (result.error) throw result.error;
+process.exit(result.status ?? 1);
