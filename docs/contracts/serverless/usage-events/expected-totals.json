@@ -1,0 +1,26 @@
+{
+  "base-600s": {
+    "pod_seconds": 600,
+    "idle_warm_seconds": 510,
+    "cold_start": 1,
+    "image_storage_byte_seconds": 0
+  },
+  "two-pod-rounding": {
+    "pod_seconds": 20,
+    "idle_warm_seconds": 18,
+    "cold_start": 0,
+    "image_storage_byte_seconds": 0
+  },
+  "overlap": {
+    "pod_seconds": 10,
+    "idle_warm_seconds": 6,
+    "cold_start": 0,
+    "image_storage_byte_seconds": 0
+  },
+  "image-dedupe": {
+    "pod_seconds": 0,
+    "idle_warm_seconds": 0,
+    "cold_start": 0,
+    "image_storage_byte_seconds": 270000000000
+  }
+}
