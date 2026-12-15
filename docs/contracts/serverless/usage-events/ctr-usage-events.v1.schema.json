@@ -1,0 +1,207 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:falcone:ctr-usage-events:v1",
+  "title": "Usage events v1",
+  "description": "Missing runtime_mode denotes legacy wasm. OCI intervals are half-open UTC milliseconds; floor each pod record once. Image totals union retention per tenant, digest and UTC hour before flooring. Identical event IDs are ignored; conflicting payloads reject the entire set.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "tenant_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "workspace_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "pod_uid": {
+      "type": "string",
+      "minLength": 1
+    },
+    "revision": {
+      "type": "string",
+      "minLength": 1
+    },
+    "attempt_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "ready_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+    },
+    "terminated_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+    },
+    "window_start": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+    },
+    "window_end": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+    },
+    "retained_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+    },
+    "released_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+    },
+    "unit": {
+      "enum": [
+        "wasm.invocations",
+        "oci.pod_seconds",
+        "oci.cold_start",
+        "oci.idle_warm_seconds",
+        "oci.image_storage_byte_seconds"
+      ]
+    },
+    "runtime_mode": {
+      "enum": [
+        "wasm",
+        "oci"
+      ],
+      "description": "Optional for legacy wasm records; every OCI unit requires oci."
+    },
+    "quantity": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Non-negative integer in the named unit. Time quantities floor once per pod record, never after summing pod milliseconds."
+    },
+    "image_bytes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    }
+  },
+  "required": [
+    "unit",
+    "quantity"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "unit": {
+            "const": "oci.pod_seconds"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "runtime_mode",
+          "event_id",
+          "tenant_id",
+          "workspace_id",
+          "pod_uid",
+          "revision",
+          "ready_at",
+          "terminated_at"
+        ],
+        "properties": {
+          "runtime_mode": {
+            "const": "oci"
+          }
+        },
+        "description": "One record per pod, scoped by tenant and workspace. quantity = floor((terminated_at - ready_at) / 1000) using integer milliseconds; exclude pre-Ready startup."
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "unit": {
+            "const": "oci.cold_start"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "runtime_mode",
+          "event_id",
+          "tenant_id",
+          "workspace_id",
+          "attempt_id",
+          "pod_uid"
+        ],
+        "properties": {
+          "runtime_mode": {
+            "const": "oci"
+          },
+          "quantity": {
+            "const": 1
+          }
+        },
+        "description": "quantity is exactly 1. attempt_id must resolve to an attempt belonging to this tenant, workspace and pod_uid."
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "unit": {
+            "const": "oci.idle_warm_seconds"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "runtime_mode",
+          "event_id",
+          "tenant_id",
+          "workspace_id",
+          "pod_uid"
+        ],
+        "properties": {
+          "runtime_mode": {
+            "const": "oci"
+          }
+        },
+        "description": "One record per pod. Clip busy attempt intervals to [ready_at, terminated_at), then union them. idle_ms = pod_ms - union busy_ms; quantity = floor(idle_ms / 1000). busy_ms + idle_ms = pod_ms."
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "unit": {
+            "const": "oci.image_storage_byte_seconds"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "runtime_mode",
+          "event_id",
+          "tenant_id",
+          "workspace_id",
+          "digest",
+          "image_bytes",
+          "window_start",
+          "window_end",
+          "retained_at",
+          "released_at"
+        ],
+        "properties": {
+          "runtime_mode": {
+            "const": "oci"
+          }
+        },
+        "description": "window_start is UTC-hour aligned and window_end is exactly 3600000 ms later. [retained_at, released_at) must be inside that window. quantity = floor(image_bytes * retained_ms / 1000). Fold per (tenant_id, digest, window_start), require consistent image_bytes, union retained intervals and floor once per group. Workspace does not split tenant image totals."
+      }
+    }
+  ]
+}

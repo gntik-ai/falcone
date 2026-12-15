@@ -1,0 +1,1071 @@
+{
+  "valid": {
+    "valid-oci-pod-seconds": {
+      "unit": "oci.pod_seconds",
+      "event_id": "p",
+      "runtime_mode": "oci",
+      "tenant_id": "tenant",
+      "workspace_id": "workspace",
+      "quantity": 600,
+      "pod_uid": "p",
+      "revision": "r1",
+      "ready_at": "2026-01-01T00:00:00.000Z",
+      "terminated_at": "2026-01-01T00:10:00.000Z"
+    },
+    "valid-oci-cold-start": {
+      "unit": "oci.cold_start",
+      "event_id": "cold",
+      "runtime_mode": "oci",
+      "tenant_id": "tenant",
+      "workspace_id": "workspace",
+      "quantity": 1,
+      "pod_uid": "p",
+      "attempt_id": "a"
+    },
+    "valid-oci-idle-warm-seconds": {
+      "unit": "oci.idle_warm_seconds",
+      "event_id": "idle-p",
+      "runtime_mode": "oci",
+      "tenant_id": "tenant",
+      "workspace_id": "workspace",
+      "quantity": 510,
+      "pod_uid": "p"
+    },
+    "valid-oci-image-storage": {
+      "unit": "oci.image_storage_byte_seconds",
+      "event_id": "img",
+      "runtime_mode": "oci",
+      "tenant_id": "tenant",
+      "workspace_id": "workspace",
+      "quantity": 270000000000,
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "image_bytes": 100000000,
+      "window_start": "2026-01-01T10:00:00.000Z",
+      "window_end": "2026-01-01T11:00:00.000Z",
+      "retained_at": "2026-01-01T10:15:00.000Z",
+      "released_at": "2026-01-01T11:00:00.000Z"
+    },
+    "valid-legacy-wasm-no-mode": {
+      "unit": "wasm.invocations",
+      "quantity": 1
+    },
+    "valid-wasm-explicit": {
+      "unit": "wasm.invocations",
+      "quantity": 1,
+      "runtime_mode": "wasm"
+    }
+  },
+  "invalid": {
+    "oci-mode-wasm": {
+      "unit": "oci.image_storage_byte_seconds",
+      "event_id": "img",
+      "runtime_mode": "wasm",
+      "tenant_id": "tenant",
+      "workspace_id": "workspace",
+      "quantity": 270000000000,
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "image_bytes": 100000000,
+      "window_start": "2026-01-01T10:00:00.000Z",
+      "window_end": "2026-01-01T11:00:00.000Z",
+      "retained_at": "2026-01-01T10:15:00.000Z",
+      "released_at": "2026-01-01T11:00:00.000Z"
+    },
+    "wasm-mode-native": {
+      "unit": "wasm.invocations",
+      "quantity": 1,
+      "runtime_mode": "native"
+    },
+    "unknown-oci-unit": {
+      "unit": "oci.unknown",
+      "event_id": "img",
+      "runtime_mode": "oci",
+      "tenant_id": "tenant",
+      "workspace_id": "workspace",
+      "quantity": 270000000000,
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "image_bytes": 100000000,
+      "window_start": "2026-01-01T10:00:00.000Z",
+      "window_end": "2026-01-01T11:00:00.000Z",
+      "retained_at": "2026-01-01T10:15:00.000Z",
+      "released_at": "2026-01-01T11:00:00.000Z"
+    },
+    "cold-start-quantity-2": {
+      "unit": "oci.cold_start",
+      "event_id": "cold",
+      "runtime_mode": "oci",
+      "tenant_id": "tenant",
+      "workspace_id": "workspace",
+      "quantity": 2,
+      "pod_uid": "p",
+      "attempt_id": "a"
+    },
+    "extra-property": {
+      "unit": "oci.image_storage_byte_seconds",
+      "event_id": "img",
+      "runtime_mode": "oci",
+      "tenant_id": "tenant",
+      "workspace_id": "workspace",
+      "quantity": 270000000000,
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "image_bytes": 100000000,
+      "window_start": "2026-01-01T10:00:00.000Z",
+      "window_end": "2026-01-01T11:00:00.000Z",
+      "retained_at": "2026-01-01T10:15:00.000Z",
+      "released_at": "2026-01-01T11:00:00.000Z",
+      "extra": 1
+    },
+    "negative-quantity": {
+      "unit": "oci.image_storage_byte_seconds",
+      "event_id": "img",
+      "runtime_mode": "oci",
+      "tenant_id": "tenant",
+      "workspace_id": "workspace",
+      "quantity": -1,
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "image_bytes": 100000000,
+      "window_start": "2026-01-01T10:00:00.000Z",
+      "window_end": "2026-01-01T11:00:00.000Z",
+      "retained_at": "2026-01-01T10:15:00.000Z",
+      "released_at": "2026-01-01T11:00:00.000Z"
+    },
+    "fractional-quantity": {
+      "unit": "oci.image_storage_byte_seconds",
+      "event_id": "img",
+      "runtime_mode": "oci",
+      "tenant_id": "tenant",
+      "workspace_id": "workspace",
+      "quantity": 0.5,
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "image_bytes": 100000000,
+      "window_start": "2026-01-01T10:00:00.000Z",
+      "window_end": "2026-01-01T11:00:00.000Z",
+      "retained_at": "2026-01-01T10:15:00.000Z",
+      "released_at": "2026-01-01T11:00:00.000Z"
+    },
+    "timestamp-2-fraction-digits": {
+      "unit": "oci.pod_seconds",
+      "event_id": "p",
+      "runtime_mode": "oci",
+      "tenant_id": "tenant",
+      "workspace_id": "workspace",
+      "quantity": 600,
+      "pod_uid": "p",
+      "revision": "r1",
+      "ready_at": "2026-01-01T00:00:00.00Z",
+      "terminated_at": "2026-01-01T00:10:00.000Z"
+    },
+    "timestamp-offset-not-z": {
+      "unit": "oci.pod_seconds",
+      "event_id": "p",
+      "runtime_mode": "oci",
+      "tenant_id": "tenant",
+      "workspace_id": "workspace",
+      "quantity": 600,
+      "pod_uid": "p",
+      "revision": "r1",
+      "ready_at": "2026-01-01T00:00:00.000+00:00",
+      "terminated_at": "2026-01-01T00:10:00.000Z"
+    },
+    "oci-missing-mode": {
+      "unit": "oci.image_storage_byte_seconds",
+      "event_id": "img",
+      "tenant_id": "tenant",
+      "workspace_id": "workspace",
+      "quantity": 270000000000,
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "image_bytes": 100000000,
+      "window_start": "2026-01-01T10:00:00.000Z",
+      "window_end": "2026-01-01T11:00:00.000Z",
+      "retained_at": "2026-01-01T10:15:00.000Z",
+      "released_at": "2026-01-01T11:00:00.000Z"
+    },
+    "missing-event-id": {
+      "unit": "oci.image_storage_byte_seconds",
+      "runtime_mode": "oci",
+      "tenant_id": "tenant",
+      "workspace_id": "workspace",
+      "quantity": 270000000000,
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "image_bytes": 100000000,
+      "window_start": "2026-01-01T10:00:00.000Z",
+      "window_end": "2026-01-01T11:00:00.000Z",
+      "retained_at": "2026-01-01T10:15:00.000Z",
+      "released_at": "2026-01-01T11:00:00.000Z"
+    },
+    "cold-start-no-attempt-id": {
+      "unit": "oci.cold_start",
+      "event_id": "cold",
+      "runtime_mode": "oci",
+      "tenant_id": "tenant",
+      "workspace_id": "workspace",
+      "quantity": 1,
+      "pod_uid": "p"
+    },
+    "pod-seconds-no-pod-uid": {
+      "unit": "oci.pod_seconds",
+      "event_id": "p",
+      "runtime_mode": "oci",
+      "tenant_id": "tenant",
+      "workspace_id": "workspace",
+      "quantity": 600,
+      "revision": "r1",
+      "ready_at": "2026-01-01T00:00:00.000Z",
+      "terminated_at": "2026-01-01T00:10:00.000Z"
+    },
+    "idle-no-pod-uid": {
+      "unit": "oci.idle_warm_seconds",
+      "event_id": "idle-p",
+      "runtime_mode": "oci",
+      "tenant_id": "tenant",
+      "workspace_id": "workspace",
+      "quantity": 510
+    }
+  },
+  "sets": {
+    "base-600s": {
+      "events": [
+        {
+          "unit": "oci.pod_seconds",
+          "event_id": "p",
+          "runtime_mode": "oci",
+          "tenant_id": "tenant",
+          "workspace_id": "workspace",
+          "quantity": 600,
+          "pod_uid": "p",
+          "revision": "r1",
+          "ready_at": "2026-01-01T00:00:00.000Z",
+          "terminated_at": "2026-01-01T00:10:00.000Z"
+        },
+        {
+          "unit": "oci.idle_warm_seconds",
+          "event_id": "idle-p",
+          "runtime_mode": "oci",
+          "tenant_id": "tenant",
+          "workspace_id": "workspace",
+          "quantity": 510,
+          "pod_uid": "p"
+        },
+        {
+          "unit": "oci.cold_start",
+          "event_id": "cold",
+          "runtime_mode": "oci",
+          "tenant_id": "tenant",
+          "workspace_id": "workspace",
+          "quantity": 1,
+          "pod_uid": "p",
+          "attempt_id": "a"
+        }
+      ],
+      "attempts": [
+        {
+          "attempt_id": "a",
+          "pod_uid": "p",
+          "started_at": "2026-01-01T00:00:00.000Z",
+          "ended_at": "2026-01-01T00:00:30.000Z"
+        },
+        {
+          "attempt_id": "b",
+          "pod_uid": "p",
+          "started_at": "2026-01-01T00:01:40.000Z",
+          "ended_at": "2026-01-01T00:02:40.000Z"
+        }
+      ]
+    },
+    "two-pod-rounding": {
+      "events": [
+        {
+          "unit": "oci.pod_seconds",
+          "event_id": "A",
+          "runtime_mode": "oci",
+          "tenant_id": "tenant",
+          "workspace_id": "workspace",
+          "quantity": 10,
+          "pod_uid": "A",
+          "revision": "r1",
+          "ready_at": "2026-01-01T00:00:00.000Z",
+          "terminated_at": "2026-01-01T00:00:10.500Z"
+        },
+        {
+          "unit": "oci.idle_warm_seconds",
+          "event_id": "idle-A",
+          "runtime_mode": "oci",
+          "tenant_id": "tenant",
+          "workspace_id": "workspace",
+          "quantity": 9,
+          "pod_uid": "A"
+        },
+        {
+          "unit": "oci.pod_seconds",
+          "event_id": "B",
+          "runtime_mode": "oci",
+          "tenant_id": "tenant",
+          "workspace_id": "workspace",
+          "quantity": 10,
+          "pod_uid": "B",
+          "revision": "r1",
+          "ready_at": "2026-01-01T00:00:00.000Z",
+          "terminated_at": "2026-01-01T00:00:10.500Z"
+        },
+        {
+          "unit": "oci.idle_warm_seconds",
+          "event_id": "idle-B",
+          "runtime_mode": "oci",
+          "tenant_id": "tenant",
+          "workspace_id": "workspace",
+          "quantity": 9,
+          "pod_uid": "B"
+        }
+      ],
+      "attempts": [
+        {
+          "attempt_id": "A",
+          "pod_uid": "A",
+          "started_at": "2026-01-01T00:00:00.000Z",
+          "ended_at": "2026-01-01T00:00:00.700Z"
+        },
+        {
+          "attempt_id": "B",
+          "pod_uid": "B",
+          "started_at": "2026-01-01T00:00:00.000Z",
+          "ended_at": "2026-01-01T00:00:00.700Z"
+        }
+      ]
+    },
+    "overlap": {
+      "events": [
+        {
+          "unit": "oci.pod_seconds",
+          "event_id": "p",
+          "runtime_mode": "oci",
+          "tenant_id": "tenant",
+          "workspace_id": "workspace",
+          "quantity": 10,
+          "pod_uid": "p",
+          "revision": "r1",
+          "ready_at": "2026-01-01T00:00:00.000Z",
+          "terminated_at": "2026-01-01T00:00:10.500Z"
+        },
+        {
+          "unit": "oci.idle_warm_seconds",
+          "event_id": "idle-p",
+          "runtime_mode": "oci",
+          "tenant_id": "tenant",
+          "workspace_id": "workspace",
+          "quantity": 6,
+          "pod_uid": "p"
+        }
+      ],
+      "attempts": [
+        {
+          "attempt_id": "0",
+          "pod_uid": "p",
+          "started_at": "2026-01-01T00:00:01.250Z",
+          "ended_at": "2026-01-01T00:00:03.750Z"
+        },
+        {
+          "attempt_id": "1",
+          "pod_uid": "p",
+          "started_at": "2026-01-01T00:00:03.500Z",
+          "ended_at": "2026-01-01T00:00:05.000Z"
+        }
+      ]
+    },
+    "dup-identical": {
+      "events": [
+        {
+          "unit": "oci.pod_seconds",
+          "event_id": "p",
+          "runtime_mode": "oci",
+          "tenant_id": "tenant",
+          "workspace_id": "workspace",
+          "quantity": 600,
+          "pod_uid": "p",
+          "revision": "r1",
+          "ready_at": "2026-01-01T00:00:00.000Z",
+          "terminated_at": "2026-01-01T00:10:00.000Z"
+        },
+        {
+          "unit": "oci.idle_warm_seconds",
+          "event_id": "idle-p",
+          "runtime_mode": "oci",
+          "tenant_id": "tenant",
+          "workspace_id": "workspace",
+          "quantity": 510,
+          "pod_uid": "p"
+        },
+        {
+          "unit": "oci.cold_start",
+          "event_id": "cold",
+          "runtime_mode": "oci",
+          "tenant_id": "tenant",
+          "workspace_id": "workspace",
+          "quantity": 1,
+          "pod_uid": "p",
+          "attempt_id": "a"
+        },
+        {
+          "unit": "oci.pod_seconds",
+          "event_id": "p",
+          "runtime_mode": "oci",
+          "tenant_id": "tenant",
+          "workspace_id": "workspace",
+          "quantity": 600,
+          "pod_uid": "p",
+          "revision": "r1",
+          "ready_at": "2026-01-01T00:00:00.000Z",
+          "terminated_at": "2026-01-01T00:10:00.000Z"
+        },
+        {
+          "unit": "oci.idle_warm_seconds",
+          "event_id": "idle-p",
+          "runtime_mode": "oci",
+          "tenant_id": "tenant",
+          "workspace_id": "workspace",
+          "quantity": 510,
+          "pod_uid": "p"
+        },
+        {
+          "unit": "oci.cold_start",
+          "event_id": "cold",
+          "runtime_mode": "oci",
+          "tenant_id": "tenant",
+          "workspace_id": "workspace",
+          "quantity": 1,
+          "pod_uid": "p",
+          "attempt_id": "a"
+        }
+      ],
+      "attempts": [
+        {
+          "attempt_id": "a",
+          "pod_uid": "p",
+          "started_at": "2026-01-01T00:00:00.000Z",
+          "ended_at": "2026-01-01T00:00:30.000Z"
+        },
+        {
+          "attempt_id": "b",
+          "pod_uid": "p",
+          "started_at": "2026-01-01T00:01:40.000Z",
+          "ended_at": "2026-01-01T00:02:40.000Z"
+        }
+      ]
+    },
+    "image-dedupe": {
+      "events": [
+        {
+          "unit": "oci.image_storage_byte_seconds",
+          "event_id": "img",
+          "runtime_mode": "oci",
+          "tenant_id": "tenant",
+          "workspace_id": "workspace",
+          "quantity": 270000000000,
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "image_bytes": 100000000,
+          "window_start": "2026-01-01T10:00:00.000Z",
+          "window_end": "2026-01-01T11:00:00.000Z",
+          "retained_at": "2026-01-01T10:15:00.000Z",
+          "released_at": "2026-01-01T11:00:00.000Z"
+        },
+        {
+          "unit": "oci.image_storage_byte_seconds",
+          "event_id": "img2",
+          "runtime_mode": "oci",
+          "tenant_id": "tenant",
+          "workspace_id": "workspace",
+          "quantity": 180000000000,
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "image_bytes": 100000000,
+          "window_start": "2026-01-01T10:00:00.000Z",
+          "window_end": "2026-01-01T11:00:00.000Z",
+          "retained_at": "2026-01-01T10:30:00.000Z",
+          "released_at": "2026-01-01T11:00:00.000Z"
+        }
+      ],
+      "attempts": []
+    }
+  },
+  "reject": {
+    "pod-seconds-wrong-quantity": {
+      "set": {
+        "events": [
+          {
+            "unit": "oci.pod_seconds",
+            "event_id": "p",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 11,
+            "pod_uid": "p",
+            "revision": "r1",
+            "ready_at": "2026-01-01T00:00:00.000Z",
+            "terminated_at": "2026-01-01T00:00:10.500Z"
+          },
+          {
+            "unit": "oci.idle_warm_seconds",
+            "event_id": "idle-p",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 6,
+            "pod_uid": "p"
+          }
+        ],
+        "attempts": [
+          {
+            "attempt_id": "0",
+            "pod_uid": "p",
+            "started_at": "2026-01-01T00:00:01.250Z",
+            "ended_at": "2026-01-01T00:00:03.750Z"
+          },
+          {
+            "attempt_id": "1",
+            "pod_uid": "p",
+            "started_at": "2026-01-01T00:00:03.500Z",
+            "ended_at": "2026-01-01T00:00:05.000Z"
+          }
+        ]
+      },
+      "error": "quantity"
+    },
+    "overlap-idle-7": {
+      "set": {
+        "events": [
+          {
+            "unit": "oci.pod_seconds",
+            "event_id": "p",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 10,
+            "pod_uid": "p",
+            "revision": "r1",
+            "ready_at": "2026-01-01T00:00:00.000Z",
+            "terminated_at": "2026-01-01T00:00:10.500Z"
+          },
+          {
+            "unit": "oci.idle_warm_seconds",
+            "event_id": "idle-p",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 7,
+            "pod_uid": "p"
+          }
+        ],
+        "attempts": [
+          {
+            "attempt_id": "0",
+            "pod_uid": "p",
+            "started_at": "2026-01-01T00:00:01.250Z",
+            "ended_at": "2026-01-01T00:00:03.750Z"
+          },
+          {
+            "attempt_id": "1",
+            "pod_uid": "p",
+            "started_at": "2026-01-01T00:00:03.500Z",
+            "ended_at": "2026-01-01T00:00:05.000Z"
+          }
+        ]
+      },
+      "error": "quantity"
+    },
+    "dup-conflict": {
+      "set": {
+        "events": [
+          {
+            "unit": "oci.pod_seconds",
+            "event_id": "p",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 600,
+            "pod_uid": "p",
+            "revision": "r1",
+            "ready_at": "2026-01-01T00:00:00.000Z",
+            "terminated_at": "2026-01-01T00:10:00.000Z"
+          },
+          {
+            "unit": "oci.idle_warm_seconds",
+            "event_id": "idle-p",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 510,
+            "pod_uid": "p"
+          },
+          {
+            "unit": "oci.cold_start",
+            "event_id": "cold",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 1,
+            "pod_uid": "p",
+            "attempt_id": "a"
+          },
+          {
+            "unit": "oci.pod_seconds",
+            "event_id": "p",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 601,
+            "pod_uid": "p",
+            "revision": "r1",
+            "ready_at": "2026-01-01T00:00:00.000Z",
+            "terminated_at": "2026-01-01T00:10:00.000Z"
+          }
+        ],
+        "attempts": [
+          {
+            "attempt_id": "a",
+            "pod_uid": "p",
+            "started_at": "2026-01-01T00:00:00.000Z",
+            "ended_at": "2026-01-01T00:00:30.000Z"
+          },
+          {
+            "attempt_id": "b",
+            "pod_uid": "p",
+            "started_at": "2026-01-01T00:01:40.000Z",
+            "ended_at": "2026-01-01T00:02:40.000Z"
+          }
+        ]
+      },
+      "error": "conflicting event_id p"
+    },
+    "image-window-not-hour-aligned": {
+      "set": {
+        "events": [
+          {
+            "unit": "oci.image_storage_byte_seconds",
+            "event_id": "img",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 270000000000,
+            "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "image_bytes": 100000000,
+            "window_start": "2026-01-01T10:00:00.001Z",
+            "window_end": "2026-01-01T11:00:00.000Z",
+            "retained_at": "2026-01-01T10:15:00.000Z",
+            "released_at": "2026-01-01T11:00:00.000Z"
+          },
+          {
+            "unit": "oci.image_storage_byte_seconds",
+            "event_id": "img2",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 180000000000,
+            "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "image_bytes": 100000000,
+            "window_start": "2026-01-01T10:00:00.000Z",
+            "window_end": "2026-01-01T11:00:00.000Z",
+            "retained_at": "2026-01-01T10:30:00.000Z",
+            "released_at": "2026-01-01T11:00:00.000Z"
+          }
+        ],
+        "attempts": []
+      },
+      "error": "window"
+    },
+    "image-window-7200s": {
+      "set": {
+        "events": [
+          {
+            "unit": "oci.image_storage_byte_seconds",
+            "event_id": "img",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 270000000000,
+            "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "image_bytes": 100000000,
+            "window_start": "2026-01-01T10:00:00.000Z",
+            "window_end": "2026-01-01T12:00:00.000Z",
+            "retained_at": "2026-01-01T10:15:00.000Z",
+            "released_at": "2026-01-01T11:00:00.000Z"
+          },
+          {
+            "unit": "oci.image_storage_byte_seconds",
+            "event_id": "img2",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 180000000000,
+            "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "image_bytes": 100000000,
+            "window_start": "2026-01-01T10:00:00.000Z",
+            "window_end": "2026-01-01T11:00:00.000Z",
+            "retained_at": "2026-01-01T10:30:00.000Z",
+            "released_at": "2026-01-01T11:00:00.000Z"
+          }
+        ],
+        "attempts": []
+      },
+      "error": "window"
+    },
+    "image-retention-outside-window": {
+      "set": {
+        "events": [
+          {
+            "unit": "oci.image_storage_byte_seconds",
+            "event_id": "img",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 270000000000,
+            "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "image_bytes": 100000000,
+            "window_start": "2026-01-01T10:00:00.000Z",
+            "window_end": "2026-01-01T11:00:00.000Z",
+            "retained_at": "2026-01-01T09:43:20.000Z",
+            "released_at": "2026-01-01T11:00:00.000Z"
+          },
+          {
+            "unit": "oci.image_storage_byte_seconds",
+            "event_id": "img2",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 180000000000,
+            "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "image_bytes": 100000000,
+            "window_start": "2026-01-01T10:00:00.000Z",
+            "window_end": "2026-01-01T11:00:00.000Z",
+            "retained_at": "2026-01-01T10:30:00.000Z",
+            "released_at": "2026-01-01T11:00:00.000Z"
+          }
+        ],
+        "attempts": []
+      },
+      "error": "retention"
+    },
+    "image-wrong-quantity": {
+      "set": {
+        "events": [
+          {
+            "unit": "oci.image_storage_byte_seconds",
+            "event_id": "img",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 1,
+            "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "image_bytes": 100000000,
+            "window_start": "2026-01-01T10:00:00.000Z",
+            "window_end": "2026-01-01T11:00:00.000Z",
+            "retained_at": "2026-01-01T10:15:00.000Z",
+            "released_at": "2026-01-01T11:00:00.000Z"
+          },
+          {
+            "unit": "oci.image_storage_byte_seconds",
+            "event_id": "img2",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 180000000000,
+            "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "image_bytes": 100000000,
+            "window_start": "2026-01-01T10:00:00.000Z",
+            "window_end": "2026-01-01T11:00:00.000Z",
+            "retained_at": "2026-01-01T10:30:00.000Z",
+            "released_at": "2026-01-01T11:00:00.000Z"
+          }
+        ],
+        "attempts": []
+      },
+      "error": "quantity"
+    },
+    "image-bytes-conflict": {
+      "set": {
+        "events": [
+          {
+            "unit": "oci.image_storage_byte_seconds",
+            "event_id": "img",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 270000000000,
+            "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "image_bytes": 100000000,
+            "window_start": "2026-01-01T10:00:00.000Z",
+            "window_end": "2026-01-01T11:00:00.000Z",
+            "retained_at": "2026-01-01T10:15:00.000Z",
+            "released_at": "2026-01-01T11:00:00.000Z"
+          },
+          {
+            "unit": "oci.image_storage_byte_seconds",
+            "event_id": "img2",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 180000000000,
+            "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "image_bytes": 1,
+            "window_start": "2026-01-01T10:00:00.000Z",
+            "window_end": "2026-01-01T11:00:00.000Z",
+            "retained_at": "2026-01-01T10:30:00.000Z",
+            "released_at": "2026-01-01T11:00:00.000Z"
+          }
+        ],
+        "attempts": []
+      },
+      "error": "image bytes conflict sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "image-no-digest": {
+      "set": {
+        "events": [
+          {
+            "unit": "oci.image_storage_byte_seconds",
+            "event_id": "img",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 270000000000,
+            "image_bytes": 100000000,
+            "window_start": "2026-01-01T10:00:00.000Z",
+            "window_end": "2026-01-01T11:00:00.000Z",
+            "retained_at": "2026-01-01T10:15:00.000Z",
+            "released_at": "2026-01-01T11:00:00.000Z"
+          },
+          {
+            "unit": "oci.image_storage_byte_seconds",
+            "event_id": "img2",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 180000000000,
+            "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "image_bytes": 100000000,
+            "window_start": "2026-01-01T10:00:00.000Z",
+            "window_end": "2026-01-01T11:00:00.000Z",
+            "retained_at": "2026-01-01T10:30:00.000Z",
+            "released_at": "2026-01-01T11:00:00.000Z"
+          }
+        ],
+        "attempts": []
+      },
+      "error": "digest"
+    },
+    "orphan-attempt": {
+      "set": {
+        "events": [
+          {
+            "unit": "oci.pod_seconds",
+            "event_id": "p",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 600,
+            "pod_uid": "p",
+            "revision": "r1",
+            "ready_at": "2026-01-01T00:00:00.000Z",
+            "terminated_at": "2026-01-01T00:10:00.000Z"
+          },
+          {
+            "unit": "oci.idle_warm_seconds",
+            "event_id": "idle-p",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 510,
+            "pod_uid": "p"
+          },
+          {
+            "unit": "oci.cold_start",
+            "event_id": "cold",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 1,
+            "pod_uid": "p",
+            "attempt_id": "a"
+          }
+        ],
+        "attempts": [
+          {
+            "attempt_id": "b",
+            "pod_uid": "p",
+            "started_at": "2026-01-01T00:01:40.000Z",
+            "ended_at": "2026-01-01T00:02:40.000Z"
+          }
+        ]
+      },
+      "error": "attempt a"
+    },
+    "orphan-pod": {
+      "set": {
+        "events": [
+          {
+            "unit": "oci.idle_warm_seconds",
+            "event_id": "idle-p",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 510,
+            "pod_uid": "p"
+          },
+          {
+            "unit": "oci.cold_start",
+            "event_id": "cold",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 1,
+            "pod_uid": "p",
+            "attempt_id": "a"
+          }
+        ],
+        "attempts": [
+          {
+            "attempt_id": "a",
+            "pod_uid": "p",
+            "started_at": "2026-01-01T00:00:00.000Z",
+            "ended_at": "2026-01-01T00:00:30.000Z"
+          },
+          {
+            "attempt_id": "b",
+            "pod_uid": "p",
+            "started_at": "2026-01-01T00:01:40.000Z",
+            "ended_at": "2026-01-01T00:02:40.000Z"
+          }
+        ]
+      },
+      "error": "pod p"
+    },
+    "cross-pod-attempt": {
+      "set": {
+        "events": [
+          {
+            "unit": "oci.pod_seconds",
+            "event_id": "p",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 600,
+            "pod_uid": "p",
+            "revision": "r1",
+            "ready_at": "2026-01-01T00:00:00.000Z",
+            "terminated_at": "2026-01-01T00:10:00.000Z"
+          },
+          {
+            "unit": "oci.idle_warm_seconds",
+            "event_id": "idle-p",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 510,
+            "pod_uid": "p"
+          },
+          {
+            "unit": "oci.cold_start",
+            "event_id": "cold",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 1,
+            "pod_uid": "p",
+            "attempt_id": "a"
+          },
+          {
+            "unit": "oci.pod_seconds",
+            "event_id": "other",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 600,
+            "pod_uid": "other",
+            "revision": "r1",
+            "ready_at": "2026-01-01T00:00:00.000Z",
+            "terminated_at": "2026-01-01T00:10:00.000Z"
+          }
+        ],
+        "attempts": [
+          {
+            "attempt_id": "a",
+            "pod_uid": "other",
+            "started_at": "2026-01-01T00:00:00.000Z",
+            "ended_at": "2026-01-01T00:00:30.000Z"
+          },
+          {
+            "attempt_id": "b",
+            "pod_uid": "p",
+            "started_at": "2026-01-01T00:01:40.000Z",
+            "ended_at": "2026-01-01T00:02:40.000Z"
+          }
+        ]
+      },
+      "error": "attempt a"
+    },
+    "two-pod-rounding-aggregate": {
+      "set": {
+        "events": [
+          {
+            "unit": "oci.pod_seconds",
+            "event_id": "A",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 10,
+            "pod_uid": "A",
+            "revision": "r1",
+            "ready_at": "2026-01-01T00:00:00.000Z",
+            "terminated_at": "2026-01-01T00:00:10.500Z"
+          },
+          {
+            "unit": "oci.idle_warm_seconds",
+            "event_id": "idle-A",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 9,
+            "pod_uid": "A"
+          },
+          {
+            "unit": "oci.pod_seconds",
+            "event_id": "B",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 10,
+            "pod_uid": "B",
+            "revision": "r1",
+            "ready_at": "2026-01-01T00:00:00.000Z",
+            "terminated_at": "2026-01-01T00:00:10.500Z"
+          },
+          {
+            "unit": "oci.idle_warm_seconds",
+            "event_id": "idle-B",
+            "runtime_mode": "oci",
+            "tenant_id": "tenant",
+            "workspace_id": "workspace",
+            "quantity": 9,
+            "pod_uid": "B"
+          }
+        ],
+        "attempts": [
+          {
+            "attempt_id": "A",
+            "pod_uid": "A",
+            "started_at": "2026-01-01T00:00:00.000Z",
+            "ended_at": "2026-01-01T00:00:00.700Z"
+          },
+          {
+            "attempt_id": "B",
+            "pod_uid": "B",
+            "started_at": "2026-01-01T00:00:00.000Z",
+            "ended_at": "2026-01-01T00:00:00.700Z"
+          }
+        ],
+        "expected": {
+          "pod_seconds": 21,
+          "idle_warm_seconds": 19,
+          "cold_start": 0,
+          "image_storage_byte_seconds": 0
+        }
+      },
+      "error": "totals"
+    }
+  }
+}
