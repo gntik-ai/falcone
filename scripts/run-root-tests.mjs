@@ -3,7 +3,8 @@ import { globSync } from 'glob';
 
 const suites = {
   contracts: {
-    patterns: ['tests/contracts/*.test.mjs', 'docs/contracts/serverless/**/*.contract.test.mjs']
+    patterns: ['tests/contracts/*.test.mjs', 'docs/contracts/serverless/**/*.contract.test.mjs'],
+    required: ['docs/contracts/serverless/host-secret-grant-api/host-secret-grant-api.contract.test.mjs']
   },
   unit: {
     patterns: [
@@ -23,6 +24,9 @@ const suite = suites[process.argv[2]];
 if (!suite) throw new Error(`Unknown test suite: ${process.argv[2]}`);
 const files = globSync(suite.patterns, { ignore: suite.ignore }).sort();
 if (!files.length) throw new Error('No test files found');
+for (const required of suite.required ?? []) {
+  if (!files.includes(required)) throw new Error(`Required contract suite was not discovered: ${required}`);
+}
 const env = { ...process.env };
 // This command starts a new test runner, including when invoked by another test.
 delete env.NODE_TEST_CONTEXT;
