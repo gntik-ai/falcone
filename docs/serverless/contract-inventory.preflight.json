@@ -1,0 +1,49 @@
+{
+  "inventory_sha256": "dddee9ecd50371512ddc83ef9af5dd499c08e742ee6c162fd9051ca675f19e14",
+  "coverage": {
+    "observed": 0,
+    "source_defined": 3,
+    "proposed": 0,
+    "unresolved_websocket_fields": 16
+  },
+  "consumers": {
+    "#1326": {
+      "can_resume": true,
+      "scope": "Inventory prerequisite satisfied; deployed MCP filter yields none-found."
+    },
+    "#1328": {
+      "can_resume": false,
+      "blockers": [
+        "No owner-published tenant/workspace function enumeration or per-function dependency bytes available; empty functions does not mean none deployed."
+      ]
+    },
+    "#1338": {
+      "can_resume": false,
+      "blockers": [
+        "websocket.url.paths: No pinned WebSocket wire evidence for url.paths; session negotiation and SSE are insufficient.",
+        "websocket.url.unknown_path_response: No pinned WebSocket wire evidence for url.unknown_path_response; session negotiation and SSE are insufficient.",
+        "websocket.authentication.rejection_phase: No pinned WebSocket wire evidence for authentication.rejection_phase; session negotiation and SSE are insufficient.",
+        "websocket.authentication.status_or_close_code: No pinned WebSocket wire evidence for authentication.status_or_close_code; session negotiation and SSE are insufficient.",
+        "websocket.authentication.frames_before_rejection: No pinned WebSocket wire evidence for authentication.frames_before_rejection; session negotiation and SSE are insufficient.",
+        "websocket.ordering.scope: No pinned WebSocket wire evidence for ordering.scope; session negotiation and SSE are insufficient.",
+        "websocket.ordering.duplicate_policy: No pinned WebSocket wire evidence for ordering.duplicate_policy; session negotiation and SSE are insufficient.",
+        "websocket.ordering.individual_delivery: No pinned WebSocket wire evidence for ordering.individual_delivery; session negotiation and SSE are insufficient.",
+        "websocket.backpressure.mechanism: No pinned WebSocket wire evidence for backpressure.mechanism; session negotiation and SSE are insufficient.",
+        "websocket.backpressure.bound: No pinned WebSocket wire evidence for backpressure.bound; session negotiation and SSE are insufficient.",
+        "websocket.reconnect.credential_requirement: No pinned WebSocket wire evidence for reconnect.credential_requirement; session negotiation and SSE are insufficient.",
+        "websocket.reconnect.bound: No pinned WebSocket wire evidence for reconnect.bound; session negotiation and SSE are insufficient.",
+        "websocket.reconnect.replay_policy: No pinned WebSocket wire evidence for reconnect.replay_policy; session negotiation and SSE are insufficient.",
+        "websocket.draining.new_handshake_response: No pinned WebSocket wire evidence for draining.new_handshake_response; session negotiation and SSE are insufficient.",
+        "websocket.draining.close_behavior: No pinned WebSocket wire evidence for draining.close_behavior; session negotiation and SSE are insufficient.",
+        "websocket.draining.bound: No pinned WebSocket wire evidence for draining.bound; session negotiation and SSE are insufficient."
+      ]
+    },
+    "#1366": {
+      "can_resume": false,
+      "blockers": [
+        "No owner-published tenant/workspace function enumeration or per-function dependency bytes available; empty functions does not mean none deployed.",
+        "Qualification and OCI predecessor evidence remain external prerequisites."
+      ]
+    }
+  }
+}
