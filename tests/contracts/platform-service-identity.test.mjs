@@ -86,13 +86,13 @@ function jsonBlock(text, label) {
   return value
 }
 
-function validateClaims(claims, callee, policy, verificationTime = now) {
+function validateClaims(claims, callee, policy, verificationTime = now, receivingAudiences = audiences) {
   // These are decoded examples, not signed tokens. alg represents the protected JWS header.
   assert.deepEqual(Object.keys(claims).sort(), ['alg', 'aud', 'azp', 'exp', 'iat', 'iss'])
   assert.ok(policy.algorithms.split(', ').includes(claims.alg), 'allowed protected algorithm')
   assert.equal(claims.iss, policy.issuer, 'allow-listed issuer')
   assert.equal(typeof claims.aud, 'string', 'single-valued audience')
-  assert.equal(claims.aud, audiences[callee], 'callee-specific audience')
+  assert.equal(claims.aud, receivingAudiences[callee], 'callee-specific audience')
   assert.ok(Object.values(callers).includes(claims.azp), 'listed authorized party')
   const caller = Object.keys(callers).find((name) => callers[name] === claims.azp)
   assert.ok(allowed.some(([name, audience]) => name === caller && audience === claims.aud), 'caller may address callee')
@@ -104,7 +104,7 @@ function validateClaims(claims, callee, policy, verificationTime = now) {
   assert.ok(claims.exp > verificationTime - skew, 'not expired')
 }
 
-function validateContract(text) {
+function validateContract(text, version = 1) {
   const privateHeaderPattern = ['-----BEGIN ', '(?:[A-Z0-9]+ )*', 'PRIVATE', ' KEY-----'].join('')
   assert.doesNotMatch(text, new RegExp(privateHeaderPattern), 'no PEM private keys')
   for (const candidate of text.matchAll(/\b([A-Za-z0-9_-]+)\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g)) {
@@ -113,13 +113,13 @@ function validateContract(text) {
   }
 
   const metadata = record(table(text, 'metadata', ['Field', 'Value']))
-  assert.deepEqual(metadata, { id: 'ctr-platform-service-identity', version: '1' })
+  assert.deepEqual(metadata, { id: 'ctr-platform-service-identity', version: String(version) })
   const parsedCallers = record(table(text, 'callers', ['Caller', 'Placeholder Keycloak client id']))
   assert.deepEqual(parsedCallers, callers)
   assert.equal(new Set(Object.values(parsedCallers)).size, 3, 'distinct client ids')
   const parsedAudiences = record(table(text, 'audiences', ['Callee', 'Audience']))
-  assert.deepEqual(parsedAudiences, audiences)
-  assert.equal(new Set(Object.values(parsedAudiences)).size, 6, 'unique per-callee audiences')
+  assert.deepEqual(parsedAudiences, version === 1 ? audiences : { ...audiences, admission: 'urn:example:admission' })
+  assert.equal(new Set(Object.values(parsedAudiences)).size, version === 1 ? 6 : 7, 'unique per-callee audiences')
 
   const policy = record(table(text, 'token-policy', ['Rule', 'Value']))
   assert.deepEqual(Object.keys(policy).sort(), [
@@ -309,5 +309,53 @@ test('custody rejects embedded private keys or serialized JWTs anywhere in the c
       Buffer.from('example-placeholder-signature').toString('base64url'),
     ].join('.')
     assert.throws(() => validateContract(`${text}\n${token}`), /no serialized JWTs/)
+  }
+})
+
+const v2Url = new URL('../../docs/contracts/platform-service-identity-v2.md', import.meta.url)
+const admissionRule = 'Admission entry points are the end-user admission boundary covered by #1360 and ctr-contract-inventory. They MUST receive only aud urn:example:admission; every other audience, including reserved OCI audiences urn:example:oci-shim, urn:example:image-intake and urn:example:image-assembler, MUST be rejected. No service entry point or service operation is authorized at admission. Controller, dispatcher, build-orchestration and every other service caller MUST be denied, even with aud urn:example:admission. Admission has no namespace scope and no permissions row. End-user tokens follow the FR-SEC-01 realm allow-list and the ctr-contract-inventory persona matrix, not this contract\'s service caller table. #1360 MUST derive tenant, workspace and persona only from the verified end-user token; a facade service token carries none of them. Any additional admission entry point or service grant requires a new approved contract version.'
+
+function validateV2(text) {
+  const policy = validateContract(text, 2)
+  assert.equal(section(text, 'admission'), admissionRule)
+  return policy
+}
+
+test('v2 registers admission without adding callers or grants and preserves all v1 examples', () => {
+  validateV2(readFileSync(v2Url, 'utf8'))
+  validateContract(readFileSync(contractUrl, 'utf8'))
+})
+
+test('v2 rejects missing, duplicate, shared or reserved admission audiences and unlisted grants', () => {
+  const text = readFileSync(v2Url, 'utf8')
+  const row = '| admission | urn:example:admission |'
+  for (const replacement of ['', row + '\n' + row, ...Object.values(audiences).map((aud) => `| admission | ${aud} |`)]) {
+    assert.throws(() => validateV2(text.replace(row, replacement)), /AssertionError/)
+  }
+  for (const caller of [...Object.keys(callers), 'unlisted']) {
+    const mutated = replaceSection(text, 'permissions', (value) => `${value}\n| ${caller} | urn:example:admission | execute | bound-execution |`)
+    assert.throws(() => validateV2(mutated), /exact v1 grants and scopes/)
+  }
+})
+
+test('v2 rejects missing or undocumented admission entry points and weakened caller boundary', () => {
+  const text = readFileSync(v2Url, 'utf8')
+  for (const replacement of ['', admissionRule + ' Service execute is also allowed.', admissionRule.replace('MUST be denied', 'may be allowed')]) {
+    assert.throws(() => validateV2(replaceSection(text, 'admission', () => replacement)), /strictly equal/)
+  }
+  const policy = validateV2(text)
+  for (const azp of [...Object.values(callers), 'example-unlisted']) {
+    const claims = { ...jsonBlock(text, 'claims-worker'), aud: 'urn:example:admission', azp }
+    // Correct receiving audience cannot turn any service identity into an admission grant.
+    assert.throws(() => validateClaims(claims, 'admission', policy, now, { ...audiences, admission: 'urn:example:admission' }), /caller may address callee|listed authorized party/)
+  }
+})
+
+test('admission rejects wrong and reserved audiences before service authorization', () => {
+  const text = readFileSync(v2Url, 'utf8')
+  const policy = validateV2(text)
+  for (const aud of [...Object.values(audiences), undefined, ['urn:example:admission'], ['urn:example:admission', 'urn:example:admission']]) {
+    const claims = { ...jsonBlock(text, 'claims-worker'), aud }
+    assert.throws(() => validateClaims(claims, 'admission', policy, now, { admission: 'urn:example:admission' }), /single-valued audience|callee-specific audience/)
   }
 })
