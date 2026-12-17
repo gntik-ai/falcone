@@ -1,0 +1,7 @@
+{
+  "revision_id": "rev-example-1",
+  "function_id": "fn-example",
+  "tenant_id": "tenant-example",
+  "workspace_id": "workspace-example",
+  "runtime_mode": "oci"
+}
