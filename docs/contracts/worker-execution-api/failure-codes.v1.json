@@ -1,0 +1,178 @@
+[
+  {
+    "code": "GW_OCI_NOT_AUTHORIZED",
+    "origin": "functions-api",
+    "status": 403,
+    "reasons": [
+      "oci_not_authorized"
+    ],
+    "retryable": false,
+    "class": "non_retryable"
+  },
+  {
+    "code": "GW_BASE_DISABLED",
+    "origin": "functions-api",
+    "status": 409,
+    "reasons": [
+      "base_disabled"
+    ],
+    "retryable": false,
+    "class": "non_retryable"
+  },
+  {
+    "code": "GW_BASE_MISMATCH",
+    "origin": "functions-api",
+    "status": 409,
+    "reasons": [
+      "base_mismatch"
+    ],
+    "retryable": false,
+    "class": "non_retryable"
+  },
+  {
+    "code": "runtime_mode_not_supported",
+    "origin": "worker",
+    "status": 409,
+    "reasons": [
+      "runtime_mode_not_wasm"
+    ],
+    "retryable": false,
+    "class": "non_retryable"
+  },
+  {
+    "code": "invalid_request",
+    "origin": "worker",
+    "status": 400,
+    "reasons": [
+      "missing_path",
+      "non_json_body",
+      "malformed_http",
+      "malformed_message",
+      "budget_above_worker_ceiling",
+      "engine_version_mismatch",
+      "job_profile_not_configured",
+      "revision_pin_mismatch",
+      "workspace_mismatch"
+    ],
+    "retryable": false,
+    "class": "non_retryable"
+  },
+  {
+    "code": "request_too_large",
+    "origin": "worker",
+    "status": 413,
+    "reasons": [
+      "body_too_large",
+      "headers_too_large"
+    ],
+    "retryable": false,
+    "class": "non_retryable"
+  },
+  {
+    "code": "execution_failed",
+    "origin": "worker",
+    "status": 500,
+    "reasons": [
+      "max_runtime_exceeded",
+      "handler_failed",
+      "invalid_input",
+      "invalid_handler_result",
+      "guest_trapped",
+      "instantiation_failed",
+      "artifact_rejected",
+      "artifact_unavailable",
+      "memory_budget_exceeded",
+      "fuel_exhausted",
+      "host_call_budget_exceeded",
+      "buffer_limit_exceeded",
+      "uncertain_side_effects",
+      "internal_error"
+    ],
+    "retryable": false,
+    "class": "non_retryable",
+    "class_by_reason": {
+      "uncertain_side_effects": "uncertain"
+    }
+  },
+  {
+    "code": "timeout",
+    "origin": "worker",
+    "status": 504,
+    "reasons": [
+      "deadline_exceeded"
+    ],
+    "retryable": true,
+    "class": "retryable"
+  },
+  {
+    "code": "worker_lost",
+    "origin": "worker",
+    "status": 503,
+    "reasons": [
+      "worker_lost"
+    ],
+    "retryable": true,
+    "class": "retryable"
+  },
+  {
+    "code": "cancelled",
+    "origin": "worker",
+    "status": 499,
+    "reasons": [
+      "cancel_requested"
+    ],
+    "retryable": false,
+    "class": "uncertain"
+  },
+  {
+    "code": "busy",
+    "origin": "worker",
+    "status": 503,
+    "reasons": [
+      "at_capacity"
+    ],
+    "retryable": true,
+    "class": "retryable"
+  },
+  {
+    "code": "undeclared_import",
+    "origin": "worker",
+    "status": 422,
+    "reasons": [
+      "import_not_declared"
+    ],
+    "retryable": false,
+    "class": "non_retryable"
+  },
+  {
+    "code": "not_found",
+    "origin": "worker",
+    "status": 404,
+    "reasons": [
+      "unknown_operation",
+      "unknown_execution"
+    ],
+    "retryable": false,
+    "class": "non_retryable"
+  },
+  {
+    "code": "stale_update",
+    "origin": "worker",
+    "status": 409,
+    "reasons": [
+      "sequence_not_newer"
+    ],
+    "retryable": false,
+    "class": "non_retryable"
+  },
+  {
+    "code": "artifact_signature_invalid",
+    "origin": "worker",
+    "status": 422,
+    "reasons": [
+      "artifact_signature_invalid"
+    ],
+    "retryable": false,
+    "class": "non_retryable"
+  }
+]

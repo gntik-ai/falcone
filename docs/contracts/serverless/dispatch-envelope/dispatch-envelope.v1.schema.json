@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:falcone:internal:dispatch-envelope:1",
+  "title": "Falcone internal synchronous dispatch envelope v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "revision",
+    "verified_identity",
+    "execute",
+    "verified_projection"
+  ],
+  "properties": {
+    "version": {
+      "const": "1"
+    },
+    "revision": {
+      "$ref": "https://falcone.dev/contracts/serverless/revision-record/v1"
+    },
+    "verified_identity": {
+      "$ref": "https://falcone.dev/contracts/serverless/execution-credential/v1/claims"
+    },
+    "execute": {
+      "$ref": "urn:falcone:contracts:worker-execution-api:1:execute"
+    },
+    "verified_projection": {
+      "$ref": "urn:falcone:contracts:worker-execution-api:1:projection"
+    }
+  }
+}

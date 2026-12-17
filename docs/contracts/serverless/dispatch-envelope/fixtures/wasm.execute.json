@@ -1,0 +1,51 @@
+{
+  "version": "1",
+  "type": "execute",
+  "activation_id": "activation-example",
+  "attempt_id": "attempt-example",
+  "attempt_number": 1,
+  "deadline": "2027-01-15T08:01:00Z",
+  "invocation": {
+    "invocation_key": "invocation-example"
+  },
+  "credential": {
+    "iss": "fixture-issuer",
+    "aud": "fixture-worker",
+    "tenant": "tenant-example",
+    "workspace": "workspace-example",
+    "pool_profile": "fixture-pool",
+    "revision": "rev-example-1",
+    "activation": "activation-example",
+    "attempt": "attempt-example",
+    "iat": 1800000000,
+    "exp": 1800000060,
+    "allowed_capabilities": []
+  },
+  "projection": {
+    "revision": "rev-example-1",
+    "runtime_mode": "wasm",
+    "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "component_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "language_profile": {
+      "name": "rust",
+      "version": "1"
+    },
+    "engine_version": "fixture-engine",
+    "wasi_version": "0.2.0",
+    "interface_version": "0.2.0",
+    "imports": [],
+    "budgets": {
+      "fuel": 1000,
+      "memory_bytes": 65536,
+      "timeout_ms": 1000,
+      "max_host_calls": 10
+    },
+    "grants": []
+  },
+  "params": {
+    "__ow_path": "/example"
+  },
+  "execution_kind": "http",
+  "admitted_revision": "rev-example-1",
+  "workspace": "workspace-example"
+}

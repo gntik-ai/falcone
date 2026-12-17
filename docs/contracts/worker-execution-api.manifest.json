@@ -1,0 +1,120 @@
+{
+  "repository": "gntik-ai/falcone-serverless",
+  "pull_request": 124,
+  "commit": "9a103abbd1e2e6b7a3ec627df0df2b292206c218",
+  "contract": "ctr-worker-execution-api",
+  "version": 1,
+  "files": [
+    {
+      "path": "docs/contracts/worker-execution-api/cancel.v1.schema.json",
+      "source_path": "docs/contracts/worker-execution-api/cancel.v1.schema.json",
+      "git_blob": "53a0a9c2c38904e5f7521bf0f537c3c68dd96f36",
+      "sha256": "e0fdccc3b98cb5e641aaa5968f69d7400fd5812f30eea5219636116a4d0e24cf",
+      "schema_id": "urn:falcone:contracts:worker-execution-api:1:cancel"
+    },
+    {
+      "path": "docs/contracts/worker-execution-api/common.v1.schema.json",
+      "source_path": "docs/contracts/worker-execution-api/common.v1.schema.json",
+      "git_blob": "5f01c1061f3789046f88dd7f29d00c7fbb7e2cd0",
+      "sha256": "7e4f6f3c7c3eb858f0cb8c32cd37f7b24d7f11b92f8bb6c44033eb0e99ddf191",
+      "schema_id": "urn:falcone:contracts:worker-execution-api:1:common"
+    },
+    {
+      "path": "docs/contracts/worker-execution-api/execute-request.v1.schema.json",
+      "source_path": "docs/contracts/worker-execution-api/execute-request.v1.schema.json",
+      "git_blob": "33b4c235076b65cafc82d654cfe53d89f9678c75",
+      "sha256": "150d413c8e8a3da37f0278bc846736c1aee81458e6d2e4a8af0b2caa45f162d8",
+      "schema_id": "urn:falcone:contracts:worker-execution-api:1:execute"
+    },
+    {
+      "path": "docs/contracts/worker-execution-api/execution-api-v1.md",
+      "source_path": "docs/contracts/worker-execution-api/execution-api-v1.md",
+      "git_blob": "c25f7f2196e6925f0aa7c50a67b2b0e3db4f5bbb",
+      "sha256": "05a43eb006ef4dad8a5ff2f2cd906067ca4a3448f217a9e8dc9fe935e61f5560"
+    },
+    {
+      "path": "docs/contracts/worker-execution-api/failure-codes.v1.json",
+      "source_path": "docs/contracts/worker-execution-api/failure-codes.v1.json",
+      "git_blob": "b808134bedd96c8cc6d9159ae8c3e510be59a6ca",
+      "sha256": "b5dcee33e25ab9a3d2555f190cff625b82ceb2a11cecaa3cbe55e0be7efa8f14"
+    },
+    {
+      "path": "docs/contracts/worker-execution-api/fixtures-v1.json",
+      "source_path": "docs/contracts/worker-execution-api/fixtures-v1.json",
+      "git_blob": "881d092678052022967a7f4fd88459e17cd40727",
+      "sha256": "ba543f794e8ad0f238fca8957f24179f45957c0f812921633395a205598e6639"
+    },
+    {
+      "path": "docs/contracts/worker-execution-api/functions-api-mapping.v1.json",
+      "source_path": "docs/contracts/worker-execution-api/functions-api-mapping.v1.json",
+      "git_blob": "42909062c803fe1cde05e66e8362af738718ac43",
+      "sha256": "ed40088fcfbaa9b842cc19db754578ead493fd17a8fc29e33e30002d07a02bc8"
+    },
+    {
+      "path": "docs/contracts/worker-execution-api/functions-invoke.md",
+      "source_path": "docs/contracts/worker-execution-api/functions-invoke.md",
+      "git_blob": "4e8d5ebe8dc1ac0f3f0632bc7554e2b7666ff998",
+      "sha256": "c85e782471e8da413d8fdd0f0bf85bbb5ab96ea943c8e1f130fe6cfe3509b185"
+    },
+    {
+      "path": "docs/contracts/worker-execution-api/functions-invoke.v1.json",
+      "source_path": "docs/contracts/worker-execution-api/functions-invoke.v1.json",
+      "git_blob": "c65430193f1829b20626a030f96946ccef3bde2b",
+      "sha256": "00e6b73802ead494b066b8ea40da2d9baeab6bccfc71ee80cd3a2f6b110ef393"
+    },
+    {
+      "path": "docs/contracts/worker-execution-api/oci-profile.md",
+      "source_path": "docs/contracts/worker-execution-api/oci-profile.md",
+      "git_blob": "57a15198a3ece462699ed43aad35f03384fbe440",
+      "sha256": "d192b3959a86364fc8b884068a82363cb10054bbe00ebecb052bb4d1a988d7f3"
+    },
+    {
+      "path": "docs/contracts/worker-execution-api/projection.v1.schema.json",
+      "source_path": "docs/contracts/worker-execution-api/projection.v1.schema.json",
+      "git_blob": "2eb22c1d168b16b9955c07d1e96eedad23bac004",
+      "sha256": "1dafc82ca278dee71c654102e2a6f58a3ef509b5f6f12f10eeba4369162f1a5c",
+      "schema_id": "urn:falcone:contracts:worker-execution-api:1:projection"
+    },
+    {
+      "path": "docs/contracts/worker-execution-api/result.v1.schema.json",
+      "source_path": "docs/contracts/worker-execution-api/result.v1.schema.json",
+      "git_blob": "1f63124dbe36ec15bc6fe1d0bcaa68b7f11beaee",
+      "sha256": "c95769961b8df9548379d3e5c0af14ff8684de19b7f281ffd9bdbbfc2d152866",
+      "schema_id": "urn:falcone:contracts:worker-execution-api:1:result"
+    },
+    {
+      "path": "docs/contracts/worker-execution-api/update.v1.schema.json",
+      "source_path": "docs/contracts/worker-execution-api/update.v1.schema.json",
+      "git_blob": "e68fd8c3536b439ea67ff34d0f4689e610d05bd5",
+      "sha256": "e8dce44bb5678dd726bd0391773140f21449e633d3720f228d7cd28496342988",
+      "schema_id": "urn:falcone:contracts:worker-execution-api:1:update"
+    },
+    {
+      "path": "docs/contracts/worker-execution-api/vendor/README.md",
+      "source_path": "docs/contracts/worker-execution-api/vendor/README.md",
+      "git_blob": "e272e42087af40775f57e0b90d020d7c093d2169",
+      "sha256": "308672732c7f90384c6ac00987d63852f744abea6941be8492fe4d4ce7fe797b"
+    },
+    {
+      "path": "docs/contracts/worker-execution-api/vendor/capability-grants.v1.schema.json",
+      "source_path": "docs/contracts/worker-execution-api/vendor/capability-grants.v1.schema.json",
+      "git_blob": "bd4df353657d2fb883984a22eacd76157d825490",
+      "sha256": "7f93939d0cc4b87d0bb6ef9af145a8b68a060ab918dc96ffc6247086a2b25dd2",
+      "schema_id": "https://falcone.dev/contracts/serverless/capability-grants/v1"
+    },
+    {
+      "path": "docs/contracts/worker-execution-api/vendor/execution-credential.v1.claims.schema.json",
+      "source_path": "docs/contracts/worker-execution-api/vendor/execution-credential.v1.claims.schema.json",
+      "git_blob": "9d4fda78004672e7b303e1b4983d0c66c346dbea",
+      "sha256": "9c98ba16548e724004fbf17c38d3d689fd7183d25b386c83e61b13ff8b31ecf0",
+      "schema_id": "https://falcone.dev/contracts/serverless/execution-credential/v1/claims"
+    },
+    {
+      "path": "docs/contracts/worker-execution-api-dependencies/revision-runtime-manifest.schema.json",
+      "source_path": "docs/contracts/revision-runtime-manifest.schema.json",
+      "git_blob": "7f8136a5400861476aa8dbee1cef1e989c4ced5a",
+      "sha256": "5ca156867212619d9487aa028f467213c333b49e25cc7065f841015db9ddd7f9",
+      "schema_id": "urn:falcone:contracts:revision-runtime-manifest:1"
+    }
+  ]
+}
