@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { normalizeFunctionSecretRefs } from './function-secret-refs.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 
@@ -293,6 +294,7 @@ export async function ensureSchema(pool) {
       finished_at TIMESTAMPTZ
     )`);
   await pool.query('CREATE INDEX IF NOT EXISTS fn_activations_resource_started_idx ON fn_activations (resource_id, started_at DESC, activation_id DESC)');
+  await pool.query(readFileSync(new URL('./migrations/002-activation-acceptance.sql', import.meta.url), 'utf8'));
   // Durable runtime cleanup obligations are shared by Knative-backed capabilities. Function
   // outage deletion uses them now; hosted MCP can use the same tenant-scoped/idempotent repository
   // without inventing a second lifecycle queue.
@@ -1375,7 +1377,7 @@ export async function purgeWorkspace(pool, workspaceId) {
 
   const del = async (sql, params) => { try { await pool.query(sql, params); } catch (e) { if (e.code !== '42P01') throw e; } }; // ignore undefined_table
   // Child rows first (every workspace-owned table is keyed by workspace_id), then the workspace.
-  for (const t of ['fn_activations', 'fn_action_versions', 'fn_actions', 'workspace_functions', 'workspace_topics',
+  for (const t of ['activation_dedup', 'activation_outbox', 'fn_activations', 'fn_action_versions', 'fn_actions', 'workspace_functions', 'workspace_topics',
                    'workspace_buckets', 'workspace_databases', 'workspace_mongo_databases',
                    'workspace_api_keys', 'service_accounts', 'external_applications', 'tenant_invitations']) {
     await del(`DELETE FROM ${t} WHERE workspace_id = $1`, [workspaceId]);
@@ -1386,6 +1388,7 @@ export async function purgeWorkspace(pool, workspaceId) {
 
 // Static identifiers only. Children precede parents; the tenant root is deleted last.
 export const TENANT_PURGE_TABLES = Object.freeze([
+  'activation_dedup', 'activation_outbox', 'fn_activations',
   'flow_versions', 'flow_schedules', 'flow_trigger_secrets', 'flow_trigger_registrations', 'flow_definitions',
   'tenant_plan_quota_impacts', 'tenant_plan_capability_impacts', 'tenant_plan_change_history',
   'tenant_oci_authorizations', 'workspace_sub_quotas', 'quota_overrides', 'billing_usage_records', 'serverless_tenant_quota_policies',
@@ -1437,6 +1440,8 @@ export const TENANT_PURGE_RETAINED_TABLES = Object.freeze({
 });
 
 const TENANT_PURGE_SCOPES = Object.freeze({
+  // Preserve purge compatibility with databases predating activation tenant scope.
+  fn_activations: 'workspace_id IN (SELECT w.id FROM workspaces AS w WHERE w.tenant_id = $1)',
   tenants: 'id = $1',
   saga_compensation_log: 'saga_id IN (SELECT saga_id FROM saga_instances WHERE tenant_id = $1)',
   webhook_delivery_attempts: 'delivery_id IN (SELECT id FROM webhook_deliveries WHERE tenant_id = $1)',
@@ -1542,8 +1547,6 @@ export async function purgeTenant(pool, tenantId) {
         code: 'TENANT_PURGE_INCOMPLETE', table, count,
       });
     };
-    // fn_activations has no tenant_id: scope through this tenant's collected workspaces.
-    if (workspaceIds.length) await del('fn_activations', 'workspace_id = ANY($1)', [workspaceIds]);
     for (const table of TENANT_PURGE_TABLES) {
       if (protectedTables.has(table) || emptyDeniedTables.has(table)) continue;
       await del(table, TENANT_PURGE_SCOPES[table] ?? 'tenant_id = $1', [tenantId]);

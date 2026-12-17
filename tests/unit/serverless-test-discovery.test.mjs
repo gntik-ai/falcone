@@ -33,27 +33,37 @@ test('root test commands discover nested serverless contracts and control-plane 
 
     const probes = [
       ['test:contracts', 'docs/contracts/serverless/discovery/nested/x.contract.test.mjs', 'SERVERLESS_CONTRACT_PROBE'],
-      ['test:unit', 'apps/control-plane/test/discovery/nested/x.test.mjs', 'CONTROL_PLANE_UNIT_PROBE']
+      ['test:unit', 'apps/control-plane/test/discovery/nested/x.test.mjs', 'CONTROL_PLANE_UNIT_PROBE'],
+      ['test:unit', 'tests/unit/activation-acceptance-postgres.test.mjs', 'ACTIVATION_POSTGRES_PROBE']
     ];
     for (const [, path, marker] of probes) {
       put(path, `import test from 'node:test';\ntest('${marker}', () => { console.log('${marker}'); });\n`);
     }
 
     const missing = [];
+    const results = new Map();
     for (const [command, path, marker] of probes) {
-      const result = spawnSync('pnpm', ['run', command], {
+      const result = results.get(command) ?? spawnSync('pnpm', ['run', command], {
         cwd: fixture,
         encoding: 'utf8',
         timeout: 60_000,
         maxBuffer: 16 * 1024 * 1024,
         env: { ...process.env, NODE_TEST_CONTEXT: '' }
       });
+      results.set(command, result);
       assert.ifError(result.error);
       assert.equal(result.status, 0, `${command} fixture runner failed:\n${result.stdout}\n${result.stderr}`);
       if (!result.stdout.includes(marker)) missing.push(`${command} did not run ${path}`);
     }
-    assert.deepEqual(missing, [], 'Root test commands must discover both nested serverless test locations');
+    assert.deepEqual(missing, [], 'Root test commands must discover nested serverless tests and activation PostgreSQL regressions');
   } finally {
     rmSync(fixture, { recursive: true, force: true });
   }
+});
+
+
+test('the existing required PostgreSQL entry point discovers activation storage regressions', () => {
+  const entry = readFileSync(join(root, 'tests/integration/http-idempotency-postgres.test.mjs'), 'utf8');
+  assert.match(entry, /import ['"]\.\.\/unit\/activation-acceptance-postgres\.test\.mjs['"]/,
+    'The required PostgreSQL CI job must execute the activation schema tests');
 });

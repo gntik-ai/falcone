@@ -1,3 +1,5 @@
+// Reuse the existing required PostgreSQL CI entry point for STO-03 schema checks.
+import '../unit/activation-acceptance-postgres.test.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';

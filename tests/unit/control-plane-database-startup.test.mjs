@@ -129,12 +129,12 @@ test('978: startup installs a named legacy-safe audit hash guard and fails close
   assert.match(guard, /tgrelid\s*=\s*'plan_audit_events'::regclass/);
   assert.match(guard, /DROP CONSTRAINT IF EXISTS plan_audit_events_hashes_required/);
   assert.ok(guard.indexOf('CREATE TRIGGER') < guard.indexOf('DROP CONSTRAINT'), 'install the replacement before removing the old check, in the same atomic statement');
-  const functionDdl = statements.find((sql) => sql.includes('RETURNS trigger'));
+  const functionDdl = statements.find((sql) => sql.includes('CREATE OR REPLACE FUNCTION require_plan_audit_event_hashes()'));
   assert.match(functionDdl, /NEW\.prev_hash IS NULL OR NEW\.row_hash IS NULL/);
   assert.match(functionDdl, /CONSTRAINT = 'plan_audit_events_hashes_required'/);
   assert.ok(!statements.some((sql) => /VALIDATE CONSTRAINT plan_audit_events_hashes_required/.test(sql)), 'legacy rows must remain unvalidated');
   const migrationError = new Error('guard DDL rejected');
-  for (const failingDdl of ['RETURNS trigger', 'CREATE TRIGGER plan_audit_events_hashes_required']) {
+  for (const failingDdl of ['CREATE OR REPLACE FUNCTION require_plan_audit_event_hashes()', 'CREATE TRIGGER plan_audit_events_hashes_required']) {
     await assert.rejects(ensureSchema({ async query(sql) {
       if (sql.includes(failingDdl)) throw migrationError;
       return { rows: [] };
