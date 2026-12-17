@@ -4,7 +4,7 @@
 // Nothing is draggable, connectable or editable. Click, Enter and Space select a node; the page
 // decides what selecting means (open the inspector and move focus into it).
 import { useCallback, useMemo, useState, type KeyboardEvent } from 'react'
-import { Background, Controls, ReactFlow, ReactFlowProvider, type AriaLabelConfig, type Edge, type Node, type OnNodesChange } from '@xyflow/react'
+import { Background, Controls, ReactFlow, ReactFlowProvider, type AriaLabelConfig, type Edge, type Node, type NodeChange } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { useTranslation } from 'react-i18next'
 import { definitionToEdges, definitionToNodes } from './flowGraphModel'
@@ -23,13 +23,19 @@ export interface RunCanvasProps {
 
 function RunCanvasSurface({ definition, nodeStatuses, selectedNodeId, onSelectNode, onEscape }: RunCanvasProps) {
   const { t } = useTranslation('pages.console-flow-run-page')
-  // Keep measured dimensions when live status updates recreate the controlled nodes.
+  // Controlled nodes must retain measurements when live statuses replace their data.
   const [measurements, setMeasurements] = useState<Record<string, { width: number; height: number }>>({})
-  const onNodesChange = useCallback<OnNodesChange>((changes) => {
-    const dimensions = changes.filter((change) => change.type === 'dimensions')
-    if (dimensions.length) setMeasurements((current) => {
-      const next = { ...current }
-      for (const change of dimensions) if (change.dimensions) next[change.id] = change.dimensions
+  const onNodesChange = useCallback((changes: NodeChange<Node<RunNodeData>>[]) => {
+    if (!changes.some((change) => change.type === 'dimensions' && change.dimensions)) return
+    setMeasurements((current) => {
+      let next = current
+      for (const change of changes) {
+        if (change.type !== 'dimensions' || !change.dimensions) continue
+        const { width, height } = change.dimensions
+        if (current[change.id]?.width === width && current[change.id]?.height === height) continue
+        if (next === current) next = { ...current }
+        next[change.id] = { width, height }
+      }
       return next
     })
   }, [])
@@ -78,7 +84,7 @@ function RunCanvasSurface({ definition, nodeStatuses, selectedNodeId, onSelectNo
     }
   }, [onSelectNode, onEscape])
   return <section className="run-canvas relative min-w-0 flex-1" aria-label={t('canvas')} data-testid="run-canvas" onKeyDownCapture={onKeyDown}>
-    <ReactFlow nodes={nodes} edges={edges} onNodesChange={onNodesChange} nodeTypes={runNodeTypes} nodesDraggable={false} nodesConnectable={false} elementsSelectable={true}
+    <ReactFlow nodes={nodes} onNodesChange={onNodesChange} edges={edges} nodeTypes={runNodeTypes} nodesDraggable={false} nodesConnectable={false} elementsSelectable={true}
       onNodeClick={(_event, node) => onSelectNode(node.id, 'pointer')} ariaLabelConfig={ariaLabelConfig} fitView={true} proOptions={{ hideAttribution: true }}>
       <Background gap={16} /><Controls showInteractive={false} />
     </ReactFlow>

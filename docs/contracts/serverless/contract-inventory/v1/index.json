@@ -1,0 +1,99 @@
+{
+  "version": "1.0.0",
+  "sourceSha": "4dd608e11657bdb9f6c0eccb19877f161b90c4f2",
+  "serverless64": {
+    "inventoryVersion": "v1",
+    "source": "https://github.com/gntik-ai/falcone-serverless/issues/64",
+    "proposalRevision": 3,
+    "proposalFingerprint": "sha256:ef5883b7f7da975e6b223feb365da92d6de095e3a199828c91c276455e72c9ba",
+    "evidenceStatus": "source-defined"
+  },
+  "schema1327": "docs/contracts/serverless/functions-api/openapi.v1.yaml",
+  "fixtures": [
+    {
+      "id": "object",
+      "path": "fixtures/object.json",
+      "evidenceStatus": "source-defined-controlled-replay",
+      "handlerSource": "apps/fn-runtime/server.mjs",
+      "testSource": "tests/unit/function-invocation-auth.test.mjs"
+    },
+    {
+      "id": "array",
+      "path": "fixtures/array.json",
+      "evidenceStatus": "source-defined-controlled-replay",
+      "handlerSource": "apps/fn-runtime/server.mjs",
+      "testSource": "tests/unit/function-invocation-auth.test.mjs"
+    },
+    {
+      "id": "string",
+      "path": "fixtures/string.json",
+      "evidenceStatus": "source-defined-controlled-replay",
+      "handlerSource": "apps/fn-runtime/server.mjs",
+      "testSource": "tests/unit/function-invocation-auth.test.mjs"
+    },
+    {
+      "id": "number",
+      "path": "fixtures/number.json",
+      "evidenceStatus": "source-defined-controlled-replay",
+      "handlerSource": "apps/fn-runtime/server.mjs",
+      "testSource": "tests/unit/function-invocation-auth.test.mjs"
+    },
+    {
+      "id": "boolean",
+      "path": "fixtures/boolean.json",
+      "evidenceStatus": "source-defined-controlled-replay",
+      "handlerSource": "apps/fn-runtime/server.mjs",
+      "testSource": "tests/unit/function-invocation-auth.test.mjs"
+    },
+    {
+      "id": "null",
+      "path": "fixtures/null.json",
+      "evidenceStatus": "source-defined-controlled-replay",
+      "handlerSource": "apps/fn-runtime/server.mjs",
+      "testSource": "tests/unit/function-invocation-auth.test.mjs"
+    },
+    {
+      "id": "undefined",
+      "path": "fixtures/undefined.json",
+      "evidenceStatus": "source-defined-controlled-replay",
+      "handlerSource": "apps/fn-runtime/server.mjs",
+      "testSource": "tests/unit/function-invocation-auth.test.mjs"
+    },
+    {
+      "id": "logs",
+      "path": "fixtures/logs.json",
+      "evidenceStatus": "source-defined-controlled-replay",
+      "handlerSource": "apps/fn-runtime/server.mjs",
+      "testSource": "tests/unit/function-invocation-auth.test.mjs"
+    },
+    {
+      "id": "execution-error",
+      "path": "fixtures/execution-error.json",
+      "evidenceStatus": "source-defined-controlled-replay",
+      "handlerSource": "apps/fn-runtime/server.mjs",
+      "testSource": "tests/unit/function-invocation-auth.test.mjs"
+    },
+    {
+      "id": "missing-main",
+      "path": "fixtures/missing-main.json",
+      "evidenceStatus": "source-defined-controlled-replay",
+      "handlerSource": "apps/fn-runtime/server.mjs",
+      "testSource": "tests/unit/function-invocation-auth.test.mjs"
+    },
+    {
+      "id": "unauthorized",
+      "path": "fixtures/unauthorized.json",
+      "evidenceStatus": "source-defined-controlled-replay",
+      "handlerSource": "apps/fn-runtime/server.mjs",
+      "testSource": "tests/unit/function-invocation-auth.test.mjs"
+    },
+    {
+      "id": "wrong-target",
+      "path": "fixtures/wrong-target.json",
+      "evidenceStatus": "source-defined-controlled-replay",
+      "handlerSource": "apps/fn-runtime/server.mjs",
+      "testSource": "tests/unit/function-invocation-auth.test.mjs"
+    }
+  ],
+  "legacySchema": "legacy-response.schema.json"
+}

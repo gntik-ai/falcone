@@ -1,0 +1,1466 @@
+[
+  {
+    "name": "granted-wasm",
+    "request": {
+      "credential": {
+        "iss": "falcone:admission-dispatch",
+        "aud": "falcone:host",
+        "tenant": "tenant-a",
+        "workspace": "workspace-a",
+        "pool_profile": "pool-a/profile-a",
+        "revision": "revision-a",
+        "activation": "activation-a",
+        "attempt": "attempt-a",
+        "iat": 1000,
+        "exp": 1060,
+        "allowed_capabilities": [
+          {
+            "family": "storage",
+            "interface": "falcone:host/storage@0.1.0",
+            "scope": {
+              "prefixes": [
+                "reports/"
+              ]
+            },
+            "secretRef": {
+              "name": "ref-a"
+            }
+          }
+        ]
+      },
+      "secret_ref": "ref-a"
+    },
+    "context": {
+      "now": 1030,
+      "max_lifetime_seconds": 60,
+      "attempt_deadline": 1060,
+      "tenant": "tenant-a",
+      "workspace": "workspace-a",
+      "pool_profile": "pool-a/profile-a",
+      "revision": "revision-a",
+      "activation": "activation-a",
+      "attempt": "attempt-a",
+      "audience": "falcone:host",
+      "attempt_state": "active",
+      "pinned_grants": [
+        {
+          "family": "storage",
+          "interface": "falcone:host/storage@0.1.0",
+          "scope": {
+            "prefixes": [
+              "reports/"
+            ]
+          },
+          "secretRef": {
+            "name": "ref-a"
+          }
+        }
+      ],
+      "requested_capability": {
+        "family": "storage",
+        "interface": "falcone:host/storage@0.1.0",
+        "scope": {
+          "prefixes": [
+            "reports/"
+          ]
+        },
+        "secretRef": {
+          "name": "ref-a"
+        }
+      },
+      "holder": "wasm-host-binding",
+      "handle_registry": [
+        {
+          "handle": "handle_test_a",
+          "attempt": "attempt-a",
+          "state": "active"
+        }
+      ],
+      "presented_handle": "handle_test_a"
+    },
+    "materials": [
+      {
+        "tenant": "tenant-a",
+        "workspace": "workspace-a",
+        "reference_id": "ref-a",
+        "version": "version-1"
+      }
+    ],
+    "expected": {
+      "verdict": "allow",
+      "version": "version-1",
+      "container_response": null,
+      "value": "SYNTHETIC_TEST_MATERIAL:version-1"
+    }
+  },
+  {
+    "name": "oci-shim",
+    "request": {
+      "credential": {
+        "iss": "falcone:admission-dispatch",
+        "aud": "falcone:host",
+        "tenant": "tenant-a",
+        "workspace": "workspace-a",
+        "pool_profile": "pool-a/profile-a",
+        "revision": "revision-a",
+        "activation": "activation-a",
+        "attempt": "attempt-a",
+        "iat": 1000,
+        "exp": 1060,
+        "allowed_capabilities": [
+          {
+            "family": "storage",
+            "interface": "falcone:host/storage@0.1.0",
+            "scope": {
+              "prefixes": [
+                "reports/"
+              ]
+            },
+            "secretRef": {
+              "name": "ref-a"
+            }
+          }
+        ]
+      },
+      "secret_ref": "ref-a"
+    },
+    "context": {
+      "now": 1030,
+      "max_lifetime_seconds": 60,
+      "attempt_deadline": 1060,
+      "tenant": "tenant-a",
+      "workspace": "workspace-a",
+      "pool_profile": "pool-a/profile-a",
+      "revision": "revision-a",
+      "activation": "activation-a",
+      "attempt": "attempt-a",
+      "audience": "falcone:host",
+      "attempt_state": "active",
+      "pinned_grants": [
+        {
+          "family": "storage",
+          "interface": "falcone:host/storage@0.1.0",
+          "scope": {
+            "prefixes": [
+              "reports/"
+            ]
+          },
+          "secretRef": {
+            "name": "ref-a"
+          }
+        }
+      ],
+      "requested_capability": {
+        "family": "storage",
+        "interface": "falcone:host/storage@0.1.0",
+        "scope": {
+          "prefixes": [
+            "reports/"
+          ]
+        },
+        "secretRef": {
+          "name": "ref-a"
+        }
+      },
+      "holder": "oci-shim",
+      "handle_registry": [
+        {
+          "handle": "handle_test_a",
+          "attempt": "attempt-a",
+          "state": "active"
+        }
+      ],
+      "presented_handle": "handle_test_a"
+    },
+    "materials": [
+      {
+        "tenant": "tenant-a",
+        "workspace": "workspace-a",
+        "reference_id": "ref-a",
+        "version": "version-1"
+      }
+    ],
+    "expected": {
+      "verdict": "allow",
+      "version": "version-1",
+      "container_response": {
+        "handle": "handle_test_a"
+      },
+      "value": "SYNTHETIC_TEST_MATERIAL:version-1"
+    }
+  },
+  {
+    "name": "ungranted",
+    "request": {
+      "credential": {
+        "iss": "falcone:admission-dispatch",
+        "aud": "falcone:host",
+        "tenant": "tenant-a",
+        "workspace": "workspace-a",
+        "pool_profile": "pool-a/profile-a",
+        "revision": "revision-a",
+        "activation": "activation-a",
+        "attempt": "attempt-a",
+        "iat": 1000,
+        "exp": 1060,
+        "allowed_capabilities": [
+          {
+            "family": "storage",
+            "interface": "falcone:host/storage@0.1.0",
+            "scope": {
+              "prefixes": [
+                "reports/"
+              ]
+            },
+            "secretRef": {
+              "name": "ref-a"
+            }
+          }
+        ]
+      },
+      "secret_ref": "ref-other"
+    },
+    "context": {
+      "now": 1030,
+      "max_lifetime_seconds": 60,
+      "attempt_deadline": 1060,
+      "tenant": "tenant-a",
+      "workspace": "workspace-a",
+      "pool_profile": "pool-a/profile-a",
+      "revision": "revision-a",
+      "activation": "activation-a",
+      "attempt": "attempt-a",
+      "audience": "falcone:host",
+      "attempt_state": "active",
+      "pinned_grants": [
+        {
+          "family": "storage",
+          "interface": "falcone:host/storage@0.1.0",
+          "scope": {
+            "prefixes": [
+              "reports/"
+            ]
+          },
+          "secretRef": {
+            "name": "ref-a"
+          }
+        }
+      ],
+      "requested_capability": {
+        "family": "storage",
+        "interface": "falcone:host/storage@0.1.0",
+        "scope": {
+          "prefixes": [
+            "reports/"
+          ]
+        },
+        "secretRef": {
+          "name": "ref-a"
+        }
+      },
+      "holder": "wasm-host-binding",
+      "handle_registry": [
+        {
+          "handle": "handle_test_a",
+          "attempt": "attempt-a",
+          "state": "active"
+        }
+      ],
+      "presented_handle": "handle_test_a"
+    },
+    "materials": [
+      {
+        "tenant": "tenant-a",
+        "workspace": "workspace-a",
+        "reference_id": "ref-a",
+        "version": "version-1"
+      }
+    ],
+    "expected": {
+      "verdict": "deny",
+      "error": "secret-access-denied"
+    }
+  },
+  {
+    "name": "foreign-tenant",
+    "request": {
+      "credential": {
+        "iss": "falcone:admission-dispatch",
+        "aud": "falcone:host",
+        "tenant": "tenant-a",
+        "workspace": "workspace-a",
+        "pool_profile": "pool-a/profile-a",
+        "revision": "revision-a",
+        "activation": "activation-a",
+        "attempt": "attempt-a",
+        "iat": 1000,
+        "exp": 1060,
+        "allowed_capabilities": [
+          {
+            "family": "storage",
+            "interface": "falcone:host/storage@0.1.0",
+            "scope": {
+              "prefixes": [
+                "reports/"
+              ]
+            },
+            "secretRef": {
+              "name": "ref-a"
+            }
+          }
+        ]
+      },
+      "secret_ref": "ref-a"
+    },
+    "context": {
+      "now": 1030,
+      "max_lifetime_seconds": 60,
+      "attempt_deadline": 1060,
+      "tenant": "tenant-a",
+      "workspace": "workspace-a",
+      "pool_profile": "pool-a/profile-a",
+      "revision": "revision-a",
+      "activation": "activation-a",
+      "attempt": "attempt-a",
+      "audience": "falcone:host",
+      "attempt_state": "active",
+      "pinned_grants": [
+        {
+          "family": "storage",
+          "interface": "falcone:host/storage@0.1.0",
+          "scope": {
+            "prefixes": [
+              "reports/"
+            ]
+          },
+          "secretRef": {
+            "name": "ref-a"
+          }
+        }
+      ],
+      "requested_capability": {
+        "family": "storage",
+        "interface": "falcone:host/storage@0.1.0",
+        "scope": {
+          "prefixes": [
+            "reports/"
+          ]
+        },
+        "secretRef": {
+          "name": "ref-a"
+        }
+      },
+      "holder": "wasm-host-binding",
+      "handle_registry": [
+        {
+          "handle": "handle_test_a",
+          "attempt": "attempt-a",
+          "state": "active"
+        }
+      ],
+      "presented_handle": "handle_test_a"
+    },
+    "materials": [
+      {
+        "tenant": "foreign",
+        "workspace": "workspace-a",
+        "reference_id": "ref-a",
+        "version": "version-1"
+      }
+    ],
+    "expected": {
+      "verdict": "deny",
+      "error": "secret-access-denied"
+    }
+  },
+  {
+    "name": "foreign-workspace",
+    "request": {
+      "credential": {
+        "iss": "falcone:admission-dispatch",
+        "aud": "falcone:host",
+        "tenant": "tenant-a",
+        "workspace": "workspace-a",
+        "pool_profile": "pool-a/profile-a",
+        "revision": "revision-a",
+        "activation": "activation-a",
+        "attempt": "attempt-a",
+        "iat": 1000,
+        "exp": 1060,
+        "allowed_capabilities": [
+          {
+            "family": "storage",
+            "interface": "falcone:host/storage@0.1.0",
+            "scope": {
+              "prefixes": [
+                "reports/"
+              ]
+            },
+            "secretRef": {
+              "name": "ref-a"
+            }
+          }
+        ]
+      },
+      "secret_ref": "ref-a"
+    },
+    "context": {
+      "now": 1030,
+      "max_lifetime_seconds": 60,
+      "attempt_deadline": 1060,
+      "tenant": "tenant-a",
+      "workspace": "workspace-a",
+      "pool_profile": "pool-a/profile-a",
+      "revision": "revision-a",
+      "activation": "activation-a",
+      "attempt": "attempt-a",
+      "audience": "falcone:host",
+      "attempt_state": "active",
+      "pinned_grants": [
+        {
+          "family": "storage",
+          "interface": "falcone:host/storage@0.1.0",
+          "scope": {
+            "prefixes": [
+              "reports/"
+            ]
+          },
+          "secretRef": {
+            "name": "ref-a"
+          }
+        }
+      ],
+      "requested_capability": {
+        "family": "storage",
+        "interface": "falcone:host/storage@0.1.0",
+        "scope": {
+          "prefixes": [
+            "reports/"
+          ]
+        },
+        "secretRef": {
+          "name": "ref-a"
+        }
+      },
+      "holder": "wasm-host-binding",
+      "handle_registry": [
+        {
+          "handle": "handle_test_a",
+          "attempt": "attempt-a",
+          "state": "active"
+        }
+      ],
+      "presented_handle": "handle_test_a"
+    },
+    "materials": [
+      {
+        "tenant": "tenant-a",
+        "workspace": "foreign",
+        "reference_id": "ref-a",
+        "version": "version-1"
+      }
+    ],
+    "expected": {
+      "verdict": "deny",
+      "error": "secret-access-denied"
+    }
+  },
+  {
+    "name": "completed",
+    "request": {
+      "credential": {
+        "iss": "falcone:admission-dispatch",
+        "aud": "falcone:host",
+        "tenant": "tenant-a",
+        "workspace": "workspace-a",
+        "pool_profile": "pool-a/profile-a",
+        "revision": "revision-a",
+        "activation": "activation-a",
+        "attempt": "attempt-a",
+        "iat": 1000,
+        "exp": 1060,
+        "allowed_capabilities": [
+          {
+            "family": "storage",
+            "interface": "falcone:host/storage@0.1.0",
+            "scope": {
+              "prefixes": [
+                "reports/"
+              ]
+            },
+            "secretRef": {
+              "name": "ref-a"
+            }
+          }
+        ]
+      },
+      "secret_ref": "ref-a"
+    },
+    "context": {
+      "now": 1030,
+      "max_lifetime_seconds": 60,
+      "attempt_deadline": 1060,
+      "tenant": "tenant-a",
+      "workspace": "workspace-a",
+      "pool_profile": "pool-a/profile-a",
+      "revision": "revision-a",
+      "activation": "activation-a",
+      "attempt": "attempt-a",
+      "audience": "falcone:host",
+      "attempt_state": "completed",
+      "pinned_grants": [
+        {
+          "family": "storage",
+          "interface": "falcone:host/storage@0.1.0",
+          "scope": {
+            "prefixes": [
+              "reports/"
+            ]
+          },
+          "secretRef": {
+            "name": "ref-a"
+          }
+        }
+      ],
+      "requested_capability": {
+        "family": "storage",
+        "interface": "falcone:host/storage@0.1.0",
+        "scope": {
+          "prefixes": [
+            "reports/"
+          ]
+        },
+        "secretRef": {
+          "name": "ref-a"
+        }
+      },
+      "holder": "wasm-host-binding",
+      "handle_registry": [
+        {
+          "handle": "handle_test_a",
+          "attempt": "attempt-a",
+          "state": "active"
+        }
+      ],
+      "presented_handle": "handle_test_a"
+    },
+    "materials": [
+      {
+        "tenant": "tenant-a",
+        "workspace": "workspace-a",
+        "reference_id": "ref-a",
+        "version": "version-1"
+      }
+    ],
+    "expected": {
+      "verdict": "deny",
+      "error": "secret-access-denied"
+    }
+  },
+  {
+    "name": "cancelled",
+    "request": {
+      "credential": {
+        "iss": "falcone:admission-dispatch",
+        "aud": "falcone:host",
+        "tenant": "tenant-a",
+        "workspace": "workspace-a",
+        "pool_profile": "pool-a/profile-a",
+        "revision": "revision-a",
+        "activation": "activation-a",
+        "attempt": "attempt-a",
+        "iat": 1000,
+        "exp": 1060,
+        "allowed_capabilities": [
+          {
+            "family": "storage",
+            "interface": "falcone:host/storage@0.1.0",
+            "scope": {
+              "prefixes": [
+                "reports/"
+              ]
+            },
+            "secretRef": {
+              "name": "ref-a"
+            }
+          }
+        ]
+      },
+      "secret_ref": "ref-a"
+    },
+    "context": {
+      "now": 1030,
+      "max_lifetime_seconds": 60,
+      "attempt_deadline": 1060,
+      "tenant": "tenant-a",
+      "workspace": "workspace-a",
+      "pool_profile": "pool-a/profile-a",
+      "revision": "revision-a",
+      "activation": "activation-a",
+      "attempt": "attempt-a",
+      "audience": "falcone:host",
+      "attempt_state": "cancelled",
+      "pinned_grants": [
+        {
+          "family": "storage",
+          "interface": "falcone:host/storage@0.1.0",
+          "scope": {
+            "prefixes": [
+              "reports/"
+            ]
+          },
+          "secretRef": {
+            "name": "ref-a"
+          }
+        }
+      ],
+      "requested_capability": {
+        "family": "storage",
+        "interface": "falcone:host/storage@0.1.0",
+        "scope": {
+          "prefixes": [
+            "reports/"
+          ]
+        },
+        "secretRef": {
+          "name": "ref-a"
+        }
+      },
+      "holder": "wasm-host-binding",
+      "handle_registry": [
+        {
+          "handle": "handle_test_a",
+          "attempt": "attempt-a",
+          "state": "active"
+        }
+      ],
+      "presented_handle": "handle_test_a"
+    },
+    "materials": [
+      {
+        "tenant": "tenant-a",
+        "workspace": "workspace-a",
+        "reference_id": "ref-a",
+        "version": "version-1"
+      }
+    ],
+    "expected": {
+      "verdict": "deny",
+      "error": "secret-access-denied"
+    }
+  },
+  {
+    "name": "expired",
+    "request": {
+      "credential": {
+        "iss": "falcone:admission-dispatch",
+        "aud": "falcone:host",
+        "tenant": "tenant-a",
+        "workspace": "workspace-a",
+        "pool_profile": "pool-a/profile-a",
+        "revision": "revision-a",
+        "activation": "activation-a",
+        "attempt": "attempt-a",
+        "iat": 1000,
+        "exp": 1060,
+        "allowed_capabilities": [
+          {
+            "family": "storage",
+            "interface": "falcone:host/storage@0.1.0",
+            "scope": {
+              "prefixes": [
+                "reports/"
+              ]
+            },
+            "secretRef": {
+              "name": "ref-a"
+            }
+          }
+        ]
+      },
+      "secret_ref": "ref-a"
+    },
+    "context": {
+      "now": 1060,
+      "max_lifetime_seconds": 60,
+      "attempt_deadline": 1060,
+      "tenant": "tenant-a",
+      "workspace": "workspace-a",
+      "pool_profile": "pool-a/profile-a",
+      "revision": "revision-a",
+      "activation": "activation-a",
+      "attempt": "attempt-a",
+      "audience": "falcone:host",
+      "attempt_state": "active",
+      "pinned_grants": [
+        {
+          "family": "storage",
+          "interface": "falcone:host/storage@0.1.0",
+          "scope": {
+            "prefixes": [
+              "reports/"
+            ]
+          },
+          "secretRef": {
+            "name": "ref-a"
+          }
+        }
+      ],
+      "requested_capability": {
+        "family": "storage",
+        "interface": "falcone:host/storage@0.1.0",
+        "scope": {
+          "prefixes": [
+            "reports/"
+          ]
+        },
+        "secretRef": {
+          "name": "ref-a"
+        }
+      },
+      "holder": "wasm-host-binding",
+      "handle_registry": [
+        {
+          "handle": "handle_test_a",
+          "attempt": "attempt-a",
+          "state": "active"
+        }
+      ],
+      "presented_handle": "handle_test_a"
+    },
+    "materials": [
+      {
+        "tenant": "tenant-a",
+        "workspace": "workspace-a",
+        "reference_id": "ref-a",
+        "version": "version-1"
+      }
+    ],
+    "expected": {
+      "verdict": "deny",
+      "error": "secret-access-denied"
+    }
+  },
+  {
+    "name": "credential-wrong-attempt",
+    "request": {
+      "credential": {
+        "iss": "falcone:admission-dispatch",
+        "aud": "falcone:host",
+        "tenant": "tenant-a",
+        "workspace": "workspace-a",
+        "pool_profile": "pool-a/profile-a",
+        "revision": "revision-a",
+        "activation": "activation-a",
+        "attempt": "foreign",
+        "iat": 1000,
+        "exp": 1060,
+        "allowed_capabilities": [
+          {
+            "family": "storage",
+            "interface": "falcone:host/storage@0.1.0",
+            "scope": {
+              "prefixes": [
+                "reports/"
+              ]
+            },
+            "secretRef": {
+              "name": "ref-a"
+            }
+          }
+        ]
+      },
+      "secret_ref": "ref-a"
+    },
+    "context": {
+      "now": 1030,
+      "max_lifetime_seconds": 60,
+      "attempt_deadline": 1060,
+      "tenant": "tenant-a",
+      "workspace": "workspace-a",
+      "pool_profile": "pool-a/profile-a",
+      "revision": "revision-a",
+      "activation": "activation-a",
+      "attempt": "attempt-a",
+      "audience": "falcone:host",
+      "attempt_state": "active",
+      "pinned_grants": [
+        {
+          "family": "storage",
+          "interface": "falcone:host/storage@0.1.0",
+          "scope": {
+            "prefixes": [
+              "reports/"
+            ]
+          },
+          "secretRef": {
+            "name": "ref-a"
+          }
+        }
+      ],
+      "requested_capability": {
+        "family": "storage",
+        "interface": "falcone:host/storage@0.1.0",
+        "scope": {
+          "prefixes": [
+            "reports/"
+          ]
+        },
+        "secretRef": {
+          "name": "ref-a"
+        }
+      },
+      "holder": "wasm-host-binding",
+      "handle_registry": [
+        {
+          "handle": "handle_test_a",
+          "attempt": "attempt-a",
+          "state": "active"
+        }
+      ],
+      "presented_handle": "handle_test_a"
+    },
+    "materials": [
+      {
+        "tenant": "tenant-a",
+        "workspace": "workspace-a",
+        "reference_id": "ref-a",
+        "version": "version-1"
+      }
+    ],
+    "expected": {
+      "verdict": "deny",
+      "error": "secret-access-denied"
+    }
+  },
+  {
+    "name": "credential-wrong-pool_profile",
+    "request": {
+      "credential": {
+        "iss": "falcone:admission-dispatch",
+        "aud": "falcone:host",
+        "tenant": "tenant-a",
+        "workspace": "workspace-a",
+        "pool_profile": "foreign",
+        "revision": "revision-a",
+        "activation": "activation-a",
+        "attempt": "attempt-a",
+        "iat": 1000,
+        "exp": 1060,
+        "allowed_capabilities": [
+          {
+            "family": "storage",
+            "interface": "falcone:host/storage@0.1.0",
+            "scope": {
+              "prefixes": [
+                "reports/"
+              ]
+            },
+            "secretRef": {
+              "name": "ref-a"
+            }
+          }
+        ]
+      },
+      "secret_ref": "ref-a"
+    },
+    "context": {
+      "now": 1030,
+      "max_lifetime_seconds": 60,
+      "attempt_deadline": 1060,
+      "tenant": "tenant-a",
+      "workspace": "workspace-a",
+      "pool_profile": "pool-a/profile-a",
+      "revision": "revision-a",
+      "activation": "activation-a",
+      "attempt": "attempt-a",
+      "audience": "falcone:host",
+      "attempt_state": "active",
+      "pinned_grants": [
+        {
+          "family": "storage",
+          "interface": "falcone:host/storage@0.1.0",
+          "scope": {
+            "prefixes": [
+              "reports/"
+            ]
+          },
+          "secretRef": {
+            "name": "ref-a"
+          }
+        }
+      ],
+      "requested_capability": {
+        "family": "storage",
+        "interface": "falcone:host/storage@0.1.0",
+        "scope": {
+          "prefixes": [
+            "reports/"
+          ]
+        },
+        "secretRef": {
+          "name": "ref-a"
+        }
+      },
+      "holder": "wasm-host-binding",
+      "handle_registry": [
+        {
+          "handle": "handle_test_a",
+          "attempt": "attempt-a",
+          "state": "active"
+        }
+      ],
+      "presented_handle": "handle_test_a"
+    },
+    "materials": [
+      {
+        "tenant": "tenant-a",
+        "workspace": "workspace-a",
+        "reference_id": "ref-a",
+        "version": "version-1"
+      }
+    ],
+    "expected": {
+      "verdict": "deny",
+      "error": "secret-access-denied"
+    }
+  },
+  {
+    "name": "credential-wrong-tenant",
+    "request": {
+      "credential": {
+        "iss": "falcone:admission-dispatch",
+        "aud": "falcone:host",
+        "tenant": "foreign",
+        "workspace": "workspace-a",
+        "pool_profile": "pool-a/profile-a",
+        "revision": "revision-a",
+        "activation": "activation-a",
+        "attempt": "attempt-a",
+        "iat": 1000,
+        "exp": 1060,
+        "allowed_capabilities": [
+          {
+            "family": "storage",
+            "interface": "falcone:host/storage@0.1.0",
+            "scope": {
+              "prefixes": [
+                "reports/"
+              ]
+            },
+            "secretRef": {
+              "name": "ref-a"
+            }
+          }
+        ]
+      },
+      "secret_ref": "ref-a"
+    },
+    "context": {
+      "now": 1030,
+      "max_lifetime_seconds": 60,
+      "attempt_deadline": 1060,
+      "tenant": "tenant-a",
+      "workspace": "workspace-a",
+      "pool_profile": "pool-a/profile-a",
+      "revision": "revision-a",
+      "activation": "activation-a",
+      "attempt": "attempt-a",
+      "audience": "falcone:host",
+      "attempt_state": "active",
+      "pinned_grants": [
+        {
+          "family": "storage",
+          "interface": "falcone:host/storage@0.1.0",
+          "scope": {
+            "prefixes": [
+              "reports/"
+            ]
+          },
+          "secretRef": {
+            "name": "ref-a"
+          }
+        }
+      ],
+      "requested_capability": {
+        "family": "storage",
+        "interface": "falcone:host/storage@0.1.0",
+        "scope": {
+          "prefixes": [
+            "reports/"
+          ]
+        },
+        "secretRef": {
+          "name": "ref-a"
+        }
+      },
+      "holder": "wasm-host-binding",
+      "handle_registry": [
+        {
+          "handle": "handle_test_a",
+          "attempt": "attempt-a",
+          "state": "active"
+        }
+      ],
+      "presented_handle": "handle_test_a"
+    },
+    "materials": [
+      {
+        "tenant": "tenant-a",
+        "workspace": "workspace-a",
+        "reference_id": "ref-a",
+        "version": "version-1"
+      }
+    ],
+    "expected": {
+      "verdict": "deny",
+      "error": "secret-access-denied"
+    }
+  },
+  {
+    "name": "credential-wrong-workspace",
+    "request": {
+      "credential": {
+        "iss": "falcone:admission-dispatch",
+        "aud": "falcone:host",
+        "tenant": "tenant-a",
+        "workspace": "foreign",
+        "pool_profile": "pool-a/profile-a",
+        "revision": "revision-a",
+        "activation": "activation-a",
+        "attempt": "attempt-a",
+        "iat": 1000,
+        "exp": 1060,
+        "allowed_capabilities": [
+          {
+            "family": "storage",
+            "interface": "falcone:host/storage@0.1.0",
+            "scope": {
+              "prefixes": [
+                "reports/"
+              ]
+            },
+            "secretRef": {
+              "name": "ref-a"
+            }
+          }
+        ]
+      },
+      "secret_ref": "ref-a"
+    },
+    "context": {
+      "now": 1030,
+      "max_lifetime_seconds": 60,
+      "attempt_deadline": 1060,
+      "tenant": "tenant-a",
+      "workspace": "workspace-a",
+      "pool_profile": "pool-a/profile-a",
+      "revision": "revision-a",
+      "activation": "activation-a",
+      "attempt": "attempt-a",
+      "audience": "falcone:host",
+      "attempt_state": "active",
+      "pinned_grants": [
+        {
+          "family": "storage",
+          "interface": "falcone:host/storage@0.1.0",
+          "scope": {
+            "prefixes": [
+              "reports/"
+            ]
+          },
+          "secretRef": {
+            "name": "ref-a"
+          }
+        }
+      ],
+      "requested_capability": {
+        "family": "storage",
+        "interface": "falcone:host/storage@0.1.0",
+        "scope": {
+          "prefixes": [
+            "reports/"
+          ]
+        },
+        "secretRef": {
+          "name": "ref-a"
+        }
+      },
+      "holder": "wasm-host-binding",
+      "handle_registry": [
+        {
+          "handle": "handle_test_a",
+          "attempt": "attempt-a",
+          "state": "active"
+        }
+      ],
+      "presented_handle": "handle_test_a"
+    },
+    "materials": [
+      {
+        "tenant": "tenant-a",
+        "workspace": "workspace-a",
+        "reference_id": "ref-a",
+        "version": "version-1"
+      }
+    ],
+    "expected": {
+      "verdict": "deny",
+      "error": "secret-access-denied"
+    }
+  },
+  {
+    "name": "untrusted-holder",
+    "request": {
+      "credential": {
+        "iss": "falcone:admission-dispatch",
+        "aud": "falcone:host",
+        "tenant": "tenant-a",
+        "workspace": "workspace-a",
+        "pool_profile": "pool-a/profile-a",
+        "revision": "revision-a",
+        "activation": "activation-a",
+        "attempt": "attempt-a",
+        "iat": 1000,
+        "exp": 1060,
+        "allowed_capabilities": [
+          {
+            "family": "storage",
+            "interface": "falcone:host/storage@0.1.0",
+            "scope": {
+              "prefixes": [
+                "reports/"
+              ]
+            },
+            "secretRef": {
+              "name": "ref-a"
+            }
+          }
+        ]
+      },
+      "secret_ref": "ref-a"
+    },
+    "context": {
+      "now": 1030,
+      "max_lifetime_seconds": 60,
+      "attempt_deadline": 1060,
+      "tenant": "tenant-a",
+      "workspace": "workspace-a",
+      "pool_profile": "pool-a/profile-a",
+      "revision": "revision-a",
+      "activation": "activation-a",
+      "attempt": "attempt-a",
+      "audience": "falcone:host",
+      "attempt_state": "active",
+      "pinned_grants": [
+        {
+          "family": "storage",
+          "interface": "falcone:host/storage@0.1.0",
+          "scope": {
+            "prefixes": [
+              "reports/"
+            ]
+          },
+          "secretRef": {
+            "name": "ref-a"
+          }
+        }
+      ],
+      "requested_capability": {
+        "family": "storage",
+        "interface": "falcone:host/storage@0.1.0",
+        "scope": {
+          "prefixes": [
+            "reports/"
+          ]
+        },
+        "secretRef": {
+          "name": "ref-a"
+        }
+      },
+      "holder": "tenant-container",
+      "handle_registry": [
+        {
+          "handle": "handle_test_a",
+          "attempt": "attempt-a",
+          "state": "active"
+        }
+      ],
+      "presented_handle": "handle_test_a"
+    },
+    "materials": [
+      {
+        "tenant": "tenant-a",
+        "workspace": "workspace-a",
+        "reference_id": "ref-a",
+        "version": "version-1"
+      }
+    ],
+    "expected": {
+      "verdict": "deny",
+      "error": "secret-access-denied"
+    }
+  },
+  {
+    "name": "missing-material",
+    "request": {
+      "credential": {
+        "iss": "falcone:admission-dispatch",
+        "aud": "falcone:host",
+        "tenant": "tenant-a",
+        "workspace": "workspace-a",
+        "pool_profile": "pool-a/profile-a",
+        "revision": "revision-a",
+        "activation": "activation-a",
+        "attempt": "attempt-a",
+        "iat": 1000,
+        "exp": 1060,
+        "allowed_capabilities": [
+          {
+            "family": "storage",
+            "interface": "falcone:host/storage@0.1.0",
+            "scope": {
+              "prefixes": [
+                "reports/"
+              ]
+            },
+            "secretRef": {
+              "name": "ref-a"
+            }
+          }
+        ]
+      },
+      "secret_ref": "ref-a"
+    },
+    "context": {
+      "now": 1030,
+      "max_lifetime_seconds": 60,
+      "attempt_deadline": 1060,
+      "tenant": "tenant-a",
+      "workspace": "workspace-a",
+      "pool_profile": "pool-a/profile-a",
+      "revision": "revision-a",
+      "activation": "activation-a",
+      "attempt": "attempt-a",
+      "audience": "falcone:host",
+      "attempt_state": "active",
+      "pinned_grants": [
+        {
+          "family": "storage",
+          "interface": "falcone:host/storage@0.1.0",
+          "scope": {
+            "prefixes": [
+              "reports/"
+            ]
+          },
+          "secretRef": {
+            "name": "ref-a"
+          }
+        }
+      ],
+      "requested_capability": {
+        "family": "storage",
+        "interface": "falcone:host/storage@0.1.0",
+        "scope": {
+          "prefixes": [
+            "reports/"
+          ]
+        },
+        "secretRef": {
+          "name": "ref-a"
+        }
+      },
+      "holder": "wasm-host-binding",
+      "handle_registry": [
+        {
+          "handle": "handle_test_a",
+          "attempt": "attempt-a",
+          "state": "active"
+        }
+      ],
+      "presented_handle": "handle_test_a"
+    },
+    "materials": [],
+    "expected": {
+      "verdict": "deny",
+      "error": "secret-access-denied"
+    }
+  },
+  {
+    "name": "rotation-next-attempt",
+    "request": {
+      "credential": {
+        "iss": "falcone:admission-dispatch",
+        "aud": "falcone:host",
+        "tenant": "tenant-a",
+        "workspace": "workspace-a",
+        "pool_profile": "pool-a/profile-a",
+        "revision": "revision-a",
+        "activation": "activation-a",
+        "attempt": "attempt-next",
+        "iat": 1000,
+        "exp": 1060,
+        "allowed_capabilities": [
+          {
+            "family": "storage",
+            "interface": "falcone:host/storage@0.1.0",
+            "scope": {
+              "prefixes": [
+                "reports/"
+              ]
+            },
+            "secretRef": {
+              "name": "ref-a"
+            }
+          }
+        ]
+      },
+      "secret_ref": "ref-a"
+    },
+    "context": {
+      "now": 1030,
+      "max_lifetime_seconds": 60,
+      "attempt_deadline": 1060,
+      "tenant": "tenant-a",
+      "workspace": "workspace-a",
+      "pool_profile": "pool-a/profile-a",
+      "revision": "revision-a",
+      "activation": "activation-a",
+      "attempt": "attempt-next",
+      "audience": "falcone:host",
+      "attempt_state": "active",
+      "pinned_grants": [
+        {
+          "family": "storage",
+          "interface": "falcone:host/storage@0.1.0",
+          "scope": {
+            "prefixes": [
+              "reports/"
+            ]
+          },
+          "secretRef": {
+            "name": "ref-a"
+          }
+        }
+      ],
+      "requested_capability": {
+        "family": "storage",
+        "interface": "falcone:host/storage@0.1.0",
+        "scope": {
+          "prefixes": [
+            "reports/"
+          ]
+        },
+        "secretRef": {
+          "name": "ref-a"
+        }
+      },
+      "holder": "wasm-host-binding",
+      "handle_registry": [
+        {
+          "handle": "handle_test_a",
+          "attempt": "attempt-next",
+          "state": "active"
+        }
+      ],
+      "presented_handle": "handle_test_a"
+    },
+    "materials": [
+      {
+        "tenant": "tenant-a",
+        "workspace": "workspace-a",
+        "reference_id": "ref-a",
+        "version": "version-2"
+      }
+    ],
+    "expected": {
+      "verdict": "allow",
+      "version": "version-2",
+      "container_response": null,
+      "value": "SYNTHETIC_TEST_MATERIAL:version-2"
+    }
+  },
+  {
+    "name": "rotation-ungranted-consumer",
+    "request": {
+      "credential": {
+        "iss": "falcone:admission-dispatch",
+        "aud": "falcone:host",
+        "tenant": "tenant-a",
+        "workspace": "workspace-a",
+        "pool_profile": "pool-a/profile-a",
+        "revision": "revision-a",
+        "activation": "activation-a",
+        "attempt": "attempt-next",
+        "iat": 1000,
+        "exp": 1060,
+        "allowed_capabilities": [
+          {
+            "family": "storage",
+            "interface": "falcone:host/storage@0.1.0",
+            "scope": {
+              "prefixes": [
+                "reports/"
+              ]
+            }
+          }
+        ]
+      },
+      "secret_ref": "ref-a"
+    },
+    "context": {
+      "now": 1030,
+      "max_lifetime_seconds": 60,
+      "attempt_deadline": 1060,
+      "tenant": "tenant-a",
+      "workspace": "workspace-a",
+      "pool_profile": "pool-a/profile-a",
+      "revision": "revision-a",
+      "activation": "activation-a",
+      "attempt": "attempt-next",
+      "audience": "falcone:host",
+      "attempt_state": "active",
+      "pinned_grants": [
+        {
+          "family": "storage",
+          "interface": "falcone:host/storage@0.1.0",
+          "scope": {
+            "prefixes": [
+              "reports/"
+            ]
+          }
+        }
+      ],
+      "requested_capability": {
+        "family": "storage",
+        "interface": "falcone:host/storage@0.1.0",
+        "scope": {
+          "prefixes": [
+            "reports/"
+          ]
+        }
+      },
+      "holder": "wasm-host-binding",
+      "handle_registry": [
+        {
+          "handle": "handle_test_a",
+          "attempt": "attempt-next",
+          "state": "active"
+        }
+      ],
+      "presented_handle": "handle_test_a"
+    },
+    "materials": [
+      {
+        "tenant": "tenant-a",
+        "workspace": "workspace-a",
+        "reference_id": "ref-a",
+        "version": "version-2"
+      }
+    ],
+    "expected": {
+      "verdict": "deny",
+      "error": "secret-access-denied"
+    }
+  }
+]
