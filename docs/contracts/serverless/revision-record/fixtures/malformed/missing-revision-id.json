@@ -1,0 +1,6 @@
+{
+  "function_id": "fn-example",
+  "tenant_id": "tenant-example",
+  "workspace_id": "workspace-example",
+  "runtime_mode": "wasm"
+}

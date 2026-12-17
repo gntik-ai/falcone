@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://falcone.dev/contracts/serverless/revision-record/v1",
+  "title": "Revision record v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["revision_id", "function_id", "tenant_id", "workspace_id", "runtime_mode"],
+  "properties": {
+    "revision_id": { "type": "string", "minLength": 1 },
+    "function_id": { "type": "string", "minLength": 1 },
+    "tenant_id": { "type": "string", "minLength": 1 },
+    "workspace_id": { "type": "string", "minLength": 1 },
+    "runtime_mode": { "type": "string", "enum": ["wasm", "oci"] }
+  }
+}
