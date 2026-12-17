@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "POST",
+    "route": "/",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "value": 7
+    },
+    "authorizationMode": "signed"
+  },
+  "handler": "",
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "status": "failure",
+      "result": {
+        "error": "the action must define a main(params) function"
+      },
+      "logs": []
+    }
+  }
+}

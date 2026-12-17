@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "POST",
+    "route": "/",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "value": 7
+    },
+    "authorizationMode": "signed"
+  },
+  "handler": "function main(params) { return 7; }",
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "status": "success",
+      "result": 7,
+      "logs": []
+    }
+  }
+}

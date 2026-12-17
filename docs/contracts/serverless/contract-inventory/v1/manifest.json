@@ -1,0 +1,20 @@
+{
+  "version": "1.0.0",
+  "algorithm": "sha256",
+  "files": {
+    "fixtures/array.json": "1658206e72640b340a55c213709e58c8a033d3d3ee8534d5657424a897144d75",
+    "fixtures/boolean.json": "781225f7d8ce59b813216998a3ed0b23df86a250d0f2e49bf454e615f0fc8ac1",
+    "fixtures/execution-error.json": "3affec0063102a5702a348604650d93561aa32e3be302be2d1a6c88e17dc0af5",
+    "fixtures/logs.json": "425f3f591f4bd1801478238a3443f67e18bcfbe252a278aff1e1ab474176a9ca",
+    "fixtures/missing-main.json": "90e83adb38db9a47f0d2b4201b69ca80d21e88e890ca463b08bc7ab874b552f3",
+    "fixtures/null.json": "3e3c82800a0a8fdfea795d35ac3d435701e14aed8de99553d92f1f184ed79dd7",
+    "fixtures/number.json": "e4e7db79c252d792785a180fc9a1abc21fde1427eac1128ab2bc52f1b1fbd427",
+    "fixtures/object.json": "5a63880bd13b0ebfae0502eb1d8fd51fa0667ca82c09876e6f28db6a3b937fe9",
+    "fixtures/string.json": "7c8321560d3245f3453b6ea42a0047ea2005dad460fc58e87fedea8fb0cc037d",
+    "fixtures/unauthorized.json": "f20027908a37af278db5437ce780f00eef1fdef7b1ab8cbb7e69b1120f131045",
+    "fixtures/undefined.json": "a8cab9321f061211cb68d6eae465cf802b06eaffdeb64dd786dd4b4e9404ecf9",
+    "fixtures/wrong-target.json": "3bbaec92a65c9cab87b7ea29caf739e9329208eed228109432a26fbce8ca812d",
+    "index.json": "a3db4600304b12f9b5fd4ad6ec50e07c0a2e71197e3d69cf9d7562c5f0b24ca6",
+    "legacy-response.schema.json": "da1f56c6f40d0b7848e7fc535d0d0a1152a0936ee571dd21d637455580c52e9a"
+  }
+}
