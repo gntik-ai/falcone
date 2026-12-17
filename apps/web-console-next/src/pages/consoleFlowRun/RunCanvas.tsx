@@ -26,6 +26,7 @@ function RunCanvasSurface({ definition, nodeStatuses, selectedNodeId, onSelectNo
   // Controlled nodes must retain measurements when live statuses replace their data.
   const [measurements, setMeasurements] = useState<Record<string, { width: number; height: number }>>({})
   const onNodesChange = useCallback((changes: NodeChange<Node<RunNodeData>>[]) => {
+    if (!changes.some((change) => change.type === 'dimensions' && change.dimensions)) return
     setMeasurements((current) => {
       let next = current
       for (const change of changes) {

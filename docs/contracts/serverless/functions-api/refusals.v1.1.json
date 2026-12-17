@@ -1,0 +1,124 @@
+{
+  "version": "1.1.0",
+  "cases": {
+    "catalog_absent": {
+      "status": 404,
+      "code": "GW_BASE_UNAVAILABLE",
+      "message": "The selected base is unavailable.",
+      "detail": {
+        "reason": "base_unavailable"
+      },
+      "retryable": false,
+      "requestId": "req-fixture-0001",
+      "correlationId": "corr-fixture-0001",
+      "timestamp": "2026-11-03T00:00:00Z",
+      "resource": {
+        "path": "/v1/functions/actions",
+        "type": "function_action",
+        "id": "res_abc123"
+      }
+    },
+    "catalog_invisible": {
+      "status": 404,
+      "code": "GW_BASE_UNAVAILABLE",
+      "message": "The selected base is unavailable.",
+      "detail": {
+        "reason": "base_unavailable"
+      },
+      "retryable": false,
+      "requestId": "req-fixture-0001",
+      "correlationId": "corr-fixture-0001",
+      "timestamp": "2026-11-03T00:00:00Z",
+      "resource": {
+        "path": "/v1/functions/actions",
+        "type": "function_action",
+        "id": "res_abc123"
+      }
+    },
+    "d8_ineligible": {
+      "status": 409,
+      "code": "GW_BASE_INELIGIBLE",
+      "message": "The selected base is not eligible for this operation.",
+      "detail": {
+        "reason": "base_ineligible"
+      },
+      "retryable": false,
+      "requestId": "req-fixture-0001",
+      "correlationId": "corr-fixture-0001",
+      "timestamp": "2026-11-03T00:00:00Z",
+      "resource": {
+        "path": "/v1/functions/actions",
+        "type": "function_action",
+        "id": "res_abc123"
+      }
+    },
+    "byo_authorization_missing": {
+      "status": 403,
+      "code": "GW_BYO_NOT_AUTHORIZED",
+      "message": "BYO bases are not authorized for this workspace.",
+      "detail": {
+        "reason": "byo_not_authorized"
+      },
+      "retryable": false,
+      "requestId": "req-fixture-0001",
+      "correlationId": "corr-fixture-0001",
+      "timestamp": "2026-11-03T00:00:00Z",
+      "resource": {
+        "path": "/v1/functions/actions",
+        "type": "function_action",
+        "id": "res_abc123"
+      }
+    },
+    "oci_authorization_missing": {
+      "status": 403,
+      "code": "GW_OCI_NOT_AUTHORIZED",
+      "message": "OCI execution is not authorized for this workspace.",
+      "detail": {
+        "reason": "oci_not_authorized"
+      },
+      "retryable": false,
+      "requestId": "req-fixture-0001",
+      "correlationId": "corr-fixture-0001",
+      "timestamp": "2026-11-03T00:00:00Z",
+      "resource": {
+        "path": "/v1/functions/actions",
+        "type": "function_action",
+        "id": "res_abc123"
+      }
+    },
+    "catalog_disabled": {
+      "status": 409,
+      "code": "GW_BASE_DISABLED",
+      "message": "The selected base is disabled.",
+      "detail": {
+        "reason": "base_disabled"
+      },
+      "retryable": false,
+      "requestId": "req-fixture-0001",
+      "correlationId": "corr-fixture-0001",
+      "timestamp": "2026-11-03T00:00:00Z",
+      "resource": {
+        "path": "/v1/functions/actions",
+        "type": "function_action",
+        "id": "res_abc123"
+      }
+    },
+    "digest_mismatch": {
+      "status": 409,
+      "code": "GW_BASE_MISMATCH",
+      "message": "The base does not match the pinned digest.",
+      "detail": {
+        "reason": "base_mismatch"
+      },
+      "retryable": false,
+      "requestId": "req-fixture-0001",
+      "correlationId": "corr-fixture-0001",
+      "timestamp": "2026-11-03T00:00:00Z",
+      "resource": {
+        "path": "/v1/functions/actions",
+        "type": "function_action",
+        "id": "res_abc123"
+      }
+    }
+  }
+}
