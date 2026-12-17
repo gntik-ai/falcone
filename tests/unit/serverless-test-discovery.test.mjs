@@ -56,6 +56,14 @@ test('root test commands discover nested serverless contracts and control-plane 
       if (!result.stdout.includes(marker)) missing.push(`${command} did not run ${path}`);
     }
     assert.deepEqual(missing, [], 'Root test commands must discover nested serverless tests and activation PostgreSQL regressions');
+
+    rmSync(join(fixture, 'docs/contracts/serverless/host-secret-grant-api/host-secret-grant-api.contract.test.mjs'));
+    const absent = spawnSync(process.execPath, ['scripts/run-root-tests.mjs', 'contracts'], {
+      cwd: fixture, encoding: 'utf8', env: { ...process.env, NODE_TEST_CONTEXT: '' }
+    });
+    assert.ifError(absent.error);
+    assert.notEqual(absent.status, 0);
+    assert.match(absent.stderr, /Required contract suite was not discovered:.*host-secret-grant-api/);
   } finally {
     rmSync(fixture, { recursive: true, force: true });
   }
