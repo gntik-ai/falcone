@@ -16,8 +16,8 @@ const suites = {
     ignore: ['apps/control-plane/test/**/adapters/**']
   },
   adapters: {
-    patterns: ['tests/adapters/*.test.mjs', 'apps/control-plane/test/adapters/**/*.test.mjs'],
-    required: ['tests/adapters/serverless-contract-inventory.test.mjs']
+    patterns: ['tests/adapters/**/*.test.mjs', 'apps/control-plane/test/adapters/**/*.test.mjs'],
+    required: ['tests/adapters/serverless-contract-inventory.test.mjs', 'tests/adapters/serverless-mcp-inventory/mcp-inventory.test.mjs']
   }
 };
 

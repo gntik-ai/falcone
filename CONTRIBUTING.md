@@ -66,7 +66,7 @@ The root commands use `scripts/run-root-tests.mjs` and run each matching file on
 | --- | --- |
 | `pnpm test:contracts` | `tests/contracts/*.test.mjs` and `docs/contracts/serverless/**/*.contract.test.mjs` |
 | `pnpm test:unit` | `tests/unit/*.test.mjs`, `apps/control-plane/test/**/*.test.mjs` excluding any `adapters/` folder, and the executor runtime files `flow-audit-relay.test.mjs` and `flow-audit-schema.test.mjs` |
-| `pnpm test:adapters` | `tests/adapters/*.test.mjs` and `apps/control-plane/test/adapters/**/*.test.mjs` |
+| `pnpm test:adapters` | `tests/adapters/**/*.test.mjs` and `apps/control-plane/test/adapters/**/*.test.mjs` |
 
 `**` includes all directory depths. The executor runtime files live in
 `apps/control-plane-executor/src/runtime/`. The discovery regression test is
