@@ -3,8 +3,8 @@
 // Reuses the DSL -> graph projection and renders every node through the single run node type.
 // Nothing is draggable, connectable or editable. Click, Enter and Space select a node; the page
 // decides what selecting means (open the inspector and move focus into it).
-import { useCallback, useMemo, type KeyboardEvent } from 'react'
-import { Background, Controls, ReactFlow, ReactFlowProvider, type AriaLabelConfig, type Edge, type Node } from '@xyflow/react'
+import { useCallback, useMemo, useState, type KeyboardEvent } from 'react'
+import { Background, Controls, ReactFlow, ReactFlowProvider, type AriaLabelConfig, type Edge, type Node, type NodeChange } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { useTranslation } from 'react-i18next'
 import { definitionToEdges, definitionToNodes } from './flowGraphModel'
@@ -23,6 +23,21 @@ export interface RunCanvasProps {
 
 function RunCanvasSurface({ definition, nodeStatuses, selectedNodeId, onSelectNode, onEscape }: RunCanvasProps) {
   const { t } = useTranslation('pages.console-flow-run-page')
+  // Controlled nodes must retain measurements when live statuses replace their data.
+  const [measurements, setMeasurements] = useState<Record<string, { width: number; height: number }>>({})
+  const onNodesChange = useCallback((changes: NodeChange<Node<RunNodeData>>[]) => {
+    setMeasurements((current) => {
+      let next = current
+      for (const change of changes) {
+        if (change.type !== 'dimensions' || !change.dimensions) continue
+        const { width, height } = change.dimensions
+        if (current[change.id]?.width === width && current[change.id]?.height === height) continue
+        if (next === current) next = { ...current }
+        next[change.id] = { width, height }
+      }
+      return next
+    })
+  }, [])
   const nodes = useMemo<Node<RunNodeData>[]>(() => definitionToNodes(definition).map((node) => {
     const snapshot = nodeStatuses.get(node.id) ?? null
     const typeLabel = t(`nodeTypes.${node.type}`, { defaultValue: node.type })
@@ -32,6 +47,7 @@ function RunCanvasSurface({ definition, nodeStatuses, selectedNodeId, onSelectNo
     const name = node.data.label === node.type ? typeLabel : node.data.label
     return {
       id: node.id, type: 'run', position: node.position, selectable: true, draggable: false, connectable: false, selected: node.id === selectedNodeId,
+      measured: measurements[node.id],
       ariaLabel: t('nodeNamed', { type: typeLabel, name, status: statusLabel }),
       domAttributes: { 'aria-description': t('nodeDescription') },
       data: {
@@ -39,7 +55,7 @@ function RunCanvasSurface({ definition, nodeStatuses, selectedNodeId, onSelectNo
         status: snapshot ? { key: snapshot.status, label: statusLabel, tone: nodeStatusTones[snapshot.status] ?? 'neutral', detail } : null,
       },
     }
-  }), [definition, nodeStatuses, selectedNodeId, t])
+  }), [definition, nodeStatuses, selectedNodeId, t, measurements])
   const edges = useMemo<Edge[]>(() => definitionToEdges(definition).map((edge) => ({
     ...edge, selectable: false, ariaLabel: t('edgeNamed', { source: edge.source, target: edge.target }),
     label: edge.data?.kind === 'default' ? t('defaultConnection') : edge.label,
@@ -67,7 +83,7 @@ function RunCanvasSurface({ definition, nodeStatuses, selectedNodeId, onSelectNo
     }
   }, [onSelectNode, onEscape])
   return <section className="run-canvas relative min-w-0 flex-1" aria-label={t('canvas')} data-testid="run-canvas" onKeyDownCapture={onKeyDown}>
-    <ReactFlow nodes={nodes} edges={edges} nodeTypes={runNodeTypes} nodesDraggable={false} nodesConnectable={false} elementsSelectable={true}
+    <ReactFlow nodes={nodes} onNodesChange={onNodesChange} edges={edges} nodeTypes={runNodeTypes} nodesDraggable={false} nodesConnectable={false} elementsSelectable={true}
       onNodeClick={(_event, node) => onSelectNode(node.id, 'pointer')} ariaLabelConfig={ariaLabelConfig} fitView={true} proOptions={{ hideAttribution: true }}>
       <Background gap={16} /><Controls showInteractive={false} />
     </ReactFlow>
