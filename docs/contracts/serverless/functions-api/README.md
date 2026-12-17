@@ -91,3 +91,9 @@ Issue #2150 and the required #1363 scope/version transition. The retained frozen
 `openapi.v1.yaml` remains version 1.0.0; `openapi.v1.1.yaml` is the proposed
 1.1.0 publication artifact. Further reasons listed there are in scope only for
 that revision, with no runtime implementation or visibility changes.
+
+## Committed activation revision
+
+[Committed activation API 1.2.0](activations.v1.2.md) adds async submission and
+scoped result retrieval in `openapi.v1.2.yaml`. It preserves both pinned earlier
+revisions and all existing operations, sync fixtures and error envelopes.

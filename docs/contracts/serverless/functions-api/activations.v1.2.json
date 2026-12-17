@@ -1,0 +1,16 @@
+{
+  "accepted": {
+    "activationId": "activation-committed"
+  },
+  "terminal": {
+    "activationId": "activation-committed",
+    "status": "succeeded",
+    "result": {
+      "value": 7
+    }
+  },
+  "pending": {
+    "activationId": "activation-committed",
+    "status": "accepted"
+  }
+}
