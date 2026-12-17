@@ -116,11 +116,15 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
       // A running run streams with no key entered and its frames update the statuses.
       await open(parity, 'running', { stream: 'frames' });
       await expect(node(parity, 'review')).toContainText(copy(parity).nodeStatus.completed);
+      await expect(node(parity, 'start')).toBeVisible();
+      await expect(node(parity, 'review')).toBeVisible();
       await expect(parity.page.getByRole('textbox')).toHaveCount(0);
       // A held-open stream keeps the node running and the live indicator on.
       await open(parity, 'running');
       await expect(parity.page.getByTestId('run-streaming-indicator')).toBeVisible();
       await expect(node(parity, 'review')).toContainText(copy(parity).nodeStatus.started);
+      await expect(node(parity, 'start')).toBeVisible();
+      await expect(node(parity, 'review')).toBeVisible();
       await check.assertLocale(parity);
     });
     test('action', async ({ parity }) => {

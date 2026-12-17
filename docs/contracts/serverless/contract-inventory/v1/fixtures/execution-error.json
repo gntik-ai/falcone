@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "POST",
+    "route": "/",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "value": 7
+    },
+    "authorizationMode": "signed"
+  },
+  "handler": "function main(params) { console.log(\"before\"); throw new Error(\"controlled failure\"); }",
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "status": "failure",
+      "result": {
+        "error": "controlled failure"
+      },
+      "logs": [
+        "before"
+      ]
+    }
+  }
+}
