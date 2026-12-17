@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { routes } from '../../apps/control-plane/routes.mjs';
+import { BACKEND_SELECTION_HANDLERS } from '../../apps/control-plane/functions-api/backend-selection/index.mjs';
 import { FN_HANDLERS } from '../../apps/control-plane/fn-handlers.mjs';
 import { KAFKA_HANDLERS } from '../../apps/control-plane/kafka-handlers.mjs';
 import { PG_HANDLERS } from '../../apps/control-plane/pg-handlers.mjs';
@@ -12,7 +13,7 @@ import exclusions from '../fixtures/workspace-authz-out-of-scope.json' with { ty
 
 process.env.REPO_ROOT = new URL('../../', import.meta.url).pathname.replace(/\/$/, '');
 const { WEBHOOK_HANDLERS } = await import('../../apps/control-plane/webhook-handlers.mjs');
-const handlers = { ...FN_HANDLERS, ...KAFKA_HANDLERS, ...PG_HANDLERS, ...MONGO_HANDLERS,
+const handlers = { ...BACKEND_SELECTION_HANDLERS, ...FN_HANDLERS, ...KAFKA_HANDLERS, ...PG_HANDLERS, ...MONGO_HANDLERS,
   ...STORAGE_HANDLERS, ...REALTIME_HANDLERS, ...WEBHOOK_HANDLERS };
 // Frozen exclusions cover existing IAM, lifecycle, registry and metrics APIs
 // and tenant-addressed webhooks outside #1141. A new workspace/resource route must be exercised here or have
@@ -37,7 +38,7 @@ function context(route, identity) {
     getFnActivation: async () => activation, getTopicByResourceId: async () => record,
     getBucketRecord: async () => record, databaseWorkspaceMap: async () => ({ production: record }),
     mongoDatabaseWorkspaceMappings: async () => [record] }, { get: (target, name) => target[name] ?? forbidden });
-  return { identity, params, query: { workspaceId: 'ws2', tenantId: 'T' }, body: { workspaceId: 'ws2', actionName: 'orders', payload: 'valid' },
+  return { env: { FUNCTIONS_NATIVE_ALPHA: 'true' }, identity, params, query: { workspaceId: 'ws2', tenantId: 'T' }, body: { workspaceId: 'ws2', actionName: 'orders', payload: 'valid' },
     req: { method: route.method, url: route.path.replace(/\{(\w+)\}/g, (_, k) => params[k]), headers: { 'x-workspace-id': 'ws2' } },
     store: st, vaultStore: {},
     pool: { query: async sql => {
@@ -66,7 +67,7 @@ for (const route of addressed) {
         await handler(ctx, { writeHead: status => { result.statusCode = status; }, end: body => { result.body = JSON.parse(body); } });
       } else result = await handler(ctx);
       // Existing workspace bucket and Function workspace APIs retain their uniform 403 shape.
-      const legacy = ['storageListWorkspaceBuckets', 'storageProvisionBucket', 'fnInventory', 'fnListActions', 'fnDeploy'].includes(route.localHandler);
+      const legacy = ['storageListWorkspaceBuckets', 'storageProvisionBucket', 'fnInventory', 'fnListActions', 'fnDeploy', 'functionBackendSelection'].includes(route.localHandler);
       assert.equal(result.statusCode, legacy ? 403 : 404, `${role}: ${JSON.stringify(result.body)}`);
       assert.ok(legacy ? result.body.code === 'FORBIDDEN' : /NOT_FOUND$/.test(result.body.code));
       assert.equal(connections, 0);
