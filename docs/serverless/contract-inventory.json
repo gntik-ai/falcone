@@ -1,0 +1,385 @@
+{
+  "contract": "ctr-contract-inventory",
+  "version": "1.0.0",
+  "upstream": {
+    "inventoryVersion": "v1",
+    "source": "https://github.com/gntik-ai/falcone-serverless/issues/64",
+    "proposalRevision": 3,
+    "proposalFingerprint": "sha256:ef5883b7f7da975e6b223feb365da92d6de095e3a199828c91c276455e72c9ba",
+    "evidenceStatus": "source-defined"
+  },
+  "contracts": [
+    {
+      "contract_id": "hosted-mcp-runtime",
+      "protocol": "mcp",
+      "status": "source-defined",
+      "endpoint": "POST (internal runtime listener; no public URL asserted)",
+      "transport": "HTTP JSON",
+      "authentication": "Delegated Bearer or ApiKey credential",
+      "behaviors": [
+        "Missing delegated credential returns HTTP 401 UNAUTHENTICATED",
+        "POST messages use handleHostedMcpMessage"
+      ],
+      "claims": {
+        "protocol": {
+          "value": "mcp",
+          "status": "source-defined",
+          "provenance": {
+            "repository": "gntik-ai/falcone",
+            "source_sha": "1e7e9e91a446a3f6c4edbcf7f1a5018697cb14fa",
+            "source_path": "apps/mcp-runtime/server.mjs",
+            "source_location": "server request listener and delegatedAuthorizationFromHeaders",
+            "digest": "sha256:d22567fbb192b35500c5d197255fb8736100cac3e59815cdc91e7d8906ed934a"
+          }
+        },
+        "status": {
+          "value": "source-defined",
+          "status": "source-defined",
+          "provenance": {
+            "repository": "gntik-ai/falcone",
+            "source_sha": "1e7e9e91a446a3f6c4edbcf7f1a5018697cb14fa",
+            "source_path": "apps/mcp-runtime/server.mjs",
+            "source_location": "server request listener and delegatedAuthorizationFromHeaders",
+            "digest": "sha256:d22567fbb192b35500c5d197255fb8736100cac3e59815cdc91e7d8906ed934a"
+          }
+        },
+        "endpoint": {
+          "value": "POST (internal runtime listener; no public URL asserted)",
+          "status": "source-defined",
+          "provenance": {
+            "repository": "gntik-ai/falcone",
+            "source_sha": "1e7e9e91a446a3f6c4edbcf7f1a5018697cb14fa",
+            "source_path": "apps/mcp-runtime/server.mjs",
+            "source_location": "server request listener and delegatedAuthorizationFromHeaders",
+            "digest": "sha256:d22567fbb192b35500c5d197255fb8736100cac3e59815cdc91e7d8906ed934a"
+          }
+        },
+        "transport": {
+          "value": "HTTP JSON",
+          "status": "source-defined",
+          "provenance": {
+            "repository": "gntik-ai/falcone",
+            "source_sha": "1e7e9e91a446a3f6c4edbcf7f1a5018697cb14fa",
+            "source_path": "apps/mcp-runtime/server.mjs",
+            "source_location": "server request listener and delegatedAuthorizationFromHeaders",
+            "digest": "sha256:d22567fbb192b35500c5d197255fb8736100cac3e59815cdc91e7d8906ed934a"
+          }
+        },
+        "authentication": {
+          "value": "Delegated Bearer or ApiKey credential",
+          "status": "source-defined",
+          "provenance": {
+            "repository": "gntik-ai/falcone",
+            "source_sha": "1e7e9e91a446a3f6c4edbcf7f1a5018697cb14fa",
+            "source_path": "apps/mcp-runtime/server.mjs",
+            "source_location": "server request listener and delegatedAuthorizationFromHeaders",
+            "digest": "sha256:d22567fbb192b35500c5d197255fb8736100cac3e59815cdc91e7d8906ed934a"
+          }
+        },
+        "behaviors": {
+          "value": [
+            "Missing delegated credential returns HTTP 401 UNAUTHENTICATED",
+            "POST messages use handleHostedMcpMessage"
+          ],
+          "status": "source-defined",
+          "provenance": {
+            "repository": "gntik-ai/falcone",
+            "source_sha": "1e7e9e91a446a3f6c4edbcf7f1a5018697cb14fa",
+            "source_path": "apps/mcp-runtime/server.mjs",
+            "source_location": "server request listener and delegatedAuthorizationFromHeaders",
+            "digest": "sha256:d22567fbb192b35500c5d197255fb8736100cac3e59815cdc91e7d8906ed934a"
+          }
+        }
+      }
+    },
+    {
+      "contract_id": "legacy-functions-runtime",
+      "protocol": "functions",
+      "status": "source-defined",
+      "endpoint": "POST (internal runtime listener; no public URL asserted)",
+      "transport": "HTTP JSON",
+      "authentication": "Signed invocation credential",
+      "behaviors": [
+        "Reuse twelve frozen legacy Functions envelopes; no public-route parity asserted"
+      ],
+      "claims": {
+        "protocol": {
+          "value": "functions",
+          "status": "source-defined",
+          "provenance": {
+            "repository": "gntik-ai/falcone",
+            "source_sha": "1e7e9e91a446a3f6c4edbcf7f1a5018697cb14fa",
+            "source_path": "docs/contracts/serverless/contract-inventory/README.md",
+            "source_location": "Coverage and limitations; Schema reuse and incompatibility",
+            "digest": "sha256:be218567fb6344bf19131208e77df8e34bf3b6fa19c2f9d3b24e051afa0d6cfd"
+          }
+        },
+        "status": {
+          "value": "source-defined",
+          "status": "source-defined",
+          "provenance": {
+            "repository": "gntik-ai/falcone",
+            "source_sha": "1e7e9e91a446a3f6c4edbcf7f1a5018697cb14fa",
+            "source_path": "docs/contracts/serverless/contract-inventory/README.md",
+            "source_location": "Coverage and limitations; Schema reuse and incompatibility",
+            "digest": "sha256:be218567fb6344bf19131208e77df8e34bf3b6fa19c2f9d3b24e051afa0d6cfd"
+          }
+        },
+        "endpoint": {
+          "value": "POST (internal runtime listener; no public URL asserted)",
+          "status": "source-defined",
+          "provenance": {
+            "repository": "gntik-ai/falcone",
+            "source_sha": "1e7e9e91a446a3f6c4edbcf7f1a5018697cb14fa",
+            "source_path": "docs/contracts/serverless/contract-inventory/README.md",
+            "source_location": "Coverage and limitations; Schema reuse and incompatibility",
+            "digest": "sha256:be218567fb6344bf19131208e77df8e34bf3b6fa19c2f9d3b24e051afa0d6cfd"
+          }
+        },
+        "transport": {
+          "value": "HTTP JSON",
+          "status": "source-defined",
+          "provenance": {
+            "repository": "gntik-ai/falcone",
+            "source_sha": "1e7e9e91a446a3f6c4edbcf7f1a5018697cb14fa",
+            "source_path": "docs/contracts/serverless/contract-inventory/README.md",
+            "source_location": "Coverage and limitations; Schema reuse and incompatibility",
+            "digest": "sha256:be218567fb6344bf19131208e77df8e34bf3b6fa19c2f9d3b24e051afa0d6cfd"
+          }
+        },
+        "authentication": {
+          "value": "Signed invocation credential",
+          "status": "source-defined",
+          "provenance": {
+            "repository": "gntik-ai/falcone",
+            "source_sha": "1e7e9e91a446a3f6c4edbcf7f1a5018697cb14fa",
+            "source_path": "docs/contracts/serverless/contract-inventory/README.md",
+            "source_location": "Coverage and limitations; Schema reuse and incompatibility",
+            "digest": "sha256:be218567fb6344bf19131208e77df8e34bf3b6fa19c2f9d3b24e051afa0d6cfd"
+          }
+        },
+        "behaviors": {
+          "value": [
+            "Reuse twelve frozen legacy Functions envelopes; no public-route parity asserted"
+          ],
+          "status": "source-defined",
+          "provenance": {
+            "repository": "gntik-ai/falcone",
+            "source_sha": "1e7e9e91a446a3f6c4edbcf7f1a5018697cb14fa",
+            "source_path": "docs/contracts/serverless/contract-inventory/README.md",
+            "source_location": "Coverage and limitations; Schema reuse and incompatibility",
+            "digest": "sha256:be218567fb6344bf19131208e77df8e34bf3b6fa19c2f9d3b24e051afa0d6cfd"
+          }
+        }
+      }
+    },
+    {
+      "contract_id": "websocket-session-api",
+      "protocol": "websocket",
+      "status": "source-defined",
+      "endpoint": "/v1/websockets/sessions",
+      "transport": "HTTP session negotiation",
+      "authentication": "See source-defined OpenAPI security; handshake authentication unresolved",
+      "behaviors": [
+        "Session negotiation is not evidence of WebSocket wire semantics"
+      ],
+      "claims": {
+        "protocol": {
+          "value": "websocket",
+          "status": "source-defined",
+          "provenance": {
+            "repository": "gntik-ai/falcone",
+            "source_sha": "1e7e9e91a446a3f6c4edbcf7f1a5018697cb14fa",
+            "source_path": "apps/control-plane-executor/openapi/families/websockets.openapi.json",
+            "source_location": "paths /v1/websockets/sessions and /v1/websockets/sessions/{sessionId}",
+            "digest": "sha256:907261bb66facfafbac31908b33b9c64fbd17e3ff06f0b7f798c977f0ed4ab69"
+          }
+        },
+        "status": {
+          "value": "source-defined",
+          "status": "source-defined",
+          "provenance": {
+            "repository": "gntik-ai/falcone",
+            "source_sha": "1e7e9e91a446a3f6c4edbcf7f1a5018697cb14fa",
+            "source_path": "apps/control-plane-executor/openapi/families/websockets.openapi.json",
+            "source_location": "paths /v1/websockets/sessions and /v1/websockets/sessions/{sessionId}",
+            "digest": "sha256:907261bb66facfafbac31908b33b9c64fbd17e3ff06f0b7f798c977f0ed4ab69"
+          }
+        },
+        "endpoint": {
+          "value": "/v1/websockets/sessions",
+          "status": "source-defined",
+          "provenance": {
+            "repository": "gntik-ai/falcone",
+            "source_sha": "1e7e9e91a446a3f6c4edbcf7f1a5018697cb14fa",
+            "source_path": "apps/control-plane-executor/openapi/families/websockets.openapi.json",
+            "source_location": "paths /v1/websockets/sessions and /v1/websockets/sessions/{sessionId}",
+            "digest": "sha256:907261bb66facfafbac31908b33b9c64fbd17e3ff06f0b7f798c977f0ed4ab69"
+          }
+        },
+        "transport": {
+          "value": "HTTP session negotiation",
+          "status": "source-defined",
+          "provenance": {
+            "repository": "gntik-ai/falcone",
+            "source_sha": "1e7e9e91a446a3f6c4edbcf7f1a5018697cb14fa",
+            "source_path": "apps/control-plane-executor/openapi/families/websockets.openapi.json",
+            "source_location": "paths /v1/websockets/sessions and /v1/websockets/sessions/{sessionId}",
+            "digest": "sha256:907261bb66facfafbac31908b33b9c64fbd17e3ff06f0b7f798c977f0ed4ab69"
+          }
+        },
+        "authentication": {
+          "value": "See source-defined OpenAPI security; handshake authentication unresolved",
+          "status": "source-defined",
+          "provenance": {
+            "repository": "gntik-ai/falcone",
+            "source_sha": "1e7e9e91a446a3f6c4edbcf7f1a5018697cb14fa",
+            "source_path": "apps/control-plane-executor/openapi/families/websockets.openapi.json",
+            "source_location": "paths /v1/websockets/sessions and /v1/websockets/sessions/{sessionId}",
+            "digest": "sha256:907261bb66facfafbac31908b33b9c64fbd17e3ff06f0b7f798c977f0ed4ab69"
+          }
+        },
+        "behaviors": {
+          "value": [
+            "Session negotiation is not evidence of WebSocket wire semantics"
+          ],
+          "status": "source-defined",
+          "provenance": {
+            "repository": "gntik-ai/falcone",
+            "source_sha": "1e7e9e91a446a3f6c4edbcf7f1a5018697cb14fa",
+            "source_path": "apps/control-plane-executor/openapi/families/websockets.openapi.json",
+            "source_location": "paths /v1/websockets/sessions and /v1/websockets/sessions/{sessionId}",
+            "digest": "sha256:907261bb66facfafbac31908b33b9c64fbd17e3ff06f0b7f798c977f0ed4ab69"
+          }
+        }
+      }
+    }
+  ],
+  "websocket": {
+    "url": {
+      "paths": {
+        "value": null,
+        "status": "unresolved",
+        "blocker": "No pinned WebSocket wire evidence for url.paths; session negotiation and SSE are insufficient."
+      },
+      "unknown_path_response": {
+        "value": null,
+        "status": "unresolved",
+        "blocker": "No pinned WebSocket wire evidence for url.unknown_path_response; session negotiation and SSE are insufficient."
+      }
+    },
+    "authentication": {
+      "rejection_phase": {
+        "value": null,
+        "status": "unresolved",
+        "blocker": "No pinned WebSocket wire evidence for authentication.rejection_phase; session negotiation and SSE are insufficient."
+      },
+      "status_or_close_code": {
+        "value": null,
+        "status": "unresolved",
+        "blocker": "No pinned WebSocket wire evidence for authentication.status_or_close_code; session negotiation and SSE are insufficient."
+      },
+      "frames_before_rejection": {
+        "value": null,
+        "status": "unresolved",
+        "blocker": "No pinned WebSocket wire evidence for authentication.frames_before_rejection; session negotiation and SSE are insufficient."
+      }
+    },
+    "ordering": {
+      "scope": {
+        "value": null,
+        "status": "unresolved",
+        "blocker": "No pinned WebSocket wire evidence for ordering.scope; session negotiation and SSE are insufficient."
+      },
+      "duplicate_policy": {
+        "value": null,
+        "status": "unresolved",
+        "blocker": "No pinned WebSocket wire evidence for ordering.duplicate_policy; session negotiation and SSE are insufficient."
+      },
+      "individual_delivery": {
+        "value": null,
+        "status": "unresolved",
+        "blocker": "No pinned WebSocket wire evidence for ordering.individual_delivery; session negotiation and SSE are insufficient."
+      }
+    },
+    "backpressure": {
+      "mechanism": {
+        "value": null,
+        "status": "unresolved",
+        "blocker": "No pinned WebSocket wire evidence for backpressure.mechanism; session negotiation and SSE are insufficient."
+      },
+      "bound": {
+        "value": null,
+        "status": "unresolved",
+        "blocker": "No pinned WebSocket wire evidence for backpressure.bound; session negotiation and SSE are insufficient."
+      }
+    },
+    "reconnect": {
+      "credential_requirement": {
+        "value": null,
+        "status": "unresolved",
+        "blocker": "No pinned WebSocket wire evidence for reconnect.credential_requirement; session negotiation and SSE are insufficient."
+      },
+      "bound": {
+        "value": null,
+        "status": "unresolved",
+        "blocker": "No pinned WebSocket wire evidence for reconnect.bound; session negotiation and SSE are insufficient."
+      },
+      "replay_policy": {
+        "value": null,
+        "status": "unresolved",
+        "blocker": "No pinned WebSocket wire evidence for reconnect.replay_policy; session negotiation and SSE are insufficient."
+      }
+    },
+    "draining": {
+      "new_handshake_response": {
+        "value": null,
+        "status": "unresolved",
+        "blocker": "No pinned WebSocket wire evidence for draining.new_handshake_response; session negotiation and SSE are insufficient."
+      },
+      "close_behavior": {
+        "value": null,
+        "status": "unresolved",
+        "blocker": "No pinned WebSocket wire evidence for draining.close_behavior; session negotiation and SSE are insufficient."
+      },
+      "bound": {
+        "value": null,
+        "status": "unresolved",
+        "blocker": "No pinned WebSocket wire evidence for draining.bound; session negotiation and SSE are insufficient."
+      }
+    }
+  },
+  "functions": [],
+  "function_inventory_blocker": "No owner-published tenant/workspace function enumeration or per-function dependency bytes available; empty functions does not mean none deployed.",
+  "function_reference_format": {
+    "required": [
+      "function_id",
+      "tenant_id",
+      "workspace_id",
+      "function_version",
+      "source_sha",
+      "dependencies"
+    ],
+    "dependency_paths": [
+      "go.mod",
+      "package-lock.json",
+      "package.json",
+      "requirements.txt"
+    ],
+    "absence": "Each absent file must be explicit; no dependencies may be inferred from runtime packages."
+  },
+  "functions_envelopes": {
+    "value": {
+      "index": "docs/contracts/serverless/contract-inventory/v1/index.json",
+      "manifest": "docs/contracts/serverless/contract-inventory/v1/manifest.json"
+    },
+    "status": "source-defined",
+    "provenance": {
+      "repository": "gntik-ai/falcone",
+      "source_sha": "1e7e9e91a446a3f6c4edbcf7f1a5018697cb14fa",
+      "source_path": "docs/contracts/serverless/contract-inventory/README.md",
+      "source_location": "Stable consumer entry points and manifest SHA-256",
+      "digest": "sha256:be218567fb6344bf19131208e77df8e34bf3b6fa19c2f9d3b24e051afa0d6cfd"
+    }
+  }
+}

@@ -32,7 +32,9 @@ test('root test commands discover nested serverless contracts and control-plane 
     }
 
     const probes = [
+      ['test:adapters', 'tests/adapters/serverless-contract-inventory.test.mjs', 'INVENTORY_PREFLIGHT_PROBE'],
       ['test:contracts', 'docs/contracts/serverless/discovery/nested/x.contract.test.mjs', 'SERVERLESS_CONTRACT_PROBE'],
+      ['test:contracts', 'docs/contracts/serverless/contract-inventory/published.contract.test.mjs', 'PUBLISHED_INVENTORY_PROBE'],
       ['test:unit', 'apps/control-plane/test/discovery/nested/x.test.mjs', 'CONTROL_PLANE_UNIT_PROBE'],
       ['test:unit', 'tests/unit/activation-acceptance-postgres.test.mjs', 'ACTIVATION_POSTGRES_PROBE']
     ];

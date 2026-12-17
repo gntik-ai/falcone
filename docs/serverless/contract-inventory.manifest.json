@@ -1,0 +1,10 @@
+{
+  "version": "1.0.0",
+  "algorithm": "sha256",
+  "files": {
+    "contract-inventory.json": "dddee9ecd50371512ddc83ef9af5dd499c08e742ee6c162fd9051ca675f19e14",
+    "contract-inventory.schema.json": "c8b677aa6302a2ef0a17d241fb638c5a7d521c8a739a8db6627c7ba9337889b9",
+    "contract-inventory.provenance.json": "e4e2540d578aace1de68389ed58cc2125644d59a3687649d6ccf9d170786b666",
+    "contract-inventory.preflight.json": "773c5eae0f20b143558f57454da09f386a28cda3cfbb0dab5ce222ba419a547b"
+  }
+}

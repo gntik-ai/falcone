@@ -1,0 +1,200 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "contract",
+    "version",
+    "upstream",
+    "contracts",
+    "websocket",
+    "functions",
+    "function_inventory_blocker",
+    "function_reference_format",
+    "functions_envelopes"
+  ],
+  "properties": {
+    "contract": {
+      "const": "ctr-contract-inventory"
+    },
+    "version": {
+      "const": "1.0.0"
+    },
+    "upstream": {
+      "type": "object"
+    },
+    "contracts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "contract_id",
+          "protocol",
+          "endpoint",
+          "transport",
+          "authentication",
+          "status",
+          "behaviors",
+          "claims"
+        ],
+        "properties": {
+          "contract_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "protocol": {
+            "type": "string",
+            "minLength": 1
+          },
+          "endpoint": {
+            "type": "string",
+            "minLength": 1
+          },
+          "transport": {
+            "type": "string",
+            "minLength": 1
+          },
+          "authentication": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "enum": [
+              "observed",
+              "source-defined",
+              "proposed"
+            ]
+          },
+          "behaviors": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "claims": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "required": [
+                "value",
+                "status",
+                "provenance"
+              ],
+              "properties": {
+                "value": {},
+                "status": {
+                  "enum": [
+                    "observed",
+                    "source-defined",
+                    "proposed"
+                  ]
+                },
+                "provenance": {
+                  "type": "object",
+                  "required": [
+                    "repository",
+                    "source_sha",
+                    "source_path",
+                    "source_location",
+                    "digest"
+                  ],
+                  "properties": {
+                    "repository": {
+                      "const": "gntik-ai/falcone"
+                    },
+                    "source_sha": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{40}$"
+                    },
+                    "source_path": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "source_location": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "digest": {
+                      "type": "string",
+                      "pattern": "^sha256:[a-f0-9]{64}$"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "websocket": {
+      "type": "object"
+    },
+    "functions": {
+      "type": "array",
+      "maxItems": 0
+    },
+    "function_inventory_blocker": {
+      "type": "string",
+      "minLength": 1
+    },
+    "function_reference_format": {
+      "type": "object"
+    },
+    "functions_envelopes": {
+      "type": "object",
+      "required": [
+        "value",
+        "status",
+        "provenance"
+      ],
+      "properties": {
+        "value": {},
+        "status": {
+          "enum": [
+            "observed",
+            "source-defined",
+            "proposed"
+          ]
+        },
+        "provenance": {
+          "type": "object",
+          "required": [
+            "repository",
+            "source_sha",
+            "source_path",
+            "source_location",
+            "digest"
+          ],
+          "properties": {
+            "repository": {
+              "const": "gntik-ai/falcone"
+            },
+            "source_sha": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{40}$"
+            },
+            "source_path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "source_location": {
+              "type": "string",
+              "minLength": 1
+            },
+            "digest": {
+              "type": "string",
+              "pattern": "^sha256:[a-f0-9]{64}$"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}
