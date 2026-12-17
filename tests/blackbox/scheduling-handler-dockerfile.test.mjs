@@ -16,8 +16,8 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
-import { resolve, dirname } from 'node:path';
+import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs';
+import { resolve, dirname, relative, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -36,21 +36,34 @@ const referencedTrees = [...new Set(
 // cannot be mistaken for one another. The destination must match the route-map path.
 const logicalDockerfile = dockerfile.replace(/\\\s*\r?\n/g, ' ');
 const copiedTrees = [...logicalDockerfile.matchAll(/^\s*COPY\s+((?:packages|apps)\/[^/\s]+)\s+\/repo\/\1\/?\s*$/gim)].map((m) => m[1]);
+function copiedModules(source, destination) {
+  const sourcePath = /^apps\/control-plane\/(.+)$/.exec(source)?.[1];
+  if (!sourcePath) return [];
+  if (source.endsWith('.mjs')) return [posix.join(destination, posix.basename(source))];
+  const sourceDirectory = resolve(CP_DIR, sourcePath);
+  if (!statSync(sourceDirectory).isDirectory()) return [];
+  // Directory COPY entries preserve the module tree beneath their destination.
+  return readdirSync(sourceDirectory, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.mjs'))
+    .map((entry) => posix.join(destination, relative(sourceDirectory, entry.parentPath), entry.name));
+}
+
 const copiedControlPlaneModules = new Set(
   [...logicalDockerfile.matchAll(/^\s*COPY\s+([^\r\n]+)/gim)]
     .map((m) => m[1].trim().split(/\s+/))
     // WORKDIR is /app; only modules copied there satisfy the flattened local imports.
-    .filter((tokens) => ['.', './', '/app', '/app/'].includes(tokens.at(-1)))
-    .flatMap((tokens) => tokens.slice(0, -1))
-    .map((source) => /^apps\/control-plane\/([A-Za-z0-9_.-]+\.mjs)$/.exec(source)?.[1])
-    .filter(Boolean),
+    .filter((tokens) => tokens.at(-1).startsWith('./') || ['.', '/app', '/app/'].includes(tokens.at(-1)) || tokens.at(-1).startsWith('/app/'))
+    .flatMap((tokens) => {
+      const destination = tokens.at(-1).replace(/^\/app\/?/, '');
+      return tokens.slice(0, -1).flatMap((source) => copiedModules(source, destination));
+    }),
 );
 
 function localImports(moduleName) {
   const source = readFileSync(resolve(CP_DIR, moduleName), 'utf8');
   const staticImports = [...source.matchAll(/(?:^|\n)\s*import\s+(?:[^'"]+\s+from\s+)?['"]\.\/([^'"]+\.mjs)['"]/g)].map((m) => m[1]);
   const dynamicImports = [...source.matchAll(/import\(\s*['"]\.\/([^'"]+\.mjs)['"]\s*\)/g)].map((m) => m[1]);
-  return [...new Set([...staticImports, ...dynamicImports])];
+  return [...new Set([...staticImports, ...dynamicImports].map((imported) => posix.join(posix.dirname(moduleName), imported)))];
 }
 
 test('bbx-sched-dockerfile-01: every route-map packages/apps tree is COPYed by the Dockerfile', () => {
