@@ -1,0 +1,106 @@
+[
+  {
+    "window_end": "2026-12-17T00:00:00Z",
+    "offset_ms": -1,
+    "operation": "new_manifest",
+    "d8_eligible": true,
+    "refusal": null
+  },
+  {
+    "window_end": "2026-12-17T00:00:00Z",
+    "offset_ms": -1,
+    "operation": "new_manifest",
+    "d8_eligible": false,
+    "refusal": "d8_ineligible"
+  },
+  {
+    "window_end": "2026-12-17T00:00:00Z",
+    "offset_ms": -1,
+    "operation": "existing_pin",
+    "d8_eligible": true,
+    "refusal": null
+  },
+  {
+    "window_end": "2026-12-17T00:00:00Z",
+    "offset_ms": -1,
+    "operation": "existing_pin",
+    "d8_eligible": false,
+    "refusal": "d8_ineligible"
+  },
+  {
+    "window_end": "2026-12-17T00:00:00Z",
+    "offset_ms": 0,
+    "operation": "new_manifest",
+    "d8_eligible": true,
+    "refusal": null
+  },
+  {
+    "window_end": "2026-12-17T00:00:00Z",
+    "offset_ms": 0,
+    "operation": "new_manifest",
+    "d8_eligible": false,
+    "refusal": "d8_ineligible"
+  },
+  {
+    "window_end": "2026-12-17T00:00:00Z",
+    "offset_ms": 0,
+    "operation": "existing_pin",
+    "d8_eligible": true,
+    "refusal": null
+  },
+  {
+    "window_end": "2026-12-17T00:00:00Z",
+    "offset_ms": 0,
+    "operation": "existing_pin",
+    "d8_eligible": false,
+    "refusal": "d8_ineligible"
+  },
+  {
+    "window_end": "2026-12-17T00:00:00Z",
+    "offset_ms": 1,
+    "operation": "new_manifest",
+    "d8_eligible": true,
+    "refusal": null
+  },
+  {
+    "window_end": "2026-12-17T00:00:00Z",
+    "offset_ms": 1,
+    "operation": "new_manifest",
+    "d8_eligible": false,
+    "refusal": "d8_ineligible"
+  },
+  {
+    "window_end": "2026-12-17T00:00:00Z",
+    "offset_ms": 1,
+    "operation": "existing_pin",
+    "d8_eligible": true,
+    "refusal": null
+  },
+  {
+    "window_end": "2026-12-17T00:00:00Z",
+    "offset_ms": 1,
+    "operation": "existing_pin",
+    "d8_eligible": false,
+    "refusal": "d8_ineligible"
+  },
+  {
+    "status": "draft",
+    "d8_eligible": false,
+    "refusal": "d8_ineligible"
+  },
+  {
+    "status": "deprecated",
+    "d8_eligible": false,
+    "refusal": "d8_ineligible"
+  },
+  {
+    "status": "retired",
+    "d8_eligible": false,
+    "refusal": "d8_ineligible"
+  },
+  {
+    "status": "disabled",
+    "d8_eligible": false,
+    "refusal": "catalog_disabled"
+  }
+]

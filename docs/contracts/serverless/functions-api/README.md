@@ -83,3 +83,11 @@ The single inventory path constant is `INVENTORY_PATH` in `tests/contracts/funct
   `784ce45268d7c531422ea1ebd6af5e38af71da7f`.
 - Design document, `docs/falcone-serverless-design.md`, in `gntik-ai/falcone-serverless` at
   `784ce45268d7c531422ea1ebd6af5e38af71da7f`.
+
+## Manifest refusal revision
+
+[Refusal mapping 1.1.0](refusals.v1.1.md) defines the compatible revision for
+Issue #2150 and the required #1363 scope/version transition. The retained frozen
+`openapi.v1.yaml` remains version 1.0.0; `openapi.v1.1.yaml` is the proposed
+1.1.0 publication artifact. Further reasons listed there are in scope only for
+that revision, with no runtime implementation or visibility changes.
