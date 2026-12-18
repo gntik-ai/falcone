@@ -108,6 +108,10 @@ test('programmatic navigation preserves public chrome and only login and signup 
     await act(async () => { navigate(path) })
     expect(await screen.findByRole('heading', { name: heading })).toBeVisible()
     expect(screen.getAllByRole('main')).toHaveLength(1)
+    // Lazy routes can show their heading before the policy effect runs.
+    if (path === consoleAuthConfig.loginPath || path === consoleAuthConfig.signupPath) {
+      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(path === consoleAuthConfig.loginPath ? 1 : 2))
+    }
     await act(async () => { navigate('/') })
     await screen.findByRole('heading', { name: es.title })
     expect(screen.getByRole('main')).toHaveFocus()
