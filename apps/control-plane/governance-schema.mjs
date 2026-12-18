@@ -50,6 +50,7 @@ export const GOVERNANCE_MIGRATIONS = [
   'packages/provisioning-orchestrator/src/migrations/124-http-idempotency.sql',
   'packages/provisioning-orchestrator/src/migrations/125-code-wiki-quota-dimensions.sql',
   'packages/provisioning-orchestrator/src/migrations/126-revision-route-storage.sql',
+  'packages/provisioning-orchestrator/src/migrations/127-revision-runtime-manifest.sql',
 ];
 
 // The control-plane action modules resolve under /repo in the image; allow override
