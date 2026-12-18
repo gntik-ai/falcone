@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { validateRuntimeManifest } from './revision-runtime-manifest.mjs';
 import Ajv2020 from 'ajv/dist/2020.js';
 
 export const REVISION_STORAGE_PIN = JSON.parse(readFileSync(new URL('./revision-storage-pin.json', import.meta.url)));
@@ -39,8 +40,8 @@ const where = 'tenant_id=$1 AND workspace_id=$2 AND function_id=$3';
 // Pass a pool, or a transaction-bound queryable to compose admission writes later.
 export function createRevisionRouteStore(db) {
   const store = {
-    async insertRevision(record) {
-      return insert(record, 'v2');
+    async insertRevision(record, manifest) {
+      return insert(record, 'v2', manifest);
     },
     // Explicit preservation path only. No inference, defaults, upgrade or identity backfill.
     async preserveV1(record) {
@@ -92,18 +93,21 @@ export function createRevisionRouteStore(db) {
       return rows[0] ? { ...rows[0], generation: Number(rows[0].generation) } : null;
     },
   };
-  async function insert(record, version) {
+  async function insert(record, version, manifest) {
     // Snapshot input before the first await so caller mutation cannot change validation.
     const snapshot = JSON.parse(JSON.stringify(record));
+    const runtimeManifest = manifest === undefined ? undefined : JSON.parse(JSON.stringify(manifest));
+    if (runtimeManifest !== undefined) validateRuntimeManifest(snapshot, runtimeManifest);
     if (!validators[version](snapshot)) fail('INVALID_REVISION', JSON.stringify(validators[version].errors));
     const { rows } = await db.query(`INSERT INTO function_revisions
-      (tenant_id,workspace_id,function_id,revision_id,contract_version,contract_uri,contract_sha256,producer_commit,identity_digest,record)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+      (tenant_id,workspace_id,function_id,revision_id,contract_version,contract_uri,contract_sha256,producer_commit,identity_digest,record${runtimeManifest === undefined ? '' : ',runtime_manifest'})
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10${runtimeManifest === undefined ? '' : ',$11'}) RETURNING *`,
     [...scopeValues(snapshot), snapshot.revision_id, version,
       `https://falcone.dev/contracts/serverless/revision-record/${version}`,
       REVISION_STORAGE_PIN.files[schemaPath(version)],
       version === 'v2' ? REVISION_STORAGE_PIN.commit : '8f026197c56f253c9af9270ca6b972ad48e61abb',
-      version === 'v2' ? revisionIdentity(snapshot) : null, snapshot]);
+      version === 'v2' ? revisionIdentity(snapshot) : null, snapshot,
+      ...(runtimeManifest === undefined ? [] : [runtimeManifest])]);
     return rows[0];
   }
   return store;

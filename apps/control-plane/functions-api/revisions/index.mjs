@@ -21,14 +21,14 @@ if (REVISION_STORAGE_PIN.commit !== '23b0b5f2cf4495931762fc49c042d7c10df78256') 
 export function createRevisions(db) {
   const store = createRevisionRouteStore(db);
   return {
-    async deploy(scope, inputs) {
+    async deploy(scope, inputs, runtimeManifest) {
       if (Object.hasOwn(inputs, 'revision_id')) {
         throw Object.assign(new Error('Deploy cannot reuse a revision ID'), { code: 'IMMUTABLE_REVISION' });
       }
       const record = JSON.parse(JSON.stringify(inputs));
       for (const field of ['tenant_id', 'workspace_id', 'function_id']) record[field] = scope[field];
       record.revision_id = randomUUID();
-      return (await store.insertRevision(record)).record;
+      return (await store.insertRevision(record, runtimeManifest)).record;
     },
     async get(scope, revisionId) {
       const row = await store.getRevision(scope, revisionId);

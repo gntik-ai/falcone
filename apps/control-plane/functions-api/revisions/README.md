@@ -23,4 +23,48 @@ This is an internal revision boundary, with no new HTTP route, rollout, queue,
 run or OCI execution enablement. The frozen Functions API contract has no
 revision retrieval route; contract tests exercise this boundary's returned
 records and check mode/base compatibility with its configuration schemas.
-No migration or historical backfill is performed.
+No historical backfill is performed.
+
+## Verified runtime artifact source
+
+`deploy(scope, inputs, runtimeManifest)` is the write boundary for #2167. Its
+producer supplies the complete declared manifest, including profile name/version,
+imports, budgets, grants, effective configuration and digested provenance/SBOM
+references. No build metadata is invented from the revision record. The store in
+`../../revision-route-store.mjs` validates it against
+`docs/contracts/worker-execution-api-dependencies/revision-runtime-manifest.schema.json`
+and checks `artifactDigest` equals the revision's `artifact_digest` before writing
+both in one INSERT. It never reads a profile matrix or enables a profile.
+
+Migration `127-revision-runtime-manifest.sql` adds the nullable `runtime_manifest`
+column. The existing immutable-row trigger refuses replacement, removal and later
+attachment, including a second manifest for the same revision. Deploy without the
+third argument preserves the existing behavior with `FUNCTIONS_NATIVE_ALPHA` off;
+existing revision reads still return the unchanged v1/v2 record.
+
+`createRevisionRuntimeReader(db)` in `../../revision-runtime-manifest.mjs` is the
+verified runtime-artifact source required by the dispatch-envelope README.
+Admission dispatch (#2162) must call the returned `readRuntime(verifiedScope, pinnedRevisionId)` with
+verified tenant/workspace scope after pinning, before native dispatch. It returns
+`{ revision, manifest, projection }`. Copy `projection` unchanged to both
+`verified_projection` and `execute.projection` using #2172's mapping; use the returned
+revision identity and mode on both sides. The reader validates the stored manifest
+again, checks component/artifact digest equality, and validates the projection
+against the pinned worker v1 projection schema. Budgets map camelCase manifest
+names to worker snake_case names. The optional worker base is omitted.
+
+Internal typed errors (`error.code`) refuse invalid scope, unknown or ambiguous
+scoped revisions, missing/invalid manifests, digest mismatch and invalid worker
+projections. Cross-tenant/workspace lookups return the same not-found error as
+unknown IDs. No refusal returns a projection or falls back to fixtures, a current
+function row or a default manifest. These errors do not extend the public Functions
+API refusal code set. Schema bytes are verified against the vendored worker pin.
+
+This change calls no worker and does not wire native dispatch. Keep
+`FUNCTIONS_NATIVE_ALPHA` off during staging deployment; verify migration application,
+healthy deployment and unchanged historical reads separately. After merge, record
+the merged commit and test output alongside the store, reader and schema paths
+above. Future #2162 consumes this reader; #2167 writes its manifest through deploy
+once its Python profile pin is settled. Build intake #1404 remains separate.
+Rollback consumers with the switch off and retain the additive column as inert
+immutable data.

@@ -22,7 +22,11 @@ reference without network access. Mapping checks supplement JSON Schema with
 cross-field equality constraints. Fixtures contain synthetic claims, no signed
 credential or token. Schema validity does not establish authentication: #2162 must
 supply claims already verified by its credential verifier and a projection from
-the verified pinned revision artifact.
+the verified pinned revision artifact. The production source is
+`createRevisionRuntimeReader(db)` in `apps/control-plane/revision-runtime-manifest.mjs`;
+its scoped read returns the manifest and worker projection for an already pinned
+revision. See `apps/control-plane/functions-api/revisions/README.md` for the write
+boundary used by #2167 and consumption by #2162.
 
 ## Exact mapping consumed by #2162
 
