@@ -1,0 +1,212 @@
+{
+  "matrixVersion": "3",
+  "profiles": {
+    "javascript": {
+      "id": "javascript-wasi-v1",
+      "status": "disabled",
+      "wasmtimeVersion": "49.0.5",
+      "wasiVersion": "none",
+      "toolchainVersion": "1.41.0",
+      "packageCatalogueVersion": "unqualified",
+      "allowedInterfaces": [
+        "falcone:host/storage@0.2.0",
+        "falcone:host/http@0.2.0",
+        "falcone:host/events@0.2.0",
+        "falcone:host/workflows@0.2.0",
+        "falcone:host/logging@0.2.0",
+        "falcone:host/cancellation@0.2.0",
+        "falcone:host/progress@0.2.0",
+        "falcone:host/invocation-context@0.2.0"
+      ],
+      "testedExamples": [
+        "json-transform",
+        "text-regex",
+        "hash-sha256",
+        "events-handle"
+      ],
+      "diagnostics": [
+        "WASM-NATIVE-LIBRARY",
+        "WASM-GPU",
+        "WASM-PROCESS-SPAWN",
+        "WASM-INSTALL-HOOK",
+        "WASM-PACKAGE-NOT-IN-CATALOGUE",
+        "WASM-UNSUPPORTED-API"
+      ],
+      "eolPolicy": "Unqualified; no support window. Publish an EOL date and migration window before enablement.",
+      "evidence": {}
+    },
+    "python": {
+      "id": "python-wasi-v1",
+      "status": "disabled",
+      "wasmtimeVersion": "49.0.5",
+      "wasiVersion": "unqualified",
+      "toolchainVersion": "unqualified",
+      "packageCatalogueVersion": "unqualified",
+      "allowedInterfaces": [],
+      "testedExamples": [],
+      "diagnostics": [
+        "WASM-NATIVE-LIBRARY",
+        "WASM-GPU",
+        "WASM-PROCESS-SPAWN",
+        "WASM-INSTALL-HOOK",
+        "WASM-PACKAGE-NOT-IN-CATALOGUE",
+        "WASM-UNSUPPORTED-API"
+      ],
+      "eolPolicy": "Unqualified; no support window. Publish an EOL date and migration window before enablement.",
+      "evidence": {}
+    },
+    "go": {
+      "id": "go-wasi-v1",
+      "status": "disabled",
+      "wasmtimeVersion": "49.0.5",
+      "wasiVersion": "0.2.0",
+      "toolchainVersion": "0.44.0",
+      "packageCatalogueVersion": "unqualified",
+      "allowedInterfaces": [
+        "falcone:host/storage@0.2.0",
+        "falcone:host/http@0.2.0",
+        "falcone:host/events@0.2.0",
+        "falcone:host/workflows@0.2.0",
+        "falcone:host/logging@0.2.0",
+        "falcone:host/cancellation@0.2.0",
+        "falcone:host/progress@0.2.0",
+        "falcone:host/invocation-context@0.2.0"
+      ],
+      "testedExamples": [
+        "json-transform",
+        "text-regex",
+        "hash-sha256"
+      ],
+      "diagnostics": [
+        "WASM-NATIVE-LIBRARY",
+        "WASM-GPU",
+        "WASM-PROCESS-SPAWN",
+        "WASM-INSTALL-HOOK",
+        "WASM-PACKAGE-NOT-IN-CATALOGUE",
+        "WASM-UNSUPPORTED-API"
+      ],
+      "eolPolicy": "Unqualified; no support window. Publish an EOL date and migration window before enablement.",
+      "evidence": {},
+      "toolchainPins": {
+        "tinygo": {
+          "name": "TinyGo",
+          "version": "0.44.0",
+          "source": "https://github.com/tinygo-org/tinygo/releases/download/v0.44.0/tinygo0.44.0.linux-amd64.tar.gz",
+          "archive": "tinygo0.44.0.linux-amd64.tar.gz",
+          "sha256": "ed0f45543a49ff2a99120a5a1b8814a0750e1fda1a66f8e2a0a172576134aaf9"
+        },
+        "go": {
+          "name": "Go",
+          "version": "1.26.11",
+          "source": "https://go.dev/dl/go1.26.11.linux-amd64.tar.gz",
+          "archive": "go1.26.11.linux-amd64.tar.gz",
+          "sha256": "9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec"
+        },
+        "wasm_tools": {
+          "name": "wasm-tools",
+          "version": "1.258.3",
+          "source": "https://github.com/bytecodealliance/wasm-tools/releases/download/v1.258.3/wasm-tools-1.258.3-x86_64-linux.tar.gz",
+          "archive": "wasm-tools-1.258.3-x86_64-linux.tar.gz",
+          "sha256": "99b486a9ddc19af0260cd5f98f3b709a60817a3acd20efc9c582d719caebbf6d"
+        }
+      }
+    },
+    "dotnet": {
+      "id": "dotnet-wasi-v1",
+      "status": "disabled",
+      "wasmtimeVersion": "49.0.5",
+      "wasiVersion": "0.2.0",
+      "toolchainVersion": "0.8.0-preview00011",
+      "packageCatalogueVersion": "2026.11.19",
+      "allowedInterfaces": [
+        "falcone:host/storage@0.2.0",
+        "falcone:host/http@0.2.0",
+        "falcone:host/events@0.2.0",
+        "falcone:host/workflows@0.2.0",
+        "falcone:host/logging@0.2.0",
+        "falcone:host/cancellation@0.2.0",
+        "falcone:host/progress@0.2.0",
+        "falcone:host/invocation-context@0.2.0"
+      ],
+      "testedExamples": [
+        "json-transform",
+        "text-regex",
+        "hash-sha256"
+      ],
+      "diagnostics": [
+        "WASM-NATIVE-LIBRARY",
+        "WASM-GPU",
+        "WASM-PROCESS-SPAWN",
+        "WASM-INSTALL-HOOK",
+        "WASM-PACKAGE-NOT-IN-CATALOGUE",
+        "WASM-UNSUPPORTED-API"
+      ],
+      "eolPolicy": "Unqualified; no support window. Publish an EOL date and migration window before enablement.",
+      "evidence": {},
+      "toolchainPins": {
+        "dotnet": {
+          "name": "dotnet-sdk-10.0.403-linux-x64.tar.gz",
+          "version": "10.0.403",
+          "archive": "dotnet-sdk-10.0.403-linux-x64.tar.gz",
+          "source": "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.403/dotnet-sdk-10.0.403-linux-x64.tar.gz",
+          "sha512": "b7b3d8461cf98b07d2552ce9199702fa3ad010ac2671a5f8cd5136f7534e50f6855ba7bbb02b11494563f1d04156276a31cda1103b900e5eecd0d9473dc7b9c5"
+        },
+        "componentize": {
+          "name": "BytecodeAlliance.Componentize.DotNet.Wasm.SDK",
+          "version": "0.8.0-preview00011",
+          "archive": "bytecodealliance.componentize.dotnet.wasm.sdk.0.8.0-preview00011.nupkg",
+          "source": "nuget.org",
+          "sha256": "25271eed912952e253b18b63bc4519f12f1c81639ea4f2e0481ed221553ec004"
+        },
+        "wit_bindgen": {
+          "name": "BytecodeAlliance.Componentize.DotNet.WitBindgen",
+          "version": "0.8.0-preview00011",
+          "archive": "bytecodealliance.componentize.dotnet.witbindgen.0.8.0-preview00011.nupkg",
+          "source": "nuget.org",
+          "sha256": "1dc128cefad0e00fe199ba42051780422538b58cf7b6b2325ffb45e19b01383b"
+        },
+        "ilcompiler": {
+          "name": "Microsoft.DotNet.ILCompiler.LLVM",
+          "version": "10.0.0-rc.1.26306.1",
+          "archive": "microsoft.dotnet.ilcompiler.llvm.10.0.0-rc.1.26306.1.nupkg",
+          "source": "https://pkgs.dev.azure.com/dnceng/public/_packaging/dotnet-experimental/nuget/v3/index.json",
+          "sha256": "bb9ec27f3adfca69c80027537693bb63da1f23fe7b83b740d421b6d35e7274ad"
+        },
+        "ilcompiler_runtime": {
+          "name": "runtime.linux-x64.Microsoft.DotNet.ILCompiler.LLVM",
+          "version": "10.0.0-rc.1.26306.1",
+          "archive": "runtime.linux-x64.microsoft.dotnet.ilcompiler.llvm.10.0.0-rc.1.26306.1.nupkg",
+          "source": "https://pkgs.dev.azure.com/dnceng/public/_packaging/dotnet-experimental/nuget/v3/index.json",
+          "sha256": "c5140b04ca00ffb5f15a9e9256426a04edc0f23f670e45fe3e51163163461b3e"
+        },
+        "wasi_sdk": {
+          "name": "wasi-sdk-29.0-x86_64-linux.tar.gz",
+          "version": "29.0",
+          "archive": "wasi-sdk-29.0-x86_64-linux.tar.gz",
+          "source": "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-29/wasi-sdk-29.0-x86_64-linux.tar.gz",
+          "sha256": "87d1d1a2879d139cdc624b968efad3d4a97b8078cdff95e63ac88ecafd1a0171"
+        }
+      }
+    },
+    "java": {
+      "id": "java-wasi-v1",
+      "status": "disabled",
+      "wasmtimeVersion": "49.0.5",
+      "wasiVersion": "unqualified",
+      "toolchainVersion": "unqualified",
+      "packageCatalogueVersion": "unqualified",
+      "allowedInterfaces": [],
+      "testedExamples": [],
+      "diagnostics": [
+        "WASM-NATIVE-LIBRARY",
+        "WASM-GPU",
+        "WASM-PROCESS-SPAWN",
+        "WASM-INSTALL-HOOK",
+        "WASM-PACKAGE-NOT-IN-CATALOGUE",
+        "WASM-UNSUPPORTED-API"
+      ],
+      "eolPolicy": "Unqualified; no support window. Publish an EOL date and migration window before enablement.",
+      "evidence": {}
+    }
+  }
+}
