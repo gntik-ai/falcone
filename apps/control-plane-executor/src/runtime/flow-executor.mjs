@@ -1050,6 +1050,12 @@ export function createFlowExecutor({
     return false;
   }
 
+  function isTemporalUnavailable(error) {
+    return error && (error.name === 'ServiceError'
+      || [14, 'UNAVAILABLE', 'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'TEMPORAL_UNAVAILABLE'].includes(error.code)
+      || isTemporalUnavailable(error.cause));
+  }
+
   async function getExecution({ identity, flowId, executionId }) {
     // Prefix check FIRST: never fetch Temporal history for a foreign workflow id (404).
     assertOwnedWorkflowId(executionId, identity, { workspaceId: identity.workspaceId, flowId });
@@ -1059,6 +1065,7 @@ export function createFlowExecutor({
     try {
       described = await handle.describe();
     } catch (err) {
+      if (isTemporalUnavailable(err)) throw clientError('Temporal is unavailable', 503, 'TEMPORAL_UNAVAILABLE');
       throw clientError('Execution not found', 404, 'EXECUTION_NOT_FOUND');
     }
     const events = [];
@@ -1074,6 +1081,7 @@ export function createFlowExecutor({
         }
       }
     } catch (err) {
+      if (isTemporalUnavailable(err)) throw clientError('Temporal is unavailable', 503, 'TEMPORAL_UNAVAILABLE');
       logger?.error?.('[flow-executor] fetchHistory failed:', err);
     }
     return {

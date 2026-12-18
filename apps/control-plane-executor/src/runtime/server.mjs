@@ -10,7 +10,7 @@
 import http from 'node:http';
 import https from 'node:https';
 import { randomUUID } from 'node:crypto';
-import { reserveHttpRequest, invalidIdempotencyKeyResponse, isMutationMethod } from '../../../../packages/internal-contracts/src/http-idempotency.mjs';
+import { httpIdempotencyContext, reserveHttpRequest, invalidIdempotencyKeyResponse, isMutationMethod } from '../../../../packages/internal-contracts/src/http-idempotency.mjs';
 import { normalizeWorkspaceBinding } from '../../../../packages/internal-contracts/src/workspace-binding.mjs';
 import { requestErrorForLog } from '../../../../packages/internal-contracts/src/request-log.mjs';
 import { recordHttp, recordMcpDependency, renderMetrics, setHttpRouteTemplates, METRICS_CONTENT_TYPE } from './metrics-registry.mjs';
@@ -805,6 +805,7 @@ function buildRoutes(registry, apiKeyStore, mongoExecutor, eventsExecutor, funct
       ['GET', new RegExp(`${fl}/([^/]+)/executions$`), `${templates.fl}/{flowId}/executions`, ([w, f], c) =>
         runFlows(flowExecutor, {
           operation: 'list_executions', identity: c.identity, flowId: f,
+          backend: c.url.searchParams.get('backend') ?? undefined,
           status: c.url.searchParams.get('status') ?? undefined,
           // A client-supplied visibility query/filter is captured but NEVER trusted: the executor
           // strips any tenantId/workspaceId clause and AND-joins its own tenant boundary (D2).
@@ -1696,10 +1697,10 @@ export function createControlPlaneServer({ registry, apiKeyStore, mongoExecutor,
       // `authorization` is threaded through for handlers that must call the control-plane on the
       // caller's behalf (the platform MCP JSON-RPC route forwards the bearer token to the upstream,
       // the only credential the control-plane accepts).
-      const { status, body: out, headers } = await handler(groups, {
+      const { status, body: out, headers } = await httpIdempotencyContext.run(idempotency, () => handler(groups, {
         method, url, identity, body, registry, headers: req.headers,
         authorization: delegatedAuthorizationFromHeaders(req.headers),
-      });
+      }));
       await idempotency?.complete?.({ statusCode: status, body: out, headers });
       return sendJson(res, status, out, headers);
     } catch (err) {

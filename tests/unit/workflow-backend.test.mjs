@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { createWorkflowBackend, workflowBackendFromEnv } from '../../apps/control-plane-executor/src/runtime/workflow-backend.mjs';
 import { harness, identity, flowId, runId } from '../support/workflow-backend.mjs';
 
+const databaseUrl = process.env.DATABASE_URL ?? process.env.HTTP_IDEMPOTENCY_TEST_DATABASE_URL ?? process.env.TEST_DATABASE_URL;
+
 test('WorkflowBackend switch off preserves every operation and argument by identity', async () => {
   const backend = createWorkflowBackend({ nativeAlpha: false, native: { execute() { assert.fail('native must remain disabled'); } }, cohort: () => true });
   const operations = ['start_execution', 'get_execution', 'list_executions', 'cancel_execution', 'terminate_execution', 'retry_execution', 'send_signal', 'create_definition', 'list_definitions', 'get_definition', 'update_definition', 'delete_definition', 'validate', 'publish_version', 'list_versions', 'get_version', 'webhook_trigger', 'list_schedules', 'get_schedule', 'pause_schedule', 'resume_schedule', 'trigger_schedule'];
@@ -61,14 +63,14 @@ test('WorkflowBackend native cohort does not redirect an existing Temporal execu
   assert.equal(await backend.execute(params, received => received), params);
 });
 
-test('WorkflowBackend native routing records survive adapter recreation', { skip: !process.env.DATABASE_URL }, async t => {
+test('WorkflowBackend native routing records survive adapter recreation', { skip: !databaseUrl }, async t => {
   const { default: pg } = await import('pg');
   const { randomUUID } = await import('node:crypto');
   const { createNativeRunStore } = await import('../../apps/control-plane-executor/src/runtime/workflow-backend.mjs');
   const schema = 'native_' + randomUUID().replaceAll('-', '');
-  const admin = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+  const admin = new pg.Pool({ connectionString: databaseUrl });
   await admin.query(`CREATE SCHEMA ${schema}`);
-  const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, options: `-c search_path=${schema}` });
+  const pool = new pg.Pool({ connectionString: databaseUrl, options: `-c search_path=${schema}` });
   t.after(async () => { await pool.end(); await admin.query(`DROP SCHEMA ${schema} CASCADE`); await admin.end(); });
   const first = createNativeRunStore(pool);
   await first.ensureSchema();
@@ -78,4 +80,75 @@ test('WorkflowBackend native routing records survive adapter recreation', { skip
   const restored = await createNativeRunStore(pool).get(executionId);
   assert.deepEqual(restored, { tenantId: identity.tenantId, workspaceId: identity.workspaceId, flowId, version: 1, runId });
   assert.equal(await first.get("' OR true --"), undefined);
+});
+
+test('WorkflowBackend locator ignores syntax and keeps native reads pinned with the switch off', async () => {
+  const { createBackendLocator } = await import('../../apps/control-plane-executor/src/runtime/workflow-backend.mjs');
+  const locator = createBackendLocator();
+  await locator.record(identity, 'tenant-a:workspace-a:order:native-recorded', { backend: 'temporal', flowId, result: {} });
+  await locator.record(identity, 'ordinary', { backend: 'native', flowId, result: {} });
+  let temporalCalls = 0;
+  const backend = createWorkflowBackend({ locator, native: { get() { throw Object.assign(new Error('down'), { statusCode: 503 }); } } });
+  const dispatch = () => { temporalCalls++; return 'temporal'; };
+  for (const executionId of ['tenant-a:workspace-a:order:native-recorded', 'tenant-a:workspace-a:order:native-unrecorded']) {
+    assert.equal(await backend.get({ operation: 'get_execution', identity, executionId }, dispatch), 'temporal');
+  }
+  await assert.rejects(backend.get({ operation: 'get_execution', identity, executionId: 'ordinary' }, dispatch), { code: 'WORKFLOW_BACKEND_UNAVAILABLE', statusCode: 503 });
+  assert.equal(temporalCalls, 2);
+  assert.equal((await locator.list({ ...identity, tenantId: 'other' }, flowId)).length, 0);
+  assert.equal((await locator.list({ ...identity, workspaceId: 'other' }, flowId)).length, 0);
+  await assert.rejects(locator.record(identity, 'ordinary', { backend: 'temporal' }));
+});
+
+test('WorkflowBackend PostgreSQL rolls back the start receipt when locator insertion fails', { skip: !databaseUrl }, async t => {
+  const { default: pg } = await import('pg');
+  const { randomUUID } = await import('node:crypto');
+  const { createBackendLocator } = await import('../../apps/control-plane-executor/src/runtime/workflow-backend.mjs');
+  const schema = 'locator_' + randomUUID().replaceAll('-', '');
+  const admin = new pg.Pool({ connectionString: databaseUrl });
+  await admin.query(`CREATE SCHEMA ${schema}`);
+  const pool = new pg.Pool({ connectionString: databaseUrl, options: `-c search_path=${schema}` });
+  t.after(async () => {
+    await pool.end();
+    await admin.query('DELETE FROM public.http_idempotency_records WHERE principal_id=$1', [schema]).catch(() => {});
+    await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+    await admin.end();
+  });
+  const locator = createBackendLocator(pool);
+  await locator.ensureSchema();
+  await assert.rejects(locator.record(identity, 'failed', { backend: 'invalid', flowId, result: {} }));
+  assert.equal((await pool.query('SELECT * FROM flow_start_receipts')).rowCount, 0);
+  const { httpIdempotencyContext, reserveHttpRequest } = await import('../../packages/internal-contracts/src/http-idempotency.mjs');
+  const { readFileSync } = await import('node:fs');
+  await pool.query(readFileSync(new URL('../../packages/provisioning-orchestrator/src/migrations/124-http-idempotency.sql', import.meta.url), 'utf8'));
+  const args = { pool, identity, principalId: schema, key: 'crash-test-key', method: 'POST', url: '/v1/flows/executions', rawBody: Buffer.from('{}') };
+  const crashed = await reserveHttpRequest(args);
+  await assert.rejects(httpIdempotencyContext.run({ async complete(...values) {
+    await crashed.complete(...values);
+    throw new Error('Simulated crash before acknowledgement');
+  } }, () => locator.record(identity, 'crashed', { backend: 'native', flowId, result: { runId } })));
+  assert.equal((await pool.query('SELECT state FROM public.http_idempotency_records WHERE principal_id=$1', [schema])).rows[0].state, 'in_progress');
+  assert.equal((await pool.query('SELECT * FROM flow_start_receipts')).rowCount, 0);
+  assert.equal(await locator.get(identity, 'crashed'), undefined);
+  const successful = await reserveHttpRequest({ ...args, key: 'successful-test-key' });
+  await httpIdempotencyContext.run(successful, () => locator.record(identity, 'committed', { backend: 'native', flowId, result: { runId } }));
+  assert.deepEqual((await reserveHttpRequest({ ...args, key: 'successful-test-key' })).response.body, { runId });
+  await assert.rejects(pool.query("UPDATE flow_backend_locators SET backend='temporal'"), /immutable/);
+  assert.equal((await pool.query('SELECT * FROM flow_start_receipts')).rowCount, 1);
+  assert.equal((await createBackendLocator(pool).get(identity, 'committed')).backend, 'native');
+  assert.equal((await locator.list({ ...identity, workspaceId: 'other' }, flowId)).length, 0);
+});
+
+test('WorkflowBackend explicit native lists apply tenant and workspace scope independently of the cohort', async () => {
+  const { createBackendLocator } = await import('../../apps/control-plane-executor/src/runtime/workflow-backend.mjs');
+  const locator = createBackendLocator();
+  for (const [scope, executionId] of [[identity, 'own'], [{ ...identity, tenantId: 'other' }, 'foreign-tenant'], [{ ...identity, workspaceId: 'other' }, 'foreign-workspace']]) {
+    await locator.record(scope, executionId, { backend: 'native', flowId, result: {} });
+  }
+  const calls = [];
+  const backend = createWorkflowBackend({ locator, native: { get(params) { calls.push(params.executionId); return params.executionId; } } });
+  const params = { operation: 'list_executions', identity, flowId };
+  assert.equal(await backend.execute(params, () => 'temporal-list'), 'temporal-list');
+  assert.deepEqual(await backend.execute({ ...params, backend: 'native' }, () => assert.fail('Temporal must not be called')), ['own']);
+  assert.deepEqual(calls, ['own']);
 });
