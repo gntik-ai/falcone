@@ -10,7 +10,9 @@
   },
   "ignores": [
     "**/node_modules/**/*.md",
-    "apps/web-console-next/test-results/parity/**/*.md"
+    "apps/web-console-next/test-results/parity/**/*.md",
+    "docs/contracts/worker-execution-api/execution-api-v1.md",
+    "docs/contracts/worker-execution-api/functions-invoke.md"
   ],
   "globs": [
     "README*.md",

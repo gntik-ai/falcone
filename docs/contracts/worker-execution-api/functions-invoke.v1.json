@@ -1,0 +1,915 @@
+{
+  "version": 1,
+  "failures": [
+    {
+      "code": "GW_OCI_NOT_AUTHORIZED",
+      "reason": "oci_not_authorized",
+      "http_status": 403,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 403,
+          "code": "GW_OCI_NOT_AUTHORIZED",
+          "message": "OCI execution is not authorized for this workspace.",
+          "detail": {
+            "reason": "oci_not_authorized"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "GW_BASE_DISABLED",
+      "reason": "base_disabled",
+      "http_status": 409,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 409,
+          "code": "GW_BASE_DISABLED",
+          "message": "The selected base is disabled.",
+          "detail": {
+            "reason": "base_disabled"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "GW_BASE_MISMATCH",
+      "reason": "base_mismatch",
+      "http_status": 409,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 409,
+          "code": "GW_BASE_MISMATCH",
+          "message": "The base does not match the pinned digest.",
+          "detail": {
+            "reason": "base_mismatch"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "runtime_mode_not_supported",
+      "reason": "runtime_mode_not_wasm",
+      "http_status": 409,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 409,
+          "code": "runtime_mode_not_supported",
+          "message": "This worker runs only revisions in runtime mode wasm.",
+          "detail": {
+            "reason": "runtime_mode_not_wasm"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "invalid_request",
+      "reason": "missing_path",
+      "http_status": 400,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 400,
+          "code": "invalid_request",
+          "message": "The request is malformed.",
+          "detail": {
+            "reason": "missing_path"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "invalid_request",
+      "reason": "non_json_body",
+      "http_status": 400,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 400,
+          "code": "invalid_request",
+          "message": "The request is malformed.",
+          "detail": {
+            "reason": "non_json_body"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "invalid_request",
+      "reason": "malformed_http",
+      "http_status": 400,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 400,
+          "code": "invalid_request",
+          "message": "The request is malformed.",
+          "detail": {
+            "reason": "malformed_http"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "invalid_request",
+      "reason": "malformed_message",
+      "http_status": 400,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 400,
+          "code": "invalid_request",
+          "message": "The request is malformed.",
+          "detail": {
+            "reason": "malformed_message"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "invalid_request",
+      "reason": "budget_above_worker_ceiling",
+      "http_status": 400,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 400,
+          "code": "invalid_request",
+          "message": "The request is malformed.",
+          "detail": {
+            "reason": "budget_above_worker_ceiling"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "invalid_request",
+      "reason": "engine_version_mismatch",
+      "http_status": 400,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 400,
+          "code": "invalid_request",
+          "message": "The request is malformed.",
+          "detail": {
+            "reason": "engine_version_mismatch"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "request_too_large",
+      "reason": "body_too_large",
+      "http_status": 413,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 413,
+          "code": "request_too_large",
+          "message": "The request body exceeds the size budget.",
+          "detail": {
+            "reason": "body_too_large"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "request_too_large",
+      "reason": "headers_too_large",
+      "http_status": 413,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 413,
+          "code": "request_too_large",
+          "message": "The request body exceeds the size budget.",
+          "detail": {
+            "reason": "headers_too_large"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "execution_failed",
+      "reason": "handler_failed",
+      "http_status": 500,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 500,
+          "code": "execution_failed",
+          "message": "The execution failed.",
+          "detail": {
+            "reason": "handler_failed"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "execution_failed",
+      "reason": "invalid_input",
+      "http_status": 500,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 500,
+          "code": "execution_failed",
+          "message": "The execution failed.",
+          "detail": {
+            "reason": "invalid_input"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "execution_failed",
+      "reason": "invalid_handler_result",
+      "http_status": 500,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 500,
+          "code": "execution_failed",
+          "message": "The execution failed.",
+          "detail": {
+            "reason": "invalid_handler_result"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "execution_failed",
+      "reason": "guest_trapped",
+      "http_status": 500,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 500,
+          "code": "execution_failed",
+          "message": "The execution failed.",
+          "detail": {
+            "reason": "guest_trapped"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "execution_failed",
+      "reason": "instantiation_failed",
+      "http_status": 500,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 500,
+          "code": "execution_failed",
+          "message": "The execution failed.",
+          "detail": {
+            "reason": "instantiation_failed"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "execution_failed",
+      "reason": "artifact_rejected",
+      "http_status": 500,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 500,
+          "code": "execution_failed",
+          "message": "The execution failed.",
+          "detail": {
+            "reason": "artifact_rejected"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "execution_failed",
+      "reason": "artifact_unavailable",
+      "http_status": 500,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 500,
+          "code": "execution_failed",
+          "message": "The execution failed.",
+          "detail": {
+            "reason": "artifact_unavailable"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "execution_failed",
+      "reason": "memory_budget_exceeded",
+      "http_status": 500,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 500,
+          "code": "execution_failed",
+          "message": "The execution failed.",
+          "detail": {
+            "reason": "memory_budget_exceeded"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "execution_failed",
+      "reason": "fuel_exhausted",
+      "http_status": 500,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 500,
+          "code": "execution_failed",
+          "message": "The execution failed.",
+          "detail": {
+            "reason": "fuel_exhausted"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "execution_failed",
+      "reason": "host_call_budget_exceeded",
+      "http_status": 500,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 500,
+          "code": "execution_failed",
+          "message": "The execution failed.",
+          "detail": {
+            "reason": "host_call_budget_exceeded"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "execution_failed",
+      "reason": "buffer_limit_exceeded",
+      "http_status": 500,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 500,
+          "code": "execution_failed",
+          "message": "The execution failed.",
+          "detail": {
+            "reason": "buffer_limit_exceeded"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "execution_failed",
+      "reason": "uncertain_side_effects",
+      "http_status": 500,
+      "delivery_class": "uncertain",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 500,
+          "code": "execution_failed",
+          "message": "The execution failed.",
+          "detail": {
+            "reason": "uncertain_side_effects"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "execution_failed",
+      "reason": "internal_error",
+      "http_status": 500,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 500,
+          "code": "execution_failed",
+          "message": "The execution failed.",
+          "detail": {
+            "reason": "internal_error"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "timeout",
+      "reason": "deadline_exceeded",
+      "http_status": 504,
+      "delivery_class": "retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 504,
+          "code": "timeout",
+          "message": "The execution deadline passed.",
+          "detail": {
+            "reason": "deadline_exceeded"
+          },
+          "retryable": true
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "cancelled",
+      "reason": "cancel_requested",
+      "http_status": 499,
+      "delivery_class": "uncertain",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 499,
+          "code": "cancelled",
+          "message": "The execution was cancelled.",
+          "detail": {
+            "reason": "cancel_requested"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "busy",
+      "reason": "at_capacity",
+      "http_status": 503,
+      "delivery_class": "retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 503,
+          "code": "busy",
+          "message": "The worker has no free execution capacity.",
+          "detail": {
+            "reason": "at_capacity"
+          },
+          "retryable": true
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "undeclared_import",
+      "reason": "import_not_declared",
+      "http_status": 422,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 422,
+          "code": "undeclared_import",
+          "message": "The component imports an interface the revision does not declare.",
+          "detail": {
+            "reason": "import_not_declared"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "not_found",
+      "reason": "unknown_operation",
+      "http_status": 404,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 404,
+          "code": "not_found",
+          "message": "No such operation or execution.",
+          "detail": {
+            "reason": "unknown_operation"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "not_found",
+      "reason": "unknown_execution",
+      "http_status": 404,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 404,
+          "code": "not_found",
+          "message": "No such operation or execution.",
+          "detail": {
+            "reason": "unknown_execution"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "stale_update",
+      "reason": "sequence_not_newer",
+      "http_status": 409,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 409,
+          "code": "stale_update",
+          "message": "The update is older than one already applied.",
+          "detail": {
+            "reason": "sequence_not_newer"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "worker_lost",
+      "reason": "worker_lost",
+      "http_status": 503,
+      "delivery_class": "retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 503,
+          "code": "worker_lost",
+          "message": "The execution worker was lost.",
+          "detail": {
+            "reason": "worker_lost"
+          },
+          "retryable": true
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "invalid_request",
+      "reason": "job_profile_not_configured",
+      "http_status": 400,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 400,
+          "code": "invalid_request",
+          "message": "The request is malformed.",
+          "detail": {
+            "reason": "job_profile_not_configured"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "execution_failed",
+      "reason": "max_runtime_exceeded",
+      "http_status": 500,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 500,
+          "code": "execution_failed",
+          "message": "The execution failed.",
+          "detail": {
+            "reason": "max_runtime_exceeded"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "invalid_request",
+      "reason": "revision_pin_mismatch",
+      "http_status": 400,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 400,
+          "code": "invalid_request",
+          "message": "The request is malformed.",
+          "detail": {
+            "reason": "revision_pin_mismatch"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "invalid_request",
+      "reason": "workspace_mismatch",
+      "http_status": 400,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 400,
+          "code": "invalid_request",
+          "message": "The request is malformed.",
+          "detail": {
+            "reason": "workspace_mismatch"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "code": "artifact_signature_invalid",
+      "reason": "artifact_signature_invalid",
+      "http_status": 422,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 422,
+          "code": "artifact_signature_invalid",
+          "message": "Artifact signature verification failed.",
+          "detail": {
+            "reason": "artifact_signature_invalid"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    }
+  ],
+  "handlers": [
+    {
+      "name": "null",
+      "handler": null,
+      "envelope": {
+        "status": "success",
+        "result": {
+          "statusCode": 200
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "name": "object",
+      "handler": {
+        "answer": 42
+      },
+      "envelope": {
+        "status": "success",
+        "result": {
+          "statusCode": 200,
+          "body": {
+            "answer": 42
+          }
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "name": "array",
+      "handler": [
+        1,
+        2
+      ],
+      "envelope": {
+        "status": "success",
+        "result": {
+          "statusCode": 200,
+          "body": [
+            1,
+            2
+          ]
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "name": "string",
+      "handler": "hello",
+      "envelope": {
+        "status": "success",
+        "result": {
+          "statusCode": 200,
+          "body": "hello"
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "name": "false",
+      "handler": false,
+      "envelope": {
+        "status": "success",
+        "result": {
+          "statusCode": 200,
+          "body": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "name": "number",
+      "handler": 42,
+      "envelope": {
+        "status": "success",
+        "result": {
+          "statusCode": 200,
+          "body": 42
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
+      "name": "http-error",
+      "handler": {
+        "statusCode": 500,
+        "body": "handler response"
+      },
+      "envelope": {
+        "status": "success",
+        "result": {
+          "statusCode": 500,
+          "body": "handler response"
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    }
+  ]
+}

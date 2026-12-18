@@ -1,0 +1,780 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:falcone:contracts:worker-execution-api:1:common",
+  "title": "ctr-worker-execution-api v1: shared definitions",
+  "$defs": {
+    "version": {
+      "const": "1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+    },
+    "positive": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "runtime_mode": {
+      "enum": [
+        "wasm",
+        "oci"
+      ]
+    },
+    "class": {
+      "enum": [
+        "retryable",
+        "non_retryable",
+        "uncertain"
+      ]
+    },
+    "language_profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "urn:falcone:contracts:worker-execution-api:1:common#/$defs/text"
+        },
+        "version": {
+          "$ref": "urn:falcone:contracts:worker-execution-api:1:common#/$defs/text"
+        }
+      }
+    },
+    "interface_version": {
+      "const": "0.2.0"
+    },
+    "base": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id",
+            "version",
+            "digest"
+          ],
+          "properties": {
+            "kind": {
+              "const": "catalog"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$"
+            },
+            "version": {
+              "type": "string",
+              "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+            },
+            "digest": {
+              "$ref": "urn:falcone:contracts:worker-execution-api:1:common#/$defs/digest"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "image_digest",
+            "signer_identity",
+            "attestation_ref"
+          ],
+          "properties": {
+            "kind": {
+              "const": "byo"
+            },
+            "image_digest": {
+              "$ref": "urn:falcone:contracts:worker-execution-api:1:common#/$defs/digest"
+            },
+            "signer_identity": {
+              "$ref": "urn:falcone:contracts:worker-execution-api:1:common#/$defs/text"
+            },
+            "attestation_ref": {
+              "$ref": "urn:falcone:contracts:worker-execution-api:1:common#/$defs/text"
+            }
+          }
+        }
+      ]
+    },
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "function_revision",
+        "runtime_mode",
+        "artifact_digest",
+        "wasmtime_version",
+        "language_profile",
+        "interface_version"
+      ],
+      "properties": {
+        "function_revision": {
+          "$ref": "urn:falcone:contracts:worker-execution-api:1:common#/$defs/id"
+        },
+        "runtime_mode": {
+          "$ref": "urn:falcone:contracts:worker-execution-api:1:common#/$defs/runtime_mode"
+        },
+        "artifact_digest": {
+          "$ref": "urn:falcone:contracts:worker-execution-api:1:common#/$defs/digest"
+        },
+        "base_digest": {
+          "$ref": "urn:falcone:contracts:worker-execution-api:1:common#/$defs/digest"
+        },
+        "wasmtime_version": {
+          "$ref": "urn:falcone:contracts:worker-execution-api:1:common#/$defs/text"
+        },
+        "language_profile": {
+          "$ref": "urn:falcone:contracts:worker-execution-api:1:common#/$defs/language_profile"
+        },
+        "interface_version": {
+          "$ref": "urn:falcone:contracts:worker-execution-api:1:common#/$defs/interface_version"
+        }
+      }
+    },
+    "handler_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "statusCode"
+      ],
+      "properties": {
+        "statusCode": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 599
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "body": {
+          "not": {
+            "type": "null"
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "statusCode": {
+            "const": 304
+          }
+        },
+        "required": [
+          "statusCode"
+        ]
+      },
+      "then": {
+        "not": {
+          "required": [
+            "body"
+          ]
+        }
+      }
+    },
+    "failure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "code",
+        "message",
+        "detail",
+        "retryable"
+      ],
+      "properties": {
+        "status": {
+          "type": "integer",
+          "minimum": 400,
+          "maximum": 599
+        },
+        "code": {
+          "enum": [
+            "GW_OCI_NOT_AUTHORIZED",
+            "GW_BASE_DISABLED",
+            "GW_BASE_MISMATCH",
+            "runtime_mode_not_supported",
+            "invalid_request",
+            "request_too_large",
+            "execution_failed",
+            "timeout",
+            "worker_lost",
+            "cancelled",
+            "busy",
+            "undeclared_import",
+            "not_found",
+            "stale_update",
+            "artifact_signature_invalid"
+          ]
+        },
+        "message": {
+          "$ref": "urn:falcone:contracts:worker-execution-api:1:common#/$defs/text"
+        },
+        "detail": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "reason"
+          ],
+          "properties": {
+            "reason": {
+              "enum": [
+                "artifact_rejected",
+                "artifact_unavailable",
+                "at_capacity",
+                "base_disabled",
+                "base_mismatch",
+                "body_too_large",
+                "budget_above_worker_ceiling",
+                "buffer_limit_exceeded",
+                "cancel_requested",
+                "deadline_exceeded",
+                "engine_version_mismatch",
+                "fuel_exhausted",
+                "guest_trapped",
+                "handler_failed",
+                "headers_too_large",
+                "host_call_budget_exceeded",
+                "import_not_declared",
+                "instantiation_failed",
+                "internal_error",
+                "invalid_handler_result",
+                "invalid_input",
+                "job_profile_not_configured",
+                "revision_pin_mismatch",
+                "malformed_http",
+                "malformed_message",
+                "max_runtime_exceeded",
+                "memory_budget_exceeded",
+                "missing_path",
+                "non_json_body",
+                "oci_not_authorized",
+                "runtime_mode_not_wasm",
+                "sequence_not_newer",
+                "uncertain_side_effects",
+                "unknown_execution",
+                "unknown_operation",
+                "worker_lost",
+                "workspace_mismatch",
+                "artifact_signature_invalid"
+              ]
+            }
+          }
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "const": "GW_OCI_NOT_AUTHORIZED"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "then": {
+            "properties": {
+              "status": {
+                "const": 403
+              },
+              "retryable": {
+                "const": false
+              },
+              "detail": {
+                "properties": {
+                  "reason": {
+                    "enum": [
+                      "oci_not_authorized"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "const": "GW_BASE_DISABLED"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "then": {
+            "properties": {
+              "status": {
+                "const": 409
+              },
+              "retryable": {
+                "const": false
+              },
+              "detail": {
+                "properties": {
+                  "reason": {
+                    "enum": [
+                      "base_disabled"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "const": "GW_BASE_MISMATCH"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "then": {
+            "properties": {
+              "status": {
+                "const": 409
+              },
+              "retryable": {
+                "const": false
+              },
+              "detail": {
+                "properties": {
+                  "reason": {
+                    "enum": [
+                      "base_mismatch"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "const": "runtime_mode_not_supported"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "then": {
+            "properties": {
+              "status": {
+                "const": 409
+              },
+              "retryable": {
+                "const": false
+              },
+              "detail": {
+                "properties": {
+                  "reason": {
+                    "enum": [
+                      "runtime_mode_not_wasm"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "const": "invalid_request"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "then": {
+            "properties": {
+              "status": {
+                "const": 400
+              },
+              "retryable": {
+                "const": false
+              },
+              "detail": {
+                "properties": {
+                  "reason": {
+                    "enum": [
+                      "missing_path",
+                      "non_json_body",
+                      "malformed_http",
+                      "malformed_message",
+                      "budget_above_worker_ceiling",
+                      "engine_version_mismatch",
+                      "job_profile_not_configured",
+                      "revision_pin_mismatch",
+                      "workspace_mismatch"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "const": "request_too_large"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "then": {
+            "properties": {
+              "status": {
+                "const": 413
+              },
+              "retryable": {
+                "const": false
+              },
+              "detail": {
+                "properties": {
+                  "reason": {
+                    "enum": [
+                      "body_too_large",
+                      "headers_too_large"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "const": "execution_failed"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "then": {
+            "properties": {
+              "status": {
+                "const": 500
+              },
+              "retryable": {
+                "const": false
+              },
+              "detail": {
+                "properties": {
+                  "reason": {
+                    "enum": [
+                      "max_runtime_exceeded",
+                      "handler_failed",
+                      "invalid_input",
+                      "invalid_handler_result",
+                      "guest_trapped",
+                      "instantiation_failed",
+                      "artifact_rejected",
+                      "artifact_unavailable",
+                      "memory_budget_exceeded",
+                      "fuel_exhausted",
+                      "host_call_budget_exceeded",
+                      "buffer_limit_exceeded",
+                      "uncertain_side_effects",
+                      "internal_error"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "const": "timeout"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "then": {
+            "properties": {
+              "status": {
+                "const": 504
+              },
+              "retryable": {
+                "const": true
+              },
+              "detail": {
+                "properties": {
+                  "reason": {
+                    "enum": [
+                      "deadline_exceeded"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "const": "cancelled"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "then": {
+            "properties": {
+              "status": {
+                "const": 499
+              },
+              "retryable": {
+                "const": false
+              },
+              "detail": {
+                "properties": {
+                  "reason": {
+                    "enum": [
+                      "cancel_requested"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "const": "busy"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "then": {
+            "properties": {
+              "status": {
+                "const": 503
+              },
+              "retryable": {
+                "const": true
+              },
+              "detail": {
+                "properties": {
+                  "reason": {
+                    "enum": [
+                      "at_capacity"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "const": "undeclared_import"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "then": {
+            "properties": {
+              "status": {
+                "const": 422
+              },
+              "retryable": {
+                "const": false
+              },
+              "detail": {
+                "properties": {
+                  "reason": {
+                    "enum": [
+                      "import_not_declared"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "const": "not_found"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "then": {
+            "properties": {
+              "status": {
+                "const": 404
+              },
+              "retryable": {
+                "const": false
+              },
+              "detail": {
+                "properties": {
+                  "reason": {
+                    "enum": [
+                      "unknown_operation",
+                      "unknown_execution"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "const": "stale_update"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "then": {
+            "properties": {
+              "status": {
+                "const": 409
+              },
+              "retryable": {
+                "const": false
+              },
+              "detail": {
+                "properties": {
+                  "reason": {
+                    "enum": [
+                      "sequence_not_newer"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "const": "worker_lost"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "then": {
+            "properties": {
+              "status": {
+                "const": 503
+              },
+              "retryable": {
+                "const": true
+              },
+              "detail": {
+                "properties": {
+                  "reason": {
+                    "enum": [
+                      "worker_lost"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "const": "artifact_signature_invalid"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "then": {
+            "properties": {
+              "status": {
+                "const": 422
+              },
+              "retryable": {
+                "const": false
+              },
+              "detail": {
+                "properties": {
+                  "reason": {
+                    "enum": [
+                      "artifact_signature_invalid"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
