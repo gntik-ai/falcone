@@ -153,3 +153,18 @@ postgres('route negatives and explicit cross-mode opt-in cover both target sets 
   assert.deepEqual(result.targets, transition.targets);
   assert.equal(result.cross_mode_opt_in, true);
 });
+
+postgres('Functions API deploys persist immutable revisions through the v2 storage contract', async (db, store) => {
+  const { createRevisions } = await import('../../functions-api/revisions/index.mjs');
+  const api = createRevisions(db);
+  const { revision_id, ...input } = fixtures.valid['oci-byo'];
+  const first = await api.deploy(scope, input);
+  const stored = await store.getRevision(scope, first.revision_id);
+  await api.deploy(scope, { ...input, artifact_digest: `sha256:${'b'.repeat(64)}` });
+  await assert.rejects(api.update(scope, first.revision_id, { runtime_mode: 'wasm' }), { code: 'IMMUTABLE_REVISION' });
+  assert.deepEqual(await store.getRevision(scope, first.revision_id), stored);
+  assert.deepEqual(await createRevisions(db).get(scope, first.revision_id), first);
+  await store.preserveV1(legacy);
+  assert.deepEqual(await api.get(legacy, legacy.revision_id), legacy);
+  assert.equal('artifact_digest' in await api.get(legacy, legacy.revision_id), false);
+});
