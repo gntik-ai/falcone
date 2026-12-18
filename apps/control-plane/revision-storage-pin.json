@@ -1,0 +1,11 @@
+{
+  "commit": "23b0b5f2cf4495931762fc49c042d7c10df78256",
+  "contract": "ctr-revision-record",
+  "version": "v2",
+  "files": {
+    "docs/contracts/serverless/revision-record/revision-record.v2.schema.json": "b94fc1deca8d1219fd048fc7239734f084a9a7dcd0305f09aa1ba45c4eb2926e",
+    "docs/contracts/serverless/revision-record/fixtures.v2.json": "1684aad1b483359f19243d7380230cbf20671a666b107f1dfc9ca1b3c9660792",
+    "docs/contracts/serverless/revision-record/revision-record.v1.schema.json": "985d8d47e86a664980f274b62324171dcbcb74e43e5114ba27d1ac0535c800d8",
+    "docs/contracts/serverless/pool-desired-state/reference.mjs": "7a1d003852863340a097f3845482ed8963768160525b6fe3bac370d58668b318"
+  }
+}

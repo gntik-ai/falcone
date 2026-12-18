@@ -34,6 +34,7 @@ test('root test commands discover nested serverless contracts and control-plane 
     const probes = [
       ['test:adapters', 'tests/adapters/serverless-mcp-inventory/mcp-inventory.test.mjs', 'MCP_INVENTORY_PROBE'],
       ['test:adapters', 'tests/adapters/serverless-contract-inventory.test.mjs', 'INVENTORY_PREFLIGHT_PROBE'],
+      ['test:adapters', 'apps/control-plane/test/adapters/revision-route-store.test.mjs', 'REVISION_STORAGE_PROBE'],
       ['test:contracts', 'docs/contracts/serverless/discovery/nested/x.contract.test.mjs', 'SERVERLESS_CONTRACT_PROBE'],
       ['test:contracts', 'docs/contracts/serverless/contract-inventory/published.contract.test.mjs', 'PUBLISHED_INVENTORY_PROBE'],
       ['test:contracts', 'tests/contracts/workflow-engine-run-import.contract.test.mjs', 'WORKFLOW_IMPORT_PROBE'],

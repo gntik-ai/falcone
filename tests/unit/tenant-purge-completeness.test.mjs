@@ -85,6 +85,10 @@ test('audit tables have explicit retention reasons and plan-change history is pu
   }
   assert.ok(store.TENANT_PURGE_TABLES.includes('tenant_plan_change_history'));
   assert.equal(store.TENANT_PURGE_RETAINED_TABLES.tenant_plan_change_history, undefined);
+  for (const table of ['function_revisions', 'function_route_generations']) {
+    assert.match(store.TENANT_PURGE_RETAINED_TABLES[table], /immutable.*audit/i);
+    assert.ok(!store.TENANT_PURGE_TABLES.includes(table));
+  }
 });
 
 

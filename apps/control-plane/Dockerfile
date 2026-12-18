@@ -21,6 +21,9 @@ COPY apps/control-plane/package.json ./
 RUN npm install --omit=dev --no-audit --no-fund \
   && ln -sfn /app/node_modules /node_modules
 
+COPY apps/control-plane/revision-route-store.mjs apps/control-plane/revision-storage-pin.json ./
+COPY docs/contracts/serverless/revision-record/ /docs/contracts/serverless/revision-record/
+
 COPY apps/control-plane/functions-api/ ./functions-api/
 COPY apps/control-plane/oci-authorization.mjs ./
 COPY apps/control-plane/migrations/ ./migrations/
