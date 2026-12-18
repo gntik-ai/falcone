@@ -1,0 +1,40 @@
+import { cohortCases } from '../support/native-cohort-cases.mjs';
+cohortCases();
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { createNativeCohort } from '../../apps/control-plane-executor/src/runtime/flow-native-cohort.mjs';
+import { createBackendLocator } from '../../apps/control-plane-executor/src/runtime/workflow-backend.mjs';
+
+test('Native cohort versions survive restart and reject concurrent stale publications', { skip: !process.env.DATABASE_URL }, async t => {
+  const { default: pg } = await import('pg');
+  const schema = 'cohort_' + randomUUID().replaceAll('-', '');
+  const admin = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+  await admin.query(`CREATE SCHEMA ${schema}`);
+  const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, options: `-c search_path=${schema}` });
+  t.after(async () => { await pool.end(); await admin.query(`DROP SCHEMA ${schema} CASCADE`); await admin.end(); });
+  const identity = { tenantId: 'tenant', workspaceId: 'workspace', actorId: 'operator', platformCaller: true };
+  const options = { pool, definitions: { getVersion: async () => ({ definition: {} }) }, acceptDefinition: async () => ({ compiledPlanHash: `sha256:${'b'.repeat(64)}` }) };
+  await createNativeCohort(options).ensureSchema();
+  await createBackendLocator(pool).ensureSchema();
+  const cohort = createNativeCohort(options);
+  await cohort.ensureSchema();
+  const change = { identity, entries: [{ flowId: 'flow', version: 1 }], reason: 'Enable staging', priorVersion: 0 };
+  const results = await Promise.allSettled([cohort.publish(change), cohort.publish(change)]);
+  assert.equal(results.filter(result => result.status === 'fulfilled').length, 1);
+  assert.equal(results.find(result => result.status === 'rejected').reason.code, 'COHORT_VERSION_CONFLICT');
+  const restored = createNativeCohort(options);
+  assert.equal((await restored.resolve(identity, 'flow')).cohortVersion, 1);
+  const locator = createBackendLocator(pool);
+  await locator.record(identity, 'execution', { backend: 'native', flowId: 'flow', cohortVersion: 1, result: { executionId: 'execution' } });
+  assert.equal((await pool.query('SELECT cohort_version FROM flow_backend_locators')).rows[0].cohort_version, '1');
+  const other = { ...identity, workspaceId: 'another-workspace' };
+  await restored.publish({ ...change, identity: other, priorVersion: 1 });
+  await restored.publish({ ...change, entries: [], priorVersion: 2 });
+  assert.equal(await restored.resolve(identity, 'flow'), undefined);
+  assert.equal((await restored.resolve(other, 'flow')).cohortVersion, 3);
+  assert.equal((await pool.query('SELECT * FROM flow_native_cohort_versions')).rowCount, 3);
+  await assert.rejects(pool.query('DELETE FROM flow_native_cohort_versions'), /Native cohort versions are immutable/);
+  await assert.rejects(pool.query('UPDATE flow_native_cohort_versions SET record=record'), /Native cohort versions are immutable/);
+});
