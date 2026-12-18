@@ -1421,6 +1421,8 @@ export const TENANT_PURGE_TABLES = Object.freeze([
 
 // Deliberate audit-trail retention only; plan-change history and its impacts are NOT audit exceptions.
 export const TENANT_PURGE_RETAINED_TABLES = Object.freeze({
+  function_revisions: 'Retain immutable revision identity and artifact audit history (#2147).',
+  function_route_generations: 'Retain immutable admission route generation audit history (#2147).',
   function_audit_records: 'Retain function invocation audit trail (deployment-owned schema).',
   backup_audit_events: 'Retain backup and restore governance audit trail.',
   realtime_subscription_auth_records: 'Retain realtime subscription authorization audit trail.',

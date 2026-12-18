@@ -65,6 +65,9 @@ packages/provisioning-orchestrator/src/migrations/122-knative-runtime-cleanup.sq
 packages/provisioning-orchestrator/src/migrations/123-authorization-denial-audit.sql
 # #958: widen denial types and add nullable required_role without relabelling historical rows.
 
+packages/provisioning-orchestrator/src/migrations/126-revision-route-storage.sql
+# Immutable revision contracts and append-only route generations. Retain on rollback.
+
 # --- workspace-docs-service (packages/workspace-docs-service/migrations) ---
 
 packages/workspace-docs-service/migrations/087-workspace-doc-notes.sql
