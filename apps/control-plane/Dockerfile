@@ -21,6 +21,9 @@ COPY apps/control-plane/package.json ./
 RUN npm install --omit=dev --no-audit --no-fund \
   && ln -sfn /app/node_modules /node_modules
 
+COPY apps/control-plane/serverless-native-dispatch.mjs ./
+COPY docs/contracts/serverless/dispatch-envelope/ /docs/contracts/serverless/dispatch-envelope/
+
 COPY apps/control-plane/revision-route-store.mjs apps/control-plane/revision-runtime-manifest.mjs apps/control-plane/revision-storage-pin.json ./
 COPY docs/contracts/serverless/revision-record/ /docs/contracts/serverless/revision-record/
 COPY docs/contracts/worker-execution-api.manifest.json /docs/contracts/worker-execution-api.manifest.json
@@ -140,6 +143,7 @@ RUN --mount=type=bind,source=.,target=/source node /source/scripts/check-control
 # boot. This makes an incomplete explicit COPY list fail during image build,
 # before the published image can crash-loop with ERR_MODULE_NOT_FOUND.
 RUN node -e "import('./control-plane-database-startup.mjs').then(()=>console.log('[build] control-plane database-startup import resolves')).catch((error)=>{console.error('[build] control-plane database-startup import failed:',error.code||error.name);process.exit(1)})"
+RUN node -e "import('./serverless-native-dispatch.mjs').then(()=>console.log('[build] standalone native dispatch contracts resolve')).catch((error)=>{console.error('[build] native dispatch import failed:',error.code||error.name);process.exit(1)})"
 RUN node -e "import('./runtime-teardown-coordinator.mjs').then(()=>console.log('[build] runtime teardown import resolves')).catch((error)=>{console.error('[build] runtime teardown import failed:',error.code||error.name);process.exit(1)})"
 
 ENV NODE_ENV=production \

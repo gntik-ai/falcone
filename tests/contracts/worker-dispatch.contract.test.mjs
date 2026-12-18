@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 import Ajv2020 from 'ajv/dist/2020.js';
+import { buildNativeDispatch } from '../../apps/control-plane/serverless-native-dispatch.mjs';
+import { nativeFixture } from '../support/native-dispatch-fixture.mjs';
 
 const root = new URL('../../', import.meta.url);
 const bytes = path => readFileSync(new URL(path, root));
@@ -119,4 +121,13 @@ test('internal and upstream schemas reject each missing required field', () => {
     delete candidate[field];
     assert.equal(upstream(candidate), false, field);
   }
+});
+
+test('standalone native adapter builds both validated contracts from the pinned reader snapshot', () => {
+  const { snapshot, context } = nativeFixture();
+  const envelope = buildNativeDispatch(snapshot, { parameters: { __ow_path: '/example' } }, context);
+  checkMapping(envelope);
+  assert.equal(upstream(envelope.execute), true, JSON.stringify(upstream.errors));
+  assert.deepEqual(envelope, read(`${local}fixtures/wasm.internal.json`));
+  assert.deepEqual(envelope.execute, read(`${local}fixtures/wasm.execute.json`));
 });
