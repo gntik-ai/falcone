@@ -11,6 +11,7 @@ import { forwardMigration } from '../../governance-schema.mjs';
 const root = new URL('../../../../', import.meta.url);
 const read = path => JSON.parse(readFileSync(new URL(path, root)));
 const record = read('docs/contracts/serverless/revision-record/fixtures.v2.json').valid['wasm-catalog'];
+record.base.id = 'standard@1.0.0';
 const inputs = structuredClone(record);
 for (const key of ['revision_id', 'tenant_id', 'workspace_id', 'function_id']) delete inputs[key];
 const digest = record.artifact_digest;
@@ -74,6 +75,7 @@ postgres('stored manifest cannot be changed or attached later and duplicate revi
 for (const [name, scope] of [
   ['unknown revision', record],
   ['another tenant', { ...record, tenant_id: 'another' }],
+  ['another function', { ...record, function_id: 'another' }],
   ['another workspace', { ...record, workspace_id: 'another' }],
 ]) {
   postgres(`reader refuses ${name} without projection`, async (_db, api, reader) => {
@@ -122,4 +124,32 @@ postgres('same stored revision supplies schema-valid dispatch envelope and worke
   assert.equal(envelope.revision.revision_id, execute.projection.revision);
   assert.equal(envelope.revision.runtime_mode, execute.projection.runtime_mode);
   assert.equal(execute.projection.component_digest, created.artifact_digest);
+});
+
+postgres('reader resolves a shared revision id within each function', async (db, api, reader) => {
+  const created = await api.deploy(record, inputs, manifest);
+  const other = { ...created, function_id: 'fn-2', base: { ...created.base, id: 'other@2.0.0' } };
+  await db.query(`INSERT INTO function_revisions
+    SELECT tenant_id, workspace_id, $1, revision_id, contract_version, contract_uri,
+      contract_sha256, producer_commit, identity_digest, $2::jsonb, created_at, runtime_manifest
+    FROM function_revisions WHERE revision_id=$3`, [other.function_id, other, created.revision_id]);
+  for (const stored of [created, other]) {
+    const runtime = await reader(stored, stored.revision_id);
+    assert.equal(runtime.revision.function_id, stored.function_id);
+    assert.equal(runtime.projection.base.id, stored.base.id.split('@')[0]);
+  }
+});
+
+postgres('reader preserves the stored BYO base in a schema-valid projection', async (_db, api, reader) => {
+  const byo = read('docs/contracts/serverless/revision-record/fixtures.v2.json').valid['oci-byo'];
+  const byoInputs = { ...inputs, runtime_mode: 'oci', base: byo.base, function_image_digest: byo.function_image_digest };
+  const created = await api.deploy(record, byoInputs, manifest);
+  const runtime = await reader(record, created.revision_id);
+  assert.deepEqual(runtime.projection.base, byo.base);
+  assert.equal(runtime.projection.runtime_mode, 'oci');
+});
+
+postgres('reader refuses a stored catalog base that cannot map to the worker contract', async (_db, api, reader) => {
+  const created = await api.deploy(record, { ...inputs, base: { ...inputs.base, id: 'standard@1' } }, manifest);
+  await assert.rejects(reader(record, created.revision_id), { code: 'INVALID_RUNTIME_PROJECTION' });
 });
