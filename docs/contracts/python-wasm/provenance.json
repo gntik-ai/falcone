@@ -1,0 +1,26 @@
+{
+  "repository": "gntik-ai/falcone-serverless",
+  "commit": "9a103abbd1e2e6b7a3ec627df0df2b292206c218",
+  "files": [
+    {
+      "path": "docs/contracts/compiler-runtime-config.md",
+      "sha256": "d108f398812896809bee8c6e8e66f1a781f1da8e42c337f047e73077371f7f53",
+      "gitBlob": "70743ca22c67e5e480ae65e496cefab10bbd6593"
+    },
+    {
+      "path": "docs/contracts/language-profile-matrix.json",
+      "sha256": "267ed0f4c61cafe9322cd4eb9d3882d4bea12d00d026d7df1fee31e729cd4867",
+      "gitBlob": "0097d13b9ae4bd877df734054cbe69d3305fc7d3"
+    },
+    {
+      "path": "docs/contracts/language-profile-matrix.md",
+      "sha256": "10e752174dc9c9ce85a126bd407368fa2ee1dfff0bd9aa5bc4aebf792b41e4c8",
+      "gitBlob": "eaa29588b6ad0be1a2195a29210e19f19552d590"
+    },
+    {
+      "path": "docs/contracts/language-profile-matrix.schema.json",
+      "sha256": "5de435311af86e287aace093fe8b59e4224ac076120e6f674ace23e6249b24fb",
+      "gitBlob": "30b3ec999ee823950a5de73e9e970ddfc03bc4e5"
+    }
+  ]
+}

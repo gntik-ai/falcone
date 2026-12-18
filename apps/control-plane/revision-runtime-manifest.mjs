@@ -20,6 +20,10 @@ export function validateRuntimeManifest(record, manifest) {
   if (manifest.artifactDigest !== record.artifact_digest) refuseRuntime('RUNTIME_DIGEST_MISMATCH', 'Manifest component digest must equal revision artifact digest');
 }
 
+export function validateRuntimeProjection(projection) {
+  if (!projectionValidator(projection)) refuseRuntime('INVALID_RUNTIME_PROJECTION', JSON.stringify(projectionValidator.errors));
+}
+
 // Only verified scope and an already pinned ID may enter this internal boundary.
 export function createRevisionRuntimeReader(db) {
   return async function readRuntime(scope, revisionId) {
