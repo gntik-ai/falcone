@@ -9,7 +9,7 @@ export const identity = { tenantId: 'tenant-a', workspaceId: 'workspace-a', acto
 export const flowId = 'order';
 export const runId = 'c9693c60-9cc3-4ad0-87db-415f952665df';
 const listen = async server => { await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); return `http://127.0.0.1:${server.address().port}`; };
-export async function harness(t, { nativeAlpha = true, temporalClient, cohort = () => true, proxy = false } = {}) {
+export async function harness(t, { nativeAlpha = true, temporalClient, cohort = () => true, proxy = false, idempotencyPool } = {}) {
   const calls = [];
   let response = { status: 201, body: { runId, acceptance: 'accepted' } };
   const keys = generateKeyPairSync('ed25519');
@@ -31,7 +31,7 @@ export async function harness(t, { nativeAlpha = true, temporalClient, cohort = 
   const store = createFlowStore();
   await store.insertVersion({ ...identity, flowId, definition: { apiVersion: 'v1.0' } });
   const executor = createFlowExecutor({ store, temporalClient, logger: { error() {} } });
-  const server = createControlPlaneServer({ registry: {}, controlPlaneUpstream: proxy ? baseUrl : undefined, flowExecutor: executor, workflowBackend, gatewaySharedSecret: 'required', jwtVerifier: { verify: async token => token === 'verified' ? { ...identity } : undefined }, logger: { error() {} } });
+  const server = createControlPlaneServer({ idempotencyPool, registry: {}, controlPlaneUpstream: proxy ? baseUrl : undefined, flowExecutor: executor, workflowBackend, gatewaySharedSecret: 'required', jwtVerifier: { verify: async token => token === 'verified' ? { ...identity } : undefined }, logger: { error() {} } });
   const publicUrl = await listen(server);
   t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await executor.close(); });
   const route = `/v1/flows/workspaces/${identity.workspaceId}/flows/${flowId}/executions`;

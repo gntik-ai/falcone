@@ -2,6 +2,8 @@ import { httpIdempotencyContext } from '../../../../packages/internal-contracts/
 import { sign, randomUUID, createPrivateKey } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import Ajv from 'ajv';
+import { createNativeCohort } from './flow-native-cohort.mjs';
+import { createFlowStore } from './flow-executor.mjs';
 
 const schema = JSON.parse(readFileSync(new URL('../../../../docs/contracts/workflow/upstream/packages/engine-api/contracts/engine-run-v1-alpha2/schema.json', import.meta.url)));
 const ajv = new Ajv({ strict: false });
@@ -55,7 +57,7 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
     const row = await runs.get(params.executionId);
     return row && row.tenantId === params.identity.tenantId && row.workspaceId === params.identity.workspaceId && row.flowId === params.flowId ? row : null;
   };
-  async function request(method, path, identity, body) {
+  async function request(method, path, identity, body, definition = false) {
     const { tenantId, workspaceId, actorId } = identity;
     if (!tenantId || !workspaceId || !actorId) throw failure(401, 'UNAUTHENTICATED', 'Missing verified workflow identity');
     const iat = Math.floor(now() / 1000);
@@ -67,6 +69,11 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
       response = await fetchImpl(new URL(path, endpoint), { method, redirect: 'error', signal: AbortSignal.timeout(10000), headers: { authorization: `Bearer ${assertion}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
       data = await response.json();
     } catch { throw unavailable(); }
+    if (definition) {
+      if (response.status === 422) throw failure(422, 'NATIVE_DEFINITION_REJECTED', `Unsupported node: ${data.unsupportedNode ?? data.nodeId ?? 'unknown'}`);
+      if (![200, 201].includes(response.status)) throw unavailable();
+      return data;
+    }
     if (response.status === 503) {
       validate(method === 'POST' ? 'RetryableUnavailable' : 'GetUnavailable', data);
       throw unavailable();
@@ -89,11 +96,13 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
   }
   const backend = {
     owns,
+    acceptDefinition(identity, body) { return request('POST', '/definitions', identity, body, true); },
     async execute(params, _temporalDispatch, services) {
       const { identity, flowId, operation } = params;
       if (operation === 'start_execution') {
         const prepared = await services.prepareNativeStart(params);
-        const plan = plans.find(p => p.tenantId === identity.tenantId && p.workspaceId === identity.workspaceId && p.flowId === flowId && String(p.version) === String(prepared.version));
+        const plan = services.nativePlan ?? plans.find(p => p.tenantId === identity.tenantId && p.workspaceId === identity.workspaceId && p.flowId === flowId && String(p.version) === String(prepared.version));
+        if (plan && String(plan.version) !== String(prepared.version)) throw failure(422, 'WORKFLOW_START_REJECTED', `Flow version ${prepared.version} has not been accepted into the native cohort; re-admit this published version with the cohort operator command before starting`);
         if (!plan) throw failure(422, 'WORKFLOW_START_REJECTED', 'No native plan published for this flow version');
         const body = { idempotencyKey: randomUUID(), flowRef: plan.flowRef ?? flowId, definitionVersion: String(prepared.version), compiledPlanHash: plan.compiledPlanHash };
         validate('StartRunRequest', body);
@@ -125,7 +134,8 @@ export function createWorkflowBackend({ nativeAlpha = false, native, cohort = ()
       if (!lifecycle.has(params.operation)) return temporal.execute(params, dispatch);
       const starting = params.operation === 'start_execution';
       const recorded = params.executionId ? await locator.get(params.identity, params.executionId) : null;
-      const selected = starting ? nativeAlpha && cohort(params.identity, params.flowId)
+      const membership = starting && nativeAlpha ? await cohort(params.identity, params.flowId) : false;
+      const selected = starting ? Boolean(membership)
         : params.operation === 'list_executions' ? params.backend === 'native' : recorded?.backend === 'native';
       if (selected && !native) throw unavailable();
       if (params.operation === 'list_executions' && selected) {
@@ -135,13 +145,13 @@ export function createWorkflowBackend({ nativeAlpha = false, native, cohort = ()
       const method = starting ? 'start' : params.operation === 'get_execution' ? 'get' : 'execute';
       let result;
       try {
-        result = await (selected ? native : temporal)[method](params, dispatch, services);
+        result = await (selected ? native : temporal)[method](params, dispatch, starting && membership && typeof membership === 'object' ? { ...services, nativePlan: membership } : services);
       } catch (error) {
         if (error.statusCode === 503 || error.code === 'TEMPORAL_UNAVAILABLE') throw unavailable();
         throw error;
       }
       if (starting) await locator.record(params.identity, result.executionId, {
-        backend: selected ? 'native' : 'temporal', flowId: params.flowId, result,
+        backend: selected ? 'native' : 'temporal', flowId: params.flowId, result, cohortVersion: membership?.cohortVersion ?? null,
       });
       return result;
     }
@@ -166,8 +176,10 @@ export function workflowBackendFromEnv(env = process.env, { pool } = {}) {
     caller: env.FLOWS_NATIVE_CALLER, keyId: env.FLOWS_NATIVE_KEY_ID,
     privateKey: readFileSync(env.FLOWS_NATIVE_PRIVATE_KEY_FILE), plans,
   });
-  const backend = createWorkflowBackend({ locator, nativeAlpha: env.FLOWS_NATIVE_ALPHA === 'true', native, cohort: (identity, flowId) => plans.some(p => p.tenantId === identity.tenantId && p.workspaceId === identity.workspaceId && (!flowId || p.flowId === flowId)) });
-  backend.ensureSchema = async () => { await locator.ensureSchema(); await runStore.ensureSchema?.(); };
+  const cohort = createNativeCohort({ pool, definitions: createFlowStore({ pool }), acceptDefinition: native.acceptDefinition });
+  const backend = createWorkflowBackend({ locator, nativeAlpha: env.FLOWS_NATIVE_ALPHA === 'true', native, cohort: (identity, flowId) => cohort.resolve(identity, flowId) });
+  backend.cohort = cohort;
+  backend.ensureSchema = async () => { await locator.ensureSchema(); await runStore.ensureSchema?.(); await cohort.ensureSchema(); };
   return backend;
 }
 
@@ -209,7 +221,10 @@ export function createBackendLocator(pool) {
   const key = (identity, executionId) => JSON.stringify([identity.tenantId, identity.workspaceId, executionId]);
   return {
     async ensureSchema() {
-      if (pool) await pool.query(readFileSync(new URL('../migrations/001-flow-backend-locator.sql', import.meta.url), 'utf8'));
+      if (pool) {
+        await pool.query(readFileSync(new URL('../migrations/001-flow-backend-locator.sql', import.meta.url), 'utf8'));
+        await pool.query(readFileSync(new URL('../migrations/003-flow-backend-locator-cohort-version.sql', import.meta.url), 'utf8'));
+      }
     },
     async get(identity, executionId) {
       if (!pool) return rows.get(key(identity, executionId));
@@ -231,7 +246,7 @@ export function createBackendLocator(pool) {
         await client.query('BEGIN');
         const scope = [identity.tenantId, identity.workspaceId, executionId];
         await client.query('INSERT INTO flow_start_receipts (tenant_id, workspace_id, execution_id, result) VALUES ($1,$2,$3,$4)', [...scope, row.result]);
-        await client.query('INSERT INTO flow_backend_locators (tenant_id, workspace_id, execution_id, flow_id, backend) VALUES ($1,$2,$3,$4,$5)', [...scope, row.flowId, row.backend]);
+        await client.query('INSERT INTO flow_backend_locators (tenant_id, workspace_id, execution_id, flow_id, backend, cohort_version) VALUES ($1,$2,$3,$4,$5,$6)', [...scope, row.flowId, row.backend, row.cohortVersion ?? null]);
         await httpIdempotencyContext.getStore()?.complete({ statusCode: 201, body: row.result }, client);
         await client.query('COMMIT');
       } catch (error) {
