@@ -1,4 +1,8 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
+
+// Carries the executor's start reservation into its locator transaction.
+export const httpIdempotencyContext = new AsyncLocalStorage();
 
 const MUTATIONS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const KEY_PATTERN = /^[A-Za-z0-9._:-]{8,128}$/;
@@ -101,7 +105,8 @@ export async function reserveHttpRequest({ pool, key, method, url, rawBody, iden
         WHERE tenant_id=$1 AND principal_id=$2 AND idempotency_key=$3 AND reservation_id=$4`, [...scope, token]);
       settled = true;
     },
-    async complete({ statusCode, body, headers = {} }) {
+    async complete({ statusCode, body, headers = {} }, transaction = pool) {
+      if (settled) return;
       if (statusCode >= 500) return this.release();
       // Once a final result exists, failure to record it must leave the reservation blocking
       // retries. Releasing here could repeat a side effect whose response was lost.
@@ -111,7 +116,7 @@ export async function reserveHttpRequest({ pool, key, method, url, rawBody, iden
       const safeHeaders = Object.fromEntries(Object.entries(headers)
         .filter(([name]) => SAFE_HEADERS.has(name.toLowerCase()))
         .map(([name, value]) => [name.toLowerCase(), String(value)]));
-      await pool.query(`UPDATE public.http_idempotency_records SET state='completed',
+      await transaction.query(`UPDATE public.http_idempotency_records SET state='completed',
         response_status=$5, response_body=$6, response_headers=$7::jsonb, replay_available=$8
         WHERE tenant_id=$1 AND principal_id=$2 AND idempotency_key=$3 AND reservation_id=$4`,
       [...scope, token, statusCode, available ? payload : null, JSON.stringify(safeHeaders), available]);

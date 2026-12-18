@@ -1390,7 +1390,7 @@ export async function purgeWorkspace(pool, workspaceId) {
 // Static identifiers only. Children precede parents; the tenant root is deleted last.
 export const TENANT_PURGE_TABLES = Object.freeze([
   'activation_dedup', 'activation_outbox', 'fn_activations',
-  'flow_native_runs', 'flow_versions', 'flow_schedules', 'flow_trigger_secrets', 'flow_trigger_registrations', 'flow_definitions',
+  'flow_backend_locators', 'flow_start_receipts', 'flow_native_runs', 'flow_versions', 'flow_schedules', 'flow_trigger_secrets', 'flow_trigger_registrations', 'flow_definitions',
   'tenant_plan_quota_impacts', 'tenant_plan_capability_impacts', 'tenant_plan_change_history',
   'tenant_oci_authorizations', 'workspace_sub_quotas', 'quota_overrides', 'billing_usage_records', 'serverless_tenant_quota_policies',
   'workspace_embedding_mappings', 'workspace_embedding_providers', 'workspace_llm_usage',

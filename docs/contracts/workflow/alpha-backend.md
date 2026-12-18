@@ -12,8 +12,10 @@ keep their existing implementations.
 ## Non-production configuration
 
 `FLOWS_NATIVE_ALPHA` defaults to off. With it unset or `false`, configuration does
-not load a native signing key or create native routing tables, and every operation
-uses Temporal. Deploy to falcone-staging with the switch off first and verify the
+not select native for new starts. Without a configured native URL, it does not
+load a signing key. Keep native connection settings available while recorded native
+runs exist. Every new start records Temporal in the backend locator; reads use the
+recorded backend. Deploy to falcone-staging with the switch off first and verify the
 existing start/status journey. This alpha is not qualified for production; the
 administrator's security qualification decision remains open.
 
@@ -52,16 +54,18 @@ Native starts return the existing public receipt shape. Public execution IDs use
 the structural `tenant:workspace:flow:native-UUID` form; the separate engine run ID
 remains opaque. Enabled deployments persist their binding, scope, flow and version
 in `flow_native_runs`, separately from the definition and credential stores.
-Tenant deletion purges these routing records with the existing flow metadata.
-Standalone adapter tests use an in-memory mapping. Missing or out-of-scope records
-return 404 without calling the engine. Existing Temporal IDs continue to use
-Temporal even when their flow enters the native cohort. Native IDs stay on their
-recorded backend while the switch is on, including after cohort removal.
+The tenant/workspace-scoped `flow_backend_locators` table records every new start,
+including Temporal starts with the switch off. Its immutable entry and start receipt
+commit in one PostgreSQL transaction; keyed HTTP start responses complete their
+idempotency reservation in that same transaction before acknowledgement.
+Reads never infer the backend from execution ID syntax. Missing locator entries use
+Temporal. A recorded native run stays native after cohort removal or switch changes;
+if its adapter is unavailable, reads return `WORKFLOW_BACKEND_UNAVAILABLE` (503)
+without calling Temporal.
 
-Native list, cancel, terminate, retry and signal are unsupported and use the
-existing 400 `UNSUPPORTED_OPERATION` response. No new public terminate route is
-introduced. Only start and get are implemented. The adapter does not add business
-identifiers, public idempotency semantics, or automatic POST retries.
+Lists use Temporal by default. `?backend=native` returns only native runs belonging
+to the verified tenant, workspace and flow, without a merged cursor. Native cancel,
+terminate, retry and signal return 400 `UNSUPPORTED_OPERATION`.
 
 Both wire directions validate against the immutable `v1-alpha2` schema imported
 in this directory. GET maps terminal outcomes before running state and retains
@@ -71,10 +75,9 @@ starts a replacement run or falls back to Temporal. Retrying clients should use
 bounded exponential backoff and jitter for the same GET. Ambiguous POST transport
 failures are generic unavailable errors, never claims of non-commit.
 
-Rollback disables `FLOWS_NATIVE_ALPHA` or reverts the change. Disabled deployments
-perform no new native writes. If native traffic was enabled, retain its routing
-records for subsequent re-enablement; disabling the switch does not cancel engine
-runs or migrate them to Temporal.
+Deploy only to falcone-staging. With the switch off, start and read a flow and verify
+its locator says `temporal`. To roll back, disable new native starts. Keep locator
+writes until the cohort has moved back and existing native runs have ended.
 
 ## Review and validation
 

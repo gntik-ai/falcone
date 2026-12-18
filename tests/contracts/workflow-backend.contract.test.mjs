@@ -58,7 +58,7 @@ test('WorkflowBackend public routes: all pinned native status fixtures and unava
     assert.equal(unsupported.status, 400);
     assert.equal(unsupported.body.code, 'UNSUPPORTED_OPERATION');
   }
-  assert.equal((await h.request('GET')).status, 400);
+  assert.equal((await h.request('GET')).status, 503);
   assert.equal(h.calls.length, before);
 });
 
@@ -137,5 +137,20 @@ test('WorkflowBackend CON-01 legacy start, get and unkeyed duplicate fixtures th
   assert.equal(second.status, first.status);
   assert.notEqual(second.body.executionId, first.body.executionId);
   assert.equal(starts.length, 2);
+  assert.equal(h.calls.length, 0);
+});
+
+
+test('WorkflowBackend Temporal transport failure returns unavailable without native calls', async t => {
+  const h = await harness(t, { nativeAlpha: false, temporalClient: { workflow: {
+    async *list() {},
+    async start() { return { firstExecutionRunId: 'temporal-attempt' }; },
+    getHandle() { return { async describe() { throw Object.assign(new Error('unreachable'), { code: 14 }); } }; },
+  } } });
+  const started = await h.request();
+  assert.equal(started.status, 201);
+  const read = await h.request('GET', '/' + encodeURIComponent(started.body.executionId));
+  assert.equal(read.status, 503);
+  assert.deepEqual(read.body, { code: 'WORKFLOW_BACKEND_UNAVAILABLE', message: 'Recorded workflow backend is temporarily unavailable.' });
   assert.equal(h.calls.length, 0);
 });

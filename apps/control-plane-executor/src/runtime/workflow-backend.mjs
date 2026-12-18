@@ -1,3 +1,4 @@
+import { httpIdempotencyContext } from '../../../../packages/internal-contracts/src/http-idempotency.mjs';
 import { sign, randomUUID, createPrivateKey } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import Ajv from 'ajv';
@@ -88,7 +89,6 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
   }
   const backend = {
     owns,
-    isNative: executionId => typeof executionId === 'string' && /^[^:]+:[^:]+:[^:]+:native-/.test(executionId),
     async execute(params, _temporalDispatch, services) {
       const { identity, flowId, operation } = params;
       if (operation === 'start_execution') {
@@ -118,17 +118,32 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
   return backend;
 }
 
-export function createWorkflowBackend({ nativeAlpha = false, native, cohort = () => false } = {}) {
+export function createWorkflowBackend({ nativeAlpha = false, native, cohort = () => false, locator = createBackendLocator() } = {}) {
   const temporal = createTemporalWorkflowBackend();
   const backend = {
-    execute(params, dispatch, services) {
+    async execute(params, dispatch, services) {
       if (!lifecycle.has(params.operation)) return temporal.execute(params, dispatch);
-      // Recorded native runs remain on their backend even if cohort membership changes.
-      if (nativeAlpha && native && (native.isNative(params.executionId) || (['start_execution', 'list_executions'].includes(params.operation) && cohort(params.identity, params.flowId)))) {
-        const method = params.operation === 'start_execution' ? 'start' : params.operation === 'get_execution' ? 'get' : 'execute';
-        return native[method](params, dispatch, services);
+      const starting = params.operation === 'start_execution';
+      const recorded = params.executionId ? await locator.get(params.identity, params.executionId) : null;
+      const selected = starting ? nativeAlpha && cohort(params.identity, params.flowId)
+        : params.operation === 'list_executions' ? params.backend === 'native' : recorded?.backend === 'native';
+      if (selected && !native) throw unavailable();
+      if (params.operation === 'list_executions' && selected) {
+        const rows = await locator.list(params.identity, params.flowId);
+        return Promise.all(rows.map(row => native.get({ ...params, operation: 'get_execution', executionId: row.executionId }, dispatch, services)));
       }
-      return temporal.execute(params, dispatch);
+      const method = starting ? 'start' : params.operation === 'get_execution' ? 'get' : 'execute';
+      let result;
+      try {
+        result = await (selected ? native : temporal)[method](params, dispatch, services);
+      } catch (error) {
+        if (error.statusCode === 503 || error.code === 'TEMPORAL_UNAVAILABLE') throw unavailable();
+        throw error;
+      }
+      if (starting) await locator.record(params.identity, result.executionId, {
+        backend: selected ? 'native' : 'temporal', flowId: params.flowId, result,
+      });
+      return result;
     }
   };
   backend.start = backend.execute;
@@ -137,7 +152,12 @@ export function createWorkflowBackend({ nativeAlpha = false, native, cohort = ()
 }
 
 export function workflowBackendFromEnv(env = process.env, { pool } = {}) {
-  if (env.FLOWS_NATIVE_ALPHA !== 'true') return createWorkflowBackend();
+  const locator = createBackendLocator(pool);
+  if (env.FLOWS_NATIVE_ALPHA !== 'true' && !env.FLOWS_NATIVE_URL) {
+    const backend = createWorkflowBackend({ locator });
+    backend.ensureSchema = locator.ensureSchema;
+    return backend;
+  }
   const plans = JSON.parse(env.FLOWS_NATIVE_PLANS ?? '[]');
   const runStore = pool ? createNativeRunStore(pool) : new Map();
   const native = createNativeWorkflowBackend({
@@ -146,8 +166,8 @@ export function workflowBackendFromEnv(env = process.env, { pool } = {}) {
     caller: env.FLOWS_NATIVE_CALLER, keyId: env.FLOWS_NATIVE_KEY_ID,
     privateKey: readFileSync(env.FLOWS_NATIVE_PRIVATE_KEY_FILE), plans,
   });
-  const backend = createWorkflowBackend({ nativeAlpha: true, native, cohort: (identity, flowId) => plans.some(p => p.tenantId === identity.tenantId && p.workspaceId === identity.workspaceId && (!flowId || p.flowId === flowId)) });
-  backend.ensureSchema = () => runStore.ensureSchema?.();
+  const backend = createWorkflowBackend({ locator, nativeAlpha: env.FLOWS_NATIVE_ALPHA === 'true', native, cohort: (identity, flowId) => plans.some(p => p.tenantId === identity.tenantId && p.workspaceId === identity.workspaceId && (!flowId || p.flowId === flowId)) });
+  backend.ensureSchema = async () => { await locator.ensureSchema(); await runStore.ensureSchema?.(); };
   return backend;
 }
 
@@ -179,6 +199,45 @@ export function createNativeRunStore(pool) {
     },
     async set(executionId, row) {
       await pool.query('INSERT INTO flow_native_runs (execution_id, tenant_id, workspace_id, flow_id, version, run_id) VALUES ($1,$2,$3,$4,$5,$6)', [executionId, row.tenantId, row.workspaceId, row.flowId, row.version, row.runId]);
+    },
+  };
+}
+
+// Immutable routing and start receipt are committed together before acknowledging a start.
+export function createBackendLocator(pool) {
+  const rows = new Map();
+  const key = (identity, executionId) => JSON.stringify([identity.tenantId, identity.workspaceId, executionId]);
+  return {
+    async ensureSchema() {
+      if (pool) await pool.query(readFileSync(new URL('../migrations/001-flow-backend-locator.sql', import.meta.url), 'utf8'));
+    },
+    async get(identity, executionId) {
+      if (!pool) return rows.get(key(identity, executionId));
+      return (await pool.query('SELECT backend, flow_id AS "flowId" FROM flow_backend_locators WHERE tenant_id=$1 AND workspace_id=$2 AND execution_id=$3', [identity.tenantId, identity.workspaceId, executionId])).rows[0];
+    },
+    async list(identity, flowId) {
+      if (!pool) return [...rows.values()].filter(row => row.tenantId === identity.tenantId && row.workspaceId === identity.workspaceId && row.flowId === flowId && row.backend === 'native');
+      return (await pool.query(`SELECT execution_id AS "executionId" FROM flow_backend_locators WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3 AND backend='native'`, [identity.tenantId, identity.workspaceId, flowId])).rows;
+    },
+    async record(identity, executionId, row) {
+      if (!pool) {
+        const binding = key(identity, executionId);
+        if (rows.has(binding)) throw new Error('Workflow locator already exists');
+        rows.set(binding, { ...row, tenantId: identity.tenantId, workspaceId: identity.workspaceId, executionId });
+        return;
+      }
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const scope = [identity.tenantId, identity.workspaceId, executionId];
+        await client.query('INSERT INTO flow_start_receipts (tenant_id, workspace_id, execution_id, result) VALUES ($1,$2,$3,$4)', [...scope, row.result]);
+        await client.query('INSERT INTO flow_backend_locators (tenant_id, workspace_id, execution_id, flow_id, backend) VALUES ($1,$2,$3,$4,$5)', [...scope, row.flowId, row.backend]);
+        await httpIdempotencyContext.getStore()?.complete({ statusCode: 201, body: row.result }, client);
+        await client.query('COMMIT');
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally { client.release(); }
     },
   };
 }
