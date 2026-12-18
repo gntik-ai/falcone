@@ -1,0 +1,55 @@
+{
+  "id": "runs.duplicate-start",
+  "area": "route",
+  "classification": "preserved",
+  "evidence": {
+    "kind": "repository",
+    "commit": "47674add95223e6ccd7f6f0dcd11106469a0a30e",
+    "path": "apps/control-plane-executor/src/runtime/flow-executor.mjs"
+  },
+  "fixture": {
+    "operation": "duplicate-start",
+    "sameKeySameInput": "Existing deterministic workflow ID: return existing execution with deduplicated=true; no second start.",
+    "sameKeyDifferentInput": "Existing deterministic workflow ID: return existing execution with deduplicated=true; input is not compared.",
+    "scope": "Internal workflowIdOverride is scoped by tenant, workspace and flow. Public start dispatch does not pass an override and generates a fresh UUID on each unkeyed call.",
+    "httpIdempotency": {
+      "scope": "tenant, principal and Idempotency-Key; fingerprint includes method, normalized path/query and raw request bytes; 24-hour reservation",
+      "sameKeySameInput": "Completed replayable response: replay original status and response; in-progress or unavailable replay returns 409.",
+      "sameKeyDifferentInput": "422 IDEMPOTENCY_KEY_MISMATCH; no executor invocation."
+    },
+    "citations": [
+      {
+        "commit": "47674add95223e6ccd7f6f0dcd11106469a0a30e",
+        "path": "apps/control-plane-executor/src/runtime/flow-executor.mjs",
+        "lines": [
+          909,
+          970
+        ]
+      },
+      {
+        "commit": "47674add95223e6ccd7f6f0dcd11106469a0a30e",
+        "path": "apps/control-plane-executor/src/runtime/flow-executor.mjs",
+        "lines": [
+          1526,
+          1527
+        ]
+      },
+      {
+        "commit": "47674add95223e6ccd7f6f0dcd11106469a0a30e",
+        "path": "apps/control-plane-executor/src/runtime/server.mjs",
+        "lines": [
+          1651,
+          1659
+        ]
+      },
+      {
+        "commit": "47674add95223e6ccd7f6f0dcd11106469a0a30e",
+        "path": "packages/internal-contracts/src/http-idempotency.mjs",
+        "lines": [
+          49,
+          88
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,161 @@
+{
+  "id": "runs.get",
+  "area": "route",
+  "classification": "preserved",
+  "evidence": {
+    "kind": "repository",
+    "commit": "47674add95223e6ccd7f6f0dcd11106469a0a30e",
+    "path": "apps/control-plane-executor/src/runtime/flow-executor.mjs"
+  },
+  "fixture": {
+    "operation": "get",
+    "method": "GET",
+    "route": "/v1/flows/workspaces/{workspaceId}/flows/{flowId}/executions/{executionId}",
+    "statusCodes": {
+      "success": [
+        200
+      ],
+      "errors": [
+        401,
+        404,
+        500,
+        503
+      ]
+    },
+    "responseSchema": {
+      "type": "object",
+      "required": [
+        "executionId",
+        "workflowId",
+        "status",
+        "version",
+        "startedAt",
+        "closedAt",
+        "input",
+        "result",
+        "events"
+      ],
+      "fields": [
+        {
+          "name": "executionId",
+          "type": "string"
+        },
+        {
+          "name": "workflowId",
+          "type": "string"
+        },
+        {
+          "name": "status",
+          "type": "normalized title-case string|null"
+        },
+        {
+          "name": "version",
+          "type": "string|null"
+        },
+        {
+          "name": "startedAt",
+          "type": "date|null"
+        },
+        {
+          "name": "closedAt",
+          "type": "date|null"
+        },
+        {
+          "name": "input",
+          "type": "null"
+        },
+        {
+          "name": "result",
+          "type": "null"
+        },
+        {
+          "name": "events",
+          "type": "array of {nodeId:string,eventId:string,type:ActivityScheduled}"
+        }
+      ]
+    },
+    "errorEnvelope": {
+      "type": "object",
+      "required": [
+        "code",
+        "message"
+      ],
+      "properties": {
+        "code": "string",
+        "message": "string"
+      }
+    },
+    "identifierFormat": {
+      "pattern": "^[^:]+:[^:]+:(?:[^:]+:.+|.+-workflow-.+)$",
+      "description": "executionId equals workflowId; tenant:workspace:flow:run suffix; existing runs also accept flow-workflow-ISO timestamp; parser is structural, not UUID validation"
+    },
+    "scoping": "Verified identity supplies tenant and workspace. Existing-run ownership also matches flow; read mismatch is 404, mutation mismatch is 403. List injects tenant/workspace and flow filters, strips client tenant/workspace clauses, and checks tenant prefix.",
+    "statusScope": "Executor and Temporal-provider errors, including common identity failures; transport authentication, malformed JSON, workspace routing and optional HTTP idempotency middleware errors are separate shared HTTP contracts.",
+    "citations": [
+      {
+        "commit": "47674add95223e6ccd7f6f0dcd11106469a0a30e",
+        "path": "apps/control-plane-executor/src/runtime/flow-executor.mjs",
+        "lines": [
+          1053,
+          1089
+        ]
+      },
+      {
+        "commit": "47674add95223e6ccd7f6f0dcd11106469a0a30e",
+        "path": "apps/control-plane-executor/src/runtime/flow-executor.mjs",
+        "lines": [
+          109,
+          175
+        ]
+      },
+      {
+        "commit": "47674add95223e6ccd7f6f0dcd11106469a0a30e",
+        "path": "apps/control-plane-executor/src/runtime/flow-executor.mjs",
+        "lines": [
+          219,
+          236
+        ]
+      },
+      {
+        "commit": "47674add95223e6ccd7f6f0dcd11106469a0a30e",
+        "path": "apps/control-plane-executor/src/runtime/flow-executor.mjs",
+        "lines": [
+          642,
+          660
+        ]
+      },
+      {
+        "commit": "47674add95223e6ccd7f6f0dcd11106469a0a30e",
+        "path": "apps/control-plane-executor/src/runtime/flow-executor.mjs",
+        "lines": [
+          712,
+          715
+        ]
+      },
+      {
+        "commit": "47674add95223e6ccd7f6f0dcd11106469a0a30e",
+        "path": "apps/control-plane-executor/src/runtime/flow-executor.mjs",
+        "lines": [
+          740,
+          748
+        ]
+      },
+      {
+        "commit": "47674add95223e6ccd7f6f0dcd11106469a0a30e",
+        "path": "apps/control-plane-executor/src/runtime/server.mjs",
+        "lines": [
+          813,
+          814
+        ]
+      },
+      {
+        "commit": "47674add95223e6ccd7f6f0dcd11106469a0a30e",
+        "path": "apps/control-plane-executor/src/runtime/server.mjs",
+        "lines": [
+          1683,
+          1689
+        ]
+      }
+    ]
+  }
+}

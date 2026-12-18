@@ -1,0 +1,32 @@
+{
+  "version": "facade-assertion-alpha2",
+  "carrier": "Authorization: Bearer <compact-JWS>",
+  "algorithm": "EdDSA",
+  "keyType": "Ed25519",
+  "protectedHeader": {
+    "alg": "EdDSA",
+    "typ": "JWT",
+    "kid": "<configured-key-id>"
+  },
+  "configuration": {
+    "issuer": "<configured-facade-issuer>",
+    "audience": "<configured-engine-audience>",
+    "caller": "<configured-facade-service-subject>",
+    "keyId": "<configured-key-id>",
+    "verificationKey": "<administrator-configured-trusted-public-key>"
+  },
+  "requiredClaims": [
+    "iss",
+    "aud",
+    "sub",
+    "tenantId",
+    "workspaceId",
+    "actorSubject",
+    "iat",
+    "nbf",
+    "exp"
+  ],
+  "maxLifetimeSeconds": 60,
+  "clockSkewSeconds": 5,
+  "refusalStatus": 401
+}

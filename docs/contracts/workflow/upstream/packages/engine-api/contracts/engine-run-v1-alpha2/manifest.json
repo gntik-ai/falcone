@@ -1,0 +1,17 @@
+{
+  "contract": "ctr-engine-run-api",
+  "version": "v1-alpha2",
+  "status": "draft-awaiting-administrator-acceptance-and-publication",
+  "sourceRepository": "gntik-ai/falcone-workflow",
+  "predecessorManifestSha256": "30171e42b45f39ffc8d358bdc1debaacd27cdc5716bb54637caf389f6ee4e0d4",
+  "files": {
+    "packages/engine-api/contracts/engine-run-v1-alpha2/fixtures.json": "e16475bdedc90f591a327c24fdcfe839dcac300de00cbdf23af771c5cabe5d83",
+    "packages/engine-api/contracts/engine-run-v1-alpha2/README.md": "c584a65f11b75fc25f6e574c8b151a15ef4f62fb0052d0f6670c41f308ef3d91",
+    "packages/engine-api/contracts/engine-run-v1-alpha2/schema.json": "ea5f69a3ae57e0ebf12c0eed09002be2479d107ad738e63d2e750c6e39134673",
+    "packages/engine-api/contracts/engine-run-v1-alpha2/identity.json": "e1d85082c2852c7b158cb7bb83ff3d7130c9b077a9318916698377f29ac99dac",
+    "packages/contract-fixtures/fixtures/runs/alpha2/get-unavailable.json": "b2778953a88633b89c3b6e9204c7e010f1fbf8fef655ff0bdc7d01021453cfb8",
+    "packages/engine-api/contracts/engine-run-v1/manifest.json": "30171e42b45f39ffc8d358bdc1debaacd27cdc5716bb54637caf389f6ee4e0d4",
+    "packages/contract-fixtures/fixtures/runs/get.json": "4584e51faed1312bd2101c68e9af64bef4cdfbaf6146da210d741e92a6d7281e",
+    "packages/contract-fixtures/fixtures/con-02-additions/backend-unavailable.json": "70f0063873a9c284054adef719440e60aa6048118a6c87ed21c97a0338bb6ce5"
+  }
+}

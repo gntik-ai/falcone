@@ -36,6 +36,7 @@ test('root test commands discover nested serverless contracts and control-plane 
       ['test:adapters', 'tests/adapters/serverless-contract-inventory.test.mjs', 'INVENTORY_PREFLIGHT_PROBE'],
       ['test:contracts', 'docs/contracts/serverless/discovery/nested/x.contract.test.mjs', 'SERVERLESS_CONTRACT_PROBE'],
       ['test:contracts', 'docs/contracts/serverless/contract-inventory/published.contract.test.mjs', 'PUBLISHED_INVENTORY_PROBE'],
+      ['test:contracts', 'tests/contracts/workflow-engine-run-import.contract.test.mjs', 'WORKFLOW_IMPORT_PROBE'],
       ['test:unit', 'apps/control-plane/test/discovery/nested/x.test.mjs', 'CONTROL_PLANE_UNIT_PROBE'],
       ['test:unit', 'tests/unit/activation-acceptance-postgres.test.mjs', 'ACTIVATION_POSTGRES_PROBE']
     ];
@@ -59,6 +60,24 @@ test('root test commands discover nested serverless contracts and control-plane 
       if (!result.stdout.includes(marker)) missing.push(`${command} did not run ${path}`);
     }
     assert.deepEqual(missing, [], 'Root test commands must discover nested serverless tests and activation PostgreSQL regressions');
+
+    const workflowPath = join(fixture, 'tests/contracts/workflow-engine-run-import.contract.test.mjs');
+    const workflowProbe = readFileSync(workflowPath, 'utf8');
+    writeFileSync(workflowPath, "throw new Error('WORKFLOW_IMPORT_NEGATIVE_CONTROL');\n");
+    const negative = spawnSync(process.execPath, ['scripts/run-root-tests.mjs', 'contracts'], {
+      cwd: fixture, encoding: 'utf8', env: { ...process.env, NODE_TEST_CONTEXT: '' }
+    });
+    assert.ifError(negative.error);
+    assert.notEqual(negative.status, 0);
+    assert.match(negative.stdout + negative.stderr, /WORKFLOW_IMPORT_NEGATIVE_CONTROL/);
+    rmSync(workflowPath);
+    const absentWorkflow = spawnSync(process.execPath, ['scripts/run-root-tests.mjs', 'contracts'], {
+      cwd: fixture, encoding: 'utf8', env: { ...process.env, NODE_TEST_CONTEXT: '' }
+    });
+    assert.ifError(absentWorkflow.error);
+    assert.notEqual(absentWorkflow.status, 0);
+    assert.match(absentWorkflow.stderr, /Required contract suite was not discovered:.*workflow-engine-run-import/);
+    writeFileSync(workflowPath, workflowProbe);
 
     rmSync(join(fixture, 'docs/contracts/serverless/host-secret-grant-api/host-secret-grant-api.contract.test.mjs'));
     const absent = spawnSync(process.execPath, ['scripts/run-root-tests.mjs', 'contracts'], {
