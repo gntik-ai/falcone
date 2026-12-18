@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://falcone.dev/contracts/serverless/revision-record/v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "revision_id",
+    "function_id",
+    "tenant_id",
+    "workspace_id",
+    "runtime_mode",
+    "code_digest",
+    "profile",
+    "engine_version",
+    "wasi_version",
+    "interface_version",
+    "effective_config",
+    "base",
+    "artifact_digest",
+    "sbom_ref",
+    "provenance_ref"
+  ],
+  "properties": {
+    "revision_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "function_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "tenant_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "workspace_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "runtime_mode": {
+      "enum": [
+        "wasm",
+        "oci"
+      ]
+    },
+    "code_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "profile": {
+      "type": "string",
+      "minLength": 1
+    },
+    "engine_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "wasi_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "interface_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "effective_config": {
+      "type": "object"
+    },
+    "base": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id",
+            "digest"
+          ],
+          "properties": {
+            "kind": {
+              "const": "catalog"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[^@]+@[^@]+$"
+            },
+            "digest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "image_digest",
+            "signer_identity",
+            "attestation_ref"
+          ],
+          "properties": {
+            "kind": {
+              "const": "byo"
+            },
+            "image_digest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "signer_identity": {
+              "type": "string",
+              "minLength": 1
+            },
+            "attestation_ref": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      ]
+    },
+    "artifact_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "sbom_ref": {
+      "type": "string",
+      "minLength": 1
+    },
+    "provenance_ref": {
+      "type": "string",
+      "minLength": 1
+    },
+    "function_image_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "runtime_mode": {
+            "const": "oci"
+          }
+        },
+        "required": [
+          "runtime_mode"
+        ]
+      },
+      "then": {
+        "required": [
+          "function_image_digest"
+        ],
+        "properties": {
+          "function_image_digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          }
+        }
+      }
+    }
+  ]
+}

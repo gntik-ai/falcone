@@ -1,0 +1,23 @@
+{
+  "predecessor": {
+    "commit": "8f026197c56f253c9af9270ca6b972ad48e61abb",
+    "artifacts": {
+      "docs/contracts/serverless/revision-record/README.md": "9792e4819ed3154fa6511b11432c0ec16a8499d3899049a4e5f41ec13c4a01b6",
+      "docs/contracts/serverless/revision-record/fixtures/malformed/missing-revision-id.json": "51bb751f79bad1329941116efb82ec7d03237059d6375b5fe4ce0bc7cb6f6abb",
+      "docs/contracts/serverless/revision-record/fixtures/malformed/missing-runtime-mode.json": "e43519df56727a8170b4260f1db78511d7844d14db8a9d0ae8006d7e99cf8f78",
+      "docs/contracts/serverless/revision-record/fixtures/malformed/unknown-runtime-mode.json": "dafa497551072bbf7c38412debf99010389ae32f404a8f25c43d77327173429a",
+      "docs/contracts/serverless/revision-record/fixtures/oci.json": "b76debda123223dc708e894f9e5e5033dfe5ed897e770734155db78413c29107",
+      "docs/contracts/serverless/revision-record/fixtures/wasm.json": "b2736dde8a000c3d56ec978d91f5184876f1d60720415d2f18e6df7550932016",
+      "docs/contracts/serverless/revision-record/revision-record.v1.schema.json": "985d8d47e86a664980f274b62324171dcbcb74e43e5114ba27d1ac0535c800d8"
+    }
+  },
+  "artifacts": {
+    "docs/contracts/serverless/revision-record/revision-record.v2.schema.json": "b94fc1deca8d1219fd048fc7239734f084a9a7dcd0305f09aa1ba45c4eb2926e",
+    "docs/contracts/serverless/revision-record/fixtures.v2.json": "1684aad1b483359f19243d7380230cbf20671a666b107f1dfc9ca1b3c9660792",
+    "docs/contracts/serverless/pool-desired-state/pool-desired-state.v1.schema.json": "b27a783d08c000701d8fa362ace1e8e98ea3da45ae2110c2dd7ff23351fa0730",
+    "docs/contracts/serverless/pool-desired-state/fixtures.v1.json": "69a2df725d9c869730db3e2ac4494331f81dd88bd6c6405e58035df04084732d",
+    "docs/contracts/serverless/revision-record/V2.md": "33d2240601bf44d29071dfacd7e8c9362a428f0c77f57f6f6ef08591a8d4505e",
+    "docs/contracts/serverless/pool-desired-state/README.md": "6826c5e809bb624b4ac0c4daf382b2d6ac92b8c656bc1194f9b370ec1d5a2050",
+    "docs/contracts/serverless/pool-desired-state/reference.mjs": "7a1d003852863340a097f3845482ed8963768160525b6fe3bac370d58668b318"
+  }
+}

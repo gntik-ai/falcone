@@ -1,0 +1,1479 @@
+{
+  "valid": {
+    "wasm-catalog": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "wasm",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "catalog",
+        "id": "standard@1",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example"
+    },
+    "oci-byo": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "oci",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "byo",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signer_identity": "builder.example",
+        "attestation_ref": "artifact://attestation/example"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example",
+      "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  "invalid": {
+    "wasm-catalog-missing-revision_id": {
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "wasm",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "catalog",
+        "id": "standard@1",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example"
+    },
+    "wasm-catalog-missing-function_id": {
+      "revision_id": "rev-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "wasm",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "catalog",
+        "id": "standard@1",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example"
+    },
+    "wasm-catalog-missing-tenant_id": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "wasm",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "catalog",
+        "id": "standard@1",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example"
+    },
+    "wasm-catalog-missing-workspace_id": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "runtime_mode": "wasm",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "catalog",
+        "id": "standard@1",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example"
+    },
+    "wasm-catalog-missing-runtime_mode": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "catalog",
+        "id": "standard@1",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example"
+    },
+    "wasm-catalog-missing-code_digest": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "wasm",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "catalog",
+        "id": "standard@1",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example"
+    },
+    "wasm-catalog-missing-profile": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "wasm",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "catalog",
+        "id": "standard@1",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example"
+    },
+    "wasm-catalog-missing-engine_version": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "wasm",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "catalog",
+        "id": "standard@1",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example"
+    },
+    "wasm-catalog-missing-wasi_version": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "wasm",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "catalog",
+        "id": "standard@1",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example"
+    },
+    "wasm-catalog-missing-interface_version": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "wasm",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "catalog",
+        "id": "standard@1",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example"
+    },
+    "wasm-catalog-missing-effective_config": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "wasm",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "base": {
+        "kind": "catalog",
+        "id": "standard@1",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example"
+    },
+    "wasm-catalog-missing-base": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "wasm",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example"
+    },
+    "wasm-catalog-missing-artifact_digest": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "wasm",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "catalog",
+        "id": "standard@1",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example"
+    },
+    "wasm-catalog-missing-sbom_ref": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "wasm",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "catalog",
+        "id": "standard@1",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "provenance_ref": "artifact://provenance/example"
+    },
+    "wasm-catalog-missing-provenance_ref": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "wasm",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "catalog",
+        "id": "standard@1",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example"
+    },
+    "wasm-catalog-base-missing-kind": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "wasm",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "id": "standard@1",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example"
+    },
+    "wasm-catalog-base-missing-id": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "wasm",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "catalog",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example"
+    },
+    "wasm-catalog-base-missing-digest": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "wasm",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "catalog",
+        "id": "standard@1"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example"
+    },
+    "oci-byo-missing-revision_id": {
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "oci",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "byo",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signer_identity": "builder.example",
+        "attestation_ref": "artifact://attestation/example"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example",
+      "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "oci-byo-missing-function_id": {
+      "revision_id": "rev-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "oci",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "byo",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signer_identity": "builder.example",
+        "attestation_ref": "artifact://attestation/example"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example",
+      "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "oci-byo-missing-tenant_id": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "oci",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "byo",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signer_identity": "builder.example",
+        "attestation_ref": "artifact://attestation/example"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example",
+      "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "oci-byo-missing-workspace_id": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "runtime_mode": "oci",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "byo",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signer_identity": "builder.example",
+        "attestation_ref": "artifact://attestation/example"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example",
+      "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "oci-byo-missing-runtime_mode": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "byo",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signer_identity": "builder.example",
+        "attestation_ref": "artifact://attestation/example"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example",
+      "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "oci-byo-missing-code_digest": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "oci",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "byo",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signer_identity": "builder.example",
+        "attestation_ref": "artifact://attestation/example"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example",
+      "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "oci-byo-missing-profile": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "oci",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "byo",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signer_identity": "builder.example",
+        "attestation_ref": "artifact://attestation/example"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example",
+      "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "oci-byo-missing-engine_version": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "oci",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "byo",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signer_identity": "builder.example",
+        "attestation_ref": "artifact://attestation/example"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example",
+      "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "oci-byo-missing-wasi_version": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "oci",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "byo",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signer_identity": "builder.example",
+        "attestation_ref": "artifact://attestation/example"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example",
+      "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "oci-byo-missing-interface_version": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "oci",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "byo",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signer_identity": "builder.example",
+        "attestation_ref": "artifact://attestation/example"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example",
+      "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "oci-byo-missing-effective_config": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "oci",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "base": {
+        "kind": "byo",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signer_identity": "builder.example",
+        "attestation_ref": "artifact://attestation/example"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example",
+      "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "oci-byo-missing-base": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "oci",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example",
+      "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "oci-byo-missing-artifact_digest": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "oci",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "byo",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signer_identity": "builder.example",
+        "attestation_ref": "artifact://attestation/example"
+      },
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example",
+      "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "oci-byo-missing-sbom_ref": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "oci",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "byo",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signer_identity": "builder.example",
+        "attestation_ref": "artifact://attestation/example"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "provenance_ref": "artifact://provenance/example",
+      "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "oci-byo-missing-provenance_ref": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "oci",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "byo",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signer_identity": "builder.example",
+        "attestation_ref": "artifact://attestation/example"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "oci-byo-missing-function_image_digest": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "oci",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "byo",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signer_identity": "builder.example",
+        "attestation_ref": "artifact://attestation/example"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example"
+    },
+    "oci-byo-base-missing-kind": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "oci",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signer_identity": "builder.example",
+        "attestation_ref": "artifact://attestation/example"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example",
+      "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "oci-byo-base-missing-image_digest": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "oci",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "byo",
+        "signer_identity": "builder.example",
+        "attestation_ref": "artifact://attestation/example"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example",
+      "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "oci-byo-base-missing-signer_identity": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "oci",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "byo",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attestation_ref": "artifact://attestation/example"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example",
+      "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "oci-byo-base-missing-attestation_ref": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "oci",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "byo",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signer_identity": "builder.example"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example",
+      "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "unknown-runtime-mode": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "native",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "catalog",
+        "id": "standard@1",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example"
+    },
+    "unknown-base-kind": {
+      "revision_id": "rev-1",
+      "function_id": "fn-1",
+      "tenant_id": "tenant-1",
+      "workspace_id": "ws-1",
+      "runtime_mode": "wasm",
+      "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "profile": "standard",
+      "engine_version": "1",
+      "wasi_version": "p2",
+      "interface_version": "1",
+      "effective_config": {
+        "timeout_ms": 1000
+      },
+      "base": {
+        "kind": "other"
+      },
+      "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sbom_ref": "artifact://sbom/example",
+      "provenance_ref": "artifact://provenance/example"
+    }
+  },
+  "identity_pairs": {
+    "code_digest": [
+      {
+        "revision_id": "rev-1",
+        "function_id": "fn-1",
+        "tenant_id": "tenant-1",
+        "workspace_id": "ws-1",
+        "runtime_mode": "oci",
+        "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "profile": "standard",
+        "engine_version": "1",
+        "wasi_version": "p2",
+        "interface_version": "1",
+        "effective_config": {
+          "timeout_ms": 1000
+        },
+        "base": {
+          "kind": "byo",
+          "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signer_identity": "builder.example",
+          "attestation_ref": "artifact://attestation/example"
+        },
+        "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sbom_ref": "artifact://sbom/example",
+        "provenance_ref": "artifact://provenance/example",
+        "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      {
+        "revision_id": "rev-1",
+        "function_id": "fn-1",
+        "tenant_id": "tenant-1",
+        "workspace_id": "ws-1",
+        "runtime_mode": "oci",
+        "code_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "profile": "standard",
+        "engine_version": "1",
+        "wasi_version": "p2",
+        "interface_version": "1",
+        "effective_config": {
+          "timeout_ms": 1000
+        },
+        "base": {
+          "kind": "byo",
+          "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signer_identity": "builder.example",
+          "attestation_ref": "artifact://attestation/example"
+        },
+        "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sbom_ref": "artifact://sbom/example",
+        "provenance_ref": "artifact://provenance/example",
+        "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    ],
+    "profile": [
+      {
+        "revision_id": "rev-1",
+        "function_id": "fn-1",
+        "tenant_id": "tenant-1",
+        "workspace_id": "ws-1",
+        "runtime_mode": "oci",
+        "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "profile": "standard",
+        "engine_version": "1",
+        "wasi_version": "p2",
+        "interface_version": "1",
+        "effective_config": {
+          "timeout_ms": 1000
+        },
+        "base": {
+          "kind": "byo",
+          "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signer_identity": "builder.example",
+          "attestation_ref": "artifact://attestation/example"
+        },
+        "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sbom_ref": "artifact://sbom/example",
+        "provenance_ref": "artifact://provenance/example",
+        "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      {
+        "revision_id": "rev-1",
+        "function_id": "fn-1",
+        "tenant_id": "tenant-1",
+        "workspace_id": "ws-1",
+        "runtime_mode": "oci",
+        "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "profile": "2",
+        "engine_version": "1",
+        "wasi_version": "p2",
+        "interface_version": "1",
+        "effective_config": {
+          "timeout_ms": 1000
+        },
+        "base": {
+          "kind": "byo",
+          "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signer_identity": "builder.example",
+          "attestation_ref": "artifact://attestation/example"
+        },
+        "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sbom_ref": "artifact://sbom/example",
+        "provenance_ref": "artifact://provenance/example",
+        "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    ],
+    "engine_version": [
+      {
+        "revision_id": "rev-1",
+        "function_id": "fn-1",
+        "tenant_id": "tenant-1",
+        "workspace_id": "ws-1",
+        "runtime_mode": "oci",
+        "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "profile": "standard",
+        "engine_version": "1",
+        "wasi_version": "p2",
+        "interface_version": "1",
+        "effective_config": {
+          "timeout_ms": 1000
+        },
+        "base": {
+          "kind": "byo",
+          "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signer_identity": "builder.example",
+          "attestation_ref": "artifact://attestation/example"
+        },
+        "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sbom_ref": "artifact://sbom/example",
+        "provenance_ref": "artifact://provenance/example",
+        "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      {
+        "revision_id": "rev-1",
+        "function_id": "fn-1",
+        "tenant_id": "tenant-1",
+        "workspace_id": "ws-1",
+        "runtime_mode": "oci",
+        "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "profile": "standard",
+        "engine_version": "2",
+        "wasi_version": "p2",
+        "interface_version": "1",
+        "effective_config": {
+          "timeout_ms": 1000
+        },
+        "base": {
+          "kind": "byo",
+          "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signer_identity": "builder.example",
+          "attestation_ref": "artifact://attestation/example"
+        },
+        "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sbom_ref": "artifact://sbom/example",
+        "provenance_ref": "artifact://provenance/example",
+        "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    ],
+    "wasi_version": [
+      {
+        "revision_id": "rev-1",
+        "function_id": "fn-1",
+        "tenant_id": "tenant-1",
+        "workspace_id": "ws-1",
+        "runtime_mode": "oci",
+        "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "profile": "standard",
+        "engine_version": "1",
+        "wasi_version": "p2",
+        "interface_version": "1",
+        "effective_config": {
+          "timeout_ms": 1000
+        },
+        "base": {
+          "kind": "byo",
+          "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signer_identity": "builder.example",
+          "attestation_ref": "artifact://attestation/example"
+        },
+        "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sbom_ref": "artifact://sbom/example",
+        "provenance_ref": "artifact://provenance/example",
+        "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      {
+        "revision_id": "rev-1",
+        "function_id": "fn-1",
+        "tenant_id": "tenant-1",
+        "workspace_id": "ws-1",
+        "runtime_mode": "oci",
+        "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "profile": "standard",
+        "engine_version": "1",
+        "wasi_version": "2",
+        "interface_version": "1",
+        "effective_config": {
+          "timeout_ms": 1000
+        },
+        "base": {
+          "kind": "byo",
+          "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signer_identity": "builder.example",
+          "attestation_ref": "artifact://attestation/example"
+        },
+        "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sbom_ref": "artifact://sbom/example",
+        "provenance_ref": "artifact://provenance/example",
+        "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    ],
+    "interface_version": [
+      {
+        "revision_id": "rev-1",
+        "function_id": "fn-1",
+        "tenant_id": "tenant-1",
+        "workspace_id": "ws-1",
+        "runtime_mode": "oci",
+        "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "profile": "standard",
+        "engine_version": "1",
+        "wasi_version": "p2",
+        "interface_version": "1",
+        "effective_config": {
+          "timeout_ms": 1000
+        },
+        "base": {
+          "kind": "byo",
+          "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signer_identity": "builder.example",
+          "attestation_ref": "artifact://attestation/example"
+        },
+        "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sbom_ref": "artifact://sbom/example",
+        "provenance_ref": "artifact://provenance/example",
+        "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      {
+        "revision_id": "rev-1",
+        "function_id": "fn-1",
+        "tenant_id": "tenant-1",
+        "workspace_id": "ws-1",
+        "runtime_mode": "oci",
+        "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "profile": "standard",
+        "engine_version": "1",
+        "wasi_version": "p2",
+        "interface_version": "2",
+        "effective_config": {
+          "timeout_ms": 1000
+        },
+        "base": {
+          "kind": "byo",
+          "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signer_identity": "builder.example",
+          "attestation_ref": "artifact://attestation/example"
+        },
+        "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sbom_ref": "artifact://sbom/example",
+        "provenance_ref": "artifact://provenance/example",
+        "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    ],
+    "effective_config": [
+      {
+        "revision_id": "rev-1",
+        "function_id": "fn-1",
+        "tenant_id": "tenant-1",
+        "workspace_id": "ws-1",
+        "runtime_mode": "oci",
+        "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "profile": "standard",
+        "engine_version": "1",
+        "wasi_version": "p2",
+        "interface_version": "1",
+        "effective_config": {
+          "timeout_ms": 1000
+        },
+        "base": {
+          "kind": "byo",
+          "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signer_identity": "builder.example",
+          "attestation_ref": "artifact://attestation/example"
+        },
+        "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sbom_ref": "artifact://sbom/example",
+        "provenance_ref": "artifact://provenance/example",
+        "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      {
+        "revision_id": "rev-1",
+        "function_id": "fn-1",
+        "tenant_id": "tenant-1",
+        "workspace_id": "ws-1",
+        "runtime_mode": "oci",
+        "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "profile": "standard",
+        "engine_version": "1",
+        "wasi_version": "p2",
+        "interface_version": "1",
+        "effective_config": {
+          "timeout_ms": 2000
+        },
+        "base": {
+          "kind": "byo",
+          "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signer_identity": "builder.example",
+          "attestation_ref": "artifact://attestation/example"
+        },
+        "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sbom_ref": "artifact://sbom/example",
+        "provenance_ref": "artifact://provenance/example",
+        "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    ],
+    "runtime_mode": [
+      {
+        "revision_id": "rev-1",
+        "function_id": "fn-1",
+        "tenant_id": "tenant-1",
+        "workspace_id": "ws-1",
+        "runtime_mode": "oci",
+        "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "profile": "standard",
+        "engine_version": "1",
+        "wasi_version": "p2",
+        "interface_version": "1",
+        "effective_config": {
+          "timeout_ms": 1000
+        },
+        "base": {
+          "kind": "byo",
+          "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signer_identity": "builder.example",
+          "attestation_ref": "artifact://attestation/example"
+        },
+        "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sbom_ref": "artifact://sbom/example",
+        "provenance_ref": "artifact://provenance/example",
+        "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      {
+        "revision_id": "rev-1",
+        "function_id": "fn-1",
+        "tenant_id": "tenant-1",
+        "workspace_id": "ws-1",
+        "runtime_mode": "wasm",
+        "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "profile": "standard",
+        "engine_version": "1",
+        "wasi_version": "p2",
+        "interface_version": "1",
+        "effective_config": {
+          "timeout_ms": 1000
+        },
+        "base": {
+          "kind": "byo",
+          "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signer_identity": "builder.example",
+          "attestation_ref": "artifact://attestation/example"
+        },
+        "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sbom_ref": "artifact://sbom/example",
+        "provenance_ref": "artifact://provenance/example",
+        "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    ],
+    "base": [
+      {
+        "revision_id": "rev-1",
+        "function_id": "fn-1",
+        "tenant_id": "tenant-1",
+        "workspace_id": "ws-1",
+        "runtime_mode": "oci",
+        "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "profile": "standard",
+        "engine_version": "1",
+        "wasi_version": "p2",
+        "interface_version": "1",
+        "effective_config": {
+          "timeout_ms": 1000
+        },
+        "base": {
+          "kind": "byo",
+          "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signer_identity": "builder.example",
+          "attestation_ref": "artifact://attestation/example"
+        },
+        "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sbom_ref": "artifact://sbom/example",
+        "provenance_ref": "artifact://provenance/example",
+        "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      {
+        "revision_id": "rev-1",
+        "function_id": "fn-1",
+        "tenant_id": "tenant-1",
+        "workspace_id": "ws-1",
+        "runtime_mode": "oci",
+        "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "profile": "standard",
+        "engine_version": "1",
+        "wasi_version": "p2",
+        "interface_version": "1",
+        "effective_config": {
+          "timeout_ms": 1000
+        },
+        "base": {
+          "kind": "byo",
+          "image_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "signer_identity": "builder.example",
+          "attestation_ref": "artifact://attestation/example"
+        },
+        "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sbom_ref": "artifact://sbom/example",
+        "provenance_ref": "artifact://provenance/example",
+        "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    ],
+    "function_image_digest": [
+      {
+        "revision_id": "rev-1",
+        "function_id": "fn-1",
+        "tenant_id": "tenant-1",
+        "workspace_id": "ws-1",
+        "runtime_mode": "oci",
+        "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "profile": "standard",
+        "engine_version": "1",
+        "wasi_version": "p2",
+        "interface_version": "1",
+        "effective_config": {
+          "timeout_ms": 1000
+        },
+        "base": {
+          "kind": "byo",
+          "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signer_identity": "builder.example",
+          "attestation_ref": "artifact://attestation/example"
+        },
+        "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sbom_ref": "artifact://sbom/example",
+        "provenance_ref": "artifact://provenance/example",
+        "function_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      {
+        "revision_id": "rev-1",
+        "function_id": "fn-1",
+        "tenant_id": "tenant-1",
+        "workspace_id": "ws-1",
+        "runtime_mode": "oci",
+        "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "profile": "standard",
+        "engine_version": "1",
+        "wasi_version": "p2",
+        "interface_version": "1",
+        "effective_config": {
+          "timeout_ms": 1000
+        },
+        "base": {
+          "kind": "byo",
+          "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signer_identity": "builder.example",
+          "attestation_ref": "artifact://attestation/example"
+        },
+        "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sbom_ref": "artifact://sbom/example",
+        "provenance_ref": "artifact://provenance/example",
+        "function_image_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    ],
+    "catalog_base_digest": [
+      {
+        "revision_id": "rev-1",
+        "function_id": "fn-1",
+        "tenant_id": "tenant-1",
+        "workspace_id": "ws-1",
+        "runtime_mode": "wasm",
+        "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "profile": "standard",
+        "engine_version": "1",
+        "wasi_version": "p2",
+        "interface_version": "1",
+        "effective_config": {
+          "timeout_ms": 1000
+        },
+        "base": {
+          "kind": "catalog",
+          "id": "standard@1",
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sbom_ref": "artifact://sbom/example",
+        "provenance_ref": "artifact://provenance/example"
+      },
+      {
+        "revision_id": "rev-1",
+        "function_id": "fn-1",
+        "tenant_id": "tenant-1",
+        "workspace_id": "ws-1",
+        "runtime_mode": "wasm",
+        "code_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "profile": "standard",
+        "engine_version": "1",
+        "wasi_version": "p2",
+        "interface_version": "1",
+        "effective_config": {
+          "timeout_ms": 1000
+        },
+        "base": {
+          "kind": "catalog",
+          "id": "standard@1",
+          "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sbom_ref": "artifact://sbom/example",
+        "provenance_ref": "artifact://provenance/example"
+      }
+    ]
+  }
+}

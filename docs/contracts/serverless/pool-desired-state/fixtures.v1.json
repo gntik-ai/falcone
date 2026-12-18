@@ -1,0 +1,264 @@
+{
+  "valid": {
+    "pool": {
+      "config_generation": 1,
+      "routing_generation": 1,
+      "config": {
+        "tenant_id": "tenant-1",
+        "profile": "standard",
+        "pool_id": "pool-1",
+        "runtime_mode": "wasm"
+      },
+      "routing": {
+        "revisions": [
+          {
+            "revision_id": "rev-1",
+            "function_id": "fn-1",
+            "workspace_id": "ws-1"
+          }
+        ]
+      }
+    }
+  },
+  "invalid": {
+    "missing-config_generation": {
+      "routing_generation": 1,
+      "config": {
+        "tenant_id": "tenant-1",
+        "profile": "standard",
+        "pool_id": "pool-1",
+        "runtime_mode": "wasm"
+      },
+      "routing": {
+        "revisions": [
+          {
+            "revision_id": "rev-1",
+            "function_id": "fn-1",
+            "workspace_id": "ws-1"
+          }
+        ]
+      }
+    },
+    "missing-routing_generation": {
+      "config_generation": 1,
+      "config": {
+        "tenant_id": "tenant-1",
+        "profile": "standard",
+        "pool_id": "pool-1",
+        "runtime_mode": "wasm"
+      },
+      "routing": {
+        "revisions": [
+          {
+            "revision_id": "rev-1",
+            "function_id": "fn-1",
+            "workspace_id": "ws-1"
+          }
+        ]
+      }
+    },
+    "missing-config": {
+      "config_generation": 1,
+      "routing_generation": 1,
+      "routing": {
+        "revisions": [
+          {
+            "revision_id": "rev-1",
+            "function_id": "fn-1",
+            "workspace_id": "ws-1"
+          }
+        ]
+      }
+    },
+    "missing-routing": {
+      "config_generation": 1,
+      "routing_generation": 1,
+      "config": {
+        "tenant_id": "tenant-1",
+        "profile": "standard",
+        "pool_id": "pool-1",
+        "runtime_mode": "wasm"
+      }
+    },
+    "null-replicas": {
+      "config_generation": 1,
+      "routing_generation": 1,
+      "config": {
+        "tenant_id": "tenant-1",
+        "profile": "standard",
+        "pool_id": "pool-1",
+        "runtime_mode": "wasm"
+      },
+      "routing": {
+        "revisions": [
+          {
+            "revision_id": "rev-1",
+            "function_id": "fn-1",
+            "workspace_id": "ws-1"
+          }
+        ]
+      },
+      "replicas": 1
+    },
+    "null-replica_count": {
+      "config_generation": 1,
+      "routing_generation": 1,
+      "config": {
+        "tenant_id": "tenant-1",
+        "profile": "standard",
+        "pool_id": "pool-1",
+        "runtime_mode": "wasm"
+      },
+      "routing": {
+        "revisions": [
+          {
+            "revision_id": "rev-1",
+            "function_id": "fn-1",
+            "workspace_id": "ws-1"
+          }
+        ]
+      },
+      "replica_count": 1
+    },
+    "null-desired_replicas": {
+      "config_generation": 1,
+      "routing_generation": 1,
+      "config": {
+        "tenant_id": "tenant-1",
+        "profile": "standard",
+        "pool_id": "pool-1",
+        "runtime_mode": "wasm"
+      },
+      "routing": {
+        "revisions": [
+          {
+            "revision_id": "rev-1",
+            "function_id": "fn-1",
+            "workspace_id": "ws-1"
+          }
+        ]
+      },
+      "desired_replicas": 1
+    },
+    "config-replicas": {
+      "config_generation": 1,
+      "routing_generation": 1,
+      "config": {
+        "tenant_id": "tenant-1",
+        "profile": "standard",
+        "pool_id": "pool-1",
+        "runtime_mode": "wasm",
+        "replicas": 1
+      },
+      "routing": {
+        "revisions": [
+          {
+            "revision_id": "rev-1",
+            "function_id": "fn-1",
+            "workspace_id": "ws-1"
+          }
+        ]
+      }
+    },
+    "config-replica_count": {
+      "config_generation": 1,
+      "routing_generation": 1,
+      "config": {
+        "tenant_id": "tenant-1",
+        "profile": "standard",
+        "pool_id": "pool-1",
+        "runtime_mode": "wasm",
+        "replica_count": 1
+      },
+      "routing": {
+        "revisions": [
+          {
+            "revision_id": "rev-1",
+            "function_id": "fn-1",
+            "workspace_id": "ws-1"
+          }
+        ]
+      }
+    },
+    "config-desired_replicas": {
+      "config_generation": 1,
+      "routing_generation": 1,
+      "config": {
+        "tenant_id": "tenant-1",
+        "profile": "standard",
+        "pool_id": "pool-1",
+        "runtime_mode": "wasm",
+        "desired_replicas": 1
+      },
+      "routing": {
+        "revisions": [
+          {
+            "revision_id": "rev-1",
+            "function_id": "fn-1",
+            "workspace_id": "ws-1"
+          }
+        ]
+      }
+    },
+    "routing-replicas": {
+      "config_generation": 1,
+      "routing_generation": 1,
+      "config": {
+        "tenant_id": "tenant-1",
+        "profile": "standard",
+        "pool_id": "pool-1",
+        "runtime_mode": "wasm"
+      },
+      "routing": {
+        "revisions": [
+          {
+            "revision_id": "rev-1",
+            "function_id": "fn-1",
+            "workspace_id": "ws-1"
+          }
+        ],
+        "replicas": 1
+      }
+    },
+    "routing-replica_count": {
+      "config_generation": 1,
+      "routing_generation": 1,
+      "config": {
+        "tenant_id": "tenant-1",
+        "profile": "standard",
+        "pool_id": "pool-1",
+        "runtime_mode": "wasm"
+      },
+      "routing": {
+        "revisions": [
+          {
+            "revision_id": "rev-1",
+            "function_id": "fn-1",
+            "workspace_id": "ws-1"
+          }
+        ],
+        "replica_count": 1
+      }
+    },
+    "routing-desired_replicas": {
+      "config_generation": 1,
+      "routing_generation": 1,
+      "config": {
+        "tenant_id": "tenant-1",
+        "profile": "standard",
+        "pool_id": "pool-1",
+        "runtime_mode": "wasm"
+      },
+      "routing": {
+        "revisions": [
+          {
+            "revision_id": "rev-1",
+            "function_id": "fn-1",
+            "workspace_id": "ws-1"
+          }
+        ],
+        "desired_replicas": 1
+      }
+    }
+  }
+}
