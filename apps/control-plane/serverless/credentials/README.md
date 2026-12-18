@@ -2,7 +2,7 @@
 
 This library pins `ctr-execution-credential` v1, `ctr-capability-grants` v1
 (the v1.1 contract retains v1), and `ctr-platform-service-identity` v2.
-It adds no admission, dispatch or host callers.
+It adds no production admission, dispatch or host callers.
 
 ## Issuance boundary
 
@@ -85,3 +85,34 @@ contract artifacts and fixtures; no contract is modified by this ChangeSet.
 | `docs/contracts/serverless/capability-grants/fixtures/v1.1-invalid.json` | `e8f0c077d3251aba49070916ac4ff4cca724a63637660b2abdc7a4afbf53b5d1` |
 | `docs/contracts/serverless/capability-grants/fixtures/v1.1-valid.json` | `38851b46dd7ee454ab8f46b994634836d31e7a688e0ac00ea4809201ae4b8353` |
 | `docs/contracts/platform-service-identity-v2.md` | `eec8000e047e5735c3411c1f11cb90d3c79c82413a13f5de5a42abbb3c2f2e97` |
+
+## Non-production native alpha allowance (#2194)
+
+`createNativeAttemptContext(input, configuration)` in `native-attempt.mjs` has no
+production caller. It requires `FUNCTIONS_INSTALLATION_SCOPE=non-production` (the installation
+check from #2165/#2184) and `FUNCTIONS_NATIVE_ALPHA=true`; unknown scope
+and production refuse before issuance. Configuration and inputs are trusted host
+values: the pinned reader snapshot, invoke-authorized `scope` (`tenantId`,
+`workspaceId`, `resourceId`), host-selected `pool_profile`, activation/attempt IDs,
+ISO attempt `deadline`, attempt number and invocation metadata. Request bodies,
+headers and function parameters supply none of these authorities.
+
+Repository inspection found no production source for any of the issuer's three
+prerequisites: caller identity, admission authorization, or quota reservation.
+This path constructs all three locally and records them in `stand_ins`, outside
+claims. #1354 replaces the admission authorization allowance and #1407 replaces
+the quota reservation allowance; authenticated platform service identity must
+replace the caller stand-in before production use. This is no production,
+quota-enforcement or security-qualification claim. It creates no Secrets or
+configuration changes. Keys and the verifier key set remain real host dependencies.
+
+The 18 December administrator decision limits this allowance to explicitly empty
+pinned grants. Every nonempty set is refused before key access: host grants use
+interface 0.2.0 while the credential contract uses 0.1.0. No grants are translated,
+stripped or retried. `verifyNoHostOperation` verifies the same signature, keys,
+issuer, audience, lifetime, six scope bindings, active attempt and handle binding
+as `verify`, but requires empty pinned and credential grants and no requested
+capability. It admits no host operation. The issuer uses this separate check only
+for its empty-grant self-check; `verify` still refuses every ungranted operation.
+The returned adapter context contains authenticated claims only, never the signed
+credential. Expiry is capped by the configured issuer maximum and attempt deadline.

@@ -18,7 +18,7 @@ const canonical = (value) => {
 const reject = (reason) => ({ verdict: 'reject', reason });
 
 // Pure claim checks pinned to ctr-execution-credential v1.
-export function verifyClaims(claims, context) {
+function checkClaims(claims, context, noHostOperation = false) {
   try {
     if (!context || !Number.isFinite(context.max_lifetime_seconds) || context.max_lifetime_seconds <= 0) {
       return reject('invalid-lifetime-config');
@@ -45,11 +45,16 @@ export function verifyClaims(claims, context) {
       return reject('scope-mismatch');
     }
     if (context.attempt_state !== 'active') return reject('attempt-not-active');
-    if (!validGrants(context.pinned_grants)
+    // The grant-set schema requires at least one entry; only the separate
+    // no-operation check permits an explicitly empty pinned set.
+    const emptyPinnedSet = noHostOperation && Array.isArray(context.pinned_grants) && context.pinned_grants.length === 0;
+    if ((!emptyPinnedSet && !validGrants(context.pinned_grants))
       || !claims.allowed_capabilities.every((allowed) => context.pinned_grants.some((grant) => canonical(grant) === canonical(allowed)))) {
       return reject('capabilities-outside-grants');
     }
-    if (!claims.allowed_capabilities.some((allowed) => canonical(allowed) === canonical(context.requested_capability))) {
+    if (noHostOperation ? (context.requested_capability !== undefined
+      || claims.allowed_capabilities.length !== 0 || context.pinned_grants.length !== 0)
+      : !claims.allowed_capabilities.some((allowed) => canonical(allowed) === canonical(context.requested_capability))) {
       return reject('requested-capability-not-allowed');
     }
     if (context.guest_scope !== undefined) {
@@ -76,4 +81,13 @@ export function verifyClaims(claims, context) {
   } catch {
     return reject('malformed-claims');
   }
+}
+
+export function verifyClaims(claims, context) {
+  return checkClaims(claims, context);
+}
+
+// This check admits no host operation and requires explicitly empty grants.
+export function verifyClaimsNoHostOperation(claims, context) {
+  return checkClaims(claims, context, true);
 }

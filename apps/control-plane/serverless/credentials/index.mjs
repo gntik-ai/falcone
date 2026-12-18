@@ -1,5 +1,5 @@
 import { sign, verify as verifySignature } from 'node:crypto';
-import { verifyClaims } from './claims.mjs';
+import { verifyClaims, verifyClaimsNoHostOperation } from './claims.mjs';
 
 const reject = (reason) => ({ verdict: 'reject', reason });
 const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -50,7 +50,8 @@ export function createIssuer({ authenticateCaller, authorize, reserveContext, ke
         holder: 'wasm-host-binding', presented_handle: 'issuance_validation',
         handle_registry: [{ handle: 'issuance_validation', attempt: claims.attempt, state: 'active' }],
       };
-      const validation = verifyClaims(claims, context);
+      const validation = (Array.isArray(claims.allowed_capabilities) && claims.allowed_capabilities.length === 0
+        ? verifyClaimsNoHostOperation : verifyClaims)(claims, context);
       if (validation.verdict !== 'accept') return reject(validation.reason);
       const { kid, key } = await keySource.getSigningKey();
       if (typeof kid !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(kid)
@@ -67,7 +68,7 @@ export function createIssuer({ authenticateCaller, authorize, reserveContext, ke
 
 // keySet is a host-owned Map of active kid -> public KeyObject. Removing a key
 // retires it immediately. No fetching, grace period, or token-selected key URLs.
-export function verify(credential, context, keySet) {
+function verifyCredential(credential, context, keySet, checkClaims) {
   try {
     if (typeof credential !== 'string' || credential.length > 65536) return reject('malformed-credential');
     const parts = credential.split('.');
@@ -83,10 +84,19 @@ export function verify(credential, context, keySet) {
       return reject('invalid-signature');
     }
     const claims = JSON.parse(decode(parts[1]).toString('utf8'));
-    const result = verifyClaims(claims, context);
+    const result = checkClaims(claims, context);
     // Return only authenticated scope, never caller assertions or token internals.
     return result.verdict === 'accept' ? { ...result, claims } : result;
   } catch {
     return reject('malformed-credential');
   }
+}
+
+export function verify(credential, context, keySet) {
+  return verifyCredential(credential, context, keySet, verifyClaims);
+}
+
+// Authenticates an empty-grant execution context; never authorizes a host call.
+export function verifyNoHostOperation(credential, context, keySet) {
+  return verifyCredential(credential, context, keySet, verifyClaimsNoHostOperation);
 }
