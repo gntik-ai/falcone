@@ -1450,7 +1450,32 @@ export function createFlowExecutor({
 
   // -- Dispatch -------------------------------------------------------------------------------
 
-  async function executeFlows(params = {}) {
+  async function executeFlows(params = {}, { workflowBackend } = {}) {
+    requireIdentity(params.identity);
+    if (!workflowBackend) return executeTemporalFlows(params);
+    const method = params.operation === 'start_execution' ? 'start' : params.operation === 'get_execution' ? 'get' : 'execute';
+    const dispatch = workflowBackend[method] ?? workflowBackend.execute;
+    if (!dispatch) return executeTemporalFlows(params);
+    return dispatch.call(workflowBackend, params, executeTemporalFlows, {
+      async prepareNativeStart({ identity, flowId, version, input }) {
+        if (input !== undefined) throw clientError('Native workflow input is not supported', 400, 'UNKNOWN_OPERATION');
+        const pinned = await resolvePinnedVersion({ identity, flowId, requestedVersion: version });
+        await enforceStartQuotas(identity);
+        const workflowId = buildWorkflowId(identity.tenantId, identity.workspaceId, flowId, `native-${randomUUID()}`);
+        const credential = await prepareCredential(identity, workflowId, null);
+        return { identity, flowId, version: pinned.version, workflowId, credential };
+      },
+      async acceptNativeStart(prepared, runId) {
+        await store.executionCredentials.claim(prepared.credential.row.ref_hash, runId);
+        await emitAudit(FLOW_AUDIT_EVENT_TYPES.EXECUTION_STARTED, {
+          identity: prepared.identity, flowId: prepared.flowId, flowVersion: prepared.version,
+          executionId: prepared.workflowId, triggerType: 'manual',
+        });
+      },
+    });
+  }
+
+  async function executeTemporalFlows(params = {}) {
     const { operation, identity } = params;
     requireIdentity(identity);
     // Role-gate the DEFINITION-WRITE operations (create / update / delete / publish a version) —

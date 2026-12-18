@@ -38,6 +38,8 @@ test('root test commands discover nested serverless contracts and control-plane 
       ['test:contracts', 'docs/contracts/serverless/discovery/nested/x.contract.test.mjs', 'SERVERLESS_CONTRACT_PROBE'],
       ['test:contracts', 'docs/contracts/serverless/contract-inventory/published.contract.test.mjs', 'PUBLISHED_INVENTORY_PROBE'],
       ['test:contracts', 'tests/contracts/workflow-engine-run-import.contract.test.mjs', 'WORKFLOW_IMPORT_PROBE'],
+      ['test:contracts', 'tests/contracts/workflow-backend.contract.test.mjs', 'WORKFLOW_BACKEND_CONTRACT_PROBE'],
+      ['test:unit', 'tests/unit/workflow-backend.test.mjs', 'WORKFLOW_BACKEND_UNIT_PROBE'],
       ['test:unit', 'apps/control-plane/test/discovery/nested/x.test.mjs', 'CONTROL_PLANE_UNIT_PROBE'],
       ['test:unit', 'tests/unit/activation-acceptance-postgres.test.mjs', 'ACTIVATION_POSTGRES_PROBE']
     ];
@@ -61,6 +63,22 @@ test('root test commands discover nested serverless contracts and control-plane 
       if (!result.stdout.includes(marker)) missing.push(`${command} did not run ${path}`);
     }
     assert.deepEqual(missing, [], 'Root test commands must discover nested serverless tests and activation PostgreSQL regressions');
+
+    for (const [suite, path, marker] of [
+      ['unit', 'tests/unit/workflow-backend.test.mjs', 'WORKFLOW_BACKEND_UNIT_NEGATIVE'],
+      ['contracts', 'tests/contracts/workflow-backend.contract.test.mjs', 'WORKFLOW_BACKEND_CONTRACT_NEGATIVE'],
+    ]) {
+      const target = join(fixture, path);
+      const original = readFileSync(target, 'utf8');
+      writeFileSync(target, `throw new Error('${marker}');\n`);
+      const failed = spawnSync('pnpm', ['run', `test:${suite}`], {
+        cwd: fixture, encoding: 'utf8', env: { ...process.env, NODE_TEST_CONTEXT: '' }
+      });
+      assert.ifError(failed.error);
+      assert.notEqual(failed.status, 0);
+      assert.match(failed.stdout + failed.stderr, new RegExp(marker));
+      writeFileSync(target, original);
+    }
 
     const workflowPath = join(fixture, 'tests/contracts/workflow-engine-run-import.contract.test.mjs');
     const workflowProbe = readFileSync(workflowPath, 'utf8');

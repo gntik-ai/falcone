@@ -1471,7 +1471,7 @@ async function runEmbeddingMapping(mappingStore, action, params, successStatus) 
   return { status: successStatus, body: result };
 }
 
-export function createControlPlaneServer({ registry, apiKeyStore, mongoExecutor, eventsExecutor, functionsExecutor, realtimeExecutor, pgRealtimeExecutor, embeddingExecutor, llmExecutor, mappingStore, flowExecutor, flowMonitoringExecutor, mcpEngine, controlPlaneUpstream, mcpSelfBaseUrl, mcpConfig = mcpConfigStore, jwtVerifier, gatewaySharedSecret, resolveWorkspaceTenant, workspaceDocsDb, knativeRuntime, mcpRuntimeCleaner, idempotencyPool, logger = console } = {}) {
+export function createControlPlaneServer({ registry, apiKeyStore, mongoExecutor, eventsExecutor, functionsExecutor, realtimeExecutor, pgRealtimeExecutor, embeddingExecutor, llmExecutor, mappingStore, flowExecutor, workflowBackend, flowMonitoringExecutor, mcpEngine, controlPlaneUpstream, mcpSelfBaseUrl, mcpConfig = mcpConfigStore, jwtVerifier, gatewaySharedSecret, resolveWorkspaceTenant, workspaceDocsDb, knativeRuntime, mcpRuntimeCleaner, idempotencyPool, logger = console } = {}) {
   if (!registry) throw new TypeError('createControlPlaneServer requires a connection registry');
   if (embeddingExecutor?.store) mappingStore?.bindProviderStore?.(embeddingExecutor.store);
   // Parse + validate the upstream at startup (fail-fast). Host/port are fixed here so the
@@ -1486,6 +1486,11 @@ export function createControlPlaneServer({ registry, apiKeyStore, mongoExecutor,
     status: () => ({ mode: 'external', state: 'ready', reason: 'READY' }),
     canServeWorkloads: () => true,
   };
+  // Pass the public server's backend dependency down to the sole flow dispatch seam.
+  if (flowExecutor && workflowBackend) {
+    const executor = flowExecutor;
+    flowExecutor = { ...executor, executeFlows: (params) => executor.executeFlows(params, { workflowBackend }) };
+  }
   const routes = buildRoutes(registry, apiKeyStore, mongoExecutor, eventsExecutor, functionsExecutor, realtimeExecutor, pgRealtimeExecutor, embeddingExecutor, llmExecutor, mappingStore, flowExecutor, flowMonitoringExecutor, mcpEngine, controlPlaneUpstream, mcpSelf, mcpConfig, workspaceDocsDb, hostedRuntime, mcpRuntimeCleaner);
   setHttpRouteTemplates(routes.map(([, , template]) => template));
 
@@ -1503,6 +1508,7 @@ export function createControlPlaneServer({ registry, apiKeyStore, mongoExecutor,
     let idempotency;
     try {
       const url = new URL(req.url, 'http://control-plane.local');
+      if (/^\/(?:runs|internal\/runs)(?:\/|$)/.test(url.pathname)) return sendJson(res, 404, { code: 'NO_ROUTE', message: `No route for ${method} ${url.pathname}` });
       const match = routes.find(([m, re]) => m === method && re.test(url.pathname));
       if (!match) {
         metric.route = url.pathname === '/' ? 'root' : (upstream ? 'proxied' : 'unmatched');
@@ -1701,7 +1707,9 @@ export function createControlPlaneServer({ registry, apiKeyStore, mongoExecutor,
       if (statusCode >= 500) logger.error?.('[control-plane] request failed:', requestErrorForLog(err, req.url));
       const envelope = {
         code: publicErrorCode(err, 'CONTROL_PLANE_ERROR'),
-        message: statusCode >= 500 ? 'Internal server error' : err.message,
+        message: statusCode === 503 && err.code === 'WORKFLOW_BACKEND_UNAVAILABLE'
+          ? 'Recorded workflow backend is temporarily unavailable.'
+          : statusCode >= 500 ? 'Internal server error' : err.message,
       };
       if (statusCode === 501 && envelope.code === 'CAPABILITY_UNAVAILABLE' && err.capability === 'vector_search') {
         envelope.capability = 'vector_search';

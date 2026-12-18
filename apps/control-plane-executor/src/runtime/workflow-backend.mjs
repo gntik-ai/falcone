@@ -1,0 +1,184 @@
+import { sign, randomUUID, createPrivateKey } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import Ajv from 'ajv';
+
+const schema = JSON.parse(readFileSync(new URL('../../../../docs/contracts/workflow/upstream/packages/engine-api/contracts/engine-run-v1-alpha2/schema.json', import.meta.url)));
+const ajv = new Ajv({ strict: false });
+ajv.addFormat('date-time', value => !Number.isNaN(Date.parse(value)));
+ajv.addSchema(schema);
+const validate = (name, value) => {
+  if (!ajv.getSchema(`${schema.$id}#/definitions/${name}`)(value)) {
+    throw failure(502, 'WORKFLOW_BACKEND_INVALID_RESPONSE', `Invalid workflow backend ${name}`);
+  }
+};
+const failure = (statusCode, code, message) => Object.assign(new Error(message), { statusCode, code });
+const unavailable = () => failure(503, 'WORKFLOW_BACKEND_UNAVAILABLE', 'Recorded workflow backend is temporarily unavailable.');
+const lifecycle = new Set(['start_execution', 'get_execution', 'list_executions', 'cancel_execution', 'terminate_execution', 'retry_execution', 'send_signal']);
+
+/**
+ * @typedef {Object} WorkflowBackend
+ * @property {Function} start Start a run with verified params and executor-owned services.
+ * @property {Function} get Read an authorized run's public status.
+ * @property {Function} execute Dispatch other operations, including unsupported native operations.
+ *
+ * Each method takes (params, temporalDispatch, services) and returns the public flow result.
+ * Temporal dispatch receives the original params without translation. Services are executor-owned
+ * admission and credential hooks; adapters never accept scope or plan hashes from request bodies.
+ */
+export function createTemporalWorkflowBackend() {
+  const execute = (params, temporalDispatch) => temporalDispatch(params);
+  return { execute, start: execute, get: execute };
+}
+
+/** Native alpha start/status adapter. Plan entries are administrator-owned immutable publications. */
+export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller, keyId, privateKey, plans = [], fetchImpl = fetch, now = Date.now, runStore = new Map() } = {}) {
+  const endpoint = new URL(baseUrl);
+  if (endpoint.username || endpoint.password || !['http:', 'https:'].includes(endpoint.protocol)) throw new Error('Invalid native workflow URL');
+  if (endpoint.protocol !== 'https:' && !['127.0.0.1', 'localhost', '[::1]'].includes(endpoint.hostname)) throw new Error('Native workflow identity requires TLS');
+  if (!Array.isArray(plans)) throw new Error('Native workflow plans must be an array');
+  const bindings = new Set();
+  for (const plan of plans) {
+    if (![plan.tenantId, plan.workspaceId, plan.flowId].every(value => typeof value === 'string' && value.length > 0) || !Number.isInteger(plan.version) || plan.version < 1) throw new Error('Invalid native workflow plan binding');
+    validate('StartRunRequest', { idempotencyKey: 'configuration', flowRef: plan.flowRef ?? plan.flowId, definitionVersion: String(plan.version), compiledPlanHash: plan.compiledPlanHash });
+    const binding = JSON.stringify([plan.tenantId, plan.workspaceId, plan.flowId, plan.version]);
+    if (bindings.has(binding)) throw new Error('Duplicate native workflow plan binding');
+    bindings.add(binding);
+  }
+  const key = createPrivateKey(privateKey);
+  if (key.asymmetricKeyType !== 'ed25519') throw new Error('Native workflow identity requires Ed25519');
+  for (const value of [issuer, audience, caller, keyId]) if (!value) throw new Error('Missing native workflow identity configuration');
+  // Deployed mappings use the metadata database; standalone tests use a Map.
+  // Missing mappings fail closed and never fall back to Temporal.
+  const runs = runStore;
+  const owns = async (params) => {
+    const row = await runs.get(params.executionId);
+    return row && row.tenantId === params.identity.tenantId && row.workspaceId === params.identity.workspaceId && row.flowId === params.flowId ? row : null;
+  };
+  async function request(method, path, identity, body) {
+    const { tenantId, workspaceId, actorId } = identity;
+    if (!tenantId || !workspaceId || !actorId) throw failure(401, 'UNAUTHENTICATED', 'Missing verified workflow identity');
+    const iat = Math.floor(now() / 1000);
+    const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const unsigned = `${encode({ alg: 'EdDSA', typ: 'JWT', kid: keyId })}.${encode({ iss: issuer, aud: audience, sub: caller, tenantId, workspaceId, actorSubject: actorId, iat, nbf: iat, exp: iat + 60 })}`;
+    const assertion = `${unsigned}.${sign(null, Buffer.from(unsigned), key).toString('base64url')}`;
+    let response, data;
+    try {
+      response = await fetchImpl(new URL(path, endpoint), { method, redirect: 'error', signal: AbortSignal.timeout(10000), headers: { authorization: `Bearer ${assertion}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+      data = await response.json();
+    } catch { throw unavailable(); }
+    if (response.status === 503) {
+      validate(method === 'POST' ? 'RetryableUnavailable' : 'GetUnavailable', data);
+      throw unavailable();
+    }
+    if (response.status === 404) {
+      validate('RunNotFound', data);
+      throw failure(404, 'EXECUTION_NOT_FOUND', 'Execution not found');
+    }
+    if (response.status === 409) {
+      validate('IdempotencyConflict', data);
+      throw failure(409, 'WORKFLOW_START_CONFLICT', 'Workflow start conflict');
+    }
+    if (response.status === 422) {
+      validate(data?.reason === 'attributes_limit_exceeded' ? 'AttributesLimitExceeded' : 'StartRejection', data);
+      throw failure(422, 'WORKFLOW_START_REJECTED', 'Workflow start rejected');
+    }
+    if (!(method === 'POST' ? [200, 201] : [200]).includes(response.status)) throw unavailable();
+    validate(method === 'POST' ? 'RunReceipt' : 'RunView', data);
+    return data;
+  }
+  const backend = {
+    owns,
+    isNative: executionId => typeof executionId === 'string' && /^[^:]+:[^:]+:[^:]+:native-/.test(executionId),
+    async execute(params, _temporalDispatch, services) {
+      const { identity, flowId, operation } = params;
+      if (operation === 'start_execution') {
+        const prepared = await services.prepareNativeStart(params);
+        const plan = plans.find(p => p.tenantId === identity.tenantId && p.workspaceId === identity.workspaceId && p.flowId === flowId && String(p.version) === String(prepared.version));
+        if (!plan) throw failure(422, 'WORKFLOW_START_REJECTED', 'No native plan published for this flow version');
+        const body = { idempotencyKey: randomUUID(), flowRef: plan.flowRef ?? flowId, definitionVersion: String(prepared.version), compiledPlanHash: plan.compiledPlanHash };
+        validate('StartRunRequest', body);
+        const receipt = await request('POST', '/runs', identity, body);
+        const row = { tenantId: identity.tenantId, workspaceId: identity.workspaceId, flowId, version: prepared.version, runId: receipt.runId };
+        await runs.set(prepared.workflowId, row);
+        await services.acceptNativeStart(prepared, receipt.runId);
+        return { executionId: prepared.workflowId, workflowId: prepared.workflowId, runId: receipt.runId, version: prepared.version, status: 'Running' };
+      }
+      if (operation === 'list_executions') throw failure(400, 'UNSUPPORTED_OPERATION', 'Native workflow operation is not supported');
+      const row = await owns(params);
+      if (!row) throw failure(404, 'EXECUTION_NOT_FOUND', 'Execution not found');
+      if (operation !== 'get_execution') throw failure(400, 'UNSUPPORTED_OPERATION', 'Native workflow operation is not supported');
+      const view = await request('GET', `/runs/${encodeURIComponent(row.runId)}`, identity);
+      if (view.runId !== row.runId) throw failure(502, 'WORKFLOW_BACKEND_INVALID_RESPONSE', 'Workflow backend returned another run');
+      const status = { succeeded: 'Completed', failed: 'Failed', cancelled: 'Cancelled', terminated: 'Terminated' }[view.terminalOutcome] ?? 'Running';
+      return { executionId: params.executionId, workflowId: params.executionId, status, version: String(row.version), startedAt: null, closedAt: null, input: null, result: null, events: [] };
+    }
+  };
+  backend.start = backend.execute;
+  backend.get = backend.execute;
+  return backend;
+}
+
+export function createWorkflowBackend({ nativeAlpha = false, native, cohort = () => false } = {}) {
+  const temporal = createTemporalWorkflowBackend();
+  const backend = {
+    execute(params, dispatch, services) {
+      if (!lifecycle.has(params.operation)) return temporal.execute(params, dispatch);
+      // Recorded native runs remain on their backend even if cohort membership changes.
+      if (nativeAlpha && native && (native.isNative(params.executionId) || (['start_execution', 'list_executions'].includes(params.operation) && cohort(params.identity, params.flowId)))) {
+        const method = params.operation === 'start_execution' ? 'start' : params.operation === 'get_execution' ? 'get' : 'execute';
+        return native[method](params, dispatch, services);
+      }
+      return temporal.execute(params, dispatch);
+    }
+  };
+  backend.start = backend.execute;
+  backend.get = backend.execute;
+  return backend;
+}
+
+export function workflowBackendFromEnv(env = process.env, { pool } = {}) {
+  if (env.FLOWS_NATIVE_ALPHA !== 'true') return createWorkflowBackend();
+  const plans = JSON.parse(env.FLOWS_NATIVE_PLANS ?? '[]');
+  const runStore = pool ? createNativeRunStore(pool) : new Map();
+  const native = createNativeWorkflowBackend({
+    runStore, baseUrl: env.FLOWS_NATIVE_URL,
+    issuer: env.FLOWS_NATIVE_ISSUER, audience: env.FLOWS_NATIVE_AUDIENCE,
+    caller: env.FLOWS_NATIVE_CALLER, keyId: env.FLOWS_NATIVE_KEY_ID,
+    privateKey: readFileSync(env.FLOWS_NATIVE_PRIVATE_KEY_FILE), plans,
+  });
+  const backend = createWorkflowBackend({ nativeAlpha: true, native, cohort: (identity, flowId) => plans.some(p => p.tenantId === identity.tenantId && p.workspaceId === identity.workspaceId && (!flowId || p.flowId === flowId)) });
+  backend.ensureSchema = () => runStore.ensureSchema?.();
+  return backend;
+}
+
+
+// Separate from the definition and credential stores; contains routing metadata only.
+export function createNativeRunStore(pool) {
+  return {
+    async ensureSchema() {
+      await pool.query(`CREATE TABLE IF NOT EXISTS flow_native_runs (
+        execution_id text PRIMARY KEY, tenant_id text NOT NULL, workspace_id text NOT NULL,
+        flow_id text NOT NULL, version integer NOT NULL, run_id text NOT NULL
+      )`);
+      await pool.query('REVOKE ALL ON TABLE flow_native_runs FROM PUBLIC');
+      await pool.query(`DO $$ DECLARE data_role text; BEGIN
+        FOREACH data_role IN ARRAY ARRAY['falcone_service', 'falcone_anon'] LOOP
+          IF EXISTS (SELECT FROM pg_roles WHERE rolname = data_role) THEN
+            EXECUTE format('REVOKE ALL ON TABLE flow_native_runs FROM %I', data_role);
+            IF has_table_privilege(data_role, 'flow_native_runs', 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER') THEN
+              RAISE EXCEPTION 'NATIVE_RUN_STORE_UNSAFE';
+            END IF;
+          END IF;
+        END LOOP;
+      END $$`);
+    },
+    async get(executionId) {
+      const { rows } = await pool.query('SELECT * FROM flow_native_runs WHERE execution_id = $1', [executionId]);
+      const row = rows[0];
+      return row && { tenantId: row.tenant_id, workspaceId: row.workspace_id, flowId: row.flow_id, version: row.version, runId: row.run_id };
+    },
+    async set(executionId, row) {
+      await pool.query('INSERT INTO flow_native_runs (execution_id, tenant_id, workspace_id, flow_id, version, run_id) VALUES ($1,$2,$3,$4,$5,$6)', [executionId, row.tenantId, row.workspaceId, row.flowId, row.version, row.runId]);
+    },
+  };
+}

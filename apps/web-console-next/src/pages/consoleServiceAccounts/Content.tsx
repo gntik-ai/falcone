@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, EmptyState, Field, FieldLabel, Input, Text, useAnnounce, useToast } from '@gntik-ai/ui'
 import { InlineCallout, SectionHeader, TableSkeleton } from '@gntik-ai/blocks'
@@ -166,7 +166,8 @@ export function Content({ workspaceId, tenantActive, heading, focusHeading, onCh
   dismissals.current = { create: dismissCreate, issue: dismissIssue }
   const hasDialog = confirm !== null || disclosure !== null
   const hasCreateFailure = create.failure !== null, hasIssueFailure = Boolean(issue?.failure)
-  useEffect(() => {
+  // Install dismissal before paint, alongside the failure surface's focus restoration.
+  useLayoutEffect(() => {
     if (hasDialog || (!hasCreateFailure && !hasIssueFailure)) return
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return

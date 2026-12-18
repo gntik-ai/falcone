@@ -1,0 +1,141 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import Ajv from 'ajv';
+import { harness, identity, runId } from '../support/workflow-backend.mjs';
+
+const schema = JSON.parse(readFileSync(new URL('../../docs/contracts/workflow/upstream/packages/engine-api/contracts/engine-run-v1-alpha2/schema.json', import.meta.url)));
+const inventory = JSON.parse(readFileSync(new URL('../../docs/contracts/workflow/inventory.json', import.meta.url)));
+const ajv = new Ajv({ strict: false });
+ajv.addFormat('date-time', value => !Number.isNaN(Date.parse(value)));
+ajv.addSchema(schema);
+const valid = (name, value) => assert.equal(ajv.getSchema(`${schema.$id}#/definitions/${name}`)(value), true);
+
+test('WorkflowBackend public routes: signed verified scope ignores forged headers and body fields', async t => {
+  const h = await harness(t, { proxy: true });
+  const started = await h.request('POST', '', { tenantId: 'tenant-b', workspaceId: 'workspace-b', actorId: 'actor-b', compiledPlanHash: 'forged' }, { 'x-tenant-id': 'tenant-b', 'x-workspace-id': 'workspace-b', 'x-auth-subject': 'actor-b' });
+  assert.equal(started.status, 201);
+  assert.equal(started.body.runId, runId);
+  assert.equal(started.body.executionId, started.body.workflowId);
+  assert.match(started.body.executionId, /^tenant-a:workspace-a:order:/);
+  assert.equal(h.calls.length, 1);
+  const call = h.calls[0];
+  valid('StartRunRequest', call.body);
+  assert.equal(call.claims.tenantId, identity.tenantId);
+  assert.equal(call.claims.workspaceId, identity.workspaceId);
+  assert.equal(call.claims.actorSubject, identity.actorId);
+  assert.equal(call.claims.sub, 'falcone');
+  assert.equal(call.claims.exp - call.claims.iat, 60);
+  assert.equal(call.headers['x-tenant-id'], undefined);
+  assert.equal((await h.request('POST', '', {}, { authorization: 'Bearer rejected', 'x-tenant-id': 'tenant-b' })).status, 401);
+  assert.equal(h.calls.length, 1);
+  for (const path of ['/runs', `/runs/${runId}`, '/internal/runs']) assert.equal((await h.request('GET', '', {}, {}, path)).status, 404);
+  assert.equal(h.calls.length, 1);
+});
+
+test('WorkflowBackend public routes: all pinned native status fixtures and unavailable GET', async t => {
+  const h = await harness(t);
+  const started = await h.request();
+  assert.equal(started.status, 201);
+  const suffix = '/' + encodeURIComponent(started.body.executionId);
+  for (const fixture of inventory.nativeCases.filter(f => f.method === 'GET')) {
+    h.reply(fixture.status, fixture.response);
+    const result = await h.request('GET', suffix);
+    assert.equal(result.status, fixture.status, fixture.id);
+    if (fixture.status === 200) {
+      valid('RunView', fixture.response);
+      assert.equal(result.body.status, ({ succeeded: 'Completed', failed: 'Failed', cancelled: 'Cancelled', terminated: 'Terminated' })[fixture.response.terminalOutcome] ?? 'Running', fixture.id);
+      assert.deepEqual(result.body, { executionId: started.body.executionId, workflowId: started.body.workflowId, status: result.body.status, version: '1', startedAt: null, closedAt: null, input: null, result: null, events: [] });
+    } else if (fixture.status === 503) {
+      assert.deepEqual(result.body, { code: 'WORKFLOW_BACKEND_UNAVAILABLE', message: 'Recorded workflow backend is temporarily unavailable.' });
+    }
+    assert.equal(h.calls.at(-1).path, `/runs/${runId}`);
+  }
+  const before = h.calls.length;
+  assert.equal((await h.request('GET', '/' + encodeURIComponent(started.body.executionId.replace('tenant-a', 'tenant-b')))).status, 404);
+  for (const operation of ['/cancellations', '/retries', '/signals/approval']) {
+    const unsupported = await h.request('POST', suffix + operation);
+    assert.equal(unsupported.status, 400);
+    assert.equal(unsupported.body.code, 'UNSUPPORTED_OPERATION');
+  }
+  assert.equal((await h.request('GET')).status, 400);
+  assert.equal(h.calls.length, before);
+});
+
+test('WorkflowBackend public routes: native start receipt and rejection fixtures', async t => {
+  const h = await harness(t);
+  for (const fixture of inventory.nativeCases.filter(f => f.method === 'POST')) {
+    h.reply(fixture.status, fixture.response);
+    const result = await h.request();
+    assert.equal(result.status, fixture.status === 200 ? 201 : fixture.status, fixture.id);
+    valid('StartRunRequest', h.calls.at(-1).body);
+    if (fixture.status < 300) {
+      assert.equal(result.body.runId, fixture.response.runId);
+      assert.equal(result.body.status, 'Running');
+      assert.equal(result.body.version, 1);
+    }
+  }
+});
+
+
+test('WorkflowBackend public routes: recorded native runs stay native after cohort removal', async t => {
+  let selected = true;
+  const h = await harness(t, { cohort: () => selected });
+  const started = await h.request();
+  selected = false;
+  h.reply(200, { runId, acceptance: 'accepted', executionStatus: 'running', terminalOutcome: 'none' });
+  const read = await h.request('GET', '/' + encodeURIComponent(started.body.executionId));
+  assert.equal(read.status, 200);
+  assert.equal(h.calls.length, 2);
+});
+
+test('WorkflowBackend public routes: malformed and mismatched engine responses fail closed', async t => {
+  const h = await harness(t);
+  const started = await h.request();
+  const suffix = '/' + encodeURIComponent(started.body.executionId);
+  for (const body of [
+    { runId, acceptance: 'accepted', executionStatus: 'terminal', terminalOutcome: 'succeeded' },
+    { runId: 'another-run', acceptance: 'accepted', executionStatus: 'running', terminalOutcome: 'none' },
+    { runId, acceptance: 'accepted', executionStatus: 'invented', terminalOutcome: 'none' },
+  ]) {
+    h.reply(200, body);
+    const result = await h.request('GET', suffix);
+    assert.equal(result.status, 502);
+    assert.equal(result.body.code, 'WORKFLOW_BACKEND_INVALID_RESPONSE');
+  }
+  assert.equal(h.calls.filter(c => c.method === 'POST').length, 1);
+});
+
+test('WorkflowBackend CON-01 legacy start, get and unkeyed duplicate fixtures through public routes', async t => {
+  const starts = [];
+  const temporalClient = { workflow: {
+    async *list() {},
+    async start(type, options) { starts.push({ type, options }); return { firstExecutionRunId: 'temporal-attempt' }; },
+    getHandle() { return {
+      async describe() { return { status: { name: 'RUNNING' }, searchAttributes: { flowVersion: ['1'] } }; },
+      async fetchHistory() { return { events: [] }; },
+    }; },
+  } };
+  const h = await harness(t, { nativeAlpha: false, temporalClient });
+  const startFixture = inventory.legacyFixtures.find(f => f.id === 'runs.start').fixture;
+  const getFixture = inventory.legacyFixtures.find(f => f.id === 'runs.get').fixture;
+  const first = await h.request();
+  assert.ok(startFixture.statusCodes.success.includes(first.status));
+  assert.deepEqual(Object.keys(first.body).sort(), startFixture.responseSchema.required.slice().sort());
+  assert.match(first.body.executionId, new RegExp(startFixture.identifierFormat.pattern));
+  assert.equal(first.body.workflowId, first.body.executionId);
+  assert.equal(first.body.runId, 'temporal-attempt');
+  assert.equal(first.body.status, 'Running');
+  assert.equal(first.body.version, 1);
+  const read = await h.request('GET', '/' + encodeURIComponent(first.body.executionId));
+  assert.ok(getFixture.statusCodes.success.includes(read.status));
+  assert.deepEqual(Object.keys(read.body).sort(), getFixture.responseSchema.required.slice().sort());
+  assert.match(read.body.executionId, new RegExp(getFixture.identifierFormat.pattern));
+  assert.deepEqual(read.body, { executionId: first.body.executionId, workflowId: first.body.executionId, status: 'Running', version: '1', startedAt: null, closedAt: null, input: null, result: null, events: [] });
+  // The inventoried public start has no workflowIdOverride: each unkeyed call is fresh.
+  const second = await h.request();
+  assert.equal(second.status, first.status);
+  assert.notEqual(second.body.executionId, first.body.executionId);
+  assert.equal(starts.length, 2);
+  assert.equal(h.calls.length, 0);
+});
