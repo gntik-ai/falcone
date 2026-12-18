@@ -6,6 +6,7 @@
 // tracked follow-up in add-workspace-db-connection-registry). Connection details come from
 // the environment so no secrets are baked into the image.
 import pg from 'pg';
+import { workflowBackendFromEnv } from './workflow-backend.mjs';
 import { createConnectionRegistry } from './connection-registry.mjs';
 import { createWorkspaceDsnResolver, createWorkspaceTenantResolver } from './workspace-dsn-resolver.mjs';
 import { createControlPlaneServer } from './server.mjs';
@@ -259,14 +260,15 @@ async function publishFlowAudit(event) {
     key: event.flowId, value: JSON.stringify(event),
   }] });
 }
-const flowAuditRelay = process.env.TEMPORAL_ADDRESS ? createFlowAuditRelay({
+const flowAuditRelay = (process.env.TEMPORAL_ADDRESS || process.env.FLOWS_NATIVE_ALPHA === 'true') ? createFlowAuditRelay({
   pool: keyPool, publish: publishFlowAudit,
   intervalMs: process.env.FLOW_AUDIT_RELAY_INTERVAL_MS,
   maxAttempts: process.env.FLOW_AUDIT_MAX_ATTEMPTS,
   backoffCapMs: process.env.FLOW_AUDIT_BACKOFF_CAP_MS,
 }) : undefined;
 
-const flowExecutor = process.env.TEMPORAL_ADDRESS
+const workflowBackend = workflowBackendFromEnv(process.env, { pool: keyPool });
+const flowExecutor = (process.env.TEMPORAL_ADDRESS || process.env.FLOWS_NATIVE_ALPHA === 'true')
   ? createFlowExecutor({
       store: createFlowStore({ pool: keyPool }),
       temporalAddress: process.env.TEMPORAL_ADDRESS,
@@ -298,7 +300,7 @@ const flowExecutor = process.env.TEMPORAL_ADDRESS
 // `relation "flow_trigger_registrations" does not exist` (fix-flow-trigger-schema, C3).
 const triggerStore = createTriggerStore({ pool: keyPool });
 async function bootFlowTriggers() {
-  if (!flowExecutor) return;
+  if (!flowExecutor || !process.env.TEMPORAL_ADDRESS) return;
   await wireFlowTriggers({
     flowExecutor,
     store: triggerStore,
@@ -340,7 +342,7 @@ async function bootFlowTriggers() {
 // through to the 501 guard). The history provider lazily connects its own Temporal client over the
 // same address — mirroring the trigger registry's lazy-connect boundary.
 let monitoringClientP = null;
-const flowMonitoringExecutor = flowExecutor && process.env.FLOWS_ENABLED !== 'false'
+const flowMonitoringExecutor = flowExecutor && process.env.TEMPORAL_ADDRESS && process.env.FLOWS_ENABLED !== 'false'
   ? createFlowMonitoringExecutor({
       workflowHistoryProvider: createTemporalHistoryProvider({
         getClient: async () => {
@@ -394,7 +396,7 @@ const mcpEngine = process.env.MCP_ENABLED === 'true'
 // request so that legitimate gateway-authenticated traffic continues to work while
 // unauthenticated client-supplied identity headers are rejected with 401.
 const server = createControlPlaneServer({
-  registry, apiKeyStore, mongoExecutor, eventsExecutor, functionsExecutor, realtimeExecutor, pgRealtimeExecutor, embeddingExecutor, llmExecutor, mappingStore, flowExecutor, flowMonitoringExecutor, mcpEngine, jwtVerifier,
+  registry, apiKeyStore, mongoExecutor, eventsExecutor, functionsExecutor, realtimeExecutor, pgRealtimeExecutor, embeddingExecutor, llmExecutor, mappingStore, flowExecutor, workflowBackend, flowMonitoringExecutor, mcpEngine, jwtVerifier,
   resolveWorkspaceTenant,
   workspaceDocsDb: keyPool,
   idempotencyPool: keyPool,
@@ -431,7 +433,7 @@ async function recoverHostedMcpCleanup() {
 // Schema failure, including outbox DDL or privilege hardening, must stop the process.
 async function boot() {
   try {
-    await Promise.all([apiKeyStore.ensureSchema(), embeddingStore.ensureSchema(), mappingStore.ensureSchema(), llmExecutor.ensureSchema(), flowExecutor?.ensureSchema() ?? Promise.resolve(), flowExecutor ? triggerStore.ensureSchema() : Promise.resolve(), mcpEngine?.ensureSchema() ?? Promise.resolve()]);
+    await Promise.all([apiKeyStore.ensureSchema(), embeddingStore.ensureSchema(), mappingStore.ensureSchema(), llmExecutor.ensureSchema(), flowExecutor?.ensureSchema() ?? Promise.resolve(), workflowBackend.ensureSchema?.() ?? Promise.resolve(), flowExecutor ? triggerStore.ensureSchema() : Promise.resolve(), mcpEngine?.ensureSchema() ?? Promise.resolve()]);
   } catch (error) {
     console.error('[control-plane] metadata schema init failed:', error?.code ?? error?.message);
     await keyPool.end().catch(() => {});

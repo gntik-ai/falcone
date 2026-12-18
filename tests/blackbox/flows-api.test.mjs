@@ -23,6 +23,7 @@ const authHeaders = {
   'x-tenant-id': TEN,
   'x-workspace-id': WS,
   'x-auth-subject': 'admin-flows',
+  'x-actor-roles': 'workspace_admin',
 };
 
 const MINIMAL_DEF = {
