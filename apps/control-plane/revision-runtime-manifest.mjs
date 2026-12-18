@@ -27,17 +27,17 @@ export function validateRuntimeProjection(projection) {
 // Only verified scope and an already pinned ID may enter this internal boundary.
 export function createRevisionRuntimeReader(db) {
   return async function readRuntime(scope, revisionId) {
-    if (![scope?.tenant_id, scope?.workspace_id, revisionId].every(value => typeof value === 'string' && value.length)) {
-      refuseRuntime('INVALID_SCOPE', 'Explicit verified tenant, workspace and pinned revision required');
+    if (![scope?.tenant_id, scope?.workspace_id, scope?.function_id, revisionId].every(value => typeof value === 'string' && value.length)) {
+      refuseRuntime('INVALID_SCOPE', 'Explicit verified tenant, workspace, function and pinned revision required');
     }
     const { rows } = await db.query(`SELECT record,runtime_manifest FROM function_revisions
-      WHERE tenant_id=$1 AND workspace_id=$2 AND revision_id=$3`, [scope.tenant_id, scope.workspace_id, revisionId]);
+      WHERE tenant_id=$1 AND workspace_id=$2 AND function_id=$3 AND revision_id=$4`, [scope.tenant_id, scope.workspace_id, scope.function_id, revisionId]);
     if (rows.length !== 1) refuseRuntime('RUNTIME_REVISION_NOT_FOUND', 'No unique revision in verified scope');
     const { record, runtime_manifest: manifest } = rows[0];
     if (!manifest) refuseRuntime('RUNTIME_MANIFEST_MISSING', 'Pinned revision has no runtime manifest');
     validateRuntimeManifest(record, manifest);
     const projection = {
-      revision: record.revision_id, runtime_mode: record.runtime_mode,
+      revision: record.revision_id, runtime_mode: record.runtime_mode === undefined ? 'wasm' : record.runtime_mode,
       artifact_digest: record.artifact_digest, component_digest: manifest.artifactDigest,
       language_profile: manifest.languageProfile, engine_version: manifest.engineVersion,
       wasi_version: manifest.wasiVersion, interface_version: manifest.interfaceVersion,
@@ -45,8 +45,22 @@ export function createRevisionRuntimeReader(db) {
       budgets: { fuel: manifest.budgets.fuel, memory_bytes: manifest.budgets.memoryBytes,
         timeout_ms: manifest.budgets.timeoutMs, max_host_calls: manifest.budgets.maxHostCalls },
     };
+    if (Object.hasOwn(record, 'base')) {
+      const base = record.base;
+      if (base?.kind === 'catalog') {
+        if (typeof base.id !== 'string' || !/^[^@]+@[^@]+$/.test(base.id) ||
+            Object.keys(base).some(key => !['kind', 'id', 'digest'].includes(key))) {
+          refuseRuntime('INVALID_RUNTIME_PROJECTION', 'Stored catalog base cannot be mapped');
+        }
+        const [id, version] = base.id.split('@');
+        projection.base = { kind: base.kind, id, version, digest: base.digest };
+      } else {
+        projection.base = base;
+      }
+    }
     if (!projectionValidator(projection)) refuseRuntime('INVALID_RUNTIME_PROJECTION', JSON.stringify(projectionValidator.errors));
     const revision = Object.fromEntries(['revision_id', 'tenant_id', 'workspace_id', 'function_id', 'runtime_mode'].map(key => [key, record[key]]));
+    revision.runtime_mode = projection.runtime_mode;
     return structuredClone({ revision, manifest, projection });
   };
 }
