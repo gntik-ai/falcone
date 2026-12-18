@@ -322,6 +322,7 @@ const server = http.createServer(async (req, res) => {
 
     const matched = matchRoute(method, path);
     if (!matched) return sendJson(res, 404, { code: 'NO_ROUTE', message: `No action mapped for ${method} ${path}` });
+    if (matched.route.localHandler === 'functionBackendSelection' && process.env.FUNCTIONS_NATIVE_ALPHA !== 'true') return sendJson(res, 404, { code: 'NO_ROUTE' });
     route = matched.route;
     metric.route = route.path;
     routeParams = matched.params;

@@ -19,9 +19,17 @@ const CONTROL_PLANE_DIR = resolve(REPO_ROOT, 'apps', 'control-plane');
 const dockerfile = readFileSync(resolve(CONTROL_PLANE_DIR, 'Dockerfile'), 'utf8');
 
 const copiedControlPlaneModules = new Set(
-  [...dockerfile.matchAll(/apps\/control-plane\/([A-Za-z0-9_.-]+\.mjs)\b/g)]
+  [...dockerfile.matchAll(/apps\/control-plane\/([A-Za-z0-9_./-]+\.mjs)\b/g)]
     .map((match) => match[1]),
 );
+const copiedControlPlaneDirectories = [...dockerfile.matchAll(
+  /^COPY\s+apps\/control-plane\/([A-Za-z0-9_./-]+\/)\s+/gm,
+)].map((match) => match[1]);
+
+function isCopiedControlPlaneModule(moduleName) {
+  return copiedControlPlaneModules.has(moduleName)
+    || copiedControlPlaneDirectories.some((directory) => moduleName.startsWith(directory));
+}
 
 function relativeModuleImports(modulePath) {
   const source = readFileSync(modulePath, 'utf8');
@@ -52,7 +60,7 @@ test('bbx-c25-control-plane-image-01: every local server import is in the explic
   const reachable = reachableLocalModules('server.mjs');
   const missing = [...reachable]
     .map((modulePath) => relative(CONTROL_PLANE_DIR, modulePath))
-    .filter((moduleName) => !copiedControlPlaneModules.has(moduleName))
+    .filter((moduleName) => !isCopiedControlPlaneModule(moduleName))
     .sort();
 
   assert.deepEqual(
@@ -87,7 +95,7 @@ test('bbx-970-control-plane-image-04: the operator remediation CLI and its local
   for (const modulePath of reachableLocalModules('remediate-function-secrets.mjs')) {
     const moduleName = relative(CONTROL_PLANE_DIR, modulePath);
     assert.ok(
-      copiedControlPlaneModules.has(moduleName),
+      isCopiedControlPlaneModule(moduleName),
       `the production image must COPY the remediation CLI dependency ${moduleName}`,
     );
   }

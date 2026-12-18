@@ -1,3 +1,4 @@
+import { BACKEND_SELECTION_HANDLERS } from './functions-api/backend-selection/index.mjs';
 // Domain B handlers (local to the control-plane): tenant lifecycle + user
 // management. These are REAL implementations of what the repo only stubs
 // (workflows/wf-con-002.mjs). Each handler: async (ctx) => { statusCode, body }
@@ -1800,6 +1801,7 @@ export const LOCAL_HANDLERS = {
   ...REALTIME_HANDLERS,
   ...APPLICATION_HANDLERS,
   ...KNATIVE_RUNTIME_HANDLERS,
+  ...BACKEND_SELECTION_HANDLERS,
   ...AUTH_HANDLERS
 };
 

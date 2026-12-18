@@ -21,6 +21,7 @@ COPY apps/control-plane/package.json ./
 RUN npm install --omit=dev --no-audit --no-fund \
   && ln -sfn /app/node_modules /node_modules
 
+COPY apps/control-plane/functions-api/ ./functions-api/
 COPY apps/control-plane/oci-authorization.mjs ./
 COPY apps/control-plane/migrations/ ./migrations/
 COPY docs/contracts/serverless/oci-authorization/ /docs/contracts/serverless/oci-authorization/
