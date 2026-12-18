@@ -1,0 +1,270 @@
+{
+  "falconeBaseCommit": "74a3e6433bb13cab2dd461351a551b4fc105e902",
+  "falconeMergedCommit": null,
+  "mergeNote": "The platform publishes this change after review; no Falcone merge commit exists during implementation.",
+  "ownerRepository": "gntik-ai/falcone-workflow",
+  "ownerMergedCommit": "c39d35c6a5798e999d44ee5cda4dff96b7a028f5",
+  "version": "v1-alpha2",
+  "ownerManifestSha256": {
+    "packages/engine-api/contracts/engine-run-v1-alpha2/manifest.json": "248173577dafc4cdaeb2d8dd14908b264bca6231fc18bc65f943a16b400900eb",
+    "packages/engine-api/contracts/engine-run-v1/manifest.json": "30171e42b45f39ffc8d358bdc1debaacd27cdc5716bb54637caf389f6ee4e0d4"
+  },
+  "tests": [
+    {
+      "command": "pnpm lint",
+      "status": "PASS",
+      "exitCode": 0,
+      "outputTail": [
+        "> in-falcone@0.1.0 lint:md",
+        "> markdownlint-cli2",
+        "",
+        "markdownlint-cli2 v0.22.0 (markdownlint v0.40.0)",
+        "Finding: README*.md docs/**/*.md tests/**/*.md apps/**/*.md services/**/*.md !**/node_modules/**/*.md !apps/web-console-next/test-results/parity/**/*.md !docs/contracts/worker-execution-api/execution-api-v1.md !docs/contracts/worker-execution-api/functions-invoke.md",
+        "Linting: 174 file(s)",
+        "Summary: 0 error(s)",
+        "",
+        "> in-falcone@0.1.0 validate:openapi",
+        "> node ./scripts/validate-openapi.mjs",
+        "",
+        "OpenAPI contract is structurally valid: apps/control-plane-executor/openapi/control-plane.openapi.json"
+      ]
+    },
+    {
+      "command": "pnpm test:unit",
+      "status": "PASS",
+      "exitCode": 0,
+      "outputTail": [
+        "  duration_ms: 1.542408",
+        "  type: 'test'",
+        "  ...",
+        "1..3323",
+        "# tests 3465",
+        "# suites 2",
+        "# pass 3451",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 14",
+        "# todo 0",
+        "# duration_ms 941996.314895"
+      ]
+    },
+    {
+      "command": "pnpm test:adapters",
+      "status": "PASS",
+      "exitCode": 0,
+      "outputTail": [
+        "  duration_ms: 0.519542",
+        "  type: 'test'",
+        "  ...",
+        "1..184",
+        "# tests 184",
+        "# suites 0",
+        "# pass 184",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 0",
+        "# todo 0",
+        "# duration_ms 96111.213782"
+      ]
+    },
+    {
+      "command": "pnpm test:contracts",
+      "status": "PASS",
+      "exitCode": 0,
+      "outputTail": [
+        "  duration_ms: 5.14236",
+        "  type: 'test'",
+        "  ...",
+        "1..1247",
+        "# tests 1495",
+        "# suites 0",
+        "# pass 1478",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 17",
+        "# todo 0",
+        "# duration_ms 208735.480276"
+      ]
+    },
+    {
+      "command": "pnpm test:e2e:console",
+      "status": "PASS",
+      "exitCode": 0,
+      "outputTail": [
+        "  duration_ms: 496.360267",
+        "  type: 'test'",
+        "  ...",
+        "1..10",
+        "# tests 10",
+        "# suites 0",
+        "# pass 9",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 1",
+        "# todo 0",
+        "# duration_ms 34403.679468"
+      ]
+    },
+    {
+      "command": "pnpm test:e2e:deployment",
+      "status": "PASS",
+      "exitCode": 0,
+      "outputTail": [
+        "  duration_ms: 1.272139",
+        "  type: 'test'",
+        "  ...",
+        "1..4",
+        "# tests 4",
+        "# suites 0",
+        "# pass 3",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 1",
+        "# todo 0",
+        "# duration_ms 34298.890294"
+      ]
+    },
+    {
+      "command": "pnpm test:e2e:observability",
+      "status": "PASS",
+      "exitCode": 0,
+      "outputTail": [
+        "  duration_ms: 0.326379",
+        "  type: 'test'",
+        "  ...",
+        "1..14",
+        "# tests 14",
+        "# suites 0",
+        "# pass 14",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 0",
+        "# todo 0",
+        "# duration_ms 30100.645841"
+      ]
+    },
+    {
+      "command": "pnpm test:resilience",
+      "status": "PASS",
+      "exitCode": 0,
+      "outputTail": [
+        "  duration_ms: 191.26527",
+        "  type: 'test'",
+        "  ...",
+        "1..43",
+        "# tests 43",
+        "# suites 0",
+        "# pass 43",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 0",
+        "# todo 0",
+        "# duration_ms 80430.941646"
+      ]
+    },
+    {
+      "command": "pnpm test:e2e:workflows",
+      "status": "PASS",
+      "exitCode": 0,
+      "outputTail": [
+        "  duration_ms: 0.659625",
+        "  type: 'test'",
+        "  ...",
+        "1..39",
+        "# tests 39",
+        "# suites 0",
+        "# pass 39",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 0",
+        "# todo 0",
+        "# duration_ms 65590.717972"
+      ]
+    },
+    {
+      "command": "pnpm --dir apps/web-console test",
+      "status": "SKIPPED",
+      "exitCode": 1,
+      "outputTail": [
+        " ERROR  ENOENT: no such file or directory, lstat '/workspace/repo/apps/web-console'",
+        "For help, run: pnpm help run"
+      ],
+      "note": "The listed directory does not exist in this checkout; its console is apps/web-console-next."
+    },
+    {
+      "command": "node --test tests/unit/serverless-test-discovery.test.mjs tests/contracts/workflow-engine-run-import.contract.test.mjs",
+      "status": "PASS",
+      "exitCode": 0,
+      "outputTail": [
+        "  duration_ms: 0.405312",
+        "  type: 'test'",
+        "  ...",
+        "1..5",
+        "# tests 5",
+        "# suites 0",
+        "# pass 5",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 0",
+        "# todo 0",
+        "# duration_ms 63521.344473"
+      ]
+    },
+    {
+      "command": "pnpm --dir apps/web-console-next test",
+      "status": "FAIL",
+      "exitCode": 143,
+      "outputTail": [
+        "   × post-login resolver honours only exact-boundary admin intents under / 5198ms",
+        "   × post-login resolver honours only exact-boundary admin intents under /next 5104ms",
+        " ❯ tests/consoleObservability.test.tsx (34 tests | 3 failed) 58609ms",
+        "   × a next-page network failure keeps the 50 rows and retries the same cursor 5085ms",
+        "   × an event id opens the detail drawer with scope and metadata and returns focus on close 5201ms",
+        "   × an accepted export without a manifest shows the warning and offers no download 5901ms",
+        " ❯ tests/consoleSecretRotation.test.tsx (57 tests | 4 failed) 64203ms",
+        "   × submit 503 focuses summary, redacts echoes and requires a new confirmation 6393ms",
+        "   × submit network focuses summary, redacts echoes and requires a new confirmation 6704ms",
+        "   × keeps rotation feedback and its dismiss button accessible before hover or focus in en 5266ms",
+        "   × localizes network and non-JSON submit errors on every feedback surface in en 5091ms",
+        " ELIFECYCLE  Test failed. See above for more details."
+      ],
+      "completed": false,
+      "note": "Additional normal-mode console run encountered failures while the required unit gate ran production builds; interrupted to remove CPU contention. No claim that the full console suite passed.",
+      "observedFailures": [
+        "× publish 0 retains the saved draft indicator after the successful PATCH 6908ms",
+        "× PATCH 422 keeps dirty state and the canvas undecorated and never publishes 5297ms",
+        "× a 500 sends no automatic retry and each Reintentar sends exactly one more POST 5709ms",
+        "× a catalogue read 401 refreshes once, returns to /login with the plan path kept and sends no assignment 1902ms",
+        "× restores basename-aware intent and rejects invalid intents under / 5779ms",
+        "× restores basename-aware intent and rejects invalid intents under /next 2018ms",
+        "× post-login resolver honours only exact-boundary admin intents under / 5198ms",
+        "× post-login resolver honours only exact-boundary admin intents under /next 5104ms",
+        "× a next-page network failure keeps the 50 rows and retries the same cursor 5085ms",
+        "× an event id opens the detail drawer with scope and metadata and returns focus on close 5201ms",
+        "× an accepted export without a manifest shows the warning and offers no download 5901ms",
+        "× submit 503 focuses summary, redacts echoes and requires a new confirmation 6393ms",
+        "× submit network focuses summary, redacts echoes and requires a new confirmation 6704ms",
+        "× keeps rotation feedback and its dismiss button accessible before hover or focus in en 5266ms",
+        "× localizes network and non-JSON submit errors on every feedback surface in en 5091ms"
+      ]
+    },
+    {
+      "command": "pnpm --dir apps/web-console-next exec vitest run tests/consoleFlowDesigner.test.tsx tests/consoleTenantPlan.test.tsx tests/login.test.tsx tests/consoleObservability.test.tsx tests/consoleSecretRotation.test.tsx -t 'publish 0|PATCH 422|a 500 sends|a catalogue read 401|restores basename|post-login resolver|a next-page network|an event id|an accepted export|submit 503|submit network|keeps rotation feedback|localizes network'",
+      "status": "PASS",
+      "exitCode": 0,
+      "outputTail": [
+        "",
+        " RUN  v4.1.0 /workspace/repo/apps/web-console-next",
+        "",
+        "",
+        " Test Files  5 passed (5)",
+        "      Tests  17 passed | 288 skipped (305)",
+        "   Start at  01:21:36",
+        "   Duration  18.31s (transform 1.07s, setup 961ms, import 7.42s, tests 7.61s, environment 1.70s)",
+        ""
+      ],
+      "note": "Failed console cases rerun after unit production builds completed, using the normal test timeout and no fixture-mode flag."
+    }
+  ],
+  "qualification": "Offline import validation only. Adapter consumption, runtime enforcement and staging qualification remain follow-up gates."
+}

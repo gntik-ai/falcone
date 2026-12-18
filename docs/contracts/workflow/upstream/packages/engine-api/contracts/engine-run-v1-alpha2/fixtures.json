@@ -1,0 +1,209 @@
+[
+  {
+    "id": "start",
+    "contractVersion": "v1",
+    "method": "POST",
+    "path": "/runs",
+    "status": 201,
+    "responseSchema": "RunReceipt",
+    "response": {
+      "runId": "c9693c60-9cc3-4ad0-87db-415f952665df",
+      "acceptance": "accepted"
+    },
+    "request": {
+      "idempotencyKey": "start-order-42",
+      "flowRef": "order",
+      "definitionVersion": "7",
+      "compiledPlanHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  {
+    "id": "replay",
+    "contractVersion": "v1",
+    "method": "POST",
+    "path": "/runs",
+    "status": 200,
+    "responseSchema": "RunReceipt",
+    "response": {
+      "runId": "c9693c60-9cc3-4ad0-87db-415f952665df",
+      "acceptance": "accepted"
+    },
+    "request": {
+      "idempotencyKey": "start-order-42",
+      "flowRef": "order",
+      "definitionVersion": "7",
+      "compiledPlanHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  {
+    "id": "conflict",
+    "contractVersion": "v1",
+    "method": "POST",
+    "path": "/runs",
+    "status": 409,
+    "responseSchema": "IdempotencyConflict",
+    "response": {
+      "reason": "idempotency_conflict"
+    },
+    "request": {
+      "idempotencyKey": "start-order-42",
+      "flowRef": "order",
+      "definitionVersion": "7",
+      "compiledPlanHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "labels": {
+        "changed": "true"
+      }
+    }
+  },
+  {
+    "id": "unknown-plan",
+    "contractVersion": "v1",
+    "method": "POST",
+    "path": "/runs",
+    "status": 422,
+    "responseSchema": "StartRejection",
+    "response": {
+      "reason": "unknown_plan"
+    },
+    "request": {
+      "idempotencyKey": "start-order-42",
+      "flowRef": "order",
+      "definitionVersion": "7",
+      "compiledPlanHash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  },
+  {
+    "id": "wrong-version",
+    "contractVersion": "v1",
+    "method": "POST",
+    "path": "/runs",
+    "status": 422,
+    "responseSchema": "StartRejection",
+    "response": {
+      "reason": "unsupported_version"
+    },
+    "request": {
+      "idempotencyKey": "start-order-42",
+      "flowRef": "order",
+      "definitionVersion": "8",
+      "compiledPlanHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  {
+    "id": "unavailable",
+    "contractVersion": "v1",
+    "method": "POST",
+    "path": "/runs",
+    "status": 503,
+    "responseSchema": "RetryableUnavailable",
+    "response": {
+      "reason": "commit_not_performed"
+    },
+    "request": {
+      "idempotencyKey": "start-order-42",
+      "flowRef": "order",
+      "definitionVersion": "7",
+      "compiledPlanHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  {
+    "id": "get-none",
+    "contractVersion": "v1",
+    "method": "GET",
+    "path": "/runs/c9693c60-9cc3-4ad0-87db-415f952665df",
+    "status": 200,
+    "responseSchema": "RunView",
+    "response": {
+      "runId": "c9693c60-9cc3-4ad0-87db-415f952665df",
+      "acceptance": "accepted",
+      "executionStatus": "pending",
+      "terminalOutcome": "none"
+    }
+  },
+  {
+    "id": "get-succeeded",
+    "contractVersion": "v1",
+    "method": "GET",
+    "path": "/runs/c9693c60-9cc3-4ad0-87db-415f952665df",
+    "status": 200,
+    "responseSchema": "RunView",
+    "response": {
+      "runId": "c9693c60-9cc3-4ad0-87db-415f952665df",
+      "acceptance": "accepted",
+      "executionStatus": "terminal",
+      "terminalOutcome": "succeeded",
+      "output": {
+        "total": 42
+      }
+    }
+  },
+  {
+    "id": "get-failed",
+    "contractVersion": "v1",
+    "method": "GET",
+    "path": "/runs/c9693c60-9cc3-4ad0-87db-415f952665df",
+    "status": 200,
+    "responseSchema": "RunView",
+    "response": {
+      "runId": "c9693c60-9cc3-4ad0-87db-415f952665df",
+      "acceptance": "accepted",
+      "executionStatus": "terminal",
+      "terminalOutcome": "failed",
+      "error": {
+        "code": "task_failed",
+        "message": "Trusted connector failed"
+      }
+    }
+  },
+  {
+    "id": "get-cancelled",
+    "contractVersion": "v1",
+    "method": "GET",
+    "path": "/runs/c9693c60-9cc3-4ad0-87db-415f952665df",
+    "status": 200,
+    "responseSchema": "RunView",
+    "response": {
+      "runId": "c9693c60-9cc3-4ad0-87db-415f952665df",
+      "acceptance": "accepted",
+      "executionStatus": "terminal",
+      "terminalOutcome": "cancelled"
+    }
+  },
+  {
+    "id": "get-terminated",
+    "contractVersion": "v1",
+    "method": "GET",
+    "path": "/runs/c9693c60-9cc3-4ad0-87db-415f952665df",
+    "status": 200,
+    "responseSchema": "RunView",
+    "response": {
+      "runId": "c9693c60-9cc3-4ad0-87db-415f952665df",
+      "acceptance": "accepted",
+      "executionStatus": "terminal",
+      "terminalOutcome": "terminated"
+    }
+  },
+  {
+    "id": "not-found",
+    "contractVersion": "v1",
+    "method": "GET",
+    "path": "/runs/c9693c60-9cc3-4ad0-87db-415f952665df",
+    "status": 404,
+    "responseSchema": "RunNotFound",
+    "response": {
+      "reason": "not_found"
+    }
+  },
+  {
+    "id": "get-unavailable",
+    "contractVersion": "v1",
+    "method": "GET",
+    "path": "/runs/c9693c60-9cc3-4ad0-87db-415f952665df",
+    "status": 503,
+    "responseSchema": "GetUnavailable",
+    "response": {
+      "reason": "read_unavailable"
+    },
+    "retry": "Retry the same GET with bounded exponential backoff and jitter; preserve recorded backend and identity authorization. No conclusion about existence, terminal state or any POST commit follows from a failed read. Never start a replacement run."
+  }
+]

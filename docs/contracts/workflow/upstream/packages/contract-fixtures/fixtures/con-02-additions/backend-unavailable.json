@@ -1,0 +1,64 @@
+{
+  "id": "con-02.backend-unavailable.v1",
+  "area": "route",
+  "classification": "intentionally versioned",
+  "evidence": {
+    "kind": "repository",
+    "commit": "47674add95223e6ccd7f6f0dcd11106469a0a30e",
+    "path": "apps/control-plane-executor/src/runtime/flow-executor.mjs"
+  },
+  "fixture": {
+    "normative": true,
+    "matrixVersion": "1",
+    "implementingStory": "CON-02",
+    "implementingRepository": "gntik-ai/falcone",
+    "requirement": "FR-CON-04",
+    "extends": [
+      "runs.get",
+      "runs.cancel"
+    ],
+    "method": "POST",
+    "route": "/v1/flows/workspaces/{workspaceId}/flows/{flowId}/executions/{executionId}/cancellations",
+    "requestSchema": "{\"type\":\"object\",\"required\":[\"path\",\"headers\",\"parameters\"],\"properties\":{\"path\":{\"type\":\"object\",\"required\":[\"workspaceId\",\"flowId\",\"executionId\"],\"properties\":{\"workspaceId\":{\"type\":\"string\",\"minLength\":1},\"flowId\":{\"type\":\"string\",\"minLength\":1},\"executionId\":{\"type\":\"string\",\"pattern\":\"^[^:]+:[^:]+:(?:[^:]+:.+|.+-workflow-.+)$\"}},\"additionalProperties\":false},\"headers\":{\"type\":\"object\",\"required\":[],\"properties\":{},\"additionalProperties\":false},\"parameters\":{\"type\":\"object\",\"required\":[],\"properties\":{},\"additionalProperties\":false}},\"additionalProperties\":false}",
+    "responseSchemas": "{\"503\":{\"type\":\"object\",\"required\":[\"code\",\"message\"],\"properties\":{\"code\":{\"const\":\"WORKFLOW_BACKEND_UNAVAILABLE\"},\"message\":{\"type\":\"string\",\"minLength\":1}},\"additionalProperties\":false}}",
+    "statusCodes": [
+      503
+    ],
+    "errorEnvelope": "{\"type\":\"object\",\"required\":[\"code\",\"message\"],\"properties\":{\"code\":{\"type\":\"string\",\"minLength\":1},\"message\":{\"type\":\"string\",\"minLength\":1}},\"additionalProperties\":false}",
+    "examples": [
+      {
+        "request": {
+          "path": {
+            "workspaceId": "<redacted:workspace>",
+            "flowId": "flow-example",
+            "executionId": "tenant-example:workspace-example:flow-example:run-example"
+          },
+          "headers": {},
+          "parameters": {}
+        },
+        "response": {
+          "status": 503,
+          "parameters": {
+            "code": "WORKFLOW_BACKEND_UNAVAILABLE",
+            "message": "Recorded workflow backend is temporarily unavailable."
+          }
+        }
+      }
+    ],
+    "semantics": {
+      "retryable": true,
+      "routing": "Every existing-run operation uses the recorded backend; never fall back to another backend or create a replacement. This example exercises cancellation; the same envelope applies to get, list, signal, retry and terminate when their recorded backend is unavailable.",
+      "recovery": "Retry the request after recovery; reconnect without process restart."
+    },
+    "identifierFormat": {
+      "pattern": "^[^:]+:[^:]+:(?:[^:]+:.+|.+-workflow-.+)$",
+      "description": "executionId equals workflowId; tenant:workspace:flow:run suffix; existing runs also accept flow-workflow-ISO timestamp; parser is structural, not UUID validation"
+    },
+    "scoping": "Verified identity supplies tenant and workspace. Existing-run ownership also matches flow; read mismatch is 404, mutation mismatch is 403. List injects tenant/workspace and flow filters, strips client tenant/workspace clauses, and checks tenant prefix.",
+    "inventorySource": "runs.cancel",
+    "deviations": {
+      "successStatusCodes": [],
+      "omittedRequiredFields": []
+    }
+  }
+}

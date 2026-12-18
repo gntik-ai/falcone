@@ -4,7 +4,7 @@ import { globSync } from 'glob';
 const suites = {
   contracts: {
     patterns: ['tests/contracts/*.test.mjs', 'docs/contracts/serverless/**/*.contract.test.mjs'],
-    required: ['docs/contracts/serverless/host-secret-grant-api/host-secret-grant-api.contract.test.mjs', 'docs/contracts/serverless/contract-inventory/published.contract.test.mjs']
+    required: ['docs/contracts/serverless/host-secret-grant-api/host-secret-grant-api.contract.test.mjs', 'docs/contracts/serverless/contract-inventory/published.contract.test.mjs', 'tests/contracts/workflow-engine-run-import.contract.test.mjs']
   },
   unit: {
     patterns: [

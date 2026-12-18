@@ -1,0 +1,28 @@
+{
+  "id": "con-01.get-unavailable.alpha2",
+  "classification": "NEW ALPHA FACADE RESPONSE",
+  "method": "GET",
+  "route": "/v1/flows/workspaces/{workspaceId}/flows/{flowId}/executions/{executionId}",
+  "status": 503,
+  "response": {
+    "code": "WORKFLOW_BACKEND_UNAVAILABLE",
+    "message": "Recorded workflow backend is temporarily unavailable."
+  },
+  "nativeResponse": {
+    "reason": "read_unavailable"
+  },
+  "retry": "Retry the same GET with bounded exponential backoff and jitter; preserve recorded backend and identity authorization. No conclusion about existence, terminal state or any POST commit follows from a failed read. Never start a replacement run.",
+  "evidence": {
+    "kind": "new-alpha",
+    "approval": "falcone-workflow #431",
+    "legacyRepository": "gntik-ai/falcone",
+    "legacyRevision": "47674add95223e6ccd7f6f0dcd11106469a0a30e",
+    "legacySourcePath": "apps/control-plane-executor/src/runtime/flow-executor.mjs",
+    "legacySourceLines": [
+      1053,
+      1089
+    ],
+    "inspectedArtifact": "packages/contract-fixtures/fixtures/runs/get.json",
+    "finding": "Saved source-derived GET artifact lists 503 and generic code/message schema, but supplies no GET 503 example body. No fresh upstream source inspection is claimed. The separate con-02-additions/backend-unavailable.json example is cancellation only. This body is newly authored under #431, not a legacy observation."
+  }
+}
