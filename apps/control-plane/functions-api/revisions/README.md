@@ -71,3 +71,28 @@ above. Future #2162 consumes this reader; #2167 writes its manifest through depl
 once its Python profile pin is settled. Build intake #1404 remains separate.
 Rollback consumers with the switch off and retain the additive column as inert
 immutable data.
+
+## Active revision binding
+
+`createActiveRevisionBinding(db)` in `active-binding.mjs` exposes two internal
+operations, with no deploy or invoke caller yet:
+
+- `record(verifiedScope, revisionId, { expected_generation, cross_mode_opt_in })`
+  appends a single 100-percent target through the existing route CAS. Start with
+  expected generation zero; subsequent writes must supply the observed generation.
+  Cross-mode opt-in defaults to false and retains the storage adapter's checks.
+  Missing, foreign or non-v2 revisions refuse with existing `INVALID_REVISION`.
+  A stale writer throws `ActiveRevisionConflict`; no retry overwrites newer state.
+- `read(verifiedScope)` returns `{ revision_id, generation }`, or throws
+  `ActiveRevisionNotFound` when there is no single active target. It reads only
+  route history, never a mutable function row. The returned ID can be passed to
+  `createRevisionRuntimeReader(db)` with the same verified scope.
+
+These error classes introduce no public refusal codes or contract. The store
+uses existing migration 126 and appends history without changing earlier rows.
+For #2192, after #2167, construct both revision and binding boundaries with the
+same transaction client, then commit revision, manifest and binding together;
+roll back on any refusal. Passing a pool does not make multiple calls atomic.
+For #2162, resolve the binding under verified scope before reading its runtime
+projection. Neither integration is enabled by this module. Weighted routing,
+promotion and rollback remain separate work.
