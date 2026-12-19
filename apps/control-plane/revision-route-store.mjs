@@ -37,6 +37,10 @@ const scopeValues = scope => {
 };
 const where = 'tenant_id=$1 AND workspace_id=$2 AND function_id=$3';
 
+export function validateRevisionRecord(record) {
+  if (!validators.v2(record)) fail('INVALID_REVISION', JSON.stringify(validators.v2.errors));
+}
+
 // Pass a pool, or a transaction-bound queryable to compose admission writes later.
 export function createRevisionRouteStore(db) {
   const store = {

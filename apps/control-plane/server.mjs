@@ -14,6 +14,7 @@
 // It is the production-shaped sibling of tests/env/action-runner (which trusts
 // gateway-injected headers); here we self-validate the JWT so it works
 // regardless of APISIX plugin configuration.
+import { PYTHON_DEPLOY_BODY_LIMIT } from './functions-api/revisions/python-component.mjs';
 import http from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { reserveHttpRequest } from '../../packages/internal-contracts/src/http-idempotency.mjs';
@@ -174,13 +175,27 @@ function lowercaseHeaders(raw) {
   for (const [k, v] of Object.entries(raw)) out[k.toLowerCase()] = Array.isArray(v) ? v.join(',') : v;
   return out;
 }
-function readBody(req) {
+function readBody(req, limit = 8e6) {
   return new Promise((resolve, reject) => {
-    const chunks = []; let len = 0;
-    req.on('data', (c) => { const b = Buffer.isBuffer(c) ? c : Buffer.from(c); chunks.push(b); len += b.length; if (len > 8e6) req.destroy(); });
-    req.on('end', () => resolve(Buffer.concat(chunks))); req.on('error', reject);
+    const chunks = []; let len = 0; let exceeded = false;
+    req.on('data', (c) => {
+      if (exceeded) return;
+      const bytes = Buffer.isBuffer(c) ? c : Buffer.from(c);
+      len += bytes.length;
+      if (len > limit) {
+        exceeded = true;
+        chunks.length = 0;
+        if (limit === 8e6) { req.destroy(); return; }
+        reject(Object.assign(new Error(`Request body limit is ${limit} bytes`), { statusCode: 413, code: 'COMPONENT_TOO_LARGE' }));
+        return;
+      }
+      chunks.push(bytes);
+    });
+    req.on('end', () => { if (!exceeded) resolve(Buffer.concat(chunks)); });
+    req.on('error', reject);
   });
 }
+
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
@@ -364,7 +379,7 @@ const server = http.createServer(async (req, res) => {
     metric.tenantId = identity?.tenantId ?? '';
 
     const query = Object.fromEntries(parsed.searchParams.entries());
-    const rawBody = await readBody(req);
+    const rawBody = await readBody(req, route.localHandler === 'fnDeploy' && process.env.FUNCTIONS_NATIVE_ALPHA === 'true' ? PYTHON_DEPLOY_BODY_LIMIT : 8e6);
     idempotency = await reserveHttpRequest({ pool, key: headers['idempotency-key'], method, url: parsed.href, rawBody, identity, route });
     if (idempotency?.response) {
       const replay = idempotency.response;
@@ -493,7 +508,8 @@ const server = http.createServer(async (req, res) => {
     // those are unmapped internal errors and the SQLSTATE leaks the storage engine (#634). Only echo
     // the stable application code for deliberately mapped client errors (< 500).
     const code = statusCode >= 500 ? 'CONTROL_PLANE_ERROR' : (err?.code ?? 'CONTROL_PLANE_ERROR');
-    const envelope = { code, message: statusCode >= 500 ? 'Internal server error' : code };
+    const envelope = { code, message: statusCode >= 500 ? 'Internal server error'
+      : code === 'COMPONENT_TOO_LARGE' ? err.message : code };
     if (statusCode >= 500) await idempotency?.release?.().catch(() => {});
     else await idempotency?.complete?.({ statusCode, body: envelope }).catch(() => {});
     sendJson(res, statusCode, envelope);

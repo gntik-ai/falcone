@@ -17,6 +17,7 @@ import * as sa from '../../../apps/control-plane/sa-revocation.mjs';
 import { createRuntimeCleanupRepository } from '../../../apps/control-plane/runtime-cleanup-repository.mjs';
 import { createMultiRealmVerifier } from '../../../apps/control-plane/jwt-verify.mjs';
 import { createJwtVerifier } from '../../../apps/control-plane-executor/src/runtime/jwt-verify.mjs';
+import { PYTHON_DEPLOY_BODY_LIMIT } from '../../../apps/control-plane/functions-api/revisions/python-component.mjs';
 import { secretBackendHealth } from '../../../apps/control-plane/fn-handlers.mjs';
 import { respondHealth } from '../../../apps/control-plane/health-response.mjs';
 import { reserveHttpRequest } from '../../../packages/internal-contracts/src/http-idempotency.mjs';
@@ -66,7 +67,7 @@ export async function startMetricsServer({ databasePool, logger = { error() {}, 
     'return { getTenant };',
   ].join('\n'))(store);
   const bindings = {
-    http, pool, jwtVerifier, normalizeWorkspaceBinding, reserveHttpRequest, requestErrorForLog, compileRoutes, matchCompiledRoute, invokeRoute, PORT: 0, seedRoutes: routes, LOCAL_HANDLERS: { ...locals, ...localHandlers },
+    http, pool, jwtVerifier, PYTHON_DEPLOY_BODY_LIMIT, normalizeWorkspaceBinding, reserveHttpRequest, requestErrorForLog, compileRoutes, matchCompiledRoute, invokeRoute, PORT: 0, seedRoutes: routes, LOCAL_HANDLERS: { ...locals, ...localHandlers },
     console: logger,
     webhookRuntimePool: null, webhookWritePool: null, knativeRuntime: null, runtimeTeardownCoordinator: null,
     createRuntimeCleanupRepository, secretBackendHealth, respondHealth,

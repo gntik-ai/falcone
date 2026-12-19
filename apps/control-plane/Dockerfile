@@ -30,6 +30,8 @@ COPY docs/contracts/worker-execution-api.manifest.json /docs/contracts/worker-ex
 COPY docs/contracts/worker-execution-api/ /docs/contracts/worker-execution-api/
 COPY docs/contracts/worker-execution-api-dependencies/ /docs/contracts/worker-execution-api-dependencies/
 
+COPY apps/control-plane/python-wasm-preflight.mjs ./
+COPY docs/contracts/python-wasm/ /docs/contracts/python-wasm/
 COPY apps/control-plane/functions-api/ ./functions-api/
 COPY apps/control-plane/oci-authorization.mjs ./
 COPY apps/control-plane/migrations/ ./migrations/

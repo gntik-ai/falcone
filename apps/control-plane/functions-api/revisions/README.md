@@ -68,7 +68,7 @@ This change calls no worker and does not wire native dispatch. Keep
 healthy deployment and unchanged historical reads separately. After merge, record
 the merged commit and test output alongside the store, reader and schema paths
 above. Future #2162 consumes this reader; #2167 writes its manifest through deploy
-once its Python profile pin is settled. Build intake #1404 remains separate.
+using its imported non-production Python profile pin. Build intake #1404 remains separate.
 Rollback consumers with the switch off and retain the additive column as inert
 immutable data.
 
@@ -96,3 +96,14 @@ roll back on any refusal. Passing a pool does not make multiple calls atomic.
 For #2162, resolve the binding under verified scope before reading its runtime
 projection. Neither integration is enabled by this module. Weighted routing,
 promotion and rollback remain separate work.
+
+## Prebuilt Python alpha
+
+The existing immutable writer remains unchanged. The alpha-specific producer in
+`python-component.mjs` validates the imported non-production allowance, compiler
+pin, source digest, component bytes and runtime mapping before persisting a
+revision. It derives a scoped revision ID including the artifact and source
+identities, so repeated identical alpha deploys return the existing record.
+See [operator build, deploy and worker fetch](../../../../docs/reference/architecture/python-prebuilt-alpha.md)
+for the prebuilt request, measured upload limit, provenance and named worker
+hand-over. The general Python profile stays disabled.
