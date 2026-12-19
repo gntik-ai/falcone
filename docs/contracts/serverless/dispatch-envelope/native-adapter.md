@@ -49,3 +49,31 @@ and requires HTTP 401 or 403 from the worker for missing, malformed, unsigned an
 wrong-audience credentials. Tokens remain in memory. Controlled conformance tests
 use all twelve pinned #2143 fixtures and production `invokeKnative` against the
 real legacy listener; worker responses alone are controlled in those tests.
+
+## Configuration and token handling (#2199)
+
+`createNativeDispatcherFromEnv` reads nothing and returns `null` unless
+`FUNCTIONS_NATIVE_ALPHA` is `true`. With it on, `NATIVE_WORKER_URL`,
+`NATIVE_DISPATCHER_TOKEN_URL`, `NATIVE_DISPATCHER_CLIENT_ID`,
+`NATIVE_DISPATCHER_SECRET_FILE`, `NATIVE_WORKER_AUDIENCE` and the four role-specific
+reserved-audience bindings `NATIVE_ADMISSION_AUDIENCE`, `NATIVE_OCI_SHIM_AUDIENCE`,
+`NATIVE_IMAGE_INTAKE_AUDIENCE` and `NATIVE_IMAGE_ASSEMBLER_AUDIENCE` are all required
+(nonblank; the worker audience must differ from each of them, else
+`INVALID_DISPATCHER_CONFIGURATION` with no issuer or worker call); a
+missing one fails closed (`INVALID_DISPATCHER_CONFIGURATION`) before any worker call.
+The audience may not be the admission or a reserved OCI audience of
+`platform-service-identity-v2.md`. The token (client credentials, worker audience
+only) is cached in memory until shortly before expiry and sent as bearer on every
+worker execute. The adapter has no cancel call, so none sends a token; a future one
+must use the same source. No issuer setting exists: the token URL is the existing one.
+
+### Needed from gntik-ai/falcone-charts (not done here)
+
+- Keycloak confidential client with service account (client credentials only), id =
+  `NATIVE_DISPATCHER_CLIENT_ID`; its `azp` is the dispatcher identity in v2.
+- Audience mapper adding only the v2 worker audience (= `NATIVE_WORKER_AUDIENCE`).
+- Dispatcher client secret as a mounted Secret at `NATIVE_DISPATCHER_SECRET_FILE`.
+- Staging values: `NATIVE_DISPATCHER_TOKEN_URL`, `NATIVE_DISPATCHER_CLIENT_ID`,
+  `NATIVE_WORKER_AUDIENCE`, `NATIVE_DISPATCHER_SECRET_FILE`, `NATIVE_WORKER_URL`, and the
+  deployment's audience bindings `NATIVE_ADMISSION_AUDIENCE`, `NATIVE_OCI_SHIM_AUDIENCE`,
+  `NATIVE_IMAGE_INTAKE_AUDIENCE`, `NATIVE_IMAGE_ASSEMBLER_AUDIENCE`.

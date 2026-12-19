@@ -38,6 +38,7 @@ COPY apps/control-plane/quota-policy.mjs ./
 COPY docs/contracts/serverless/quota-policy/ /docs/contracts/serverless/quota-policy/
 
 COPY apps/control-plane/namespace-resolver.mjs apps/control-plane/serverless-admission-dispatch.mjs ./
+COPY docs/contracts/platform-service-identity-v2.md /docs/contracts/platform-service-identity-v2.md
 COPY docs/contracts/serverless/namespace-bindings/namespace-bindings.v1.schema.json /docs/contracts/serverless/namespace-bindings/namespace-bindings.v1.schema.json
 
 # Server source + domain-B modules + the verified runtime route table.
