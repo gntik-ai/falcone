@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import test from 'node:test';
-import { nativeFixture } from '../../../../../tests/support/native-dispatch-fixture.mjs';
-import { buildNativeDispatch } from '../../../serverless-native-dispatch.mjs';
+import { readFileSync } from 'node:fs';
+import Ajv2020 from 'ajv/dist/2020.js';
+import { nativeFixture, workerResult, identity, tokenResponse } from '../../../../../tests/support/native-dispatch-fixture.mjs';
+import { buildNativeDispatch, createNativeDispatcher } from '../../../serverless-native-dispatch.mjs';
 import { createNativeAttemptContext } from '../../../serverless/credentials/native-attempt.mjs';
 import { createIssuer, verify, verifyNoHostOperation } from '../../../serverless/credentials/index.mjs';
 
@@ -43,7 +45,7 @@ test('empty pinned grants produce an unchanged adapter context with capped authe
   }
 });
 
-test('installation refusals and nonempty grants never access a key', async () => {
+test('installation refusals and unmappable grants never access a key', async () => {
   for (const change of [{ FUNCTIONS_INSTALLATION_SCOPE: 'production' },
     { FUNCTIONS_INSTALLATION_SCOPE: undefined }, { FUNCTIONS_INSTALLATION_SCOPE: 'staging' },
     { FUNCTIONS_NATIVE_ALPHA: 'false' }]) {
@@ -56,7 +58,7 @@ test('installation refusals and nonempty grants never access a key', async () =>
   const s = setup();
   s.input.snapshot.projection.grants = [{ arbitrary: 'nonempty' }];
   assert.deepEqual(await createNativeAttemptContext(s.input, s.configuration),
-    { verdict: 'reject', reason: 'host-grants-0.2.0-incompatible-with-credential-0.1.0' });
+    { verdict: 'reject', reason: 'pinned-grant-without-v1-counterpart' });
   assert.equal(s.keyReads(), 0);
 });
 
@@ -111,4 +113,101 @@ test('public no-operation verification preserves bindings and cannot authorize a
     assert.equal(verifyNoHostOperation(issued.credential, { ...context, ...change }, s.configuration.keySet).verdict, 'reject');
   }
   assert.equal(verifyNoHostOperation(`${issued.credential}x`, context, s.configuration.keySet).verdict, 'reject');
+});
+
+const load = path => JSON.parse(readFileSync(new URL(path, import.meta.url)));
+const ajv = new Ajv2020({ strict: false });
+ajv.addFormat('date-time', value => Number.isFinite(Date.parse(value)));
+for (const file of load('../../../../../docs/contracts/worker-execution-api.manifest.json').files.filter(file => file.schema_id)) {
+  ajv.addSchema(load(`../../../../../${file.path}`));
+}
+const grantsSchema = load('../../../../../docs/contracts/serverless/capability-grants/capability-grants.v1.schema.json');
+if (!ajv.getSchema(grantsSchema.$id)) ajv.addSchema(grantsSchema);
+const validClaims = ajv.getSchema('https://falcone.dev/contracts/serverless/execution-credential/v1/claims');
+const validGrants = ajv.getSchema(grantsSchema.$id);
+const validRequest = ajv.getSchema('urn:falcone:contracts:worker-execution-api:1:execute');
+
+// The Python function world imports all four scoped interfaces.
+const sampleGrants = [
+  { family: 'storage', interface: 'falcone:host/storage@0.2.0', scope: { prefixes: ['alpha/', 'shared/'] } },
+  { family: 'http', interface: 'falcone:host/http@0.2.0', scope: { hosts: ['api.example.invalid'] } },
+  { family: 'event', interface: 'falcone:host/events@0.2.0', scope: { topics: ['alpha.created'] } },
+  { family: 'workflow', interface: 'falcone:host/workflows@0.2.0', scope: { targets: ['alpha-flow'] } },
+];
+
+test('mapped capabilities validate unchanged v1 contracts and dispatch with unchanged 0.2.0 projection grants', async () => {
+  const s = setup();
+  const python = load('../../../../../docs/contracts/python-wasm/upstream/docs/contracts/language-profile-matrix.json').profiles.python;
+  for (const grant of sampleGrants) assert.ok(python.evidence.januaryAlphaAllowance.imports.includes(grant.interface));
+  s.input.snapshot.projection.grants = structuredClone(sampleGrants);
+  const result = await createNativeAttemptContext(s.input, s.configuration);
+  assert.equal(result.verdict, 'accept', result.reason);
+  assert.equal(result.reason, null);
+  const claims = result.context.credential;
+  assert.equal(validClaims(claims), true, JSON.stringify(validClaims.errors));
+  assert.equal(validGrants(claims.allowed_capabilities), true);
+  assert.deepEqual(claims.allowed_capabilities, sampleGrants.map(grant => ({ ...grant,
+    interface: grant.interface.replace('@0.2.0', '@0.1.0') })));
+  const request = buildNativeDispatch(s.input.snapshot, {}, result.context).execute;
+  assert.equal(validRequest(request), true, JSON.stringify(validRequest.errors));
+  assert.deepEqual(request.projection.grants, sampleGrants);
+  assert.deepEqual(s.input.snapshot.projection.grants, sampleGrants);
+  // Worker scope intersection compares family and scope members across the two versions.
+  for (const [family, field] of [['storage', 'prefixes'], ['http', 'hosts'], ['event', 'topics'], ['workflow', 'targets']]) {
+    const projected = request.projection.grants.filter(grant => grant.family === family).flatMap(grant => grant.scope[field]);
+    const allowed = claims.allowed_capabilities.filter(grant => grant.family === family).flatMap(grant => grant.scope[field]);
+    const intersection = projected.filter(value => allowed.includes(value));
+    assert.ok(intersection.length > 0);
+    assert.deepEqual(intersection, projected);
+  }
+  assert.equal(s.keyReads(), 1);
+});
+
+test('invalid versions, families and scopes refuse before key access', async () => {
+  for (const grant of [
+    { ...sampleGrants[0], interface: 'falcone:host/storage@0.1.0' },
+    { ...sampleGrants[0], family: 'unknown' },
+    { ...sampleGrants[0], scope: { prefixes: ['*'] } },
+    { ...sampleGrants[0], scope: { prefixes: ['alpha/'], hosts: ['extra.invalid'] } },
+    { ...sampleGrants[0], extra: true },
+  ]) {
+    const s = setup();
+    s.input.snapshot.projection.grants = [grant];
+    assert.deepEqual(await createNativeAttemptContext(s.input, s.configuration),
+      { verdict: 'reject', reason: 'pinned-grant-without-v1-counterpart' });
+    assert.equal(s.keyReads(), 0);
+  }
+});
+
+test('every mapped grant requires successful public signature verification', async () => {
+  const s = setup();
+  s.input.snapshot.projection.grants = structuredClone(sampleGrants);
+  const publicKey = s.configuration.keySet.get('test');
+  let verifications = 0;
+  s.configuration.keySet = { get: () => ++verifications === 2 ? undefined : publicKey };
+  assert.deepEqual(await createNativeAttemptContext(s.input, s.configuration),
+    { verdict: 'reject', reason: 'native-credential-verification-failed' });
+  assert.equal(verifications, sampleGrants.length);
+});
+
+
+test('native adapter transports mapped credentials and pinned projection unchanged', async () => {
+  const s = setup();
+  s.input.snapshot.projection.grants = structuredClone(sampleGrants);
+  const result = await createNativeAttemptContext(s.input, s.configuration);
+  assert.equal(result.verdict, 'accept');
+  let workerCalls = 0;
+  const invoke = createNativeDispatcher({ workerUrl: 'http://worker.invalid/execute', identity,
+    fetchImpl: async (url, options) => {
+      if (url === identity.tokenUrl) return tokenResponse();
+      workerCalls++;
+      const request = JSON.parse(options.body);
+      assert.equal(validRequest(request), true, JSON.stringify(validRequest.errors));
+      assert.deepEqual(request.credential, result.context.credential);
+      assert.deepEqual(request.projection.grants, sampleGrants);
+      return Response.json(workerResult(request));
+    } });
+  const response = await invoke(s.input.snapshot, {}, result.context);
+  assert.equal(response.status, 'success');
+  assert.equal(workerCalls, 1);
 });

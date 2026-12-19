@@ -1,5 +1,17 @@
-import { createIssuer, verifyNoHostOperation } from './index.mjs';
+import { readFileSync } from 'node:fs';
+import Ajv2020 from 'ajv/dist/2020.js';
+import { createIssuer, verify, verifyNoHostOperation } from './index.mjs';
 import { buildNativeDispatch } from '../../serverless-native-dispatch.mjs';
+
+const load = path => JSON.parse(readFileSync(new URL(path, import.meta.url)));
+const ajv = new Ajv2020({ strict: false });
+const v1Grants = ajv.compile(load('../../../../docs/contracts/serverless/capability-grants/capability-grants.v1.schema.json'));
+const pinnedSchema = load('../../../../docs/contracts/worker-execution-api-dependencies/revision-runtime-manifest.schema.json');
+ajv.addSchema(pinnedSchema);
+const pinnedGrant = ajv.getSchema(`${pinnedSchema.$id}#/$defs/grant`);
+const interfaces = new Map([
+  ['storage', 'storage'], ['http', 'http'], ['event', 'events'], ['workflow', 'workflows'],
+]);
 
 const reject = reason => ({ verdict: 'reject', reason });
 
@@ -16,8 +28,12 @@ export async function createNativeAttemptContext(input, configuration) {
     const { snapshot, scope, pool_profile, activation_id, attempt_id, deadline,
       attempt_number = 1, invocation } = structuredClone(input);
     if (!Array.isArray(snapshot?.projection?.grants)) return reject('invalid-pinned-snapshot');
-    if (snapshot.projection.grants.length !== 0) {
-      return reject('host-grants-0.2.0-incompatible-with-credential-0.1.0');
+    const grants = snapshot.projection.grants.map(grant => ({ ...grant,
+      interface: `falcone:host/${interfaces.get(grant?.family)}@0.1.0`,
+    }));
+    if (!snapshot.projection.grants.every(grant => pinnedGrant(grant))
+      || (grants.length !== 0 && !v1Grants(grants))) {
+      return reject('pinned-grant-without-v1-counterpart');
     }
     if (!scope?.tenantId || !scope.workspaceId
       || snapshot.revision.tenant_id !== scope.tenantId || snapshot.revision.workspace_id !== scope.workspaceId
@@ -28,7 +44,7 @@ export async function createNativeAttemptContext(input, configuration) {
     const authorization = {
       tenant: scope.tenantId, workspace: scope.workspaceId, pool_profile,
       revision: snapshot.revision.revision_id, activation: activation_id, attempt: attempt_id,
-      audience, attempt_deadline: Date.parse(deadline) / 1000, pinned_grants: [],
+      audience, attempt_deadline: Date.parse(deadline) / 1000, pinned_grants: grants,
     };
     // All three prerequisites lack production sources. Object identity confines
     // these stand-ins to this call; none can be supplied by a request.
@@ -43,15 +59,20 @@ export async function createNativeAttemptContext(input, configuration) {
     const issued = await issue({ serviceIdentity: caller, authorization, quotaReservation: reservation,
       lifetimeSeconds: maxLifetimeSeconds });
     if (issued.verdict !== 'accept') return reject('native-credential-issuance-failed');
-    const verified = verifyNoHostOperation(issued.credential, {
+    const verificationContext = {
       ...Object.fromEntries(['tenant', 'workspace', 'pool_profile', 'revision', 'activation', 'attempt']
         .map(field => [field, authorization[field]])),
       now: clock(), audience, max_lifetime_seconds: maxLifetimeSeconds,
-      attempt_deadline: authorization.attempt_deadline, attempt_state: 'active', pinned_grants: [],
+      attempt_deadline: authorization.attempt_deadline, attempt_state: 'active', pinned_grants: grants,
       holder: 'wasm-host-binding', presented_handle: 'native_alpha_attempt',
       handle_registry: [{ handle: 'native_alpha_attempt', attempt: attempt_id, state: 'active' }],
-    }, keySet);
-    if (verified.verdict !== 'accept') return reject('native-credential-verification-failed');
+    };
+    const results = grants.length === 0
+      ? [verifyNoHostOperation(issued.credential, verificationContext, keySet)]
+      : grants.map(requested_capability => verify(issued.credential,
+        { ...verificationContext, requested_capability }, keySet));
+    const verified = results[0];
+    if (results.some(result => result.verdict !== 'accept')) return reject('native-credential-verification-failed');
     const context = { credential: verified.claims, activation_id, attempt_id, attempt_number, deadline, invocation };
     buildNativeDispatch(snapshot, {}, context);
     return { verdict: 'accept', reason: null, context,

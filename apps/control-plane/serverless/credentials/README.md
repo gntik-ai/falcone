@@ -106,13 +106,20 @@ replace the caller stand-in before production use. This is no production,
 quota-enforcement or security-qualification claim. It creates no Secrets or
 configuration changes. Keys and the verifier key set remain real host dependencies.
 
-The 18 December administrator decision limits this allowance to explicitly empty
-pinned grants. Every nonempty set is refused before key access: host grants use
-interface 0.2.0 while the credential contract uses 0.1.0. No grants are translated,
-stripped or retried. `verifyNoHostOperation` verifies the same signature, keys,
-issuer, audience, lifetime, six scope bindings, active attempt and handle binding
-as `verify`, but requires empty pinned and credential grants and no requested
-capability. It admits no host operation. The issuer uses this separate check only
-for its empty-grant self-check; `verify` still refuses every ungranted operation.
+The pinned worker contract at `9a103abbd1e2e6b7a3ec627df0df2b292206c218`,
+[`execution-api-v1.md`, Grant versions](../../../../docs/contracts/worker-execution-api/execution-api-v1.md#grant-versions),
+validates projection grants at 0.2.0 and credential capabilities at 0.1.0 separately.
+The alpha maps storage/storage/prefixes, http/http/hosts, event/events/topics and
+workflow/workflows/targets (family/interface/scope field) to capability-grants v1.
+Only the interface version changes; every scope and optional grant field is kept.
+Projection grants remain unchanged at 0.2.0. A malformed pinned grant or one with
+no valid v1 counterpart refuses before key access with
+`pinned-grant-without-v1-counterpart`.
+
+For nonempty grants, the issued credential is checked with public `verify` once
+per mapped grant, using the mapped set as `pinned_grants` and that grant as
+`requested_capability`; every check must accept. Empty sets retain
+`verifyNoHostOperation`, which verifies the same signature, keys, issuer, audience,
+lifetime, scope, attempt and handle binding while admitting no host operation.
 The returned adapter context contains authenticated claims only, never the signed
 credential. Expiry is capped by the configured issuer maximum and attempt deadline.
