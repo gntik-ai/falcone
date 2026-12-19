@@ -44,11 +44,12 @@ test('alpha selection migration, refusals, isolation and unchanged function snap
     assert.equal((await readSelection(null, scope, {})).backend, 'knative');
     assert.deepEqual(await snapshot(), before);
     assert.deepEqual(await publicRead(), beforePublic);
-    // Even CPU-bound source remains in the external Knative service. The API
-    // must continue answering reads while that invocation is outstanding.
+    // With alpha off, even CPU-bound source remains in the external Knative
+    // service despite the stored native selection. Reads stay responsive.
     let finishInvocation;
     let invoked = false;
     const pending = FN_HANDLERS.fnInvoke({ ...publicContext, body: {},
+      env: { ...env, FUNCTIONS_NATIVE_ALPHA: 'false' },
       store: { ...publicContext.store,
         getFnAction: async () => ({ ...(await snapshot())[0], ksvc_name: 'test-function', source_code: 'function main() { while (true) {} }' }),
         insertFnActivation: async () => {} },

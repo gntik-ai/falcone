@@ -6,6 +6,7 @@
 // match what ConsoleFunctionsPage consumes (FunctionAction / FunctionActivation /
 // FunctionInvocationAccepted / GatewayMutationAccepted).
 import { randomUUID } from 'node:crypto';
+import { pinSynchronousInvoke, dispatchPinnedNative } from './synchronous-native-invoke.mjs';
 import { deployPythonComponent, fetchPythonComponent } from './functions-api/revisions/python-component.mjs';
 import { withFunctionSecretLock } from './function-secret-lock.mjs';
 import { normalizeFunctionSecretRefs, functionSecretRefs } from './function-secret-refs.mjs';
@@ -273,12 +274,13 @@ function runtimeFor(ctx) {
   return ctx.knativeRuntime;
 }
 
-function functionDependencyGate(ctx, operation, scope) {
+function functionDependencyGate(ctx, operation, scope, requiresKnative = true) {
   const runtime = runtimeFor(ctx);
   const correlationId = ctx.callerContext?.correlationId ?? randomUUID();
   if (!runtime.functionsEnabled) {
     return { statusCode: 501, body: functionsDisabledResponse(correlationId), auditScope: scope };
   }
+  if (!requiresKnative) return null;
   const status = runtime.status();
   if (!runtime.canServeWorkloads(status)) {
     (ctx.recordKnativeDependencyEvent ?? recordKnativeDependencyEvent)({
@@ -704,14 +706,22 @@ async function fnInvoke(ctx) {
   const st = ctx.store ?? store;
   const r = await st.getFnAction(ctx.pool, ctx.params.actionId, callerTenantId(ctx.identity));
   if (!functionVisible(ctx, r, 'invoke')) return err(404, 'ACTION_NOT_FOUND', `action ${ctx.params.actionId} not found`);
+  const pinned = await pinSynchronousInvoke(ctx, r);
+  if (pinned.refusal) return pinned.refusal;
   const dependencyError = functionDependencyGate(ctx, 'invoke', {
     tenantId: r.tenant_id, workspaceId: r.workspace_id, resourceId: r.resource_id,
-  });
+  }, pinned.backend !== 'native');
   if (dependencyError) return dependencyError;
   const params = invocationInput(ctx.body);
   const startedAt = new Date().toISOString();
+  let activationId;
   let run;
-  if (!r.ksvc_name) {
+  if (pinned.backend === 'native') {
+    activationId = `act_${randomUUID().slice(0, 12)}`;
+    const native = await dispatchPinnedNative(ctx, r, pinned, activationId);
+    if (native.refusal) return native.refusal;
+    run = await native.invoke(params);
+  } else if (!r.ksvc_name) {
     run = { status: 'failure', result: { error: 'function has no Knative service (redeploy it)' }, logs: [], durationMs: 0, statusCode: 502 };
   } else {
     // Verified caller context (#639): tenant/principal/roles from the JWT-verified
@@ -734,11 +744,12 @@ async function fnInvoke(ctx) {
       })
       : { status: 'failure', result: { error: 'function (Knative service) is not ready' }, logs: [], durationMs: 0, statusCode: 503 };
   }
-  const activationId = `act_${randomUUID().slice(0, 12)}`;
+  activationId ??= `act_${randomUUID().slice(0, 12)}`;
   await st.insertFnActivation(ctx.pool, {
     activationId, resourceId: r.resource_id, workspaceId: r.workspace_id,
     status: run.status, statusCode: run.statusCode, result: run.result, logs: run.logs,
-    durationMs: run.durationMs, startedAt, finishedAt: new Date().toISOString()
+    durationMs: run.durationMs, startedAt, finishedAt: new Date().toISOString(),
+    ...(pinned.alphaEnabled ? { backend: pinned.backend } : {})
   });
   return auditedFunctionOk(202, {
     invocationId: activationId, resourceId: r.resource_id,

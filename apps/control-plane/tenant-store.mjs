@@ -295,6 +295,7 @@ export async function ensureSchema(pool) {
       finished_at TIMESTAMPTZ
     )`);
   await pool.query('CREATE INDEX IF NOT EXISTS fn_activations_resource_started_idx ON fn_activations (resource_id, started_at DESC, activation_id DESC)');
+  await pool.query("ALTER TABLE fn_activations ADD COLUMN IF NOT EXISTS backend TEXT CHECK (backend IN ('knative','native'))");
   await pool.query(readFileSync(new URL('./migrations/002-activation-acceptance.sql', import.meta.url), 'utf8'));
   // Durable runtime cleanup obligations are shared by Knative-backed capabilities. Function
   // outage deletion uses them now; hosted MCP can use the same tenant-scoped/idempotent repository
@@ -719,13 +720,14 @@ export async function activateFnActionVersion(pool, action, version) {
   return rows[0] ?? null;
 }
 export async function insertFnActivation(pool, a) {
+  const backend = a.backend === undefined ? [] : [a.backend];
   const { rows } = await pool.query(
-    `INSERT INTO fn_activations (activation_id, resource_id, workspace_id, status, status_code, result, logs, duration_ms, started_at, finished_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+    `INSERT INTO fn_activations (activation_id, resource_id, workspace_id, status, status_code, result, logs, duration_ms, started_at, finished_at${backend.length ? ', backend' : ''})
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10${backend.length ? ', $11' : ''})
      RETURNING *`,
     [a.activationId, a.resourceId, a.workspaceId, a.status, a.statusCode,
      a.result != null ? JSON.stringify(a.result) : null, a.logs != null ? JSON.stringify(a.logs) : null,
-     a.durationMs, a.startedAt, a.finishedAt]);
+     a.durationMs, a.startedAt, a.finishedAt, ...backend]);
   return rows[0];
 }
 export async function listFnActivations(pool, resourceId, options = 50) {

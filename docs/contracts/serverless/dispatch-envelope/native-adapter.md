@@ -1,6 +1,8 @@
-# Standalone native adapter
+# Native adapter
 
-`apps/control-plane/serverless-native-dispatch.mjs` has no production caller.
+`apps/control-plane/synchronous-native-invoke.mjs` consumes the unchanged
+`apps/control-plane/serverless-native-dispatch.mjs` adapter for authorized,
+allow-listed synchronous invocations in the non-production alpha.
 It accepts the revision reader's `{revision, projection}` result plus a pinned
 `selection_generation`, invoke `{parameters}`, and verified execution context
 `{credential, activation_id, attempt_id, attempt_number, deadline, invocation}`.
