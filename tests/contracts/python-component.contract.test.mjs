@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, verify } from 'node:crypto';
 import pg from 'pg';
 import { deployPythonComponent, fetchPythonComponent, PYTHON_COMPONENT_LIMIT } from '../../apps/control-plane/functions-api/revisions/python-component.mjs';
 import { FN_HANDLERS } from '../../apps/control-plane/fn-handlers.mjs';
@@ -9,7 +9,7 @@ import { createRevisionRuntimeReader, validateRuntimeProjection } from '../../ap
 import { forwardMigration } from '../../apps/control-plane/governance-schema.mjs';
 import { readPythonOwnerImport } from '../../apps/control-plane/python-wasm-preflight.mjs';
 import { createActiveRevisionBinding } from '../../apps/control-plane/functions-api/revisions/active-binding.mjs';
-import { scope, source, clock, env, worker, fixture, memoryObjects, hash } from '../support/python-component.mjs';
+import { scope, source, clock, env, worker, fixture, memoryObjects, hash, readSigningKey, signingKeys } from '../support/python-component.mjs';
 
 async function database(run) {
   const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
@@ -37,10 +37,44 @@ test('Python prebuilt round trip, immutable identity, scoped worker fetch and ve
   // Synthetic component header tests intake/storage only, never real Python execution.
   const input = fixture();
   const objects = memoryObjects();
-  const options = { env, clock, objects };
+  const options = { env, clock, objects, readSigningKey };
   const first = await deployPythonComponent(db, scope, input, options);
+  assert.equal(objects.entries.size, 3);
+  assert.equal([...objects.entries.keys()].filter(key => key.endsWith('.signature.json')).length, 1);
+  const firstWrites = objects.writes.length;
   const again = await deployPythonComponent(db, scope, input, options);
   assert.deepEqual(again, first);
+  assert.equal(objects.writes.length, firstWrites);
+  const signatureKey = [...objects.entries.keys()].find(key => key.endsWith('.signature.json'));
+  const signedBytes = Buffer.from(objects.entries.get(signatureKey));
+  const signed = JSON.parse(signedBytes);
+  assert.equal(signed.key_id, env.FUNCTIONS_NATIVE_SIGNING_KEY_ID);
+  assert.equal(signed.signature.length, 64);
+  assert.ok(signed.signature.every(byte => Number.isInteger(byte) && byte >= 0 && byte <= 255));
+  assert.deepEqual(Object.keys(signed.provenance), ['version', 'revision', 'artifact_digest', 'source_digest', 'builder']);
+  assert.deepEqual(signed.provenance, { version: 1, revision: first.revision.revision_id,
+    artifact_digest: input.artifactDigest, source_digest: input.sourceDigest, builder: env.FUNCTIONS_NATIVE_SIGNING_BUILDER });
+  const verifies = provenance => verify(null, Buffer.concat([Buffer.from('falcone.function-artifact.v1\0'),
+    Buffer.from(JSON.stringify(provenance))]), signingKeys.publicKey, Buffer.from(signed.signature));
+  assert.ok(verifies(signed.provenance));
+  for (const field of ['revision', 'artifact_digest', 'source_digest', 'builder']) {
+    assert.equal(verifies({ ...signed.provenance, [field]: field.endsWith('digest') ? hash('other') : 'other' }), false);
+  }
+  await deployPythonComponent(db, scope, input, options);
+  assert.deepEqual(objects.entries.get(signatureKey), signedBytes);
+  assert.deepEqual(await fetchPythonComponent(db, worker, scope, `${input.artifactDigest}.signature.json`, options), signedBytes);
+  // Simulate #2167 storage: the revision exists with only the old artifact object.
+  const componentKey = signatureKey.replace(/\.signature.json$/, '.wasm');
+  const legacyKey = componentKey.slice(0, componentKey.lastIndexOf('/'));
+  objects.entries.set(legacyKey, objects.entries.get(componentKey));
+  objects.entries.delete(componentKey);
+  objects.entries.delete(signatureKey);
+  await deployPythonComponent(db, scope, input, options);
+  assert.deepEqual(objects.entries.get(signatureKey), signedBytes);
+  assert.ok(objects.entries.has(componentKey));
+  const privateBytes = (await readSigningKey()).toString();
+  assert.equal(JSON.stringify(first).includes(privateBytes), false);
+  assert.equal(JSON.stringify((await db.query('SELECT record FROM function_revisions')).rows).includes(privateBytes), false);
   assert.equal((await db.query('SELECT count(*) FROM function_revisions')).rows[0].count, '1');
   const stored = await createRevisionRuntimeReader(db)(scope, first.revision.revision_id);
   validateRuntimeProjection(stored.projection);
@@ -58,9 +92,11 @@ test('Python prebuilt round trip, immutable identity, scoped worker fetch and ve
   for (const field of ['tenant_id', 'workspace_id', 'function_id']) {
     const foreign = { ...scope, [field]: 'other' };
     const identity = { ...worker, tenantId: foreign.tenant_id, workspaceId: foreign.workspace_id };
-    await assert.rejects(fetchPythonComponent(db, identity, foreign, input.artifactDigest, options), { code: 'ARTIFACT_NOT_FOUND' });
+    for (const requested of [input.artifactDigest, `${input.artifactDigest}.signature.json`]) {
+      await assert.rejects(fetchPythonComponent(db, identity, foreign, requested, options), { code: 'ARTIFACT_NOT_FOUND' });
+    }
   }
-  const artifactKey = [...objects.entries.keys()].find(key => key.endsWith(input.artifactDigest.replace(':', '-')));
+  const artifactKey = [...objects.entries.keys()].find(key => key.endsWith(`${input.artifactDigest.slice(7)}.wasm`));
   objects.entries.set(artifactKey, Buffer.from('tampered'));
   await assert.rejects(fetchPythonComponent(db, worker, scope, input.artifactDigest, options), { code: 'COMPONENT_DIGEST_MISMATCH' });
   objects.entries.set(artifactKey, Buffer.from(input.componentBase64, 'base64'));
@@ -94,15 +130,15 @@ test('operator-supplied real pinned Python component is accepted by digest', {
   input.sourceDigest = hash(realSource);
   await db.query('UPDATE fn_actions SET source_code=$1', [realSource.toString('utf8')]);
   const objects = memoryObjects();
-  const snapshot = await deployPythonComponent(db, scope, input, { env, clock, objects });
+  const snapshot = await deployPythonComponent(db, scope, input, { env, clock, objects, readSigningKey });
   assert.equal(snapshot.projection.artifact_digest, owner.allowance.compiler.componentDigest);
-  assert.deepEqual(await fetchPythonComponent(db, worker, scope, input.artifactDigest, { env, clock, objects }), bytes);
+  assert.deepEqual(await fetchPythonComponent(db, worker, scope, input.artifactDigest, { env, clock, objects, readSigningKey }), bytes);
 }));
 
 
 test('Functions deploy uses the alpha producer and binary worker route without Knative changes', { skip: !process.env.DATABASE_URL && 'PostgreSQL unavailable' }, () => database(async db => {
   const objects = memoryObjects();
-  const ctx = { pool: db, env, pythonAlphaClock: clock, pythonComponentObjects: objects,
+  const ctx = { pool: db, env, pythonAlphaClock: clock, pythonComponentObjects: objects, pythonSigningKeyReader: readSigningKey,
     identity: { sub: 'operator', tenantId: scope.tenant_id, workspaceId: scope.workspace_id,
       workspaceIds: [scope.workspace_id], roles: ['workspace_owner'] },
     params: { actionId: scope.function_id }, body: { actionName: 'example', prebuiltComponent: fixture() },
@@ -125,6 +161,22 @@ test('Functions deploy uses the alpha producer and binary worker route without K
   });
   assert.equal(status, 200);
   assert.equal(hash(response), fixture().artifactDigest);
+  await FN_HANDLERS.fnPythonComponent({ ...ctx, identity: worker,
+    params: { actionId: scope.function_id, digest: `${fixture().artifactDigest}.signature.json` } }, {
+    writeHead(value, headers) { status = value; assert.equal(headers['content-type'], 'application/json'); },
+    end(bytes) { response = bytes; },
+  });
+  assert.equal(status, 200);
+  assert.equal(JSON.parse(response).provenance.revision, result.body.revision.revision_id);
+  const beforeFailure = new Map(objects.entries);
+  const keyBytes = (await readSigningKey()).toString();
+  const invalid = await FN_HANDLERS.fnDeploy({ ...ctx, pythonSigningKeyReader: async () => { throw new Error(keyBytes); } });
+  assert.equal(invalid.statusCode, 400);
+  assert.equal(invalid.body.code, 'SIGNING_KEY_INVALID');
+  assert.match(invalid.body.message, /FUNCTIONS_NATIVE_SIGNING_KEY_PATH/);
+  for (const line of keyBytes.trim().split('\n')) assert.equal(JSON.stringify(invalid).includes(line), false);
+  assert.deepEqual(objects.entries, beforeFailure);
+  assert.equal((await db.query('SELECT count(*) FROM function_revisions')).rows[0].count, '1');
   // With the flag off this body follows the previous source-deploy validation.
   const off = await FN_HANDLERS.fnDeploy({ ...ctx, env: { ...env, FUNCTIONS_NATIVE_ALPHA: 'false' } });
   assert.equal(off.statusCode, 400);

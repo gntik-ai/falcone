@@ -1,4 +1,5 @@
-import { createHash } from 'node:crypto';
+import { createHash, createPrivateKey, sign } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { readPythonOwnerImport, preflightPythonAlpha } from '../../python-wasm-preflight.mjs';
 import { createRevisionRouteStore, validateRevisionRecord } from '../../revision-route-store.mjs';
@@ -24,6 +25,42 @@ const scopeArgs = scope => {
 };
 const objectKey = (scope, hash) => `python-alpha/${scopeArgs(scope).map(value => Buffer.from(value).toString('hex')).join('/')}/${hash.replace(':', '-')}`;
 
+const artifactKey = (scope, hash) => `${objectKey(scope, hash)}/${hash.slice(7)}.wasm`;
+const signatureKey = (scope, hash) => artifactKey(scope, hash).replace(/\.wasm$/, '.signature.json');
+
+async function operatorSigner(env, readSigningKey) {
+  const path = env.FUNCTIONS_NATIVE_SIGNING_KEY_PATH;
+  if (!path) refuse('SIGNING_KEY_INVALID', 'FUNCTIONS_NATIVE_SIGNING_KEY_PATH is required');
+  const keyId = env.FUNCTIONS_NATIVE_SIGNING_KEY_ID;
+  if (typeof keyId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(keyId)) refuse('SIGNING_KEY_INVALID', 'FUNCTIONS_NATIVE_SIGNING_KEY_ID is invalid');
+  const builder = env.FUNCTIONS_NATIVE_SIGNING_BUILDER;
+  if (typeof builder !== 'string' || !builder.trim()) refuse('SIGNING_KEY_INVALID', 'FUNCTIONS_NATIVE_SIGNING_BUILDER is invalid');
+  let key;
+  try {
+    key = createPrivateKey(await readSigningKey(path));
+    if (key.asymmetricKeyType !== 'ed25519') throw new Error();
+  } catch {
+    refuse('SIGNING_KEY_INVALID', 'FUNCTIONS_NATIVE_SIGNING_KEY_PATH must name a readable Ed25519 private key in PEM format');
+  }
+  return record => {
+    const provenance = { version: 1, revision: record.revision_id, artifact_digest: record.artifact_digest,
+      source_digest: record.code_digest, builder };
+    const message = Buffer.concat([Buffer.from('falcone.function-artifact.v1\0'), Buffer.from(JSON.stringify(provenance))]);
+    const bytes = Buffer.from(JSON.stringify({ key_id: keyId, provenance, signature: [...sign(null, message, key)] }));
+    if (bytes.length > 16384) refuse('SIGNING_KEY_INVALID', 'FUNCTIONS_NATIVE_SIGNING_BUILDER exceeds the worker signature file limit');
+    return bytes;
+  };
+}
+
+async function ensureSignature(objects, scope, record, signed) {
+  const key = signatureKey(scope, record.artifact_digest);
+  try { await objects.get(key); return; }
+  catch (error) {
+    if (error.code !== 'NoSuchKey' && error.status !== 404 && error.statusCode !== 404) throw error;
+  }
+  await objects.put(key, signed);
+}
+
 // Private operator-provisioned bucket, never a tenant-managed bucket or a presigned URL.
 export function pythonComponentObjects(env = process.env) {
   if (!env.FUNCTIONS_NATIVE_ARTIFACT_BUCKET) refuse('ARTIFACT_BUCKET_REQUIRED');
@@ -44,7 +81,7 @@ export function requirePythonAlpha(env = process.env, clock = () => new Date()) 
 
 // db must be a transaction-bound client. The caller owns commit/rollback.
 // Scope comes from function authorization, never from component metadata.
-export async function deployPythonComponent(db, scope, input, { env = process.env, clock, objects } = {}) {
+export async function deployPythonComponent(db, scope, input, { env = process.env, clock, objects, readSigningKey = readFile } = {}) {
   requirePythonAlpha(env, clock);
   const args = scopeArgs(scope);
   if (!String(env.FUNCTIONS_NATIVE_ALPHA_ALLOWLIST ?? '').split(',').map(id => id.trim()).includes(scope.function_id)) refuse('FUNCTION_NOT_ALLOWLISTED');
@@ -74,6 +111,7 @@ export async function deployPythonComponent(db, scope, input, { env = process.en
   if (digest(bytes) !== payload.artifactDigest) refuse('COMPONENT_DIGEST_MISMATCH');
   if (!bytes.subarray(0, 8).equals(Buffer.from([0, 97, 115, 109, 13, 0, 1, 0]))) refuse('INVALID_COMPONENT');
   validateRuntimeManifest({ artifact_digest: payload.artifactDigest }, manifest);
+  const signer = await operatorSigner(env, readSigningKey);
   const { rows } = await db.query(`SELECT source_code,runtime,entrypoint FROM fn_actions
     WHERE tenant_id=$1 AND workspace_id=$2 AND resource_id=$3 FOR UPDATE`, args);
   const fn = rows[0];
@@ -105,13 +143,23 @@ export async function deployPythonComponent(db, scope, input, { env = process.en
   await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [record.revision_id]);
   const store = createRevisionRouteStore(db);
   const existing = await store.getRevision(scope, record.revision_id);
+  const signed = signer(record);
   objects ??= pythonComponentObjects(env);
   if (existing) {
     if (!isDeepStrictEqual(existing.record, record) || !isDeepStrictEqual(existing.runtime_manifest, runtimeManifest)) refuse('IMMUTABLE_REVISION');
-    await verifiedObject(objects, objectKey(scope, payload.artifactDigest), payload.artifactDigest);
+    // Keep #2167's original artifact key readable and copy it beside the signature on redeploy.
+    let artifact;
+    try { artifact = await verifiedObject(objects, artifactKey(scope, payload.artifactDigest), payload.artifactDigest); }
+    catch (error) {
+      if (error.code !== 'NoSuchKey' && error.status !== 404 && error.statusCode !== 404) throw error;
+      artifact = await verifiedObject(objects, objectKey(scope, payload.artifactDigest), payload.artifactDigest);
+      await objects.put(artifactKey(scope, payload.artifactDigest), artifact);
+    }
+    await ensureSignature(objects, scope, record, signed);
     return createRevisionRuntimeReader(db)(scope, record.revision_id);
   }
-  await objects.put(objectKey(scope, payload.artifactDigest), bytes);
+  await objects.put(artifactKey(scope, payload.artifactDigest), bytes);
+  await objects.put(signatureKey(scope, record.artifact_digest), signed);
   await objects.put(evidenceKey, evidenceBytes);
   await store.insertRevision(record, runtimeManifest);
   // The scoped function row lock serializes deploys; both writes use the caller's transaction.
@@ -134,6 +182,8 @@ export async function fetchPythonComponent(db, identity, scope, artifactDigest, 
   requirePythonAlpha(env, clock);
   if (!identity?.isServiceAccount || identity.invalidWorkspaceBinding || !env.FUNCTIONS_NATIVE_WORKER_SUBJECT || identity.sub !== env.FUNCTIONS_NATIVE_WORKER_SUBJECT
     || identity.tenantId !== scope?.tenant_id || identity.workspaceId !== scope?.workspace_id) refuse('ARTIFACT_NOT_FOUND');
+  const signature = artifactDigest?.endsWith('.signature.json');
+  if (signature) artifactDigest = artifactDigest.slice(0, -15);
   if (!/^sha256:[a-f0-9]{64}$/.test(artifactDigest)) refuse('ARTIFACT_NOT_FOUND');
   const { rows } = await db.query(`SELECT record,runtime_manifest FROM function_revisions
     WHERE tenant_id=$1 AND workspace_id=$2 AND function_id=$3 AND record->>'artifact_digest'=$4`, [...scopeArgs(scope), artifactDigest]);
@@ -141,5 +191,11 @@ export async function fetchPythonComponent(db, identity, scope, artifactDigest, 
     && row.runtime_manifest?.languageProfile?.name === 'python');
   if (!matches.length) refuse('ARTIFACT_NOT_FOUND');
   for (const row of matches) validateRuntimeManifest(row.record, row.runtime_manifest);
-  return verifiedObject(objects ?? pythonComponentObjects(env), objectKey(scope, artifactDigest), artifactDigest);
+  objects ??= pythonComponentObjects(env);
+  if (signature) return Buffer.from(await objects.get(signatureKey(scope, artifactDigest)));
+  try { return await verifiedObject(objects, artifactKey(scope, artifactDigest), artifactDigest); }
+  catch (error) {
+    if (error.code !== 'NoSuchKey' && error.status !== 404 && error.statusCode !== 404) throw error;
+    return verifiedObject(objects, objectKey(scope, artifactDigest), artifactDigest);
+  }
 }

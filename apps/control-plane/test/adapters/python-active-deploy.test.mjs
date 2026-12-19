@@ -8,7 +8,7 @@ import { createActiveRevisionBinding, ActiveRevisionNotFound } from '../../funct
 import { createRevisionRuntimeReader } from '../../revision-runtime-manifest.mjs';
 import { createRevisionRouteStore } from '../../revision-route-store.mjs';
 import { forwardMigration } from '../../governance-schema.mjs';
-import { scope, source, clock, env, fixture, memoryObjects } from '../../../../tests/support/python-component.mjs';
+import { scope, source, clock, env, fixture, memoryObjects, readSigningKey } from '../../../../tests/support/python-component.mjs';
 
 async function database(run) {
   const admin = new pg.Client({ connectionString: process.env.DATABASE_URL });
@@ -32,7 +32,7 @@ async function database(run) {
 }
 const postgres = (name, run) => test(name, { skip: !process.env.DATABASE_URL && 'PostgreSQL unavailable' }, () => database(run));
 // Synthetic component headers exercise storage and transactions, never Python execution.
-const options = () => ({ env, clock, objects: memoryObjects() });
+const options = () => ({ env, clock, objects: memoryObjects(), readSigningKey });
 async function deploy(pool, input, config = options()) {
   const db = await pool.connect();
   try {

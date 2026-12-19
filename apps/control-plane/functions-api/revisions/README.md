@@ -111,3 +111,45 @@ identities, so repeated identical alpha deploys return the existing record.
 See [operator build, deploy and worker fetch](../../../../docs/reference/architecture/python-prebuilt-alpha.md)
 for the prebuilt request, measured upload limit, provenance and named worker
 hand-over. The general Python profile stays disabled.
+
+### Alpha operator artifact signing (#2207)
+
+The non-production Python deploy requires `FUNCTIONS_NATIVE_SIGNING_KEY_PATH`
+(a readable mounted PEM Ed25519 private key), `FUNCTIONS_NATIVE_SIGNING_KEY_ID`
+(1–128 ASCII letters, digits, hyphens or underscores), and
+`FUNCTIONS_NATIVE_SIGNING_BUILDER` (the builder identity). Production and unknown
+installation scopes refuse before accessing signing configuration. With
+`FUNCTIONS_NATIVE_ALPHA` off the existing deploy path reads no signing settings.
+Key loading errors name the setting and never include file contents or parser errors.
+No private key belongs in a revision, response, log, or worker pod.
+
+Each revision signs the pinned worker contract's ordered provenance with Ed25519,
+using `falcone.function-artifact.v1`, a NUL byte, and compact UTF-8 JSON. Objects
+are scoped by tenant, workspace and function, with `<hex>.wasm` and
+`<hex>.signature.json` beside each other. The existing authenticated worker fetch
+`GET /v1/platform/functions/{actionId}/components/{digest}` serves the component;
+append `.signature.json` to the `sha256:<hex>` digest to fetch its signature with
+the same identity and scope checks. Existing #2167 revisions gain a signature on
+redeploy without creating a revision; repeated deploy preserves an existing signature.
+
+Operator hand-over before enabling staging: generate the key pair, create the
+Secret and its read-only mount in `gntik-ai/falcone-charts`, and configure the three
+settings above. Mount the worker trust root read-only at
+`/etc/falcone/artifact-trust-roots/<key_id>.json`: the closed JSON object
+`{public_key, builder}`, where `public_key` is an array of 32 public Ed25519 bytes
+and `builder` equals the configured signing builder. Arrange delivery of both
+artifact files to the worker's pod-local artifact directory. These provisioning
+steps are outside this repository change. Keep the switch off by default; this
+path is not for production.
+
+Known alpha limit: signatures are fetched by artifact digest but bind a revision,
+so two revisions with identical component bytes in one worker pool cannot both
+run. A new revision with identical bytes replaces that digest's signature.
+Turning the switch off leaves signature objects inert. Removing the Secret
+refuses alpha deploys.
+
+Validation here covers cryptographic interoperability and scoped storage, using
+in-memory generated test keys. Real worker loading is **not verified** without an
+operator-supplied worker, both files and mounted trust root. On staging, independently
+verify the fetched signature and provenance against the revision read back, then
+verify loading on that worker before claiming end-to-end success.

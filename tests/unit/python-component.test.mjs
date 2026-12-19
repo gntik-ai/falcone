@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { deployPythonComponent, fetchPythonComponent, PYTHON_COMPONENT_LIMIT, PYTHON_DEPLOY_BODY_LIMIT } from '../../apps/control-plane/functions-api/revisions/python-component.mjs';
 import { startMetricsServer } from './helpers/control-plane-metrics-server.mjs';
 import { FN_HANDLERS } from '../../apps/control-plane/fn-handlers.mjs';
-import { scope, source, clock, env, worker, fixture, memoryObjects, hash } from '../support/python-component.mjs';
+import { scope, source, clock, env, worker, fixture, memoryObjects, hash, readSigningKey } from '../support/python-component.mjs';
 
 for (const [name, mutate, code] of [
   ['production', (p, o) => { o.env.FUNCTIONS_INSTALLATION_SCOPE = 'production'; }, 'PYTHON_ALPHA_REFUSED'],
@@ -28,7 +28,7 @@ for (const [name, mutate, code] of [
 ]) test(`Python prebuilt refuses ${name} without writes`, async () => {
   const input = fixture();
   const objects = memoryObjects();
-  const options = { env: { ...env }, clock, objects };
+  const options = { env: { ...env }, clock, objects, readSigningKey };
   mutate(input, options);
   const db = { query: async sql => {
     assert.match(sql, /^SELECT source_code/);
@@ -62,7 +62,7 @@ test('alpha download route is inert when disabled and rejects ordinary identitie
 for (const [mode, profile] of [['oci', 'python'], ['wasm', 'javascript']]) test(`worker fetch refuses stored ${mode}/${profile} revisions`, async () => {
   const db = { query: async () => ({ rows: [{ record: { runtime_mode: mode, profile }, runtime_manifest: fixture().manifest }] }) };
   const objects = { get() { throw new Error('fetch before revision authorization'); } };
-  await assert.rejects(fetchPythonComponent(db, worker, scope, fixture().artifactDigest, { env, clock, objects }), { code: 'ARTIFACT_NOT_FOUND' });
+  await assert.rejects(fetchPythonComponent(db, worker, scope, fixture().artifactDigest, { env, clock, objects, readSigningKey }), { code: 'ARTIFACT_NOT_FOUND' });
 });
 
 
@@ -89,4 +89,44 @@ test('alpha HTTP deploy accepts a measured component envelope and names its requ
     if (previous === undefined) delete process.env.FUNCTIONS_NATIVE_ALPHA;
     else process.env.FUNCTIONS_NATIVE_ALPHA = previous;
   }
+});
+
+for (const kind of ['absent', 'unreadable', 'malformed', 'wrong algorithm']) test(`operator signing key ${kind} refuses without writes or key disclosure`, async () => {
+  const options = { env: { ...env }, clock, objects: memoryObjects(), readSigningKey };
+  const sensitive = (await readSigningKey()).toString().trim().split('\n')[1];
+  if (kind === 'absent') delete options.env.FUNCTIONS_NATIVE_SIGNING_KEY_PATH;
+  if (kind === 'unreadable') options.readSigningKey = async () => { throw new Error(sensitive); };
+  if (kind === 'malformed') options.readSigningKey = async () => sensitive;
+  if (kind === 'wrong algorithm') {
+    const { generateKeyPairSync } = await import('node:crypto');
+    const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    options.readSigningKey = async () => privateKey.export({ type: 'pkcs8', format: 'pem' });
+  }
+  const logs = [];
+  const original = console.error;
+  console.error = (...args) => logs.push(args);
+  try {
+    await assert.rejects(deployPythonComponent({ query() { assert.fail('database accessed'); } }, scope, fixture(), options), error => {
+      assert.equal(error.code, 'SIGNING_KEY_INVALID');
+      assert.match(error.message, /FUNCTIONS_NATIVE_SIGNING_KEY_PATH/);
+      assert.equal(JSON.stringify(error).includes(sensitive), false);
+      assert.equal(error.message.includes(sensitive), false);
+      return true;
+    });
+    assert.equal(options.objects.entries.size, 0);
+    assert.equal(JSON.stringify(logs).includes(sensitive), false);
+  } finally { console.error = original; }
+});
+
+for (const configuration of [
+  { ...env, FUNCTIONS_INSTALLATION_SCOPE: 'production' },
+  { ...env, FUNCTIONS_INSTALLATION_SCOPE: undefined },
+  { ...env, FUNCTIONS_NATIVE_ALPHA: 'false' },
+]) test(`alpha gate refuses before reading signing settings: ${configuration.FUNCTIONS_INSTALLATION_SCOPE}/${configuration.FUNCTIONS_NATIVE_ALPHA}`, async () => {
+  for (const setting of ['FUNCTIONS_NATIVE_SIGNING_KEY_PATH', 'FUNCTIONS_NATIVE_SIGNING_KEY_ID', 'FUNCTIONS_NATIVE_SIGNING_BUILDER']) {
+    Object.defineProperty(configuration, setting, { get() { assert.fail('signing setting read'); }, configurable: true });
+  }
+  await assert.rejects(deployPythonComponent({ query() { assert.fail('database accessed'); } }, scope, fixture(), {
+    env: configuration, clock, readSigningKey() { assert.fail('key read'); },
+  }), { code: 'PYTHON_ALPHA_REFUSED' });
 });

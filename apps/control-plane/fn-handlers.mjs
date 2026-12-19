@@ -491,7 +491,7 @@ async function fnDeploy(ctx) {
     try {
       const snapshot = await deployPythonComponent(ctx.pool, {
         tenant_id: ws.tenant_id, workspace_id: ws.id, function_id: existing.resource_id,
-      }, b.prebuiltComponent, { env: ctx.env ?? process.env, clock: ctx.pythonAlphaClock, objects: ctx.pythonComponentObjects });
+      }, b.prebuiltComponent, { env: ctx.env ?? process.env, clock: ctx.pythonAlphaClock, objects: ctx.pythonComponentObjects, readSigningKey: ctx.pythonSigningKeyReader });
       await ctx.pool.query('COMMIT');
       return ok(200, snapshot);
     } catch (error) {
@@ -1200,7 +1200,7 @@ async function fnPythonComponent(ctx, res) {
     const bytes = await fetchPythonComponent(ctx.pool, ctx.identity, {
       tenant_id: ctx.identity.tenantId, workspace_id: ctx.identity.workspaceId, function_id: ctx.params.actionId,
     }, ctx.params.digest, { env, clock: ctx.pythonAlphaClock, objects: ctx.pythonComponentObjects });
-    res.writeHead(200, { 'content-type': 'application/wasm', 'content-length': bytes.length, 'cache-control': 'no-store' });
+    res.writeHead(200, { 'content-type': ctx.params.digest.endsWith('.signature.json') ? 'application/json' : 'application/wasm', 'content-length': bytes.length, 'cache-control': 'no-store' });
     res.end(bytes);
   } catch (error) {
     if (['PYTHON_ALPHA_REFUSED', 'ARTIFACT_NOT_FOUND', 'NoSuchKey'].includes(error.code)) return deny();
