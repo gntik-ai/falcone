@@ -8,6 +8,7 @@ import { FN_HANDLERS } from '../../apps/control-plane/fn-handlers.mjs';
 import { createRevisionRuntimeReader, validateRuntimeProjection } from '../../apps/control-plane/revision-runtime-manifest.mjs';
 import { forwardMigration } from '../../apps/control-plane/governance-schema.mjs';
 import { readPythonOwnerImport } from '../../apps/control-plane/python-wasm-preflight.mjs';
+import { createActiveRevisionBinding } from '../../apps/control-plane/functions-api/revisions/active-binding.mjs';
 import { scope, source, clock, env, worker, fixture, memoryObjects, hash } from '../support/python-component.mjs';
 
 async function database(run) {
@@ -113,6 +114,8 @@ test('Functions deploy uses the alpha producer and binary worker route without K
   const result = await FN_HANDLERS.fnDeploy(ctx);
   assert.equal(result.statusCode, 200, JSON.stringify(result.body));
   assert.equal(result.body.projection.language_profile.name, 'python');
+  const active = await createActiveRevisionBinding(db).read(scope);
+  assert.deepEqual(active, { revision_id: result.body.revision.revision_id, generation: 1 });
   assert.deepEqual((await db.query('SELECT * FROM fn_actions')).rows, before);
   let status, response;
   await FN_HANDLERS.fnPythonComponent({ ...ctx, identity: worker,
@@ -126,4 +129,5 @@ test('Functions deploy uses the alpha producer and binary worker route without K
   const off = await FN_HANDLERS.fnDeploy({ ...ctx, env: { ...env, FUNCTIONS_NATIVE_ALPHA: 'false' } });
   assert.equal(off.statusCode, 400);
   assert.equal(off.body.message, 'source.inlineCode is required');
+  assert.deepEqual(await createActiveRevisionBinding(db).read(scope), active);
 }));

@@ -75,7 +75,7 @@ immutable data.
 ## Active revision binding
 
 `createActiveRevisionBinding(db)` in `active-binding.mjs` exposes two internal
-operations, with no deploy or invoke caller yet:
+operations, used by the native Python deploy producer:
 
 - `record(verifiedScope, revisionId, { expected_generation, cross_mode_opt_in })`
   appends a single 100-percent target through the existing route CAS. Start with
@@ -90,11 +90,15 @@ operations, with no deploy or invoke caller yet:
 
 These error classes introduce no public refusal codes or contract. The store
 uses existing migration 126 and appends history without changing earlier rows.
-For #2192, after #2167, construct both revision and binding boundaries with the
-same transaction client, then commit revision, manifest and binding together;
-roll back on any refusal. Passing a pool does not make multiple calls atomic.
+The alpha Python deploy constructs both revision and binding boundaries with the
+same transaction client, committing revision, manifest and binding together and
+rolling back on any refusal. The scoped function row lock serializes deploys;
+each new revision advances the generation. Identical redeploys return the existing
+revision without changing the binding, even if a newer revision is active.
+Functions deployed before this integration have no binding until a new revision
+is created. Passing a pool does not make multiple calls atomic.
 For #2162, resolve the binding under verified scope before reading its runtime
-projection. Neither integration is enabled by this module. Weighted routing,
+projection. Invoke integration is not enabled by this module. Weighted routing,
 promotion and rollback remain separate work.
 
 ## Prebuilt Python alpha
