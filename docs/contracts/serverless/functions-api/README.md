@@ -45,6 +45,8 @@ the contract.
 - A minor revision (`1.x.y`) is backward compatible. It may add optional fields, or add values to an enum
   marked `x-extensible-enum: true`. Clients treat a value they do not know in such an enum as a generic,
   non-retryable failure.
+- A minor revision may also add refusal mappings within the existing open string code/reason schemas,
+  using an existing status and envelope, while preserving all previously documented code meanings.
 - Any other change needs a new major version. This includes new `runtimeMode` values, new `base.kind` values,
   and any narrowing or widening of an existing property.
 - `info.version` must be semver with major exactly `1`.
@@ -97,3 +99,11 @@ that revision, with no runtime implementation or visibility changes.
 [Committed activation API 1.2.0](activations.v1.2.md) adds async submission and
 scoped result retrieval in `openapi.v1.2.yaml`. It preserves both pinned earlier
 revisions and all existing operations, sync fixtures and error envelopes.
+
+## Synchronous revision refusal revision
+
+[Synchronous invoke revision refusals 1.3.0](refusals.v1.3.md) defines identical
+missing and cross-scope revision responses for #2198. #2162 pins 1.3.0 after
+reviewed publication and administrator acceptance. `openapi.v1.3.yaml` preserves
+the 1.2.0 schemas and operations; `refusals.v1.3.json` retains the 1.1.0 catalog
+fixtures and adds the two revision refusal fixtures.
