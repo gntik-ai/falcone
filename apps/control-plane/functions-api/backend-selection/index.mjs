@@ -2,10 +2,10 @@ export const alphaEnabled = (env = process.env) => env.FUNCTIONS_NATIVE_ALPHA ==
 const failure = (statusCode, code) => ({ statusCode, body: { code, message: code } });
 
 // Scope arguments are constructed from verified identity or an authorized function row.
-async function scoped(pool, scope, operation) {
+async function scoped(pool, scope, operation, repeatableRead = false) {
   const client = await pool.connect();
   try {
-    await client.query('BEGIN');
+    await client.query(repeatableRead ? 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY' : 'BEGIN');
     await client.query("SELECT set_config('app.tenant_id', $1, true), set_config('app.workspace_id', $2, true)", [scope.tenantId, scope.workspaceId]);
     const result = await operation(client);
     await client.query('COMMIT');
@@ -15,12 +15,14 @@ async function scoped(pool, scope, operation) {
     throw error;
   } finally { client.release(); }
 }
-export async function readSelection(pool, scope, env = process.env) {
+export async function readSelection(pool, scope, env = process.env, accept = selection => selection) {
   const initial = { backend: 'knative', generation: 0, target_mode: null };
-  if (!alphaEnabled(env)) return initial;
-  return scoped(pool, scope, async (db) => (await db.query(
+  if (!alphaEnabled(env)) return accept(initial, null);
+  // Synchronous admission can pin the immutable revision in this same database
+  // snapshot. Existing callers still receive only the selection record.
+  return scoped(pool, scope, async (db) => accept((await db.query(
     'SELECT backend, target_mode, generation, actor, selected_at FROM function_backend_selections WHERE tenant_id=$1 AND workspace_id=$2 AND resource_id=$3',
-    [scope.tenantId, scope.workspaceId, scope.resourceId])).rows[0] ?? initial);
+    [scope.tenantId, scope.workspaceId, scope.resourceId])).rows[0] ?? initial, db), true);
 }
 export async function selectionHandler(ctx) {
   const env = ctx.env ?? process.env;

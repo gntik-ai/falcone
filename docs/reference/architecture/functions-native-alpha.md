@@ -20,9 +20,45 @@ as Knative at generation zero. Successful writes increment generation and record
 the verified subject and database time. Stale writes return 409. Both directions
 require allow-list membership. The public function record is unchanged.
 
-This alpha records selection intent only. Invocations continue through Knative.
-Native execution requires a separate isolated backend with CPU, memory and
-egress limits before selection can control invocation routing.
+Synchronous invocations consume the selection with the switch on. After invoke
+authorization, admission reads the selection, scoped active revision binding and
+immutable runtime projection in one read-only, repeatable-read transaction.
+It copies revision ID, function identity, runtime mode and selection generation
+into an owned attempt snapshot. Changes made after acceptance affect future
+attempts only. Legacy absent mode maps to `wasm` at the imported revision reader;
+OCI and invalid modes refuse with `GW_OCI_NOT_AUTHORIZED`. Missing and foreign
+revisions refuse with `GW_REVISION_UNAVAILABLE`. Failed selection reads refuse
+with the existing `GW_ADMISSION_UNAVAILABLE` in the synchronous route's default
+500 `ErrorResponse` (its 503 schema is reserved for Knative availability).
+These refusals call no adapter.
+
+A native attempt requires `FUNCTIONS_INSTALLATION_SCOPE=non-production`, current
+allow-list membership and the real immutable deployment artifacts from #2167.
+It uses the merged native adapter and verified execution credential boundary,
+with platform-service-identity v2 dispatcher authentication. The activation and
+worker request share one activation ID; the stored activation records `native`
+or `knative` in its `backend` column while retaining the existing public envelope.
+Native dispatch does not require Knative readiness or a Knative service.
+Non-native selections retain the existing Knative request path. With the alpha
+switch off no selection, revision or native configuration is read, and the
+existing request, response and activation-write shapes remain unchanged.
+Async acceptance, queues, redelivery and retry implementation remain separate.
+
+Configure the dispatcher settings and mounted client secret documented in
+[the native adapter](../../contracts/serverless/dispatch-envelope/native-adapter.md).
+Synchronous invocation also requires these host-owned settings:
+
+- `NATIVE_EXECUTION_KEY_ID`: active Ed25519 execution signing key ID.
+- `NATIVE_EXECUTION_KEY_PATH`: absolute path to its existing read-only secret mount.
+- `NATIVE_EXECUTION_POOL_PROFILE`: the configured worker pool/profile identity.
+- `NATIVE_EXECUTION_MAX_LIFETIME_SECONDS`: positive maximum execution credential lifetime.
+
+These are execution credential settings, separate from artifact signing. The
+verifier uses the mounted signing key's public key and verifies every mapped
+grant through the imported credential boundary. Keys and tokens stay in memory;
+no request can supply these settings. Missing configuration refuses before worker
+transport. Issuer outages retain #2201's retryable 503 activation result; this
+synchronous path schedules no retries and never falls back to another adapter.
 
 Apply `apps/control-plane/migrations/003-function-backend-selection.sql` through
 the existing control-plane schema startup. For staging verification, snapshot the
@@ -30,6 +66,14 @@ public function read, GET its selection, PUT native with that generation, GET th
 new generation, then PUT Knative with the new generation. Compare the public read
 with the snapshot, including permissions, versions and activation history.
 Invocations add activation history normally.
+
+Keep the switch off when deploying to staging until the isolated worker, artifact
+and signature delivery, trust root, service identity and mounted execution key
+are configured. Verify one allow-listed native invocation and its activation
+backend, then a non-selected invocation with backend `knative`. Run
+`node --test tests/integration/serverless-native-dispatch.test.mjs` with the
+documented real-worker configuration for execution and token verification proof.
+An unconfigured worker visibly skips and provides no integration proof.
 
 Rollback by disabling the switch: the API returns 404 before authentication and
 selection reads return Knative without querying the table. To revert the merge,
