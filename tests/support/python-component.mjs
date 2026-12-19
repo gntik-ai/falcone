@@ -1,11 +1,14 @@
-import { createHash } from 'node:crypto';
+import { createHash, generateKeyPairSync } from 'node:crypto';
 import { readPythonOwnerImport } from '../../apps/control-plane/python-wasm-preflight.mjs';
+export const signingKeys = generateKeyPairSync('ed25519');
+export const readSigningKey = async () => signingKeys.privateKey.export({ type: 'pkcs8', format: 'pem' });
 export const hash = bytes => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
 export const scope = { tenant_id: 'tenant', workspace_id: 'workspace', function_id: 'python-fn' };
 export const source = 'def handle(params):\n    return params\n';
 export const clock = () => new Date('2027-01-15T00:00:00Z');
 export const env = { FUNCTIONS_INSTALLATION_SCOPE: 'non-production', FUNCTIONS_NATIVE_ALPHA: 'true',
-  FUNCTIONS_NATIVE_ALPHA_ALLOWLIST: 'python-fn', FUNCTIONS_NATIVE_WORKER_SUBJECT: 'worker' };
+  FUNCTIONS_NATIVE_SIGNING_KEY_PATH: '/mounted/operator.pem', FUNCTIONS_NATIVE_SIGNING_KEY_ID: 'operator',
+  FUNCTIONS_NATIVE_SIGNING_BUILDER: 'alpha-operator', FUNCTIONS_NATIVE_ALPHA_ALLOWLIST: 'python-fn', FUNCTIONS_NATIVE_WORKER_SUBJECT: 'worker' };
 export const worker = { sub: 'worker', isServiceAccount: true, tenantId: 'tenant', workspaceId: 'workspace' };
 export function fixture(bytes = Buffer.from([0, 97, 115, 109, 13, 0, 1, 0])) {
   const { matrix, allowance: a } = readPythonOwnerImport();
@@ -28,7 +31,8 @@ export function fixture(bytes = Buffer.from([0, 97, 115, 109, 13, 0, 1, 0])) {
 }
 export function memoryObjects() {
   const entries = new Map();
-  return { entries, put: async (key, bytes) => entries.set(key, Buffer.from(bytes)), get: async key => {
+  const writes = [];
+  return { entries, writes, put: async (key, bytes) => { writes.push(key); entries.set(key, Buffer.from(bytes)); }, get: async key => {
     if (!entries.has(key)) throw Object.assign(new Error('not found'), { code: 'NoSuchKey' });
     return Buffer.from(entries.get(key));
   } };
