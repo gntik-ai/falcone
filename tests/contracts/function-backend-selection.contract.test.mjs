@@ -23,7 +23,7 @@ test('operator selection routes expose GET and PUT with stable response and refu
       return { rows: [] };
     },
   }) };
-  const ctx = { pool, env: { FUNCTIONS_NATIVE_ALPHA: 'true', FUNCTIONS_NATIVE_ALPHA_ALLOWLIST: 'f' },
+  const ctx = { pool, env: { FUNCTIONS_INSTALLATION_SCOPE: 'non-production', FUNCTIONS_NATIVE_ALPHA: 'true', FUNCTIONS_NATIVE_ALPHA_ALLOWLIST: 'f' },
     identity: { trustKind: 'platform', roles: ['platform_operator'], tenantId: 't', workspaceId: 'w', sub: 'operator' },
     params: { actionId: 'f' } };
   const request = (method, body, overrides = {}) => {
@@ -40,6 +40,9 @@ test('operator selection routes expose GET and PUT with stable response and refu
   assert.deepEqual(await request('PUT', body, { env: { ...ctx.env, FUNCTIONS_NATIVE_ALPHA_ALLOWLIST: '' } }), refusal(403, 'FUNCTION_NOT_ALLOWLISTED'));
   assert.deepEqual(await request('PUT', { ...body, targetMode: undefined }), refusal(400, 'TARGET_MODE_REQUIRED'));
   assert.deepEqual(await request('PUT', { ...body, targetMode: 'oci' }), refusal(400, 'TARGET_MODE_UNSUPPORTED'));
+  for (const scope of ['production', undefined]) {
+    assert.deepEqual(await request('PUT', body, { env: { ...ctx.env, FUNCTIONS_INSTALLATION_SCOPE: scope } }), refusal(403, 'INSTALLATION_SCOPE_REJECTED'));
+  }
   const accepted = await request('PUT', body);
   assert.equal(accepted.statusCode, 200);
   assert.deepEqual(accepted.body, { backend: 'native', target_mode: 'wasm', generation: 1, actor: 'operator', selected_at: '2026-12-17T00:00:00.000Z' });

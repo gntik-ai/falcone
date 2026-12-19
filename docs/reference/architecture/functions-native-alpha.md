@@ -17,8 +17,10 @@ GET and PUT `/v1/platform/functions/{actionId}/backend-selection` read and set o
 selection. PUT requires `backend` (`native` or `knative`), `targetMode: "wasm"`,
 and `generation` equal to the last read generation. An unselected function reads
 as Knative at generation zero. Successful writes increment generation and record
-the verified subject and database time. Stale writes return 409. Both directions
-require allow-list membership. The public function record is unchanged.
+the verified subject and database time. Stale writes return 409. Native selection requires allow-list membership. Both directions require explicit
+non-production installation scope. Return to Knative remains available after
+allow-list eligibility withdrawal. The [workspace migration command](python-workspace-migration.md)
+checks Python components and invokes each moved function through its public API. The public function record is unchanged.
 
 Synchronous invocations consume the selection with the switch on. After invoke
 authorization, admission reads the selection, scoped active revision binding and

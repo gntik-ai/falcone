@@ -18,7 +18,7 @@ test('alpha selection migration, refusals, isolation and unchanged function snap
     await client.query(migration);
     // Keep every transaction on the isolated schema's connection.
     const scopedPool = { connect: async () => ({ query: (...args) => client.query(...args), release() {} }) };
-    const env = { FUNCTIONS_NATIVE_ALPHA: 'true', FUNCTIONS_NATIVE_ALPHA_ALLOWLIST: 'f' };
+    const env = { FUNCTIONS_INSTALLATION_SCOPE: 'non-production', FUNCTIONS_NATIVE_ALPHA: 'true', FUNCTIONS_NATIVE_ALPHA_ALLOWLIST: 'f' };
     const ctx = { pool: scopedPool, env, identity: { trustKind: 'platform', roles: ['platform_operator'], tenantId: 't', workspaceId: 'w', sub: 'operator' }, params: { actionId: 'f' }, req: { method: 'PUT' } };
     const set = body => selectionHandler({ ...ctx, body });
     const snapshot = async () => (await client.query('SELECT * FROM fn_actions ORDER BY resource_id')).rows;
@@ -70,7 +70,8 @@ test('alpha selection migration, refusals, isolation and unchanged function snap
       finishInvocation?.({ status: 'success', statusCode: 200, result: {}, logs: [], durationMs: 1 });
       await pending;
     }
-    const back = await set({ backend: 'knative', targetMode: 'wasm', generation: 1 });
+    assert.equal((await selectionHandler({ ...ctx, env: { ...env, FUNCTIONS_INSTALLATION_SCOPE: 'production' }, body: { backend: 'knative', targetMode: 'wasm', generation: 1 } })).body.code, 'INSTALLATION_SCOPE_REJECTED');
+    const back = await selectionHandler({ ...ctx, env: { ...env, FUNCTIONS_NATIVE_ALPHA_ALLOWLIST: '' }, body: { backend: 'knative', targetMode: 'wasm', generation: 1 } });
     assert.equal(back.body.generation, 2);
     assert.equal(back.body.backend, 'knative');
     assert.deepEqual(await publicRead(), beforePublic);

@@ -41,7 +41,9 @@ export async function selectionHandler(ctx) {
       return { statusCode: 200, body: record ?? { backend: 'knative', generation: 0, target_mode: null } };
     }
     const body = ctx.body ?? {};
-    if (!String(env.FUNCTIONS_NATIVE_ALPHA_ALLOWLIST ?? '').split(',').map(id => id.trim()).includes(scope.resourceId)) return failure(403, 'FUNCTION_NOT_ALLOWLISTED');
+    if (env.FUNCTIONS_INSTALLATION_SCOPE !== 'non-production') return failure(403, 'INSTALLATION_SCOPE_REJECTED');
+    // Eligibility withdrawal must never prevent an operator returning to Knative.
+    if (body.backend !== 'knative' && !String(env.FUNCTIONS_NATIVE_ALPHA_ALLOWLIST ?? '').split(',').map(id => id.trim()).includes(scope.resourceId)) return failure(403, 'FUNCTION_NOT_ALLOWLISTED');
     if (body.targetMode !== 'wasm') return failure(400, body.targetMode == null ? 'TARGET_MODE_REQUIRED' : 'TARGET_MODE_UNSUPPORTED');
     if (!['knative', 'native'].includes(body.backend)) return failure(400, 'BACKEND_UNSUPPORTED');
     if (!Number.isSafeInteger(body.generation) || body.generation < 0 || body.generation >= 2147483647) return failure(400, 'GENERATION_REQUIRED');
