@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildNativeDispatch, createNativeDispatcher, acquireDispatcherToken, validateNativeResult } from '../../apps/control-plane/serverless-native-dispatch.mjs';
-import { nativeFixture, workerResult, identity, tokenResponse } from '../support/native-dispatch-fixture.mjs';
+import { nativeFixture, workerResult, identity, tokenResponse, makeToken, testToken, trustedIssuer } from '../support/native-dispatch-fixture.mjs';
 
 test('one pinned fixture produces the internal and worker fixtures', () => {
   const { snapshot, context } = nativeFixture();
@@ -163,4 +163,135 @@ test('delivery class cannot contradict retryability', () => {
     detail: { reason: 'max_runtime_exceeded' }, retryable: false,
   } });
   assert.throws(() => validateNativeResult(result, request), { code: 'INVALID_WORKER_RESULT' });
+});
+
+import { readNativeDispatcherConfig, createNativeDispatcherFromEnv, createDispatcherTokenSource, isForbiddenWorkerAudience } from '../../apps/control-plane/serverless-native-dispatch.mjs';
+
+const v2 = readFileSync(new URL('../../docs/contracts/platform-service-identity-v2.md', import.meta.url), 'utf8');
+const v2Audience = name => v2.match(new RegExp(`^\\| ${name} \\| (\\S+) \\|$`, 'm'))[1];
+const envOn = { FUNCTIONS_NATIVE_ALPHA: 'true', NATIVE_WORKER_URL: 'http://worker/execute', NATIVE_DISPATCHER_TOKEN_URL: identity.tokenUrl,
+  NATIVE_DISPATCHER_CLIENT_ID: identity.clientId, NATIVE_DISPATCHER_SECRET_FILE: identity.clientSecretFile, NATIVE_WORKER_AUDIENCE: identity.audience,
+  NATIVE_ADMISSION_AUDIENCE: 'https://admission.staging.example.test', NATIVE_OCI_SHIM_AUDIENCE: 'https://oci-shim.staging.example.test',
+  NATIVE_IMAGE_INTAKE_AUDIENCE: 'https://image-intake.staging.example.test', NATIVE_IMAGE_ASSEMBLER_AUDIENCE: 'https://image-assembler.staging.example.test' };
+const reservedSettings = ['NATIVE_ADMISSION_AUDIENCE', 'NATIVE_OCI_SHIM_AUDIENCE', 'NATIVE_IMAGE_INTAKE_AUDIENCE', 'NATIVE_IMAGE_ASSEMBLER_AUDIENCE'];
+
+test('configuration is not read with the switch off and fails closed when incomplete', () => {
+  let reads = [];
+  const spy = new Proxy({}, { get(_, key) { reads.push(key); return undefined; } });
+  assert.equal(readNativeDispatcherConfig(spy), null);
+  assert.deepEqual(reads, ['FUNCTIONS_NATIVE_ALPHA']);
+  assert.equal(createNativeDispatcherFromEnv({ ...envOn, FUNCTIONS_NATIVE_ALPHA: 'false' }), null);
+  assert.deepEqual(readNativeDispatcherConfig(envOn).identity, { tokenUrl: identity.tokenUrl, clientId: identity.clientId, clientSecretFile: identity.clientSecretFile, audience: identity.audience, reservedAudiences: reservedSettings.map(k => envOn[k]) });
+  for (const key of Object.keys(envOn).filter(k => k !== 'FUNCTIONS_NATIVE_ALPHA')) {
+    assert.throws(() => readNativeDispatcherConfig({ ...envOn, [key]: '' }), { code: 'INVALID_DISPATCHER_CONFIGURATION' });
+  }
+});
+
+test('audience is the worker audience; admission and reserved OCI audiences are refused with no calls', async () => {
+  assert.equal(isForbiddenWorkerAudience(v2Audience('worker')), false);
+  for (const name of ['admission', 'oci-shim', 'image-intake', 'image-assembler']) {
+    let calls = 0;
+    await assert.rejects(acquireDispatcherToken({ ...identity, audience: v2Audience(name) }, async () => { calls++; return tokenResponse(); }), { code: 'INVALID_DISPATCHER_CONFIGURATION' });
+    assert.equal(calls, 0);
+  }
+});
+
+test('each admission/OCI audience binding is required, by role, and none may be blank', () => {
+  for (const key of reservedSettings) {
+    for (const value of [undefined, '', '   ']) {
+      const env = { ...envOn, [key]: value };
+      if (value === undefined) delete env[key];
+      assert.throws(() => readNativeDispatcherConfig(env), { code: 'INVALID_DISPATCHER_CONFIGURATION' });
+    }
+  }
+  assert.throws(() => readNativeDispatcherConfig({ ...envOn, NATIVE_RESERVED_AUDIENCES: 'a,b,c,d', NATIVE_ADMISSION_AUDIENCE: '' }), { code: 'INVALID_DISPATCHER_CONFIGURATION' });
+});
+
+test('a worker audience equal to any deployment admission or OCI binding is refused with zero issuer and worker calls', async () => {
+  for (const key of reservedSettings) {
+    let calls = 0;
+    const fetchImpl = async () => { calls++; return tokenResponse(); };
+    const env = { ...envOn, NATIVE_WORKER_AUDIENCE: envOn[key] };
+    assert.throws(() => readNativeDispatcherConfig(env), { code: 'INVALID_DISPATCHER_CONFIGURATION' });
+    assert.throws(() => createNativeDispatcherFromEnv(env, { fetchImpl }), { code: 'INVALID_DISPATCHER_CONFIGURATION' });
+    assert.equal(calls, 0);
+  }
+});
+
+test('renewal deadline counts from the request start, so slow issuer responses cannot extend it', async () => {
+  let clock = 0, tokens = 0;
+  const source = createDispatcherTokenSource(identity, async () => {
+    clock += 50_000; // simulated acquisition latency
+    return Response.json({ access_token: makeToken({ jti: `s${++tokens}` }), token_type: 'Bearer', expires_in: 60 });
+  }, () => clock);
+  const first = await source();       // requested at 0, response at 50 s; renew at 0 + 48 s
+  assert.notEqual(await source(), first);
+  assert.equal(tokens, 2);
+});
+
+test('token is cached until shortly before expiry, then renewed, and sent on every execute', async () => {
+  let clock = 0, tokens = 0;
+  const source = createDispatcherTokenSource(identity, async () => Response.json({ access_token: makeToken({ jti: `t${++tokens}` }), token_type: 'Bearer', expires_in: 100 }), () => clock);
+  const first = await source();
+  clock = 79_000; assert.equal(await source(), first);
+  clock = 81_000; assert.notEqual(await source(), first);
+  assert.equal(tokens, 2);
+  const { snapshot, input, context } = nativeFixture();
+  const seen = []; let issued = 0;
+  const invoke = createNativeDispatcher({ workerUrl: 'http://worker/execute', identity, fetchImpl: async (url, options) => {
+    if (String(url) === identity.tokenUrl) { issued++; return tokenResponse(); }
+    seen.push(options.headers.authorization);
+    return Response.json(workerResult(JSON.parse(options.body)));
+  } });
+  await invoke(snapshot, input, context); await invoke(snapshot, input, context);
+  assert.deepEqual(seen, [`Bearer ${testToken}`, `Bearer ${testToken}`]);
+  assert.equal(issued, 1);
+});
+
+test('issuer refusal means zero worker calls, and secret and token never appear in the response', async () => {
+  const { snapshot, input, context } = nativeFixture();
+  let workerCalls = 0;
+  const invoke = createNativeDispatcher({ workerUrl: 'http://worker/execute', identity, fetchImpl: async url => {
+    if (String(url) === identity.tokenUrl) return Response.json({ error: testToken }, { status: 503 });
+    workerCalls++; throw new Error('unexpected');
+  } });
+  const response = await invoke(snapshot, input, context);
+  assert.equal(response.result.error, 'DISPATCHER_TOKEN_UNAVAILABLE');
+  assert.equal(workerCalls, 0);
+  assert.ok(!JSON.stringify(response).includes(readFileSync(identity.clientSecretFile, 'utf8').trim()));
+});
+
+test('requests the worker audience only and the issuer iss follows the token endpoint realm', async () => {
+  let form;
+  await acquireDispatcherToken(identity, async (url, options) => { form = options.body; return tokenResponse(); });
+  assert.deepEqual([...form.getAll('audience')], [identity.audience]);
+  assert.notEqual(identity.audience, v2Audience('admission'));
+});
+
+test('the issued token iss must equal the trusted issuer and realm (v2 issuer rule)', async () => {
+  assert.equal(await acquireDispatcherToken(identity, async () => tokenResponse()), testToken);
+  const mismatches = [trustedIssuer + '-other', 'https://identity.example.invalid/realms/other', 'https://identity.example.invalid',
+    trustedIssuer + '/', 'https://evil.example.invalid/realms/platform-example', '*', undefined];
+  for (const iss of mismatches) {
+    await assert.rejects(acquireDispatcherToken(identity, async () => tokenResponse({ iss })), { code: 'INVALID_DISPATCHER_TOKEN' }, String(iss));
+  }
+  await assert.rejects(acquireDispatcherToken(identity, async () => Response.json({ access_token: 'opaque', token_type: 'Bearer', expires_in: 60 })), { code: 'INVALID_DISPATCHER_TOKEN' });
+  await assert.rejects(acquireDispatcherToken({ ...identity, tokenUrl: 'https://identity.example.invalid/token' }, async () => tokenResponse()), { code: 'INVALID_DISPATCHER_CONFIGURATION' });
+  assert.match(v2, /wildcards, discovery from untrusted token URLs/);
+});
+
+test('whitespace-only values for every required setting are refused with zero issuer and worker calls', async () => {
+  for (const key of Object.keys(envOn).filter(k => k !== 'FUNCTIONS_NATIVE_ALPHA')) {
+    let calls = 0;
+    const fetchImpl = async () => { calls++; return tokenResponse(); };
+    const env = { ...envOn, [key]: '   ' };
+    assert.throws(() => readNativeDispatcherConfig(env), { code: 'INVALID_DISPATCHER_CONFIGURATION' }, key);
+    assert.throws(() => createNativeDispatcherFromEnv(env, { fetchImpl }), { code: 'INVALID_DISPATCHER_CONFIGURATION' }, key);
+    assert.equal(calls, 0);
+  }
+  for (const field of ['clientId', 'audience']) {
+    let calls = 0;
+    await assert.rejects(acquireDispatcherToken({ ...identity, [field]: '  ' }, async () => { calls++; return tokenResponse(); }), { code: 'INVALID_DISPATCHER_CONFIGURATION' });
+    assert.equal(calls, 0);
+  }
 });

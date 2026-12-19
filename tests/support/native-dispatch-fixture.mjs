@@ -19,7 +19,12 @@ export function workerResult(request, result = { statusCode: 200, body: { n: 42 
 }
 // Existing public fixture bytes stand in for a mounted credential in controlled
 // transport tests. No credential or token is written to disk.
-export const identity = { tokenUrl: 'https://identity.example.invalid/token', clientId: 'dispatcher',
+export const identity = { tokenUrl: 'https://identity.example.invalid/realms/platform-example/protocol/openid-connect/token', clientId: 'dispatcher',
   clientSecretFile: new URL('../../docs/contracts/serverless/dispatch-envelope/fixtures/wasm.internal.json', import.meta.url).pathname,
   audience: 'urn:worker' };
-export const tokenResponse = () => Response.json({ access_token: 'in-memory-test-token', token_type: 'Bearer', expires_in: 60 });
+export const trustedIssuer = 'https://identity.example.invalid/realms/platform-example';
+// Unsigned in-memory JWT: only the claims matter to the adapter's issuer check.
+export const makeToken = (claims = {}) => ['{"alg":"none"}', JSON.stringify({ iss: trustedIssuer, aud: 'urn:worker', ...claims })]
+  .map(part => Buffer.from(part).toString('base64url')).join('.') + '.sig';
+export const testToken = makeToken();
+export const tokenResponse = (claims) => Response.json({ access_token: claims ? makeToken(claims) : testToken, token_type: 'Bearer', expires_in: 60 });

@@ -51,12 +51,55 @@ export function validateNativeResult(result, request) {
   return result;
 }
 
+// Audiences come from the pinned platform-service-identity v2 table. The
+// dispatcher token must never be requested for the admission audience or a
+// reserved OCI audience.
+const v2Audiences = (() => {
+  const text = readFileSync(new URL('docs/contracts/platform-service-identity-v2.md', root), 'utf8');
+  const block = text.match(/service-identity:audiences:start -->([\s\S]*?)<!-- service-identity:audiences:end/)?.[1] ?? '';
+  return Object.fromEntries([...block.matchAll(/^\|\s*([\w-]+)\s*\|\s*(\S+)\s*\|$/gm)].map(m => [m[1], m[2]]));
+})();
+const forbiddenAudiences = new Set(['admission', 'oci-shim', 'image-intake', 'image-assembler'].map(name => v2Audiences[name]).filter(Boolean));
+export const isForbiddenWorkerAudience = audience => forbiddenAudiences.has(audience);
+
+// Reads dispatcher configuration only when the alpha switch is on. Returns null
+// when it is off (nothing is read). Missing values fail closed.
+export const RESERVED_AUDIENCE_SETTINGS = [['admission', 'NATIVE_ADMISSION_AUDIENCE'], ['oci-shim', 'NATIVE_OCI_SHIM_AUDIENCE'],
+  ['image-intake', 'NATIVE_IMAGE_INTAKE_AUDIENCE'], ['image-assembler', 'NATIVE_IMAGE_ASSEMBLER_AUDIENCE']];
+
+export function readNativeDispatcherConfig(env = process.env) {
+  if (env.FUNCTIONS_NATIVE_ALPHA !== 'true') return null;
+  const read = name => (typeof env[name] === 'string' ? env[name].trim() : undefined);
+  const config = { workerUrl: read('NATIVE_WORKER_URL'), identity: {
+    tokenUrl: read('NATIVE_DISPATCHER_TOKEN_URL'), clientId: read('NATIVE_DISPATCHER_CLIENT_ID'),
+    clientSecretFile: read('NATIVE_DISPATCHER_SECRET_FILE'), audience: read('NATIVE_WORKER_AUDIENCE'),
+    // Deployment bindings of the admission and reserved OCI audiences, by role; all four are required.
+    reservedAudiences: RESERVED_AUDIENCE_SETTINGS.map(([, setting]) => env[setting]?.trim() ?? '') } };
+  if (![config.workerUrl, ...Object.values(config.identity).filter(v => !Array.isArray(v)), ...config.identity.reservedAudiences].every(Boolean) ||
+      config.identity.reservedAudiences.includes(config.identity.audience)) fail('INVALID_DISPATCHER_CONFIGURATION');
+  return config;
+}
+
+// Reads the iss claim of the issued JWT. Signature verification is the worker's
+// job (v2); here the claim only guards against a token from an untrusted issuer.
+export function tokenIssuer(token) {
+  try { return JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')).iss; } catch { return undefined; }
+}
+
 // The deployment owns an External Secrets/OpenBao Secret mounted read-only here.
-// Read for each call so rotations take effect; never retain or log the secret.
-export async function acquireDispatcherToken({ tokenUrl, clientId, clientSecretFile, audience, timeoutMs = 10000 }, fetchImpl = fetch) {
-  const endpoint = new URL(tokenUrl);
-  if (!clientId || !audience || !clientSecretFile?.startsWith('/') || endpoint.protocol !== 'https:' || endpoint.username || endpoint.password) fail('INVALID_DISPATCHER_CONFIGURATION');
+// Read for each token request so rotations take effect; never retain or log the secret.
+async function requestDispatcherToken({ tokenUrl, clientId, clientSecretFile, audience, reservedAudiences = [], timeoutMs = 10000 }, fetchImpl, now = Date.now) {
+  if (!clientId?.trim() || !audience?.trim() || !clientSecretFile?.startsWith('/') || isForbiddenWorkerAudience(audience) ||
+      reservedAudiences.includes(audience)) fail('INVALID_DISPATCHER_CONFIGURATION');
+  let endpoint;
+  try { endpoint = new URL(tokenUrl); } catch { fail('INVALID_DISPATCHER_CONFIGURATION'); }
+  if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password) fail('INVALID_DISPATCHER_CONFIGURATION');
+  // v2: the issuer is the exact allow-listed realm URL, never a wildcard or a discovered value.
+  const realm = endpoint.pathname.match(/^(\/(?:.*\/)?realms\/[^/]+)\/protocol\/openid-connect\/token$/);
+  if (!realm || endpoint.search || endpoint.hash) fail('INVALID_DISPATCHER_CONFIGURATION');
+  const trustedIssuer = endpoint.origin + realm[1];
   const secret = await readFile(clientSecretFile);
+  const startedAt = now();
   try {
     if (!secret.toString('utf8').trim()) fail('INVALID_DISPATCHER_CONFIGURATION');
     const response = await fetchImpl(tokenUrl, {
@@ -69,18 +112,41 @@ export async function acquireDispatcherToken({ tokenUrl, clientId, clientSecretF
     const body = await response.json();
     if (body.token_type?.toLowerCase() !== 'bearer' || typeof body.access_token !== 'string' || !body.access_token ||
         !Number.isFinite(body.expires_in) || body.expires_in <= 0 || body.expires_in > 300) fail('INVALID_DISPATCHER_TOKEN');
-    return body.access_token;
+    if (tokenIssuer(body.access_token) !== trustedIssuer) fail('INVALID_DISPATCHER_TOKEN');
+    return { token: body.access_token, expiresIn: body.expires_in, startedAt };
   } finally { secret.fill(0); }
+}
+
+export async function acquireDispatcherToken(identity, fetchImpl = fetch) {
+  return (await requestDispatcherToken(identity, fetchImpl)).token;
+}
+
+// Caches the token in memory until shortly before it expires (at most 20% of
+// its lifetime or 30 s, whichever is smaller, kept as margin).
+export function createDispatcherTokenSource(identity, fetchImpl = fetch, now = Date.now) {
+  let cached = null;
+  let pending = null;
+  return async function dispatcherToken() {
+    if (cached && now() < cached.renewAt) return cached.token;
+    pending ??= requestDispatcherToken(identity, fetchImpl, now).then(({ token, expiresIn, startedAt }) => {
+      // Count the lifetime from the request start so slow issuer responses cannot extend it.
+      cached = { token, renewAt: startedAt + (expiresIn - Math.min(30, expiresIn * 0.2)) * 1000 };
+      return token;
+    }).finally(() => { pending = null; });
+    return pending;
+  };
 }
 
 export function createNativeDispatcher({ workerUrl, identity, timeoutMs = 60000, fetchImpl = fetch }) {
   const url = new URL(workerUrl);
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) fail('INVALID_WORKER_ADDRESS');
+  const dispatcherToken = createDispatcherTokenSource(identity, fetchImpl);
+  // The adapter has no cancel call; if one is added it must send this same bearer token.
   return async function invokeNative(snapshot, input, context) {
     const started = Date.now();
     const envelope = buildNativeDispatch(snapshot, input, context);
     try {
-      const token = await acquireDispatcherToken(identity, fetchImpl);
+      const token = await dispatcherToken();
       const response = await fetchImpl(url, {
         method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
         headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
@@ -107,4 +173,10 @@ export function createNativeDispatcher({ workerUrl, identity, timeoutMs = 60000,
         logs: [], durationMs: Date.now() - started, statusCode: error.name === 'TimeoutError' ? 504 : 502 };
     }
   };
+}
+
+// Returns null (nothing read, nothing created) while the alpha switch is off.
+export function createNativeDispatcherFromEnv(env = process.env, options = {}) {
+  const config = readNativeDispatcherConfig(env);
+  return config && createNativeDispatcher({ ...config, ...options });
 }
