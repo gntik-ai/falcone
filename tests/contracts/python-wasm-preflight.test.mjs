@@ -1,68 +1,99 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { evaluatePythonAlpha, preflightPythonAlpha, readPythonOwnerImport, sha256 } from '../../scripts/lib/python-wasm-preflight.mjs';
+import { readFileSync, mkdtempSync, cpSync, writeFileSync, rmSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+import { evaluatePythonAlpha, preflightPythonAlpha, readPythonOwnerImport, sha256, ownerCommit } from '../../scripts/lib/python-wasm-preflight.mjs';
 
+const inside = () => new Date('2027-01-15T00:00:00Z');
 function fixture() {
-  const compilerManifest = Buffer.from('synthetic complete compiler manifest');
-  const componentBytes = Buffer.from('synthetic component');
-  const digest = `sha256:${sha256(componentBytes)}`;
-  const toolchain = { python: '3.12.0', compiler: '1.0.0', wasmtime: '49.0.5', wasi: '0.2.0', interface: '0.2.0' };
-  const allowance = { profile: 'python-wasi-v1', profileVersion: '1.0.0', scope: 'non-production', decision: 'administrator:2026-12-18:python-january-alpha', securityQualification: 'pending', toolchain, entryPoint: 'run', supportedImports: [], compilerImage: `registry.invalid/compiler@sha256:${sha256(compilerManifest)}`, evidence: [] };
-  const files = new Map();
-  for (const kind of ['policy-approval', 'compiler-acceptance', 'compatibility']) {
-    const bytes = Buffer.from(JSON.stringify({ result: kind === 'compatibility' ? 'passed' : 'approved', decision: allowance.decision, profile: allowance.profile, scope: allowance.scope, compilerImage: allowance.compilerImage, componentDigest: digest, toolchain, imports: [], entryPoint: 'run', fixtureOnly: true }));
-    files.set(kind, bytes); allowance.evidence.push({ kind, path: kind, digest: `sha256:${sha256(bytes)}` });
-  }
-  const manifest = { manifestVersion: '1', artifactDigest: digest, languageProfile: { name: allowance.profile, version: '1.0.0' }, engineVersion: toolchain.wasmtime, wasiVersion: toolchain.wasi, interfaceVersion: toolchain.interface, imports: [], budgets: { fuel: 1, memoryBytes: 65536, timeoutMs: 1, maxHostCalls: 1 }, grants: [], effectiveConfiguration: {}, provenance: { ref: 'fixture-only', digest }, sbom: { ref: 'fixture-only', digest } };
-  const projection = { revision: 'r1', runtime_mode: 'wasm', artifact_digest: digest, component_digest: digest, language_profile: manifest.languageProfile, engine_version: manifest.engineVersion, wasi_version: manifest.wasiVersion, interface_version: manifest.interfaceVersion, imports: [], budgets: { fuel: 1, memory_bytes: 65536, timeout_ms: 1, max_host_calls: 1 }, grants: [] };
-  return { matrix: readPythonOwnerImport().matrix, allowance, files, installationScope: 'non-production', alphaEnabled: true, compilerManifest, componentBytes, toolchain, entryPoint: 'run', runtime: { manifest, projection }, worker: { engineVersion: manifest.engineVersion, wasiVersion: manifest.wasiVersion, interfaceVersion: manifest.interfaceVersion } };
+  const { matrix } = readPythonOwnerImport();
+  const p = matrix.profiles.python;
+  const a = p.evidence.januaryAlphaAllowance;
+  const c = a.compiler;
+  return { matrix, installationScope: 'non-production', alphaEnabled: true, clock: inside,
+    request: { profile: p.id, version: p.toolchainVersion, wasmtimeVersion: p.wasmtimeVersion,
+      compilerImage: c.image, componentDigest: c.componentDigest, componentSize: c.componentSize,
+      imports: [...a.imports], entryPoint: a.entryPoint } };
 }
 
-test('frozen owner bytes and revision remain authentic and disabled', () => {
+test('frozen revision 5 owner bytes and provenance are authentic', () => {
   const owner = readPythonOwnerImport();
-  assert.equal(owner.provenance.commit, '9a103abbd1e2e6b7a3ec627df0df2b292206c218');
-  assert.equal(owner.provenance.files.find(f => f.path.endsWith('matrix.json')).gitBlob, '0097d13b9ae4bd877df734054cbe69d3305fc7d3');
-  assert.equal(sha256(readFileSync(new URL('../../docs/contracts/python-wasm/provenance.json', import.meta.url))), '7ea61dc0febfa6af3fea0c1f25a0d39185b1d9f21de7f690652e23eef73e8d77');
+  assert.equal(owner.provenance.commit, ownerCommit);
+  assert.equal(sha256(readFileSync('docs/contracts/python-wasm/provenance.json')), 'e504bbed35a644be72662cddbead07ac4fbb82b0d70e1f56f1822b46c3aa4cf0');
+  assert.equal(owner.matrix.matrixVersion, '5');
+  assert.equal(owner.provenance.files.length, 4);
+  assert.equal(owner.provenance.files.find(f => f.path.endsWith('matrix.json')).gitBlob, '41da8ddf90acab74c3271ce84ec3fadd98890447');
   assert.equal(owner.matrix.profiles.python.status, 'disabled');
-  assert.deepEqual(owner.matrix.profiles.python.evidence, {});
-  const result = preflightPythonAlpha(fixture());
-  assert.equal(result.alphaReady, false);
-  assert.ok(result.diagnostics.includes('OWNER_ALLOWANCE_NOT_PUBLISHED'));
-  assert.ok(result.diagnostics.includes('COMPILER_PIN_MISSING'));
+  assert.equal(owner.allowance.readiness, 'pinned');
 });
-test('synthetic allowance permits scoped policy eligibility only, never live or production readiness', () => {
-  const result = evaluatePythonAlpha(fixture());
-  assert.deepEqual(result.diagnostics, []);
+test('real imported allowance inside window permits eligibility with all eight imports, never readiness', () => {
+  const inputs = fixture();
+  assert.equal(inputs.request.imports.length, 8);
+  const result = preflightPythonAlpha(inputs);
   assert.equal(result.alphaEligible, true);
-  assert.equal(result.alphaReady, false);
-  assert.equal(result.productionQualified, false);
-  assert.equal(result.realComponentVerified, false);
-  assert.equal(result.stagingExecuted, false);
+  assert.deepEqual(result.diagnostics, ['COMPONENT_BYTES_MISSING']);
+  for (const field of ['alphaReady', 'realComponentVerified', 'rawCompilerManifestVerified', 'stagingExecuted', 'productionQualified']) assert.equal(result[field], false);
+  assert.equal(result.compilerReference, inputs.request.compilerImage);
+  assert.equal(result.componentDigest, inputs.request.componentDigest);
+  assert.equal(result.componentSize, 18361759);
+  assert.equal(result.windowStart, '2027-01-01');
+  assert.equal(result.windowEndExclusive, '2027-02-01');
+});
+for (const date of ['2027-01-01T00:00:00Z', '2027-01-31T23:59:59Z']) test(`window accepts ${date}`, () => {
+  assert.equal(preflightPythonAlpha({ ...fixture(), clock: () => new Date(date) }).alphaEligible, true);
 });
 for (const [name, mutate, code] of [
-  ['missing allowance', f => { f.allowance = null; }, 'OWNER_ALLOWANCE_NOT_PUBLISHED'],
+  ['missing allowance and disabled without allowance', f => { f.matrix.profiles.python.evidence = {}; }, 'OWNER_ALLOWANCE_NOT_PUBLISHED'],
   ['production', f => { f.installationScope = 'production'; }, 'INSTALLATION_SCOPE_REJECTED'],
   ['unknown scope', f => { delete f.installationScope; }, 'INSTALLATION_SCOPE_REJECTED'],
   ['alpha off', f => { f.alphaEnabled = false; }, 'ALPHA_SWITCH_OFF'],
-  ['digest mismatch', f => { f.compilerManifest = Buffer.from('different'); }, 'COMPILER_DIGEST_MISMATCH'],
-  ['wrong profile', f => { f.allowance.profile = 'javascript-wasi-v1'; }, 'INVALID_OWNER_ALLOWANCE'],
-  ['wrong profile version', f => { f.allowance.profileVersion = '2.0.0'; }, 'INCOMPATIBLE_WORKER_MAPPING'],
-  ['wrong version', f => { f.toolchain = { ...f.toolchain, python: '3.13.0' }; }, 'TOOLCHAIN_MISMATCH'],
-  ['unresolved compiler', f => { f.allowance.compilerImage = 'compiler:latest'; }, 'COMPILER_PIN_MISSING'],
-  ['unsupported imports', f => { f.runtime.manifest.imports = ['unknown']; }, 'UNSUPPORTED_IMPORTS'],
-  ['contradictory projection budgets', f => { f.runtime.projection.budgets.fuel = 100; }, 'INCOMPATIBLE_WORKER_MAPPING'],
-  ['incompatible worker', f => { f.worker.engineVersion = '1.0.0'; }, 'INCOMPATIBLE_WORKER_MAPPING'],
-  ['contradictory approval', f => { const bytes = Buffer.from('{}'); f.files.set('policy-approval', bytes); f.allowance.evidence[0].digest = `sha256:${sha256(bytes)}`; }, 'INVALID_OWNER_APPROVAL'],
-  ['missing component bytes', f => { delete f.componentBytes; }, 'COMPONENT_BYTES_MISSING'],
+  ['before window', f => { f.clock = () => new Date('2026-12-31T23:59:59Z'); }, 'OUTSIDE_ALPHA_WINDOW'],
+  ['at exclusive end', f => { f.clock = () => new Date('2027-02-01T00:00:00Z'); }, 'OUTSIDE_ALPHA_WINDOW'],
+  ['wrong profile', f => { f.request.profile = 'javascript-wasi-v1'; }, 'WRONG_PROFILE'],
+  ['wrong profile version', f => { f.request.version = '0.25.2'; }, 'WRONG_PROFILE_VERSION'],
+  ['wrong engine version', f => { f.request.wasmtimeVersion = '1.0.0'; }, 'TOOLCHAIN_MISMATCH'],
+  ['digest mismatch', f => { f.request.compilerImage += '0'; }, 'COMPILER_DIGEST_MISMATCH'],
+  ['unresolved compiler', f => { f.matrix.profiles.python.evidence.januaryAlphaAllowance.compiler.image = 'compiler:latest'; }, 'COMPILER_PIN_MISSING'],
+  ['unlisted host import', f => { f.request.imports.push('falcone:host/unknown@0.2.0'); }, 'UNSUPPORTED_IMPORTS'],
+  ['wrong interface version', f => { f.request.imports = ['falcone:host/storage@0.1.0']; }, 'UNSUPPORTED_IMPORTS'],
+  ['base-only compiler', f => { const c = f.matrix.profiles.python.evidence.januaryAlphaAllowance.compiler; f.request.compilerImage = c.image = c.baseImage; }, 'BASE_ONLY_COMPILER'],
+  ['base digest under another repository', f => { const c = f.matrix.profiles.python.evidence.januaryAlphaAllowance.compiler; f.request.compilerImage = c.image = `registry.invalid/compiler@${c.baseImage.split('@')[1]}`; }, 'BASE_ONLY_COMPILER'],
+  ['pending publication', f => { const a = f.matrix.profiles.python.evidence.januaryAlphaAllowance; a.readiness = 'pending-publication'; a.compiler = null; }, 'OWNER_READINESS_NOT_PINNED'],
+  ['null compiler', f => { f.matrix.profiles.python.evidence.januaryAlphaAllowance.compiler = null; }, 'COMPILER_PIN_MISSING'],
+  ['wrong component digest', f => { f.request.componentDigest = `sha256:${'b'.repeat(64)}`; }, 'COMPONENT_EVIDENCE_MISMATCH'],
+  ['wrong component size', f => { f.request.componentSize++; }, 'COMPONENT_EVIDENCE_MISMATCH'],
   ['altered component bytes', f => { f.componentBytes = Buffer.from('changed'); }, 'COMPONENT_DIGEST_MISMATCH'],
-  ['changed component', f => { f.runtime.manifest.artifactDigest = `sha256:${'b'.repeat(64)}`; }, 'COMPONENT_EVIDENCE_MISMATCH'],
-  ['changed evidence', f => { f.files.set('compatibility', Buffer.from('{}')); }, 'EVIDENCE_DIGEST_MISMATCH'],
-  ['generic enabled status', f => { f.matrix.profiles.python.status = 'enabled'; f.allowance = null; }, 'OWNER_ALLOWANCE_NOT_PUBLISHED'],
+  ['request scope override', f => { f.installationScope = 'production'; f.request.installationScope = 'non-production'; f.request.alphaOptIn = true; }, 'INSTALLATION_SCOPE_REJECTED'],
+  ['request opt-in override', f => { f.alphaEnabled = false; f.request.alphaOptIn = true; }, 'ALPHA_SWITCH_OFF'],
 ]) test(`alpha rejects ${name}`, () => {
   const inputs = fixture(); mutate(inputs);
   const result = evaluatePythonAlpha(inputs);
   assert.equal(result.alphaEligible, false);
-  assert.equal(result.productionQualified, false);
+  assert.equal(result.alphaReady, false);
   assert.ok(result.diagnostics.includes(code), JSON.stringify(result));
+});
+
+test('changed imported byte fails closed', () => {
+  const path = mkdtempSync('.python-import-test-');
+  try {
+    cpSync('docs/contracts/python-wasm', path, { recursive: true });
+    const matrixPath = `${path}/upstream/docs/contracts/language-profile-matrix.json`;
+    writeFileSync(matrixPath, `${readFileSync(matrixPath)} `);
+    assert.throws(() => readPythonOwnerImport(pathToFileURL(`${process.cwd()}/${path}/`)), /OWNER_DIGEST_MISMATCH/);
+  } finally { rmSync(path, { recursive: true, force: true }); }
+});
+
+test('runtime manifest and worker mapping accept all eight interfaces', () => {
+  const f = fixture();
+  const r = f.request;
+  const manifest = { manifestVersion: '1', artifactDigest: r.componentDigest, languageProfile: { name: r.profile, version: r.version }, engineVersion: r.wasmtimeVersion, wasiVersion: '0.2.0', interfaceVersion: '0.2.0', imports: r.imports, budgets: { fuel: 1, memoryBytes: 65536, timeoutMs: 1, maxHostCalls: 1 }, grants: [], effectiveConfiguration: {}, provenance: { ref: 'test-only', digest: r.componentDigest }, sbom: { ref: 'test-only', digest: r.componentDigest } };
+  const projection = { revision: 'r1', runtime_mode: 'wasm', artifact_digest: r.componentDigest, component_digest: r.componentDigest, language_profile: manifest.languageProfile, engine_version: r.wasmtimeVersion, wasi_version: '0.2.0', interface_version: '0.2.0', imports: r.imports, budgets: { fuel: 1, memory_bytes: 65536, timeout_ms: 1, max_host_calls: 1 }, grants: [] };
+  f.runtime = { manifest, projection };
+  f.worker = { engineVersion: r.wasmtimeVersion, wasiVersion: '0.2.0', interfaceVersion: '0.2.0' };
+  assert.equal(evaluatePythonAlpha(f).alphaEligible, true);
+  projection.budgets.fuel = 100;
+  assert.ok(evaluatePythonAlpha(f).diagnostics.includes('INCOMPATIBLE_WORKER_MAPPING'));
+  projection.budgets.fuel = 1;
+  f.worker.engineVersion = '1.0.0';
+  assert.equal(evaluatePythonAlpha(f).alphaEligible, false);
 });

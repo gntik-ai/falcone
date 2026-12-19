@@ -1,5 +1,5 @@
 {
-  "matrixVersion": "3",
+  "matrixVersion": "5",
   "profiles": {
     "javascript": {
       "id": "javascript-wasi-v1",
@@ -39,11 +39,22 @@
       "id": "python-wasi-v1",
       "status": "disabled",
       "wasmtimeVersion": "49.0.5",
-      "wasiVersion": "unqualified",
-      "toolchainVersion": "unqualified",
+      "wasiVersion": "0.2.0",
+      "toolchainVersion": "0.25.1",
       "packageCatalogueVersion": "unqualified",
-      "allowedInterfaces": [],
-      "testedExamples": [],
+      "allowedInterfaces": [
+        "falcone:host/storage@0.2.0",
+        "falcone:host/http@0.2.0",
+        "falcone:host/events@0.2.0",
+        "falcone:host/workflows@0.2.0",
+        "falcone:host/logging@0.2.0",
+        "falcone:host/cancellation@0.2.0",
+        "falcone:host/progress@0.2.0",
+        "falcone:host/invocation-context@0.2.0"
+      ],
+      "testedExamples": [
+        "json-transform"
+      ],
       "diagnostics": [
         "WASM-NATIVE-LIBRARY",
         "WASM-GPU",
@@ -53,7 +64,41 @@
         "WASM-UNSUPPORTED-API"
       ],
       "eolPolicy": "Unqualified; no support window. Publish an EOL date and migration window before enablement.",
-      "evidence": {}
+      "evidence": {
+        "januaryAlphaAllowance": {
+          "decision": "administrator-2026-12-18-issue-503",
+          "scope": "non-production",
+          "windowStart": "2027-01-01",
+          "windowEndExclusive": "2027-02-01",
+          "securityQualified": false,
+          "sourceBuilds": false,
+          "readiness": "pinned",
+          "profile": "python-wasi-v1",
+          "componentizePy": "0.25.1",
+          "cpython": "3.14.0",
+          "entryPoint": "falcone:host/handler@0.2.0#handle",
+          "imports": [
+            "falcone:host/storage@0.2.0",
+            "falcone:host/http@0.2.0",
+            "falcone:host/events@0.2.0",
+            "falcone:host/workflows@0.2.0",
+            "falcone:host/logging@0.2.0",
+            "falcone:host/cancellation@0.2.0",
+            "falcone:host/progress@0.2.0",
+            "falcone:host/invocation-context@0.2.0"
+          ],
+          "compiler": {
+            "image": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
+            "baseImage": "docker.io/library/python@sha256:1475c4f5b6bcb7d35e57661d6f5d7429ec4041275633c15f2b49350ac898276d",
+            "architecture": "linux/amd64",
+            "recipeCommit": "5c1a41b501921762a8503e02d74c89fe74fa2eea",
+            "requirementsDigest": "sha256:2441299ba8507125a5ec3aabb7ea5364e9c576b6b5013278c01c399d9e90537e",
+            "componentDigest": "sha256:f63d6873ef71b0759698011967748a3fd57bb4ca19db29fd76ec5e3e64139d1f",
+            "componentSize": 18361759,
+            "evidenceKind": "non-production-compatibility-only"
+          }
+        }
+      }
     },
     "go": {
       "id": "go-wasi-v1",

@@ -3,16 +3,17 @@
   "alphaEligible": false,
   "alphaReady": false,
   "realComponentVerified": false,
+  "rawCompilerManifestVerified": false,
   "stagingExecuted": false,
   "productionQualified": false,
+  "date": "2026-12-19",
+  "windowStart": "2027-01-01",
+  "windowEndExclusive": "2027-02-01",
   "diagnostics": [
-    "OWNER_ALLOWANCE_NOT_PUBLISHED",
-    "COMPILER_PIN_MISSING",
-    "INSTALLATION_SCOPE_REJECTED",
-    "ALPHA_SWITCH_OFF",
+    "OUTSIDE_ALPHA_WINDOW",
     "COMPONENT_BYTES_MISSING"
   ],
-  "sourceCommit": "9a103abbd1e2e6b7a3ec627df0df2b292206c218",
+  "sourceCommit": "7b911fb8d266e23cbbf8f07df9298196a74a61f4",
   "importedDigests": [
     {
       "path": "docs/contracts/compiler-runtime-config.md",
@@ -21,19 +22,67 @@
     },
     {
       "path": "docs/contracts/language-profile-matrix.json",
-      "sha256": "267ed0f4c61cafe9322cd4eb9d3882d4bea12d00d026d7df1fee31e729cd4867",
-      "gitBlob": "0097d13b9ae4bd877df734054cbe69d3305fc7d3"
+      "sha256": "5bcc6dc50af9aaac83d743d2d93590c5b13d9602a6fecf1fdea3e2cc6d269977",
+      "gitBlob": "41da8ddf90acab74c3271ce84ec3fadd98890447"
     },
     {
       "path": "docs/contracts/language-profile-matrix.md",
-      "sha256": "10e752174dc9c9ce85a126bd407368fa2ee1dfff0bd9aa5bc4aebf792b41e4c8",
-      "gitBlob": "eaa29588b6ad0be1a2195a29210e19f19552d590"
+      "sha256": "59486ddbf39a5a065df0bb8d0d0beb14c02bc4638bfe6ae795465b5384adaff7",
+      "gitBlob": "66cfd29c1ca99e9d4e09c0385a60f249383b33d7"
     },
     {
       "path": "docs/contracts/language-profile-matrix.schema.json",
-      "sha256": "5de435311af86e287aace093fe8b59e4224ac076120e6f674ace23e6249b24fb",
-      "gitBlob": "30b3ec999ee823950a5de73e9e970ddfc03bc4e5"
+      "sha256": "1f15556d546489c959d563fe8a1197308052c044a8d9d8947ec903da3c6cd23d",
+      "gitBlob": "4a8c19487fdbd62e52e51b59d88a700f0ec0c0c4"
     }
   ],
-  "compilerReference": null
+  "compilerReference": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
+  "componentDigest": "sha256:f63d6873ef71b0759698011967748a3fd57bb4ca19db29fd76ec5e3e64139d1f",
+  "componentSize": 18361759,
+  "installationScope": "non-production",
+  "alphaEnabled": true,
+  "insideWindow": {
+    "clockInjected": true,
+    "report": {
+      "implementationDelivered": true,
+      "alphaEligible": true,
+      "alphaReady": false,
+      "realComponentVerified": false,
+      "rawCompilerManifestVerified": false,
+      "stagingExecuted": false,
+      "productionQualified": false,
+      "date": "2027-01-15",
+      "windowStart": "2027-01-01",
+      "windowEndExclusive": "2027-02-01",
+      "diagnostics": [
+        "COMPONENT_BYTES_MISSING"
+      ],
+      "sourceCommit": "7b911fb8d266e23cbbf8f07df9298196a74a61f4",
+      "importedDigests": [
+        {
+          "path": "docs/contracts/compiler-runtime-config.md",
+          "sha256": "d108f398812896809bee8c6e8e66f1a781f1da8e42c337f047e73077371f7f53",
+          "gitBlob": "70743ca22c67e5e480ae65e496cefab10bbd6593"
+        },
+        {
+          "path": "docs/contracts/language-profile-matrix.json",
+          "sha256": "5bcc6dc50af9aaac83d743d2d93590c5b13d9602a6fecf1fdea3e2cc6d269977",
+          "gitBlob": "41da8ddf90acab74c3271ce84ec3fadd98890447"
+        },
+        {
+          "path": "docs/contracts/language-profile-matrix.md",
+          "sha256": "59486ddbf39a5a065df0bb8d0d0beb14c02bc4638bfe6ae795465b5384adaff7",
+          "gitBlob": "66cfd29c1ca99e9d4e09c0385a60f249383b33d7"
+        },
+        {
+          "path": "docs/contracts/language-profile-matrix.schema.json",
+          "sha256": "1f15556d546489c959d563fe8a1197308052c044a8d9d8947ec903da3c6cd23d",
+          "gitBlob": "4a8c19487fdbd62e52e51b59d88a700f0ec0c0c4"
+        }
+      ],
+      "compilerReference": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
+      "componentDigest": "sha256:f63d6873ef71b0759698011967748a3fd57bb4ca19db29fd76ec5e3e64139d1f",
+      "componentSize": 18361759
+    }
+  }
 }
