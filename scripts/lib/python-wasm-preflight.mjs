@@ -6,16 +6,15 @@ import { validateRuntimeManifest, validateRuntimeProjection } from '../../apps/c
 
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const root = new URL('../../docs/contracts/python-wasm/', import.meta.url);
-const exact = value => typeof value === 'string' && /^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(value);
-const decision = 'administrator:2026-12-18:python-january-alpha';
+export const ownerCommit = '7b911fb8d266e23cbbf8f07df9298196a74a61f4';
 
-export function readPythonOwnerImport() {
-  const provenance = JSON.parse(readFileSync(new URL('provenance.json', root)));
-  if (provenance.repository !== 'gntik-ai/falcone-serverless' || !/^[a-f0-9]{40}$/.test(provenance.commit)) throw new Error('INVALID_OWNER_PROVENANCE');
+export function readPythonOwnerImport(importRoot = root) {
+  const provenance = JSON.parse(readFileSync(new URL('provenance.json', importRoot)));
+  if (provenance.repository !== 'gntik-ai/falcone-serverless' || provenance.commit !== ownerCommit) throw new Error('INVALID_OWNER_PROVENANCE');
   const files = new Map();
   for (const file of provenance.files) {
     if (!/^docs\/[\w./-]+$/.test(file.path) || file.path.split('/').includes('..') || files.has(file.path)) throw new Error('INVALID_OWNER_PATH');
-    const bytes = readFileSync(new URL(`upstream/${file.path}`, root));
+    const bytes = readFileSync(new URL(`upstream/${file.path}`, importRoot));
     const blob = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
     if (sha256(bytes) !== file.sha256 || blob !== file.gitBlob) throw new Error(`OWNER_DIGEST_MISMATCH: ${file.path}`);
     files.set(file.path, bytes);
@@ -24,48 +23,34 @@ export function readPythonOwnerImport() {
   const matrix = json('docs/contracts/language-profile-matrix.json');
   const validate = new Ajv2020({ strict: false }).compile(json('docs/contracts/language-profile-matrix.schema.json'));
   if (!validate(matrix)) throw new Error('INVALID_OWNER_MATRIX');
-  return { provenance, files, matrix, allowance: files.has('docs/contracts/python-alpha-allowance.json') ? json('docs/contracts/python-alpha-allowance.json') : null };
+  return { provenance, files, matrix, allowance: matrix.profiles.python.evidence.januaryAlphaAllowance ?? null };
 }
 
-// Policy evaluation is also usable by synthetic tests; it never grants live readiness.
-export function evaluatePythonAlpha({ matrix, allowance, files = new Map(), installationScope, alphaEnabled, runtime, compilerManifest, componentBytes, toolchain, entryPoint, worker }) {
+// Installation configuration and the injected platform clock are separate from request data.
+export function evaluatePythonAlpha({ matrix, installationScope, alphaEnabled, clock = () => new Date(), request = {}, runtime, componentBytes, worker }) {
   const diagnostics = [];
   const add = code => diagnostics.push(code);
+  const profile = matrix?.profiles?.python;
+  const allowance = profile?.evidence?.januaryAlphaAllowance;
+  const compiler = allowance?.compiler;
+  const date = clock().toISOString().slice(0, 10);
+  const schema = JSON.parse(readFileSync(new URL('upstream/docs/contracts/language-profile-matrix.schema.json', root)));
+  if (!new Ajv2020({ strict: false }).compile(schema)(matrix) || matrix?.matrixVersion !== '5') add('INVALID_OWNER_MATRIX');
   if (!allowance) add('OWNER_ALLOWANCE_NOT_PUBLISHED');
-  if (!allowance?.compilerImage || !compilerManifest) add('COMPILER_PIN_MISSING');
   if (installationScope !== 'non-production') add('INSTALLATION_SCOPE_REJECTED');
   if (alphaEnabled !== true) add('ALPHA_SWITCH_OFF');
-  const profile = matrix?.profiles?.python;
-  if (profile?.id !== 'python-wasi-v1') add('WRONG_PROFILE');
-  if (!componentBytes) add('COMPONENT_BYTES_MISSING');
-  else if (`sha256:${sha256(componentBytes)}` !== runtime?.manifest?.artifactDigest) add('COMPONENT_DIGEST_MISMATCH');
-  if (allowance) {
-    if (allowance.profile !== 'python-wasi-v1' || allowance.scope !== 'non-production' || allowance.decision !== decision || allowance.securityQualification !== 'pending') add('INVALID_OWNER_ALLOWANCE');
-    const versions = allowance.toolchain;
-    if (versions && exact(profile?.wasmtimeVersion) && versions.wasmtime !== profile.wasmtimeVersion) add('TOOLCHAIN_MISMATCH');
-    if (!versions || !['python', 'compiler', 'wasmtime', 'wasi', 'interface'].every(key => exact(versions[key])) || !isDeepStrictEqual(toolchain, versions)) add('TOOLCHAIN_MISMATCH');
-    if (!exact(allowance.profileVersion)) add('WRONG_PROFILE_VERSION');
-    if (!allowance.entryPoint || entryPoint !== allowance.entryPoint) add('ENTRY_POINT_MISMATCH');
-    if (!Array.isArray(allowance.supportedImports) || !runtime?.manifest?.imports?.every(value => allowance.supportedImports.includes(value))) add('UNSUPPORTED_IMPORTS');
-    if (!/^.+@sha256:[a-f0-9]{64}$/.test(allowance.compilerImage ?? '')) add('COMPILER_PIN_MISSING');
-    else if (compilerManifest && allowance.compilerImage.split('@sha256:')[1] !== sha256(compilerManifest)) add('COMPILER_DIGEST_MISMATCH');
-    if (!Array.isArray(allowance.evidence) || !['policy-approval', 'compiler-acceptance', 'compatibility'].every(kind => allowance.evidence.some(e => e.kind === kind))) add('OWNER_EVIDENCE_MISSING');
-    for (const evidence of allowance.evidence ?? []) {
-      const bytes = files.get(evidence.path);
-      if (!bytes || evidence.digest !== `sha256:${sha256(bytes)}`) { add('EVIDENCE_DIGEST_MISMATCH'); continue; }
-      if (['policy-approval', 'compiler-acceptance'].includes(evidence.kind)) {
-        try {
-          const approval = JSON.parse(bytes);
-          if (approval.result !== 'approved' || approval.decision !== decision || approval.profile !== allowance.profile || approval.scope !== allowance.scope || (evidence.kind === 'compiler-acceptance' && approval.compilerImage !== allowance.compilerImage)) add('INVALID_OWNER_APPROVAL');
-        } catch { add('INVALID_OWNER_APPROVAL'); }
-      }
-      if (evidence.kind === 'compatibility') {
-        try {
-          const measured = JSON.parse(bytes);
-          if (measured.result !== 'passed' || measured.compilerImage !== allowance.compilerImage || measured.componentDigest !== runtime?.manifest?.artifactDigest || !isDeepStrictEqual(measured.toolchain, versions) || !isDeepStrictEqual(measured.imports, runtime?.manifest?.imports) || measured.entryPoint !== entryPoint) add('COMPONENT_EVIDENCE_MISMATCH');
-        } catch { add('COMPONENT_EVIDENCE_MISMATCH'); }
-      }
-    }
+  if (!allowance || date < allowance.windowStart || date >= allowance.windowEndExclusive) add('OUTSIDE_ALPHA_WINDOW');
+  if (allowance?.readiness !== 'pinned') add('OWNER_READINESS_NOT_PINNED');
+  if (!compiler || !/^.+@sha256:[a-f0-9]{64}$/.test(compiler.image ?? '')) add('COMPILER_PIN_MISSING');
+  if (compiler && (compiler.image === compiler.baseImage || compiler.image?.split('@')[1] === compiler.baseImage?.split('@')[1])) add('BASE_ONLY_COMPILER');
+  if (request.profile !== profile?.id || request.profile !== 'python-wasi-v1') add('WRONG_PROFILE');
+  if (request.version !== profile?.toolchainVersion) add('WRONG_PROFILE_VERSION');
+  if (request.wasmtimeVersion !== profile?.wasmtimeVersion) add('TOOLCHAIN_MISMATCH');
+  if (!compiler || request.compilerImage !== compiler.image) add('COMPILER_DIGEST_MISMATCH');
+  if (!compiler || request.componentDigest !== compiler.componentDigest || request.componentSize !== compiler.componentSize) add('COMPONENT_EVIDENCE_MISMATCH');
+  if (request.entryPoint !== allowance?.entryPoint) add('ENTRY_POINT_MISMATCH');
+  if (!Array.isArray(request.imports) || !request.imports.every(value => allowance?.imports?.includes(value))) add('UNSUPPORTED_IMPORTS');
+  if (runtime) {
     try {
       validateRuntimeManifest({ artifact_digest: runtime?.projection?.artifact_digest }, runtime?.manifest);
       validateRuntimeProjection(runtime.projection);
@@ -80,25 +65,25 @@ export function evaluatePythonAlpha({ matrix, allowance, files = new Map(), inst
           timeout_ms: m.budgets.timeoutMs, max_host_calls: m.budgets.maxHostCalls },
       };
       const matchesProjection = Object.entries(expected).every(([key, value]) => isDeepStrictEqual(p[key], value));
-      const matchesProfile = m.languageProfile.name === allowance.profile && m.languageProfile.version === allowance.profileVersion;
-      const matchesToolchain = m.engineVersion === versions.wasmtime && m.wasiVersion === versions.wasi && m.interfaceVersion === versions.interface;
+      const matchesProfile = m.languageProfile.name === request.profile && m.languageProfile.version === request.version;
+      const matchesToolchain = m.engineVersion === request.wasmtimeVersion && m.wasiVersion === profile.wasiVersion && m.interfaceVersion === '0.2.0';
       const matchesWorker = isDeepStrictEqual(worker, { engineVersion: m.engineVersion, wasiVersion: m.wasiVersion, interfaceVersion: m.interfaceVersion });
-      if (p.runtime_mode !== 'wasm' || !matchesProjection || !matchesProfile || !matchesToolchain || !matchesWorker) add('INCOMPATIBLE_WORKER_MAPPING');
+      if (p.runtime_mode !== 'wasm' || !matchesProjection || !matchesProfile || !matchesToolchain || !matchesWorker || m.artifactDigest !== request.componentDigest || !isDeepStrictEqual(m.imports, request.imports)) add('INCOMPATIBLE_WORKER_MAPPING');
     } catch { add('INCOMPATIBLE_WORKER_MAPPING'); }
   }
-  return { implementationDelivered: true, alphaEligible: diagnostics.length === 0, alphaReady: false, realComponentVerified: false, stagingExecuted: false, productionQualified: false, diagnostics: [...new Set(diagnostics)] };
+  const alphaEligible = diagnostics.length === 0;
+  if (!componentBytes) add('COMPONENT_BYTES_MISSING');
+  else if (`sha256:${sha256(componentBytes)}` !== compiler?.componentDigest || componentBytes.length !== compiler?.componentSize) add('COMPONENT_DIGEST_MISMATCH');
+  // Artifact execution, raw compiler manifest authentication and staging belong to #2167.
+  return { implementationDelivered: true, alphaEligible: alphaEligible && !diagnostics.includes('COMPONENT_DIGEST_MISMATCH'), alphaReady: false, realComponentVerified: false, rawCompilerManifestVerified: false, stagingExecuted: false, productionQualified: false, date, windowStart: allowance?.windowStart ?? null, windowEndExclusive: allowance?.windowEndExclusive ?? null, diagnostics: [...new Set(diagnostics)] };
 }
 
 export function preflightPythonAlpha(inputs = {}) {
   try {
     const owner = readPythonOwnerImport();
-    const report = evaluatePythonAlpha({ ...inputs, ...owner });
-    if (owner.allowance && (owner.allowance.fixtureOnly === true || (owner.allowance.evidence ?? []).map(e => owner.files.get(e.path)).filter(Boolean).some(bytes => /fixture-only|\"fixtureOnly\"\s*:\s*true/.test(bytes.toString())))) {
-      report.diagnostics.push('SYNTHETIC_OWNER_EVIDENCE');
-      report.alphaEligible = false;
-    }
-    return { ...report, alphaReady: report.alphaEligible, realComponentVerified: report.alphaEligible, sourceCommit: owner.provenance.commit, importedDigests: owner.provenance.files, compilerReference: owner.allowance?.compilerImage ?? null };
+    const report = evaluatePythonAlpha({ ...inputs, matrix: owner.matrix });
+    return { ...report, sourceCommit: owner.provenance.commit, importedDigests: owner.provenance.files, compilerReference: owner.allowance?.compiler?.image ?? null, componentDigest: owner.allowance?.compiler?.componentDigest ?? null, componentSize: owner.allowance?.compiler?.componentSize ?? null };
   } catch (error) {
-    return { implementationDelivered: true, alphaEligible: false, alphaReady: false, realComponentVerified: false, stagingExecuted: false, productionQualified: false, diagnostics: [error.message] };
+    return { implementationDelivered: true, alphaEligible: false, alphaReady: false, realComponentVerified: false, rawCompilerManifestVerified: false, stagingExecuted: false, productionQualified: false, diagnostics: [error.message] };
   }
 }

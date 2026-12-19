@@ -1,90 +1,84 @@
 # Python Wasm alpha preflight
 
-Issue #2184 delivers the importer and deterministic preflight. It does not
-qualify Python for production, select a compiler or execute staging deployment.
-The authentic owner revision is
-`9a103abbd1e2e6b7a3ec627df0df2b292206c218`. `provenance.json` records exact
-SHA-256 and Git blob digests; `upstream/` preserves owner bytes. The Python
-profile is disabled, with unqualified versions and empty evidence. No owner
-allowance or complete compiler image pin is published in this import.
+The owner import is pinned to falcone-serverless commit
+`7b911fb8d266e23cbbf8f07df9298196a74a61f4`, matrix revision 5.
+`provenance.json` records SHA-256 and Git blob digests for every imported file;
+`upstream/` preserves owner bytes unchanged. The Python profile remains disabled
+for general qualification. Its embedded `januaryAlphaAllowance` has readiness
+`pinned` for non-production compatibility only, with source builds and security
+qualification false.
 
 ## Refresh and verify
 
-From this repository root, against a separately supplied owner checkout:
+From this repository root, against a supplied owner checkout:
 
 ```sh
-node scripts/import-python-wasm.mjs OWNER_CHECKOUT IMMUTABLE_COMMIT
-node scripts/preflight-python-wasm.mjs
+node scripts/import-python-wasm.mjs OWNER_CHECKOUT 7b911fb8d266e23cbbf8f07df9298196a74a61f4
+pnpm test:contracts
 ```
 
-The importer reads Git objects at the exact 40-character commit, never edits the
-owner checkout and never builds an image or installs a toolchain. Review and pin
-the refreshed provenance in the frozen contract test. Optional additional
-`docs/...` arguments import allowance and evidence files at that same revision.
-Do not edit upstream bytes to satisfy the consumer. Supersede incorrect evidence
-with a new immutable import; retain previously referenced revisions in Git.
+The importer reads Git objects at the immutable commit without altering the
+owner checkout. Additional evidence paths must be referenced by the matrix's
+Python evidence. Revision 5 references no separate evidence file paths, so the
+import contains only the matrix, schema, matrix document and compiler runtime
+configuration document. Owner documentation links are not additional matrix
+evidence records. Never edit imported bytes to satisfy the consumer.
 
-The second command currently exits 1 with `OWNER_ALLOWANCE_NOT_PUBLISHED` and
-`COMPILER_PIN_MISSING`, plus missing installation scope and alpha switch. Its
-actual output is recorded in `preflight-result.json`. This expected refusal is
-not a failure to deliver the implementation.
+The owner tree has sample source, sample.wac, measured digests and evidence;
+it contains neither the measured component bytes nor the raw compiler manifest.
+No registry is contacted by the importer or preflight. The complete compiler
+reference, sample component digest and sample size are copied into each report
+from the allowance, without retrieving those artifacts.
 
-## Allowance integration boundary
+## Eligibility and readiness
 
-The pending owner artifact is read at
-`docs/contracts/python-alpha-allowance.json`. This is a proposed consumer shape,
-not published owner evidence. Reconcile it with the published owner contract
-before importing any future allowance. Required fields are:
+The preflight mirrors the owner's `scoped_alpha_eligible` reference predicate:
+valid revision 5 matrix, pinned allowance, complete compiler distinct from the
+base (including its digest), exact request profile, toolchain version, Wasmtime
+version, compiler image, component digest and size. Imports must be listed in
+the allowance and the entry point must match. Optional runtime manifest,
+projection and worker metadata must agree. These checks grant no interfaces.
 
-- `profile`: exactly `python-wasi-v1`; `profileVersion`: exact semantic version.
-- `scope`: exactly `non-production`.
-- `decision`: `administrator:2026-12-18:python-january-alpha`.
-- `securityQualification`: `pending`; policy approval is separate from results.
-- `toolchain`: exact `python`, `compiler`, `wasmtime`, `wasi`, `interface` versions.
-- `supportedImports`: explicit array; `entryPoint`: exact entry point.
-- `compilerImage`: complete compiler image reference ending in `@sha256:...`.
-- `evidence`: records with `kind`, owner `path` and `digest` (`sha256:...`).
+Installation scope must explicitly be `non-production` and
+`FUNCTIONS_NATIVE_ALPHA` must be `true`. Request fields cannot override either
+installation setting. The UTC date comes from the platform clock, injectable
+as a function in tests; it must be at least `windowStart` (2027-01-01) and less
+than `windowEndExclusive` (2027-02-01). No rehearsal exception is implemented.
 
-Evidence must include separate `policy-approval`, `compiler-acceptance` and
-`compatibility` records. Compatibility records require `result: passed`, exact
-`compilerImage`, `componentDigest`, `toolchain`, `imports` and `entryPoint`.
-Approval records require `result: approved`, the exact `decision`, `profile`
-and `scope`; compiler acceptance also binds `compilerImage`. Compiler acceptance
-is a separate administrator decision. A base image digest
-cannot replace the complete compiler manifest digest. Synthetic evidence is
-only for tests and cannot establish live readiness.
-
-For a real component, supply an input JSON document with `runtime` containing
-the scoped #2183 reader's `manifest` and `projection`, `toolchain`, `entryPoint`
-and `worker` containing `engineVersion`, `wasiVersion`, `interfaceVersion`.
-The preflight reuses the #2172 projection schema and #2183 manifest validator.
-The second argument is the raw complete compiler OCI manifest whose bytes are
-hashed, not a tag, base image digest or claimed verification boolean. The final
-argument supplies actual component bytes, also hashed against the runtime digest:
+Supply JSON with a `request` object containing `profile`, `version`,
+`wasmtimeVersion`, `compilerImage`, `componentDigest`, `componentSize`,
+`entryPoint` and `imports`. Optional `runtime` contains the revision manifest
+and projection; `worker` contains `engineVersion`, `wasiVersion` and
+`interfaceVersion`. An optional final argument supplies component bytes for
+digest and size comparison:
 
 ```sh
 FUNCTIONS_INSTALLATION_SCOPE=non-production FUNCTIONS_NATIVE_ALPHA=true \
-  node scripts/preflight-python-wasm.mjs inputs.json compiler-manifest.json component.wasm
+  node scripts/preflight-python-wasm.mjs inputs.json
 ```
 
-Installation scope must be explicitly configured by the operator. Production
-and unknown scopes refuse the allowance. Normal production qualification is
-unchanged; no enabled flag grants production permission through this preflight.
+The command exits 1 while readiness is false. Matching owner pins inside the
+window give `alphaEligible: true`, `alphaReady: false` and
+`COMPONENT_BYTES_MISSING`. Outside the window eligibility refuses. Supplying
+bytes does not establish execution or readiness. Raw compiler manifest
+verification belongs to #2167 when the complete image is pulled by digest.
 
-## Delivery and deployment evidence
+## Recorded report and pending proof
 
-The report separates `implementationDelivered`, `alphaEligible`, `alphaReady`,
-`realComponentVerified`, `stagingExecuted` and `productionQualified`. Synthetic
-policy evaluation always leaves real readiness false. Staging and production
-qualification are never asserted by this tool. Built-component verification
-and staging execution remain pending. The merged PR identifier is pending the
-platform publication; record it with the source revision, imported digests,
-compiler reference and actual passing real preflight when those exist.
+`preflight-result.json` records the answer on 2026-12-19 with non-production
+scope and alpha opted in: eligibility false because the window has not opened,
+and readiness false because component bytes are missing. It also records an
+explicitly injected 2027-01-15 evaluation against the same real imported pins:
+eligibility true, readiness false, `COMPONENT_BYTES_MISSING`. Neither evaluation
+is real-component, raw-manifest or staging verification. Tests are offline.
 
-Keep #2167 closed until immutable owner allowance and accepted compiler inputs
-are imported and a real preflight passes. Return #2167 ahead of #2168; #2168
-also waits for #2162. Upload/fetch/deploy, invocation, catalogs and async
-redelivery remain with their separate issues. No fallback is enabled.
+The report carries the complete compiler digest, measured component digest and
+18,361,759-byte size, window and imported digests. Real component execution,
+raw compiler manifest authentication and staging proofs remain pending
+for #2167 and subsequent work. The merged PR identifier awaits platform publication.
+The deployment order remains #2167, #2192, fresh #2162, #2168, then #2169.
+With alpha off there is no runtime behavior change; this tool does not deploy.
+Rollback reverts the import and preflight; retained revision pins are unchanged.
 
-Imported Markdown is excluded from formatting lint because the upstream matrix
-document contains a repeated blank line; changing it would break the byte pin.
+Imported Markdown is excluded from formatting lint because changing upstream
+formatting would break its byte pins.
