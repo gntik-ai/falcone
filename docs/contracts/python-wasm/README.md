@@ -61,7 +61,9 @@ The command exits 1 while readiness is false. Matching owner pins inside the
 window give `alphaEligible: true`, `alphaReady: false` and
 `COMPONENT_BYTES_MISSING`. Outside the window eligibility refuses. Supplying
 bytes does not establish execution or readiness. Raw compiler manifest
-verification belongs to #2167 when the complete image is pulled by digest.
+verification is a separate operator-supplied proof; it requires no registry
+access in this run. The [prebuilt alpha path](../../reference/architecture/python-prebuilt-alpha.md)
+checks the imported compiler pin without changing these readiness claims.
 
 ## Recorded report and pending proof
 
@@ -75,7 +77,7 @@ is real-component, raw-manifest or staging verification. Tests are offline.
 The report carries the complete compiler digest, measured component digest and
 18,361,759-byte size, window and imported digests. Real component execution,
 raw compiler manifest authentication and staging proofs remain pending
-for #2167 and subsequent work. The merged PR identifier awaits platform publication.
+for operator verification and subsequent work. The merged PR identifier awaits platform publication.
 The deployment order remains #2167, #2192, fresh #2162, #2168, then #2169.
 With alpha off there is no runtime behavior change; this tool does not deploy.
 Rollback reverts the import and preflight; retained revision pins are unchanged.

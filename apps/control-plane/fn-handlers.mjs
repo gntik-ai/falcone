@@ -6,6 +6,7 @@
 // match what ConsoleFunctionsPage consumes (FunctionAction / FunctionActivation /
 // FunctionInvocationAccepted / GatewayMutationAccepted).
 import { randomUUID } from 'node:crypto';
+import { deployPythonComponent, fetchPythonComponent } from './functions-api/revisions/python-component.mjs';
 import { withFunctionSecretLock } from './function-secret-lock.mjs';
 import { normalizeFunctionSecretRefs, functionSecretRefs } from './function-secret-refs.mjs';
 import * as store from './tenant-store.mjs';
@@ -483,6 +484,22 @@ async function fnDeploy(ctx) {
   }
   if (existing?.lifecycle_status === 'deletion_pending') return err(409, 'FUNCTION_CLEANUP_PENDING', 'Function cleanup must complete before deployment');
   if (existing?.action_name && existing.action_name !== actionName) return err(400, 'VALIDATION_ERROR', 'Function actionName cannot change during redeployment');
+  if (b.prebuiltComponent && (ctx.env ?? process.env).FUNCTIONS_NATIVE_ALPHA === 'true') {
+    if (!existing) return err(400, 'EXISTING_FUNCTION_REQUIRED', 'Prebuilt deploy requires an existing Python function');
+    // The workspace secret lock supplies a dedicated client; source cannot change during validation.
+    await ctx.pool.query('BEGIN');
+    try {
+      const snapshot = await deployPythonComponent(ctx.pool, {
+        tenant_id: ws.tenant_id, workspace_id: ws.id, function_id: existing.resource_id,
+      }, b.prebuiltComponent, { env: ctx.env ?? process.env, clock: ctx.pythonAlphaClock, objects: ctx.pythonComponentObjects });
+      await ctx.pool.query('COMMIT');
+      return ok(200, snapshot);
+    } catch (error) {
+      await ctx.pool.query('ROLLBACK');
+      if (!error.code || !/^[A-Z_]+$/.test(error.code)) throw error;
+      return err(error.code === 'COMPONENT_TOO_LARGE' ? 413 : 400, error.code, error.message);
+    }
+  }
   const code = b.source?.inlineCode ?? b.source?.code;
   if (!code) return err(400, 'VALIDATION_ERROR', 'source.inlineCode is required');
   const declared = b.execution?.secrets ?? b.secrets ?? b.secretReferences ?? [];
@@ -1171,8 +1188,29 @@ async function fnDefinitionImport(ctx) { return importDefinitions(ctx, { expectP
 // POST /v1/functions/workspaces/{workspaceId}/package-definition-imports
 async function fnPackageDefinitionImport(ctx) { return importDefinitions(ctx, { expectPackage: true }); }
 
+// Authenticated download: only the configured, workspace-bound worker service account.
+async function fnPythonComponent(ctx, res) {
+  const env = ctx.env ?? process.env;
+  const deny = () => { res.writeHead(404, { 'content-type': 'application/json' }); res.end(JSON.stringify({ code: 'ARTIFACT_NOT_FOUND' })); };
+  if (env.FUNCTIONS_NATIVE_ALPHA !== 'true' || env.FUNCTIONS_INSTALLATION_SCOPE !== 'non-production'
+    || !ctx.identity?.isServiceAccount || !env.FUNCTIONS_NATIVE_WORKER_SUBJECT
+    || ctx.identity.sub !== env.FUNCTIONS_NATIVE_WORKER_SUBJECT
+    || !ctx.identity.tenantId || !ctx.identity.workspaceId) return deny();
+  try {
+    const bytes = await fetchPythonComponent(ctx.pool, ctx.identity, {
+      tenant_id: ctx.identity.tenantId, workspace_id: ctx.identity.workspaceId, function_id: ctx.params.actionId,
+    }, ctx.params.digest, { env, clock: ctx.pythonAlphaClock, objects: ctx.pythonComponentObjects });
+    res.writeHead(200, { 'content-type': 'application/wasm', 'content-length': bytes.length, 'cache-control': 'no-store' });
+    res.end(bytes);
+  } catch (error) {
+    if (['PYTHON_ALPHA_REFUSED', 'ARTIFACT_NOT_FOUND', 'NoSuchKey'].includes(error.code)) return deny();
+    res.writeHead(502, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ code: 'ARTIFACT_FETCH_FAILED' }));
+  }
+}
+
 export const FN_HANDLERS = {
-  fnDeploy, fnInventory, fnListActions, fnActionDetail, fnDelete, fnInvoke,
+  fnPythonComponent, fnDeploy, fnInventory, fnListActions, fnActionDetail, fnDelete, fnInvoke,
   fnActivations, fnActivation, fnActivationLogs, fnActivationResult, fnActivationRerun, fnVersions, fnRollback,
   secretSet, secretReplace, secretList, secretGet, secretDelete,
   fnDefinitionExport, fnPackageDefinitionExport, fnDefinitionImport, fnPackageDefinitionImport
