@@ -4,6 +4,7 @@ import { readPythonOwnerImport, preflightPythonAlpha } from '../../python-wasm-p
 import { createRevisionRouteStore, validateRevisionRecord } from '../../revision-route-store.mjs';
 import { createRevisionRuntimeReader, validateRuntimeManifest } from '../../revision-runtime-manifest.mjs';
 import { putObject, getObject } from '../../storage-handlers.mjs';
+import { createActiveRevisionBinding } from './active-binding.mjs';
 
 const digest = bytes => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
 const owner = readPythonOwnerImport();
@@ -113,6 +114,11 @@ export async function deployPythonComponent(db, scope, input, { env = process.en
   await objects.put(objectKey(scope, payload.artifactDigest), bytes);
   await objects.put(evidenceKey, evidenceBytes);
   await store.insertRevision(record, runtimeManifest);
+  // The scoped function row lock serializes deploys; both writes use the caller's transaction.
+  const current = await store.getRouteState(scope);
+  await createActiveRevisionBinding(db).record(scope, record.revision_id, {
+    expected_generation: current?.generation ?? 0,
+  });
   return projected;
 }
 
