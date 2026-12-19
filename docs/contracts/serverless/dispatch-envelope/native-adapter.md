@@ -46,7 +46,9 @@ Provide the following configuration through the test environment:
 
 The test uses real token acquisition and dispatch, checks the real artifact result,
 and requires HTTP 401 or 403 from the worker for missing, malformed, unsigned and
-wrong-audience credentials. Tokens remain in memory. Controlled conformance tests
+wrong-audience credentials. The wrong-audience case obtains its signed credential
+directly from the issuer and sends it directly to the worker, preserving the
+adapter’s local audience guard. Tokens remain in memory. Controlled conformance tests
 use all twelve pinned #2143 fixtures and production `invokeKnative` against the
 real legacy listener; worker responses alone are controlled in those tests.
 
@@ -66,6 +68,13 @@ The audience may not be the admission or a reserved OCI audience of
 only) is cached in memory until shortly before expiry and sent as bearer on every
 worker execute. The adapter has no cancel call, so none sends a token; a future one
 must use the same source. No issuer setting exists: the token URL is the existing one.
+
+An issuer refusal or unreachable issuer returns the adapter failure shape
+`{status: 'failure', class: 'retryable', result: {error: 'DISPATCHER_TOKEN_UNAVAILABLE', retryable: true}, logs: [], durationMs, statusCode: 503}`
+with zero worker calls. It does not use the worker codes `worker_lost` or `busy`.
+Configuration refusals remain `INVALID_DISPATCHER_CONFIGURATION`, non-retryable,
+with no issuer or worker calls. Issuer timeouts retain the existing
+`NATIVE_DISPATCH_FAILED` response with status 504 and no retry marker.
 
 ### Needed from gntik-ai/falcone-charts (not done here)
 
