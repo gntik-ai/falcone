@@ -30,17 +30,6 @@ test('native dispatch executes on a real worker after acquiring a dispatcher tok
         if (String(url) === serviceIdentity.tokenUrl) {
           tokenCalls++;
           const response = await fetch(url, options);
-          if (mode === 'wrong-audience' && response.ok) {
-            const issued = await response.clone().json();
-            const parts = issued.access_token.split('.');
-            assert.equal(parts.length, 3, 'Wrong-audience case requires an issued JWS');
-            const header = JSON.parse(Buffer.from(parts[0], 'base64url'));
-            const claims = JSON.parse(Buffer.from(parts[1], 'base64url'));
-            assert.ok(['RS256', 'ES256'].includes(header.alg));
-            assert.ok(parts[2], 'Wrong-audience token must be signed');
-            assert.equal(claims.aud, serviceIdentity.audience);
-            assert.equal(claims.azp, serviceIdentity.clientId);
-          }
           return response;
         }
         workerCalls++;
@@ -69,12 +58,36 @@ test('native dispatch executes on a real worker after acquiring a dispatcher tok
     assert.equal(response.status, 'success');
     assert.deepEqual(response.result, expectedResult);
   });
-  for (const mode of ['missing', 'malformed', 'unsigned', 'wrong-audience']) {
+  for (const mode of ['missing', 'malformed', 'unsigned']) {
     await t.test(`${mode} token reaches the worker and is refused`, async () => {
-      const { response, observedStatus } = await invoke(mode, mode === 'wrong-audience'
-        ? { ...identity, audience: process.env.NATIVE_WORKER_WRONG_AUDIENCE } : identity);
+      const { response, observedStatus } = await invoke(mode);
       assert.ok([401, 403].includes(observedStatus), `Worker must refuse authentication, received HTTP ${observedStatus}`);
       assert.equal(response.status, 'failure');
     });
   }
+  await t.test('wrong-audience token is acquired separately and sent directly to the worker', async () => {
+    const wrongIdentity = { ...identity, audience: process.env.NATIVE_WORKER_WRONG_AUDIENCE };
+    const issuedResponse = await fetch(wrongIdentity.tokenUrl, {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'client_credentials', client_id: wrongIdentity.clientId,
+        client_secret: readFileSync(wrongIdentity.clientSecretFile, 'utf8').trim(), audience: wrongIdentity.audience }),
+    });
+    assert.ok(issuedResponse.ok, 'Wrong-audience credential must come from the real issuer');
+    const { access_token: token } = await issuedResponse.json();
+    const parts = token.split('.');
+    assert.equal(parts.length, 3, 'Wrong-audience case requires an issued JWS');
+    const header = JSON.parse(Buffer.from(parts[0], 'base64url'));
+    const claims = JSON.parse(Buffer.from(parts[1], 'base64url'));
+    assert.ok(['RS256', 'ES256'].includes(header.alg));
+    assert.ok(parts[2], 'Wrong-audience token must be signed');
+    assert.equal(claims.aud, wrongIdentity.audience);
+    assert.equal(claims.azp, wrongIdentity.clientId);
+    const response = await fetch(process.env.NATIVE_WORKER_URL, {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(60000),
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify(buildNativeDispatch(snapshot, input, context).execute),
+    });
+    assert.ok([401, 403].includes(response.status), `Worker must refuse authentication, received HTTP ${response.status}`);
+  });
 });

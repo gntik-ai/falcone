@@ -180,10 +180,19 @@ test('configuration is not read with the switch off and fails closed when incomp
   const spy = new Proxy({}, { get(_, key) { reads.push(key); return undefined; } });
   assert.equal(readNativeDispatcherConfig(spy), null);
   assert.deepEqual(reads, ['FUNCTIONS_NATIVE_ALPHA']);
+  reads = [];
+  assert.equal(createNativeDispatcherFromEnv(spy, { fetchImpl: () => assert.fail('Switch off must not fetch') }), null);
+  assert.deepEqual(reads, ['FUNCTIONS_NATIVE_ALPHA']);
   assert.equal(createNativeDispatcherFromEnv({ ...envOn, FUNCTIONS_NATIVE_ALPHA: 'false' }), null);
   assert.deepEqual(readNativeDispatcherConfig(envOn).identity, { tokenUrl: identity.tokenUrl, clientId: identity.clientId, clientSecretFile: identity.clientSecretFile, audience: identity.audience, reservedAudiences: reservedSettings.map(k => envOn[k]) });
   for (const key of Object.keys(envOn).filter(k => k !== 'FUNCTIONS_NATIVE_ALPHA')) {
-    assert.throws(() => readNativeDispatcherConfig({ ...envOn, [key]: '' }), { code: 'INVALID_DISPATCHER_CONFIGURATION' });
+    for (const value of ['', undefined]) {
+      let calls = 0;
+      const env = { ...envOn, [key]: value };
+      assert.throws(() => readNativeDispatcherConfig(env), { code: 'INVALID_DISPATCHER_CONFIGURATION' });
+      assert.throws(() => createNativeDispatcherFromEnv(env, { fetchImpl: () => { calls++; } }), { code: 'INVALID_DISPATCHER_CONFIGURATION' });
+      assert.equal(calls, 0);
+    }
   }
 });
 
@@ -248,18 +257,53 @@ test('token is cached until shortly before expiry, then renewed, and sent on eve
   assert.equal(issued, 1);
 });
 
-test('issuer refusal means zero worker calls, and secret and token never appear in the response', async () => {
-  const { snapshot, input, context } = nativeFixture();
-  let workerCalls = 0;
-  const invoke = createNativeDispatcher({ workerUrl: 'http://worker/execute', identity, fetchImpl: async url => {
-    if (String(url) === identity.tokenUrl) return Response.json({ error: testToken }, { status: 503 });
-    workerCalls++; throw new Error('unexpected');
-  } });
-  const response = await invoke(snapshot, input, context);
-  assert.equal(response.result.error, 'DISPATCHER_TOKEN_UNAVAILABLE');
-  assert.equal(workerCalls, 0);
-  assert.ok(!JSON.stringify(response).includes(readFileSync(identity.clientSecretFile, 'utf8').trim()));
-});
+for (const mode of ['refusal', 'unreachable', 'timeout']) {
+  test(`issuer ${mode} means zero worker calls and a complete sanitized failure`, async () => {
+    const { snapshot, input, context } = nativeFixture();
+    let issuerCalls = 0, workerCalls = 0;
+    const invoke = createNativeDispatcher({ workerUrl: 'http://worker/execute', identity, fetchImpl: async url => {
+      if (String(url) === identity.tokenUrl) {
+        issuerCalls++;
+        if (mode === 'refusal') return Response.json({ error: testToken }, { status: 503 });
+        if (mode === 'timeout') throw new DOMException(testToken, 'TimeoutError');
+        throw new TypeError(testToken);
+      }
+      workerCalls++; throw new Error('unexpected');
+    } });
+    const response = await invoke(snapshot, input, context);
+    assert.ok(Number.isFinite(response.durationMs) && response.durationMs >= 0);
+    assert.deepEqual(response, mode === 'timeout'
+      ? { status: 'failure', result: { error: 'NATIVE_DISPATCH_FAILED' }, logs: [], durationMs: response.durationMs, statusCode: 504 }
+      : { status: 'failure', class: 'retryable', result: { error: 'DISPATCHER_TOKEN_UNAVAILABLE', retryable: true },
+        logs: [], durationMs: response.durationMs, statusCode: 503 });
+    assert.equal(issuerCalls, 1);
+    assert.equal(workerCalls, 0);
+    assert.ok(!JSON.stringify(response).includes(testToken));
+    assert.ok(!JSON.stringify(response).includes(readFileSync(identity.clientSecretFile, 'utf8').trim()));
+  });
+}
+
+for (const invalid of [
+  { clientId: '' }, { audience: '' }, { clientSecretFile: 'relative' },
+  ...['admission', 'oci-shim', 'image-intake', 'image-assembler'].map(name => ({ audience: v2Audience(name) })),
+  { reservedAudiences: [identity.audience] }, { tokenUrl: 'invalid' },
+  { tokenUrl: identity.tokenUrl.replace('https:', 'http:') },
+  { tokenUrl: identity.tokenUrl.replace('https://', 'https://user:password@') },
+  { tokenUrl: 'https://identity.example.invalid/token' },
+  { tokenUrl: identity.tokenUrl + '?query=1' }, { tokenUrl: identity.tokenUrl + '#fragment' },
+]) {
+  test(`configuration refusal ${JSON.stringify(invalid)} is non-retryable with zero issuer and worker calls`, async () => {
+    let calls = 0;
+    const { snapshot, input, context } = nativeFixture();
+    const invoke = createNativeDispatcher({ workerUrl: 'http://worker/execute', identity: { ...identity, ...invalid },
+      fetchImpl: async () => { calls++; return tokenResponse(); } });
+    const response = await invoke(snapshot, input, context);
+    assert.ok(Number.isFinite(response.durationMs) && response.durationMs >= 0);
+    assert.deepEqual(response, { status: 'failure', result: { error: 'INVALID_DISPATCHER_CONFIGURATION' },
+      logs: [], durationMs: response.durationMs, statusCode: 502 });
+    assert.equal(calls, 0);
+  });
+}
 
 test('requests the worker audience only and the issuer iss follows the token endpoint realm', async () => {
   let form;

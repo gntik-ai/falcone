@@ -102,12 +102,18 @@ async function requestDispatcherToken({ tokenUrl, clientId, clientSecretFile, au
   const startedAt = now();
   try {
     if (!secret.toString('utf8').trim()) fail('INVALID_DISPATCHER_CONFIGURATION');
-    const response = await fetchImpl(tokenUrl, {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ grant_type: 'client_credentials', client_id: clientId,
-        client_secret: secret.toString('utf8').trim(), audience }),
-    });
+    let response;
+    try {
+      response = await fetchImpl(tokenUrl, {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ grant_type: 'client_credentials', client_id: clientId,
+          client_secret: secret.toString('utf8').trim(), audience }),
+      });
+    } catch (error) {
+      if (error.name === 'TimeoutError') throw error;
+      fail('DISPATCHER_TOKEN_UNAVAILABLE');
+    }
     if (!response.ok) fail('DISPATCHER_TOKEN_UNAVAILABLE');
     const body = await response.json();
     if (body.token_type?.toLowerCase() !== 'bearer' || typeof body.access_token !== 'string' || !body.access_token ||
@@ -168,6 +174,11 @@ export function createNativeDispatcher({ workerUrl, identity, timeoutMs = 60000,
         durationMs: Date.now() - started, statusCode: result.status === 'success' ? 200 : 502,
       };
     } catch (error) {
+      if (error.code === 'DISPATCHER_TOKEN_UNAVAILABLE') {
+        return { status: 'failure', class: 'retryable',
+          result: { error: 'DISPATCHER_TOKEN_UNAVAILABLE', retryable: true },
+          logs: [], durationMs: Date.now() - started, statusCode: 503 };
+      }
       return { status: 'failure', result: { error: ['INVALID_DISPATCHER_CONFIGURATION', 'DISPATCHER_TOKEN_UNAVAILABLE', 'INVALID_DISPATCHER_TOKEN',
         'INVALID_WORKER_RESULT', 'WORKER_IDENTITY_MISMATCH'].includes(error.code) ? error.code : 'NATIVE_DISPATCH_FAILED' },
         logs: [], durationMs: Date.now() - started, statusCode: error.name === 'TimeoutError' ? 504 : 502 };
