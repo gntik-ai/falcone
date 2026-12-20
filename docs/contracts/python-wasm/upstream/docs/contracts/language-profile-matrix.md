@@ -189,12 +189,16 @@ The catalogue version is `2026.11.19`; no other NuGet package is qualified.
 See [the .NET qualification procedure](../qualification/profiles/dotnet.md).
 
 
-### January Python non-production allowance (revision 5)
+### January Python non-production allowance (revision 6)
 
 `januaryAlphaAllowance` under Python `evidence` records `decision`
 `administrator-2026-12-18-issue-503`. It is not any of the four qualification
 records and cannot satisfy general enablement. `scope` is `non-production`,
-`windowStart` is 2027-01-01 and `windowEndExclusive` is 2027-02-01.
+`windowStart` is 2026-12-28 and `windowEndExclusive` is 2027-02-01.
+The administrator decision of 20 December 2026 (#519) advances only the start
+to permit the 28–30 December staging rehearsal. The schema-fixed `decision`
+remains the original 18 December decision; all pins and readiness are unchanged.
+
 `securityQualified` and `sourceBuilds` are false. `profile` is python-wasi-v1,
 `componentizePy` is 0.25.1, and embedded `cpython` is 3.14.0. `entryPoint` is
 falcone:host/handler@0.2.0#handle; `imports` exactly match the published
@@ -257,3 +261,52 @@ Pod smoke is skipped: worker 0.2.0 requires a dispatcher token since #508;
 #505 owns the cluster proof. This skip is never passing evidence. All evidence
 is compatibility-only; disabled/general qualification gates and the January
 window are unchanged. Review and administrator approval remain required.
+
+### Revision 6 review record (#519, R3)
+
+The 20 December 2026 administrator decision advances the start to
+2026-12-28T00:00:00Z; the exclusive end remains 2027-02-01T00:00:00Z.
+Against revision 5, the only owner fields changed are `matrixVersion` and
+`profiles.python.evidence.januaryAlphaAllowance.windowStart`. The schema's
+`$id`, title and fixed start change; its original decision field stays fixed.
+The compiler record, measured sample, imports, examples and all gates stay unchanged.
+
+SHA-256 of both owner JSON and embedded mirror:
+`d5a9aeff5f7107458bd81316f17b226223bdd2aa2501b0cedd014330d7984c95`.
+Schema SHA-256:
+`0e124429894e4238de77f0d93ea08954049eabc64441076f3a1ca441375bcaa7`.
+
+Window readers found: the schema fixes both boundaries;
+`worker/tests/language_profile_matrix.rs` reads both in
+`allowance_window_contains`, used by `scoped_alpha_eligible` and boundary fixtures.
+The owner JSON and mirror store the fields; this document and the Python README
+explain the window. `deploy/alpha/render.py` verifies the matrix revision, hash and allowance gates,
+but leaves date enforcement to Falcone. No `worker/src` code reads the Python window:
+`worker/src/adapters/mod.rs` reads only the JavaScript profile from the mirror.
+No worker release, rebuild, pod or image publication is required.
+
+Changed files for the publication review:
+
+- `deploy/alpha/allowance-pin.json`
+- `deploy/alpha/render.py`
+- `deploy/alpha/README.md`
+- `worker/qualification/python/test_sample.py`
+- `docs/contracts/language-profile-matrix.json`
+- `docs/contracts/language-profile-matrix.schema.json`
+- `docs/contracts/language-profile-matrix.md`
+- `docs/qualification/profiles/go.md`
+- `docs/qualification/profiles/javascript.md`
+- `worker/src/adapters/language-profile-matrix.json`
+- `worker/tests/language_profile_matrix.rs`
+- `worker/tests/profile_javascript.rs`
+- `worker/qualification/profiles/go/manifest.toml`
+- `worker/qualification/profiles/javascript/manifest.toml`
+- `worker/qualification/python/README.md`
+- `worker/qualification/python/evidence/verification.json`
+
+The R3 second review and explicit administrator approval remain pending; this
+checkout does not merge or publish. Record merged PR/commit and rerun owner tests
+on main after approval. Falcone must separately refresh its immutable owner copy
+and use its trusted clock against that copy's start before the December rehearsal.
+Until then its preflight is expected to refuse before January 1. Window eligibility
+and pin readiness are independent. No Falcone or chart files are changed here.

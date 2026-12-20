@@ -6,7 +6,7 @@ import { validateRuntimeManifest, validateRuntimeProjection } from './revision-r
 
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const root = new URL('../../docs/contracts/python-wasm/', import.meta.url);
-export const ownerCommit = '7b911fb8d266e23cbbf8f07df9298196a74a61f4';
+export const ownerCommit = 'd7ced5210902eea6ceb76faa2b6eebbceda5c248';
 
 export function readPythonOwnerImport(importRoot = root) {
   const provenance = JSON.parse(readFileSync(new URL('provenance.json', importRoot)));
@@ -35,7 +35,7 @@ export function evaluatePythonAlpha({ matrix, installationScope, alphaEnabled, c
   const compiler = allowance?.compiler;
   const date = clock().toISOString().slice(0, 10);
   const schema = JSON.parse(readFileSync(new URL('upstream/docs/contracts/language-profile-matrix.schema.json', root)));
-  if (!new Ajv2020({ strict: false }).compile(schema)(matrix) || matrix?.matrixVersion !== '5') add('INVALID_OWNER_MATRIX');
+  if (!new Ajv2020({ strict: false }).compile(schema)(matrix) || matrix?.matrixVersion !== '6') add('INVALID_OWNER_MATRIX');
   if (!allowance) add('OWNER_ALLOWANCE_NOT_PUBLISHED');
   if (installationScope !== 'non-production') add('INSTALLATION_SCOPE_REJECTED');
   if (alphaEnabled !== true) add('ALPHA_SWITCH_OFF');
