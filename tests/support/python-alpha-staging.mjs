@@ -142,7 +142,8 @@ export async function runStaging(config, env = process.env) {
       },
       move: async () => verifyMove(await command(config.workspaceId)),
       invoke: async (fn, input) => {
-        const url = new URL(`${path(fn.functionId)}/invocations`, api).href;
+        // The current Functions API reports no public URL in detail or invocation responses.
+        const derivedInvocationUrl = new URL(`${path(fn.functionId)}/invocations`, api).href;
         const detail = await request(path(fn.functionId));
         assert.equal(detail.resourceId, fn.functionId);
         const response = await request(`${path(fn.functionId)}/invocations`, 'POST', input);
@@ -156,7 +157,7 @@ export async function runStaging(config, env = process.env) {
           assert.ok(history.items.some(item => item.activationId === activationId), 'PUBLIC_ACTIVATION_HISTORY_MISSING');
         }
         const selected = await selection(fn.functionId);
-        return { functionId: detail.resourceId, url, activationId: activation.activation_id, backend: activation.backend,
+        return { functionId: detail.resourceId, derivedInvocationUrl, activationId: activation.activation_id, backend: activation.backend,
           status: activation.status, result: activation.result, generation: selected.generation };
       },
       namedDryRun: async () => {

@@ -14,6 +14,7 @@ export async function runPythonAlphaJourney(config, driver) {
   const workloads = await step('owner-workloads', () => driver.workloads());
   assert.deepEqual(workloads.map(w => w.name).sort(), [...workloadNames].sort(), 'OWNER_WORKLOAD_EVIDENCE_MISSING');
   let mutated = false;
+  let primaryFailure;
   try {
     mutated = true;
     await step('knative', async () => {
@@ -39,8 +40,21 @@ export async function runPythonAlphaJourney(config, driver) {
     report.namedFunctions = await step('named-dry-run', () => driver.namedDryRun());
     await step('function-smoke', () => driver.smoke('function'));
     await step('workflow-smoke', () => driver.smoke('workflow'));
+  } catch (error) {
+    primaryFailure = error;
+    throw error;
   } finally {
-    if (mutated) report.rollback = await step('move-back', () => driver.moveBack());
+    if (mutated) {
+      try {
+        report.rollback = await step('move-back', () => driver.moveBack());
+      } catch (rollbackFailure) {
+        if (primaryFailure) {
+          throw new AggregateError([primaryFailure, rollbackFailure],
+            `${primaryFailure.message}; MOVE_BACK_FAILED: ${rollbackFailure.message}`, { cause: primaryFailure });
+        }
+        throw rollbackFailure;
+      }
+    }
   }
   await writeEvidence(config.evidencePath, report);
   return report;

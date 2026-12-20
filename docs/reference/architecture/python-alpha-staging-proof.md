@@ -84,17 +84,22 @@ There is no default command that silently substitutes a local test.
 
 The journey deploys source to Knative, retains each synchronous result, deploys
 its component, calls `scripts/migrate-python-workspace.mjs`, then invokes the
-same public URL with the same input. It checks persisted activation backend,
-status and result, public activation-history membership, stable function ID/URL,
+invocation endpoint derived from the same function ID with the same input.
+It checks persisted activation backend, status and result, public activation-history membership, stable function ID,
 selection generations and equality with the owner's expected result. The move
 command may produce an additional verification activation between the measured
 Knative and native invocations; both measured activation IDs are recorded.
+The Functions API reports no public URL in its detail or invocation response.
+The recorded `derivedInvocationUrl` is constructed from the function ID, so public
+URL comparison is explicitly listed under `notTested`, not counted as a check.
 
 It runs the migration command in dry-run mode over the separate named workspace
 and records each selected function as pass or refused with diagnostic codes.
 It runs both smoke journeys and finally moves its test functions back to Knative,
 including after an invocation or smoke failure. A rollback failure fails the
 journey and requires operator inspection; it never creates successful evidence.
+If a step and the move back both fail, an AggregateError retains the step failure
+first and as its cause, followed by the move-back failure.
 
 Only after all steps pass does the run create `evidencePath`, refusing overwrite.
 The generated JSON records commit, UTC time, owner fixture pins, source/artifact

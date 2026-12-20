@@ -12,9 +12,9 @@ const hash = `sha256:${'a'.repeat(64)}`;
 function report() {
   return { commit: 'a'.repeat(40), time: new Date().toISOString(), steps: Object.fromEntries(requiredSteps.map(name => [name, 'passed'])),
     functions: workloadNames.map((workload, i) => ({ workload, expected: { answer: i }, sourceDigest: hash, artifactDigest: hash,
-      revisionId: `revision-${i}`, before: { functionId: `fn-${i}`, url: `https://staging.example/functions/${i}`, backend: 'knative',
+      revisionId: `revision-${i}`, before: { functionId: `fn-${i}`, derivedInvocationUrl: `https://staging.example/functions/${i}`, backend: 'knative',
         status: 'success', activationId: `before-${i}`, generation: 1, result: { answer: i } },
-      after: { functionId: `fn-${i}`, url: `https://staging.example/functions/${i}`, backend: 'native', status: 'success',
+      after: { functionId: `fn-${i}`, derivedInvocationUrl: `https://staging.example/functions/${i}`, backend: 'native', status: 'success',
         activationId: `after-${i}`, generation: 2, result: { answer: i } } })),
     namedFunctions: [{ functionId: 'named', result: 'refused', codes: ['FUNCTION_NOT_ALLOWLISTED'] }] };
 }
@@ -37,9 +37,9 @@ test('evidence writer refuses every skipped, failed or missing required step bef
   await assert.rejects(writeEvidence(path, extra), /EVIDENCE_STEP_SKIPPED/);
 });
 
-test('evidence writer rejects a wrong native backend, result, identity, URL or generation', async t => {
+test('evidence writer rejects a wrong native backend, result, identity or generation', async t => {
   const path = await directory(t);
-  for (const patch of [{ backend: 'knative' }, { result: {} }, { functionId: 'other' }, { url: 'https://other.example' }, { generation: 1 }]) {
+  for (const patch of [{ backend: 'knative' }, { result: {} }, { functionId: 'other' }, { generation: 1 }]) {
     const data = report(); Object.assign(data.functions[0].after, patch);
     await assert.rejects(writeEvidence(path, data));
   }
@@ -145,4 +145,37 @@ test('a disabled deployed alpha reports not enabled even if the operator environ
   assert.match(stagingApiFailure(404, 'NO_ROUTE', '/v1/platform/functions/configured/backend-selection').message, /ALPHA_NOT_ENABLED/);
   assert.doesNotMatch(stagingApiFailure(404, 'ACTION_NOT_FOUND', '/v1/platform/functions/configured/backend-selection').message, /ALPHA_NOT_ENABLED/);
   assert.doesNotMatch(stagingApiFailure(404, 'NO_ROUTE', '/v1/functions/actions/configured').message, /ALPHA_NOT_ENABLED/);
+});
+
+
+test('derived invocation URLs are recorded as untested even when they differ', async t => {
+  const path = await directory(t);
+  const data = report();
+  data.functions[0].after.derivedInvocationUrl = 'https://other.example/invocations';
+  await runPythonAlphaJourney({ commit: data.commit, evidencePath: path }, driver(data, []));
+  const saved = JSON.parse(await readFile(path));
+  assert.ok(saved.notTested.includes('public URL comparison: Functions API reports no public URL; invocation URL is derived from function id'));
+  assert.equal(saved.functions[0].before.derivedInvocationUrl, data.functions[0].before.derivedInvocationUrl);
+  assert.equal(saved.functions[0].after.derivedInvocationUrl, data.functions[0].after.derivedInvocationUrl);
+  assert.equal('url' in saved.functions[0].before, false);
+});
+
+test('native mismatch stays primary when moving back also fails and emits no evidence', async t => {
+  const path = await directory(t); const calls = [];
+  const adapter = driver(report(), calls, { result: { wrong: true } });
+  const rollbackFailure = new Error('ROLLBACK_UNAVAILABLE');
+  adapter.moveBack = async () => {
+    calls.push('move-back');
+    if (calls.includes('move')) throw rollbackFailure;
+  };
+  await assert.rejects(runPythonAlphaJourney({ commit: 'a'.repeat(40), evidencePath: path }, adapter), error => {
+    assert.ok(error instanceof AggregateError);
+    assert.match(error.message, /^NATIVE_RESULT_MISMATCH/);
+    assert.match(error.errors[0].message, /NATIVE_RESULT_MISMATCH/);
+    assert.equal(error.errors[1], rollbackFailure);
+    assert.equal(error.cause, error.errors[0]);
+    return true;
+  });
+  assert.equal(calls.at(-1), 'move-back');
+  await assert.rejects(access(path), { code: 'ENOENT' });
 });
