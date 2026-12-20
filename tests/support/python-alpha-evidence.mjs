@@ -15,7 +15,6 @@ export function validateEvidence(report) {
   assert.deepEqual(report.functions.map(fn => fn.workload).sort(), [...workloadNames].sort());
   for (const fn of report.functions) {
     assert.equal(fn.before.functionId, fn.after.functionId);
-    assert.equal(fn.before.url, fn.after.url);
     assert.equal(fn.before.backend, 'knative');
     assert.equal(fn.after.backend, 'native');
     assert.equal(fn.before.status, 'success');
@@ -43,6 +42,7 @@ export async function writeEvidence(path, report) {
     ...fn, before: omitResult(before), after: omitResult(after), resultsMatch: true,
   })), notTested: ['production readiness', 'security qualification', 'load', 'isolation', 'egress',
     'asynchronous invocation', 'migration of named administrator functions',
+    'public URL comparison: Functions API reports no public URL; invocation URL is derived from function id',
     'text-regex: Python source not published', 'hash-sha256: Python source not published'] };
   await writeFile(path, `${JSON.stringify(safe, null, 2)}\n`, { flag: 'wx' });
 }
