@@ -89,6 +89,7 @@ export function createSaRevocationCheck({
   lookupAuthState = defaultLookupAuthState,
   now = () => Date.now(),
   logger = console,
+  alphaProofScope,
 } = {}) {
   if (!pool) throw new TypeError('createSaRevocationCheck requires a pg pool');
   const cache = new Map(); // `${realm}\n${clientId}` -> { at, row }
@@ -113,7 +114,10 @@ export function createSaRevocationCheck({
     if (!isServiceAccountClientId(clientId)) return false; // not a SA token → skip (no DB hit)
     // The verifier supplies trust only after signature and policy validation. This keeps
     // aliases on the same tenant-scoped lookup; standalone legacy callers retain topology checks.
-    const realm = verifiedTrust
+    // Mirror the control plane's explicit staging-only platform proof clients.
+    const proofOperator = alphaProofScope === 'falcone-staging' && verifiedTrust?.kind === 'platform'
+      && clientId.startsWith('sa-alpha-proof-');
+    const realm = proofOperator ? platformRealm : verifiedTrust
       ? (verifiedTrust.kind === 'tenant' ? verifiedTrust.realm : undefined)
       : realmFromIssuer(claims?.iss, { realmsBase, platformRealm });
     if (!realm) {
@@ -126,6 +130,7 @@ export function createSaRevocationCheck({
     } catch {
       return true; // SA token + DB lookup failed → fail closed (reject)
     }
+    if (proofOperator && !row) return true;
     return isTokenRevokedForRow(row, typeof claims?.iat === 'number' ? claims.iat : undefined, { skewSec });
   };
 }

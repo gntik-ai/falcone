@@ -1,5 +1,7 @@
 # Python alpha staging proof
 
+The in-cluster Jobs described below are the staging execution path for #2219.
+The original local driver remains available for compatibility.
 Issue #2169 adds an opt-in real-stack journey to the deployment gate:
 
 ```sh
@@ -109,3 +111,131 @@ production readiness, security, load, isolation, egress, async invocation and
 migration of the named real functions. No evidence file is hand-authored here.
 The administrator reviews the January 4–6 run's generated file and activation
 records. Reverting this change removes the journey.
+
+## In-cluster seed and proof Jobs (#2219)
+
+The published `ghcr.io/gntik-ai/in-falcone-control-plane` image also carries
+`/repo/scripts/alpha-proof.mjs`, the pinned Python fixture, migration tools and
+journey modules. Use its release digest for both Jobs, with working directory
+`/repo`. Python 3 is included for the migration source validator. These commands
+need no Git client, GitHub credential, push access or local evidence directory:
+
+```sh
+node /repo/scripts/alpha-proof.mjs seed
+node /repo/scripts/alpha-proof.mjs run python-functions
+```
+
+Both commands require `ALPHA_PROOF_SCOPE=falcone-staging` and the in-cluster
+service account namespace must be `in-falcone-staging`. Missing scope,
+`production`, `prod`, and even the generic name `staging` are refused. The
+`flows` journey is explicitly unavailable until #2166 adds it; unknown journey
+names are errors. The deployment test gate visibly skips each unconfigured
+journey and never treats the skip as staging proof.
+
+### Seed inputs and outputs
+
+The seed authenticates through `/v1/auth/login-sessions` using the existing
+bootstrap platform administrator credential. Mount its OpenBao record as JSON
+with `username` and `password`, pointed to by
+`ALPHA_PROOF_PLATFORM_CREDENTIAL_FILE`. Nothing copies this credential to disk
+or emits it. `FUNCTIONS_MIGRATION_API_URL` is the HTTPS Falcone API origin.
+`ALPHA_PROOF_BAO_URL` is the HTTPS OpenBao origin;
+`ALPHA_PROOF_BAO_TOKEN_FILE` points to the mounted OpenBao authorization token.
+Use `NODE_EXTRA_CA_CERTS` for the installation's private HTTPS trust roots.
+Requests do not follow redirects or retain upstream error bodies.
+
+`ALPHA_PROOF_BAO_PATH` is a KV v2 **API path**, including its mount and `data`
+segment. The seed stores create-only records below it:
+`functions/operator`, `functions/test`, `flows/operator`, `flows/test`,
+`dry-run/operator`, and `dry-run/test`. Each contains `clientId`, `clientSecret`
+and `tokenEndpoint`. OpenBao CAS zero prevents accidental overwrite. Keycloak
+creates these credentials inside the cluster; the seed never writes credentials
+to a local file, ConfigMap, log or evidence. The test records are workspace
+service accounts; operator records are scoped platform clients.
+
+The seed reserves tenant slug `alpha-proofs` and workspace slugs
+`alpha-functions`, `alpha-flows`, and `alpha-dry-run`. The third workspace keeps
+the named dry-run targets of #2169 separate from its mutable functions proof. It
+creates the Python `json-transform` function from the verified pinned fixture
+and a Python dry-run target using the same fixture. It reuses existing records
+and credentials. A second successful run performs no writes. Run only one seed
+Job at a time; inconsistent ConfigMap or partial privileged-client state fails
+closed for administrator inspection rather than adopting or rotating records.
+
+`ALPHA_PROOF_IDS_CONFIGMAP` names the ConfigMap created via the Kubernetes API.
+Its `ids.json` contains `tenantId`, `workspaceId`, `flowsWorkspaceId`,
+`namedWorkspaceId`, `functions`, `namedFunctionIds`, and `allowList` (the two
+Python function ids). It contains no credentials. Configure the control plane
+and worker's installation allow-list from these ids before running the proof;
+the runner's own environment cannot enable a server-side allow-list.
+
+### Platform operator authorization
+
+The existing workspace service-account create endpoint accepts
+`alphaProofOperator: true` only for a verified platform superadmin, with both
+`ALPHA_PROOF_SCOPE=falcone-staging` and
+`FUNCTIONS_INSTALLATION_SCOPE=non-production` on the control plane and executor. The create endpoint also checks
+the reserved tenant, workspace slugs and staging environment. Default and
+production installations refuse this mode. Configure the existing
+`KEYCLOAK_ISSUER` (or `KEYCLOAK_JWKS_URL`) and `KEYCLOAK_AUDIENCE` explicitly.
+
+These disabled-at-creation clients live in the configured platform realm. Each
+receives fixed tenant/workspace claims and the existing `platform_operator`
+role, and is enabled only after its revocation handle is stored. The migration
+endpoint's platform trust and verified scope checks remain required. Only a
+platform superadmin can issue, rotate, revoke or delete these credentials;
+tenant administrators cannot retrieve them. Their tokens use the existing
+revocation and rotation check, including absent-state refusal, enabled only for
+these named clients in this explicit non-production installation.
+
+### Proof inputs and evidence hand-over
+
+Mount `ALPHA_PROOF_CREDENTIALS_FILE` as JSON with `functions` and `dry-run`
+properties, each populated by ExternalSecrets from the corresponding OpenBao
+operator record. The runner obtains client-credentials tokens and renews them
+between API operations and migration commands. Mount the database connection
+string at `ALPHA_PROOF_DATABASE_URL_FILE`. The seed does not provision a new
+control-plane database credential. Use the existing installation's scoped
+migration database access through ExternalSecrets.
+
+Mount credential-free `ALPHA_PROOF_SETTINGS_FILE` with the `functions` component
+and payload paths and `smoke.function` / `smoke.workflow` command arrays described
+above. Component files and the existing real-stack smoke entry points must be
+available at those paths in the Job (for example via read-only mounted artifacts).
+The seed supplies function ids; no administrator selects test objects or enters
+credentials. Smoke commands receive `ALPHA_PROOF_TENANT_ID`,
+`ALPHA_PROOF_WORKSPACE_ID`, `ALPHA_PROOF_FLOWS_WORKSPACE_ID`,
+`ALPHA_PROOF_NAMED_WORKSPACE_ID`, `ALPHA_PROOF_FUNCTION_IDS`, and
+`ALPHA_PROOF_NAMED_FUNCTION_IDS` from the ids ConfigMap (function lists are comma
+separated). Mount the generated test credentials at the paths expected by those
+smoke entry points through ExternalSecrets. Fake smoke scaffolds, skipped tests and unavailable components are
+failures, not substitutes for real staging journeys. Keep the existing alpha,
+readiness, installation scope and private execution settings installed.
+
+Set `ALPHA_PROOF_COMMIT` to the image's full source commit,
+`ALPHA_PROOF_IMAGE_DIGEST` to its `sha256:` digest, and `ALPHA_PROOF_RUN_ID` to the
+Job's unique run id. `ALPHA_PROOF_EVIDENCE_CONFIGMAP` must be a new name for each
+run. Existing evidence is never overwritten, and a failed retry cannot present
+an earlier pass as its own proof. Only after every required step passes and the
+functions return to Knative does the runner create an immutable ConfigMap with
+`evidence.json`, then write those exact bytes to stdout. Inputs, results, source,
+authorization and raw exceptions are excluded. Failures report the first failed
+step to stderr and create no evidence. Rollback failure cannot replace an earlier
+journey failure. Evidence names commit, image digest, UTC time, run id, tenant,
+workspaces, function and activation ids, and the limitations of what was tested.
+
+The companion **falcone-charts** change owns the seed/proof Jobs, their ordering,
+service accounts and RBAC, ConfigMap names, ExternalSecrets, OpenBao policies,
+artifact mounts, installation allow-list wiring and deployment settings. Seed
+RBAC needs get/create on its ids ConfigMap; proof RBAC needs get on ids and
+get/create on per-run evidence ConfigMaps. Neither command manages namespaces.
+The existing smoke runners must follow the namespace ownership switches.
+Nothing runs on staging merely because this repository change merges.
+
+After chart sync, the administrator reads the seed log and verifies that a second
+sync reuses all objects. For a passing proof, read the Job log and ConfigMap's
+`evidence.json` through Argo CD and compare their exact bytes. Give that evidence
+to a later Falcone run, which reviews and commits it under `docs/`. The in-cluster
+Job has no repository write responsibility. To roll back, revert the change and
+stop the Jobs in charts; seeded non-production objects and OpenBao records remain
+for the administrator to remove.

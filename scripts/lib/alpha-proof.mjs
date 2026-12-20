@@ -1,0 +1,128 @@
+import { isDeepStrictEqual } from 'node:util';
+import { readOwnerWorkloads } from '../../tests/support/python-alpha-staging.mjs';
+import { validateEvidence, requiredSteps } from '../../tests/support/python-alpha-evidence.mjs';
+
+export function requireProofScope(scope) {
+  if (scope === 'falcone-staging') return;
+  const reason = !scope ? 'missing' : ['production', 'prod'].includes(scope) ? 'production' : 'unsupported';
+  throw new Error(`ALPHA_PROOF_SCOPE_REFUSED:${reason}: only falcone-staging is permitted`);
+}
+const safeDiagnostics = new Set(['FUNCTION_NOT_PYTHON', 'FUNCTION_NOT_IDLE', 'FUNCTION_NOT_ALLOWLISTED',
+  'CURRENT_SOURCE_COMPONENT_MISSING', 'STALE_SOURCE_DIGEST', 'COMPONENT_BUILD_EVIDENCE_MISMATCH',
+  'WORKER_NOT_READY', 'INSTALLATION_PREFLIGHT_FAILED', 'COMPONENT_EVIDENCE_INVALID', 'STALE_GENERATION',
+  'INSTALLATION_SCOPE_REJECTED', 'ALPHA_SWITCH_OFF', 'FORBIDDEN', 'VERIFIED_SCOPE_REQUIRED',
+  'FUNCTION_CHECK_UNAVAILABLE', 'SOURCE_CHECK_UNAVAILABLE']);
+const id = value => {
+  if (typeof value !== 'string' || !/^[a-zA-Z0-9._-]{1,128}$/.test(value)) throw new Error('ALPHA_PROOF_INVALID_ID');
+  return value;
+};
+
+// Only fixed labels and validated ids reach the log or ConfigMap. API objects and
+// exception messages may contain credentials, so they are never emitted.
+export async function seedAlphaProof(config, { api, bao, kube, log = () => {} }) {
+  requireProofScope(config.scope);
+  const secrets = config.secrets ?? [];
+  const ensure = async (path, field, name, body, resultId) => {
+    const response = await api(path);
+    if (!Array.isArray(response?.items)) throw new Error('ALPHA_SEED_INVALID_COLLECTION');
+    const items = [...response.items];
+    if (path === '/v1/tenants') {
+      while (items.length < response.total) {
+        const page = await api(`${path}?limit=100&offset=${items.length}`);
+        if (!page.items?.length) throw new Error('ALPHA_SEED_INCOMPLETE_COLLECTION');
+        items.push(...page.items);
+      }
+    }
+    const matches = items.filter(item => item[field] === name);
+    if (matches.length > 1) throw new Error('ALPHA_SEED_AMBIGUOUS_OBJECT');
+    const value = matches[0] ?? await api(path, 'POST', body);
+    log(`${matches.length ? 'reused' : 'created'} ${name}\n`);
+    return id(value[resultId]);
+  };
+  const tenantId = await ensure('/v1/tenants', 'slug', 'alpha-proofs',
+    { slug: 'alpha-proofs', displayName: 'Alpha proofs' }, 'tenantId');
+  const workspaces = {};
+  for (const name of ['functions', 'flows', 'dry-run']) {
+    workspaces[name] = await ensure(`/v1/tenants/${tenantId}/workspaces`, 'slug', `alpha-${name}`,
+      { slug: `alpha-${name}`, displayName: `Alpha ${name}`, environment: 'staging' }, 'workspaceId');
+  }
+  for (const name of ['functions', 'flows', 'dry-run']) {
+    for (const kind of ['operator', 'test']) {
+      const displayName = kind === 'operator' ? 'alpha-proof-operator' : 'alpha-test';
+      const sa = await ensure(`/v1/workspaces/${workspaces[name]}/service-accounts`, 'displayName', displayName,
+        { displayName, ...(kind === 'operator' ? { alphaProofOperator: true } : {}) }, 'serviceAccountId');
+      const path = `${config.baoPath}/${name}/${kind}`;
+      let credential = await bao.get(path);
+      const credentialExists = Boolean(credential);
+      if (!credential) {
+        credential = await api(`/v1/workspaces/${workspaces[name]}/service-accounts/${sa}/credential-issuance`, 'POST', {});
+        await bao.create(path, { clientId: credential.clientId, clientSecret: credential.clientSecret, tokenEndpoint: credential.tokenEndpoint });
+      }
+      secrets.push(credential.clientSecret);
+      log(`${credentialExists ? 'reused' : 'created'} alpha-${name}-${kind}-credential\n`);
+    }
+  }
+  const [workload] = await readOwnerWorkloads();
+  const functions = [];
+  for (const [name, workspaceId] of [['json-transform', workspaces.functions], ['python-dry-run', workspaces['dry-run']]]) {
+    const items = (await api(`/v1/functions/workspaces/${workspaceId}/actions`)).items;
+    const existing = items.find(fn => fn.actionName === name);
+    const fn = existing ?? await api('/v1/functions/actions', 'POST', {
+      workspaceId, actionName: name, source: { inlineCode: workload.source },
+      execution: { runtime: 'python:3.12', entrypoint: 'handle' },
+    });
+    functions.push(id(fn.resourceId));
+    log(`${existing ? 'reused' : 'created'} ${name}\n`);
+  }
+  const data = { 'ids.json': JSON.stringify({ tenantId, workspaceId: workspaces.functions,
+    flowsWorkspaceId: workspaces.flows, namedWorkspaceId: workspaces['dry-run'],
+    functions: [{ workload: 'json-transform', functionId: functions[0] }], namedFunctionIds: [functions[1]],
+    allowList: functions }) };
+  if (secrets.some(secret => secret && JSON.stringify(data).includes(secret))) throw new Error('ALPHA_SEED_SECRET_IN_IDS');
+  const current = await kube.getConfigMap(config.idsConfigMap);
+  if (!current) await kube.createConfigMap(config.idsConfigMap, data);
+  else if (!isDeepStrictEqual(current.data, data)) throw new Error('ALPHA_SEED_IDS_CONFIGMAP_CONFLICT');
+  log(`${current ? 'reused' : 'created'} alpha-proof-ids\n`);
+  return data;
+}
+
+export async function runAlphaProof(config, { journey, kube, log = () => {}, failure = () => {} }) {
+  requireProofScope(config.scope);
+  if (config.journey === 'flows') throw new Error('ALPHA_PROOF_FLOWS_NOT_AVAILABLE: awaiting #2166');
+  if (config.journey !== 'python-functions') throw new Error('ALPHA_PROOF_UNKNOWN_JOURNEY');
+  if (!/^[a-f0-9]{40}$/.test(config.commit ?? '') || !/^sha256:[a-f0-9]{64}$/.test(config.imageDigest ?? '')) {
+    throw new Error('ALPHA_PROOF_BUILD_IDENTITY_REQUIRED');
+  }
+  id(config.runId);
+  // Unique immutable ConfigMaps prevent a failed retry from exposing old proof.
+  if (await kube.getConfigMap(config.evidenceConfigMap)) throw new Error('ALPHA_PROOF_EVIDENCE_ALREADY_EXISTS');
+  const state = { firstStep: 'preflight' };
+  try {
+    const report = await journey(name => { if (!state.failed) state.firstStep = requiredSteps.includes(name) ? name : 'unknown-step'; }, () => { state.failed = true; });
+    const incomplete = requiredSteps.find(name => report?.steps?.[name] !== 'passed');
+    if (incomplete) state.firstStep = incomplete;
+    else if (Object.values(report.steps).some(status => status !== 'passed')) state.firstStep = 'unknown-step';
+    validateEvidence(report);
+    const activation = value => ({ functionId: id(value.functionId), activationId: id(value.activationId),
+      backend: value.backend, generation: value.generation, status: value.status });
+    const evidence = { journey: config.journey, commit: config.commit, imageDigest: config.imageDigest,
+      time: report.time, runId: config.runId, tenantId: id(report.tenantId), workspaceId: id(report.workspaceId),
+      namedWorkspaceId: id(report.namedWorkspaceId), steps: Object.fromEntries(requiredSteps.map(name => [name, 'passed'])),
+      functions: report.functions.map(fn => ({ workload: 'json-transform', resultsMatch: true, before: activation(fn.before), after: activation(fn.after),
+        sourceDigest: fn.sourceDigest, artifactDigest: fn.artifactDigest, revisionId: id(fn.revisionId) })),
+      namedFunctionIds: report.namedFunctions.map(fn => id(fn.functionId)),
+      namedFunctions: report.namedFunctions.map(fn => ({ functionId: id(fn.functionId), result: fn.result,
+        codes: (fn.codes ?? []).map(code => safeDiagnostics.has(code) ? code : 'UNREPORTED_DIAGNOSTIC') })),
+      notTested: ['production readiness', 'security qualification', 'load', 'isolation', 'egress', 'asynchronous invocation',
+        'migration of named functions', 'public URL comparison', 'text-regex: Python source not published',
+        'hash-sha256: Python source not published', 'flows journey: awaiting #2166'] };
+    const text = `${JSON.stringify(evidence, null, 2)}\n`;
+    if ((config.secrets ?? []).some(secret => secret && text.includes(secret))) throw new Error('ALPHA_PROOF_SECRET_IN_EVIDENCE');
+    await kube.createConfigMap(config.evidenceConfigMap, { 'evidence.json': text }, true);
+    log(text);
+    return text;
+  } catch {
+    failure(`ALPHA_PROOF_FAILED:${state.firstStep}\n`);
+    throw new Error('ALPHA_PROOF_FAILED');
+  }
+}

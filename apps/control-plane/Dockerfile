@@ -16,6 +16,9 @@ ARG NODE_BASE_IMAGE=node:22-alpine
 FROM ${NODE_BASE_IMAGE}
 WORKDIR /app
 
+# The in-cluster alpha proof uses the existing migration source validator.
+RUN apk add --no-cache python3
+
 # Server deps (pg for the DI Pool; JWT/JWKS verification is dependency-free via node:crypto).
 COPY apps/control-plane/package.json ./
 RUN npm install --omit=dev --no-audit --no-fund \
@@ -48,6 +51,7 @@ COPY docs/contracts/platform-service-identity-v2.md /docs/contracts/platform-ser
 COPY docs/contracts/serverless/namespace-bindings/namespace-bindings.v1.schema.json /docs/contracts/serverless/namespace-bindings/namespace-bindings.v1.schema.json
 
 # Server source + domain-B modules + the verified runtime route table.
+COPY apps/control-plane/alpha-proof-operator.mjs ./
 COPY apps/control-plane/server.mjs apps/control-plane/routes.mjs \
      apps/control-plane/route-table.mjs apps/control-plane/route-invoke.mjs \
      apps/control-plane/runtime-teardown-coordinator.mjs \
@@ -161,3 +165,11 @@ ENV NODE_ENV=production \
 USER 1000
 EXPOSE 8080
 CMD ["node", "server.mjs"]
+
+# Alpha proof Job entry points, shipped by the existing release image workflow.
+# Preserve repository-relative module and contract paths; no Git client is used.
+COPY scripts/ /repo/scripts/
+COPY tests/support/ /repo/tests/support/
+COPY tests/fixtures/python-alpha/ /repo/tests/fixtures/python-alpha/
+COPY apps/control-plane/ /repo/apps/control-plane/
+COPY docs/contracts/ /repo/docs/contracts/

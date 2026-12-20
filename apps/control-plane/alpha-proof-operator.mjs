@@ -1,0 +1,50 @@
+import { randomUUID } from 'node:crypto';
+import { deriveRealmTopology } from './jwt-verify.mjs';
+import { kcAdmin } from './kc-admin.mjs';
+import * as store from './tenant-store.mjs';
+
+// Deliberately separate from tenant IAM: tenant callers can never ask their
+// realm to issue a platform identity. This branch is off in every default install.
+export async function createAlphaProofOperator(ctx) {
+  const env = ctx.env ?? process.env;
+  const refuse = (statusCode, code) => ({ statusCode, body: { code, message: code } });
+  if (env.ALPHA_PROOF_SCOPE !== 'falcone-staging' || env.FUNCTIONS_INSTALLATION_SCOPE !== 'non-production') {
+    return refuse(403, 'ALPHA_PROOF_SCOPE_REFUSED');
+  }
+  if (ctx.identity?.trustKind !== 'platform' || ctx.identity.actorType !== 'superadmin') return refuse(403, 'FORBIDDEN');
+  const st = ctx.store ?? store, kc = ctx.kcAdmin ?? kcAdmin;
+  const ws = await st.getWorkspace(ctx.pool, ctx.params.workspaceId);
+  const tenant = ws && await st.getTenant(ctx.pool, ws.tenant_id);
+  if (tenant?.slug !== 'alpha-proofs' || !['alpha-functions', 'alpha-flows', 'alpha-dry-run'].includes(ws?.slug)
+      || ws.environment !== 'staging' || tenant.status !== 'active') return refuse(403, 'ALPHA_PROOF_WORKSPACE_REFUSED');
+  const { platformRealm: realm } = deriveRealmTopology(env.KEYCLOAK_ISSUER, env.KEYCLOAK_JWKS_URL);
+  if (!realm || !env.KEYCLOAK_AUDIENCE) return refuse(503, 'ALPHA_PROOF_IDENTITY_CONFIGURATION_REQUIRED');
+  const clientId = `sa-alpha-proof-${ws.id}`;
+  const name = 'alpha-proof-operator';
+  const existing = (await st.listServiceAccounts(ctx.pool, ws.id)).items.find(sa => sa.kc_client_id === clientId);
+  if (existing) return { statusCode: 200, body: { serviceAccountId: existing.id, displayName: name } };
+  // A pre-existing client without the registry row is a partial seed, never an
+  // invitation to adopt an unrelated privileged client. Stop for inspection.
+  if (await kc.findClient(realm, clientId)) return refuse(409, 'ALPHA_PROOF_OPERATOR_PARTIAL');
+  const claim = (name, value) => ({ name, protocol: 'openid-connect', protocolMapper: 'oidc-hardcoded-claim-mapper',
+    config: { 'claim.name': name, 'claim.value': value, 'jsonType.label': 'String',
+      'access.token.claim': 'true', 'id.token.claim': 'true', 'userinfo.token.claim': 'true' } });
+  let uuid;
+  try {
+    uuid = await kc.createConfidentialClient(realm, { clientId, enabled: false, defaultClientScopes: ['roles'], optionalClientScopes: [],
+      protocolMappers: [claim('tenant_id', tenant.id), claim('workspace_id', ws.id), {
+        name: 'alpha-proof-audience', protocol: 'openid-connect', protocolMapper: 'oidc-audience-mapper',
+        config: { 'included.custom.audience': env.KEYCLOAK_AUDIENCE, 'access.token.claim': 'true' },
+      }], attributes: { 'in-falcone.kind': 'alpha-proof-operator' } });
+    const user = await kc.getServiceAccountUser(realm, uuid);
+    await kc.assignRealmRoles(realm, user.id, ['platform_operator']);
+    const rec = await st.insertServiceAccount(ctx.pool, { id: randomUUID(), workspaceId: ws.id, tenantId: tenant.id,
+      iamRealm: realm, kcClientId: clientId, kcClientUuid: uuid, displayName: name, createdBy: ctx.identity.sub });
+    await kc.setClientEnabled(realm, uuid, true);
+    return { statusCode: 201, body: { serviceAccountId: rec.id, displayName: name } };
+  } catch {
+    // Leave disabled unless every binding and revocation handle was persisted.
+    if (uuid) { try { await kc.setClientEnabled(realm, uuid, false); } catch { /* Safe retry refuses partial state. */ } }
+    return refuse(502, 'ALPHA_PROOF_OPERATOR_FAILED');
+  }
+}

@@ -76,6 +76,15 @@ export async function createKubernetesApi(env = process.env) {
   return Object.freeze({
     namespace: identity.namespace,
     patchExternalSecret: (name, namespace, patch) => patchExternalSecret(request, name, namespace, patch),
+    async getConfigMap(name) {
+      const result = await request('GET', `/api/v1/namespaces/${ns}/configmaps/${encode(name)}`);
+      return result.status === 404 ? null : result.body;
+    },
+    async createConfigMap(name, data, immutable = false) {
+      return (await request('POST', `/api/v1/namespaces/${ns}/configmaps`, {
+        apiVersion: 'v1', kind: 'ConfigMap', metadata: { name, namespace: identity.namespace }, data, immutable,
+      })).body;
+    },
     async getSecret(name) {
       const result = await request('GET', `/api/v1/namespaces/${ns}/secrets/${encode(name)}`);
       return result.status === 404 ? null : result.body;

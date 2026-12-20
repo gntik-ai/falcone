@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { workloadNames, writeEvidence } from './python-alpha-evidence.mjs';
 
 // The live driver and unit doubles share the same fail-closed orchestration.
-export async function runPythonAlphaJourney(config, driver) {
+export async function runPythonAlphaJourney(config, driver, options = {}) {
   const report = { commit: config.commit, time: new Date().toISOString(), tenantId: config.tenantId,
     workspaceId: config.workspaceId, namedWorkspaceId: config.namedWorkspaceId, steps: {}, functions: [], namedFunctions: [] };
   const step = async (name, operation) => {
+    options.onStep?.(name);
     const value = await operation();
     report.steps[name] = 'passed';
     return value;
@@ -41,6 +42,7 @@ export async function runPythonAlphaJourney(config, driver) {
     await step('function-smoke', () => driver.smoke('function'));
     await step('workflow-smoke', () => driver.smoke('workflow'));
   } catch (error) {
+    options.onFailure?.();
     primaryFailure = error;
     throw error;
   } finally {
@@ -56,6 +58,6 @@ export async function runPythonAlphaJourney(config, driver) {
       }
     }
   }
-  await writeEvidence(config.evidencePath, report);
+  if (!options.inMemory) await writeEvidence(config.evidencePath, report);
   return report;
 }

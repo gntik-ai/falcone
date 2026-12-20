@@ -45,8 +45,8 @@ export function isServiceAccountClientId(clientId) {
 
 // Derive the realm (== tenant id) from a token's VERIFIED issuer, mirroring the verifier's
 // `classifyIssuer`: a tenant realm's issuer is `${realmsBase}${realm}` and the realm is the segment
-// after the base (no nested slash) and is NOT the platform realm. Service accounts live ONLY in
-// per-tenant realms (b-handlers.mjs::createServiceAccount runs against the tenant realm), so a SA
+// after the base (no nested slash) and is NOT the platform realm. Service accounts normally live in
+// per-tenant realms (b-handlers.mjs::createServiceAccount), so a SA
 // token issued by the platform realm — or by an issuer outside the trusted base — yields undefined
 // and the caller fails closed. When no realm topology is configured (legacy bare-JWKS mode) the
 // realm is unknowable; returns undefined → fail-closed for SA tokens. Exported for unit testing.
@@ -99,6 +99,7 @@ export function createSaRevocationCheck({
   skewSec = 1,
   now = () => Date.now(),
   logger = console,
+  alphaProofScope,
 } = {}) {
   if (!pool || !store || typeof store.getServiceAccountAuthStateByClientId !== 'function') {
     throw new TypeError('createSaRevocationCheck requires { pool, store.getServiceAccountAuthStateByClientId }');
@@ -133,7 +134,12 @@ export function createSaRevocationCheck({
     // for a SA token, fail closed.
     // The verifier supplies trust only after signature and policy validation. This keeps
     // aliases on the same tenant-scoped lookup; standalone legacy callers retain topology checks.
-    const realm = verifiedTrust
+    // The staging seed's scoped platform clients also have registry revocation
+    // handles. This opt-in never derives their realm from a token claim and
+    // never accepts an absent handle. All other platform SAs stay refused.
+    const proofOperator = alphaProofScope === 'falcone-staging' && verifiedTrust?.kind === 'platform'
+      && clientId.startsWith('sa-alpha-proof-');
+    const realm = proofOperator ? platformRealm : verifiedTrust
       ? (verifiedTrust.kind === 'tenant' ? verifiedTrust.realm : undefined)
       : realmFromIssuer(claims?.iss, { realmsBase, platformRealm });
     if (!realm) {
@@ -146,6 +152,7 @@ export function createSaRevocationCheck({
     } catch {
       return true; // SA token + DB lookup failed → fail closed (reject)
     }
+    if (proofOperator && !row) return true;
     return isTokenRevokedForRow(row, typeof claims?.iat === 'number' ? claims.iat : undefined, { skewSec });
   };
 }
