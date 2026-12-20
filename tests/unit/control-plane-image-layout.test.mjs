@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, mkdtemp, cp, mkdir, rm } from 'node:fs/promises';
+import { readFile, mkdtemp, cp, mkdir, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -19,10 +19,12 @@ test('control-plane image layout mirrors Dockerfile /repo COPY destinations and 
       await mkdir(dirname(target), { recursive: true });
       await cp(join(root, parts[0]), target, { recursive: true });
     }
+    await symlink(join(root, 'node_modules'), join(layout, 'node_modules'));
     for (const [script, exported] of [
       ['backfill-workspace-service-accounts.mjs', 'runBackfill'],
       ['rollback-workspace-service-accounts.mjs', 'runRollback'],
       ['rebind-workspace-user.mjs', 'runRebind'],
+      ['alpha-proof.mjs', 'main'],
     ]) {
       const module = await import(pathToFileURL(join(layout, 'repo/scripts', script)).href);
       assert.equal(typeof module[exported], 'function');

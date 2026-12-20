@@ -17,12 +17,14 @@ const json = async path => JSON.parse(await readFile(path, 'utf8'));
 const safeCodes = codes => (codes ?? []).filter(code => /^[A-Z][A-Z0-9_-]*$/.test(code)).join(',');
 const requireValue = (value, name) => assert.ok(value, `MISSING_PREREQUISITE:${name}`);
 
-export async function runStaging(config, env = process.env) {
+export async function runStaging(config, env = process.env, options = {}) {
   assert.equal(env.FUNCTIONS_NATIVE_ALPHA, 'true', 'ALPHA_NOT_ENABLED');
   for (const name of ['DATABASE_URL', 'FUNCTIONS_MIGRATION_OPERATOR_TOKEN', 'FUNCTIONS_MIGRATION_NAMED_OPERATOR_TOKEN', 'FUNCTIONS_MIGRATION_API_URL', 'NATIVE_WORKER_READINESS_URL']) requireValue(env[name], name);
-  for (const name of ['tenantId', 'workspaceId', 'namedWorkspaceId', 'evidencePath']) requireValue(config[name], name);
-  const evidenceRelative = relative(resolve('docs'), resolve(config.evidencePath));
-  assert.ok(evidenceRelative && !evidenceRelative.startsWith('..') && !isAbsolute(evidenceRelative), 'EVIDENCE_PATH_MUST_BE_UNDER_DOCS');
+  for (const name of ['tenantId', 'workspaceId', 'namedWorkspaceId', ...(options.inMemory ? [] : ['evidencePath'])]) requireValue(config[name], name);
+  if (!options.inMemory) {
+    const evidenceRelative = relative(resolve('docs'), resolve(config.evidencePath));
+    assert.ok(evidenceRelative && !evidenceRelative.startsWith('..') && !isAbsolute(evidenceRelative), 'EVIDENCE_PATH_MUST_BE_UNDER_DOCS');
+  }
   assert.notEqual(config.workspaceId, config.namedWorkspaceId, 'NAMED_WORKSPACE_MUST_BE_SEPARATE');
   assert.equal(config.functions?.length, workloadNames.length, 'REUSED_WORKLOAD_FUNCTIONS_REQUIRED');
   assert.equal(new Set(config.functions.map(fn => fn.functionId)).size, workloadNames.length);
@@ -42,8 +44,9 @@ export async function runStaging(config, env = process.env) {
   const request = async (path, method = 'GET', body) => {
     let response;
     try {
+      const token = options.operatorToken ? await options.operatorToken('functions') : env.FUNCTIONS_MIGRATION_OPERATOR_TOKEN;
       response = await fetch(new URL(path, api), { method, redirect: 'error', signal: AbortSignal.timeout(180000),
-        headers: { authorization: `Bearer ${env.FUNCTIONS_MIGRATION_OPERATOR_TOKEN}`, 'content-type': 'application/json' },
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     } catch { throw new Error('STAGING_API_UNAVAILABLE'); }
     if (!response.ok) {
@@ -66,10 +69,11 @@ export async function runStaging(config, env = process.env) {
   const command = async (workspace, flags = []) => {
     let result;
     try {
+      const token = options.operatorToken ? await options.operatorToken(workspace === config.namedWorkspaceId ? 'dry-run' : 'functions')
+        : workspace === config.namedWorkspaceId ? env.FUNCTIONS_MIGRATION_NAMED_OPERATOR_TOKEN : env.FUNCTIONS_MIGRATION_OPERATOR_TOKEN;
       result = await exec(process.execPath, ['scripts/migrate-python-workspace.mjs', '--tenant', config.tenantId,
         '--workspace', workspace, '--idle-workspace', ...flags], {
-        env: { ...env, FUNCTIONS_MIGRATION_OPERATOR_TOKEN: workspace === config.namedWorkspaceId
-          ? env.FUNCTIONS_MIGRATION_NAMED_OPERATOR_TOKEN : env.FUNCTIONS_MIGRATION_OPERATOR_TOKEN }, timeout: 900000, maxBuffer: 8 * 1024 * 1024 });
+        env: { ...env, FUNCTIONS_MIGRATION_OPERATOR_TOKEN: token }, timeout: 900000, maxBuffer: 8 * 1024 * 1024 });
     } catch (error) {
       // Refusals exit one and still carry a structured report. Never print child output.
       if (error.code !== 1 || !error.stdout) throw new Error('MIGRATION_COMMAND_FAILED');
@@ -85,7 +89,7 @@ export async function runStaging(config, env = process.env) {
     assert.ok(report.functions.every(fn => ['verified', 'unchanged'].includes(fn.result)),
       `MIGRATION_REFUSED:${safeCodes(report.functions.flatMap(fn => fn.diagnostics))}`);
   };
-  const { stdout: commit } = await exec('git', ['rev-parse', 'HEAD']);
+  const commit = options.inMemory ? config.commit : (await exec('git', ['rev-parse', 'HEAD'])).stdout;
   try {
     return await runPythonAlphaJourney({ ...config, commit: commit.trim() }, {
       preflight: async () => {
@@ -178,7 +182,7 @@ export async function runStaging(config, env = process.env) {
         catch { throw new Error(`STAGING_${name.toUpperCase()}_SMOKE_FAILED`); }
         verifySmokeOutput(output.stdout);
       },
-    });
+    }, options);
   } finally { await pool.end(); }
 }
 

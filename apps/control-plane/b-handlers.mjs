@@ -1,3 +1,4 @@
+import { createAlphaProofOperator } from './alpha-proof-operator.mjs';
 import { BACKEND_SELECTION_HANDLERS } from './functions-api/backend-selection/index.mjs';
 // Domain B handlers (local to the control-plane): tenant lifecycle + user
 // management. These are REAL implementations of what the repo only stubs
@@ -793,6 +794,7 @@ async function deleteWorkspace(ctx) {
 // ---- service accounts (= confidential Keycloak client in the tenant realm) --
 // POST /v1/workspaces/{workspaceId}/service-accounts
 async function createServiceAccount(ctx) {
+  if (ctx.body?.alphaProofOperator === true) return createAlphaProofOperator(ctx);
   const { body, identity, pool } = ctx;
   const r = await resolveWorkspaceForManage(ctx); if (r.error) return r.error;
   const displayName = body.displayName ?? body.name;
@@ -895,6 +897,10 @@ async function saForCredential(ctx) {
   const r = await resolveWorkspaceForManage(ctx); if (r.error) return { error: r.error };
   const sa = await st.getServiceAccount(ctx.pool, ctx.params.serviceAccountId);
   if (!sa || sa.workspace_id !== r.ws.id) return { error: err(404, 'SA_NOT_FOUND', 'service account not found') };
+  if (sa.iam_realm !== r.ws.tenant_id && sa.kc_client_id?.startsWith('sa-alpha-proof-')
+      && (ctx.identity?.trustKind !== 'platform' || ctx.identity.actorType !== 'superadmin')) {
+    return { error: err(403, 'FORBIDDEN', 'Platform proof credentials require a platform administrator') };
+  }
   return { sa };
 }
 // POST /v1/workspaces/{workspaceId}/service-accounts/{serviceAccountId}/credential-issuance

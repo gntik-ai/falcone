@@ -220,6 +220,7 @@ try {
       realmsBase: saRealmsBase,
       platformRealm: saPlatformRealm,
       cacheMs: saRevocationCacheMs,
+      alphaProofScope: process.env.FUNCTIONS_INSTALLATION_SCOPE === 'non-production' ? process.env.ALPHA_PROOF_SCOPE : undefined,
       skewSec: saRevocationSkewSec,
     }),
   });

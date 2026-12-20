@@ -138,6 +138,7 @@ const saRevocationCheck = createSaRevocationCheck({
   realmsBase: SA_REALMS_BASE,
   platformRealm: SA_PLATFORM_REALM,
   cacheMs: SA_REVOCATION_CACHE_MS,
+  alphaProofScope: process.env.FUNCTIONS_INSTALLATION_SCOPE === 'non-production' ? process.env.ALPHA_PROOF_SCOPE : undefined,
   skewSec: SA_REVOCATION_SKEW_SEC,
 });
 const jwtVerifier = createMultiRealmVerifier({
