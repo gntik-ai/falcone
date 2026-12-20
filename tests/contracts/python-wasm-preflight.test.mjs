@@ -16,13 +16,13 @@ function fixture() {
       imports: [...a.imports], entryPoint: a.entryPoint } };
 }
 
-test('frozen revision 5 owner bytes and provenance are authentic', () => {
+test('frozen revision 6 owner bytes and provenance are authentic', () => {
   const owner = readPythonOwnerImport();
   assert.equal(owner.provenance.commit, ownerCommit);
-  assert.equal(sha256(readFileSync('docs/contracts/python-wasm/provenance.json')), 'e504bbed35a644be72662cddbead07ac4fbb82b0d70e1f56f1822b46c3aa4cf0');
-  assert.equal(owner.matrix.matrixVersion, '5');
+  assert.equal(sha256(readFileSync('docs/contracts/python-wasm/provenance.json')), 'aaccebfffa08079babbaf7eb9146fb7d2e3caec73e1fb9fd7250c1bf68cad9ad');
+  assert.equal(owner.matrix.matrixVersion, '6');
   assert.equal(owner.provenance.files.length, 4);
-  assert.equal(owner.provenance.files.find(f => f.path.endsWith('matrix.json')).gitBlob, '41da8ddf90acab74c3271ce84ec3fadd98890447');
+  assert.equal(owner.provenance.files.find(f => f.path.endsWith('matrix.json')).gitBlob, '19ddf8a5245dbbe3dbba0cf2ad1b2fa28c16ba4f');
   assert.equal(owner.matrix.profiles.python.status, 'disabled');
   assert.equal(owner.allowance.readiness, 'pinned');
 });
@@ -36,18 +36,24 @@ test('real imported allowance inside window permits eligibility with all eight i
   assert.equal(result.compilerReference, inputs.request.compilerImage);
   assert.equal(result.componentDigest, inputs.request.componentDigest);
   assert.equal(result.componentSize, 18361759);
-  assert.equal(result.windowStart, '2027-01-01');
+  assert.equal(result.windowStart, '2026-12-28');
   assert.equal(result.windowEndExclusive, '2027-02-01');
 });
-for (const date of ['2027-01-01T00:00:00Z', '2027-01-31T23:59:59Z']) test(`window accepts ${date}`, () => {
+for (const date of ['2026-12-28T00:00:00Z', '2026-12-31T23:59:59Z', '2027-01-31T23:59:59Z']) test(`window accepts ${date}`, () => {
   assert.equal(preflightPythonAlpha({ ...fixture(), clock: () => new Date(date) }).alphaEligible, true);
+});
+for (const date of ['2026-12-27T00:00:00Z', '2027-02-01T00:00:00Z']) test(`real imported window rejects ${date}`, () => {
+  const result = preflightPythonAlpha({ ...fixture(), clock: () => new Date(date) });
+  assert.equal(result.alphaEligible, false);
+  assert.deepEqual(result.diagnostics, ['OUTSIDE_ALPHA_WINDOW', 'COMPONENT_BYTES_MISSING']);
 });
 for (const [name, mutate, code] of [
   ['missing allowance and disabled without allowance', f => { f.matrix.profiles.python.evidence = {}; }, 'OWNER_ALLOWANCE_NOT_PUBLISHED'],
+  ['previous matrix revision', f => { f.matrix.matrixVersion = '5'; }, 'INVALID_OWNER_MATRIX'],
   ['production', f => { f.installationScope = 'production'; }, 'INSTALLATION_SCOPE_REJECTED'],
   ['unknown scope', f => { delete f.installationScope; }, 'INSTALLATION_SCOPE_REJECTED'],
   ['alpha off', f => { f.alphaEnabled = false; }, 'ALPHA_SWITCH_OFF'],
-  ['before window', f => { f.clock = () => new Date('2026-12-31T23:59:59Z'); }, 'OUTSIDE_ALPHA_WINDOW'],
+  ['before window', f => { f.clock = () => new Date('2026-12-27T23:59:59Z'); }, 'OUTSIDE_ALPHA_WINDOW'],
   ['at exclusive end', f => { f.clock = () => new Date('2027-02-01T00:00:00Z'); }, 'OUTSIDE_ALPHA_WINDOW'],
   ['wrong profile', f => { f.request.profile = 'javascript-wasi-v1'; }, 'WRONG_PROFILE'],
   ['wrong profile version', f => { f.request.version = '0.25.2'; }, 'WRONG_PROFILE_VERSION'],
