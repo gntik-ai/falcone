@@ -1,0 +1,8 @@
+{
+  "example": "json-transform",
+  "cases": [{
+    "name": "two-items",
+    "params": {"items": [{"name": "a", "qty": 2}, {"name": "b", "qty": 3}]},
+    "expected": {"count": 2, "names": ["a", "b"], "total": 5}
+  }]
+}

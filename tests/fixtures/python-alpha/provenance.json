@@ -1,0 +1,21 @@
+{
+  "repository": "https://github.com/gntik-ai/falcone-serverless",
+  "commit": "7b911fb8d266e23cbbf8f07df9298196a74a61f4",
+  "files": [
+    {
+      "path": "worker/qualification/profiles/python/examples/json-transform/handler.py",
+      "localPath": "json-transform/handler.py",
+      "sha256": "8ac33f8f123b74f612af4db2adf0361084e88efd4231df736e30fbb68ce0ee2c"
+    },
+    {
+      "path": "worker/qualification/profiles/python/examples/json-transform/request.json",
+      "localPath": "json-transform/request.json",
+      "sha256": "0e656135eae1694c6d88b79e4386baa19ed965e419e77b3af49d2779b69f1947"
+    },
+    {
+      "path": "worker/qualification/profiles/python/examples/json-transform/cases.json",
+      "localPath": "json-transform/cases.json",
+      "sha256": "e55d0bc11548326be286e30fcecdc2928cf5678710e6fb6ab58a5918202637e1"
+    }
+  ]
+}
