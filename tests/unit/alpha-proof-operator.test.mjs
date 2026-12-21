@@ -1,4 +1,6 @@
 import test from 'node:test';
+import { randomBytes } from 'node:crypto';
+import { canAccessFunctionWorkspace, canMutateFunctionWorkspace } from '../../apps/control-plane/fn-handlers.mjs';
 import assert from 'node:assert/strict';
 import { createAlphaProofOperator } from '../../apps/control-plane/alpha-proof-operator.mjs';
 import { createSaRevocationCheck } from '../../apps/control-plane/sa-revocation.mjs';
@@ -15,7 +17,7 @@ function context() {
       KEYCLOAK_ISSUER: 'https://identity.example/realms/platform', KEYCLOAK_AUDIENCE: 'console' },
     store: { getWorkspace: async () => ws, getTenant: async () => tenant, listServiceAccounts: async () => ({ items: rows }),
       insertServiceAccount: async (_pool, sa) => { rows.push({ id: sa.id, kc_client_id: sa.kcClientId }); writes.push(sa); return sa; } },
-    kcAdmin: { findClient: async () => null, createConfidentialClient: async (realm, options) => { writes.push({ realm, options }); return 'client'; },
+    kcAdmin: { createRealmRole: async () => {}, findClient: async () => null, createConfidentialClient: async (realm, options) => { writes.push({ realm, options }); return 'client'; },
       getServiceAccountUser: async () => ({ id: 'user' }), assignRealmRoles: async (...args) => writes.push(args),
       setClientEnabled: async (...args) => writes.push(args) },
   };
@@ -92,5 +94,41 @@ test('executor and control plane agree on opt-in staging operator revocation', a
         assert.equal(await executor(claims, trust), await control(claims, trust));
       }
     }
+  }
+});
+
+test('invoker uses the supplied secret, scoped invocation role and existing revocation registration', async () => {
+  const ctx = context();
+  ctx.body = { alphaProofInvoker: true, clientSecret: randomBytes(32).toString('hex') };
+  assert.equal((await LOCAL_HANDLERS.createServiceAccount(ctx)).statusCode, 201);
+  const { options } = ctx.writes[0];
+  assert.equal(options.clientId, 'sa-alpha-proof-invoker-workspace');
+  assert.equal(options.secret, ctx.body.clientSecret);
+  assert.equal(options.enabled, false);
+  assert.equal(options.attributes['access.token.signed.response.alg'], 'RS256');
+  assert.equal(options.protocolMappers.find(m => m.name === 'alpha-proof-audience').config['included.custom.audience'], 'console');
+  assert.deepEqual(ctx.writes[1], ['platform', 'user', ['workspace_operator']]);
+  assert.equal(ctx.writes[2].kcClientId, options.clientId);
+  assert.deepEqual(ctx.writes[3], ['platform', 'client', true]);
+  const count = ctx.writes.length;
+  assert.equal((await createAlphaProofOperator(ctx)).statusCode, 200);
+  assert.equal(ctx.writes.length, count);
+  const identity = { trustKind: 'platform', tenantId: 'tenant', workspaceId: 'workspace', workspaceIds: ['workspace'], roles: ['workspace_operator'] };
+  assert.equal(canAccessFunctionWorkspace(identity, { id: 'workspace', tenant_id: 'tenant' }, 'invoke'), true);
+  assert.equal(canAccessFunctionWorkspace(identity, { id: 'other', tenant_id: 'tenant' }, 'invoke'), false);
+  assert.equal(canAccessFunctionWorkspace(identity, { id: 'workspace', tenant_id: 'other' }, 'invoke'), false);
+  assert.equal(canMutateFunctionWorkspace(identity, { id: 'workspace', tenant_id: 'tenant' }), false);
+  const check = createSaRevocationCheck({ pool: {}, platformRealm: 'platform', alphaProofScope: 'falcone-staging', cacheMs: 0,
+    store: { getServiceAccountAuthStateByClientId: async () => null }, logger: null });
+  assert.equal(await check({ azp: options.clientId }, { kind: 'platform' }), true);
+});
+
+test('invoker refuses wrong workspace and malformed secret before writes', async () => {
+  for (const change of [ctx => { ctx.ws.slug = 'alpha-flows'; }, ctx => { ctx.body.clientSecret += '\n'; },
+    ctx => { delete ctx.body.clientSecret; }, ctx => { ctx.identity.trustKind = 'tenant'; }]) {
+    const ctx = context(); ctx.body = { alphaProofInvoker: true, clientSecret: randomBytes(32).toString('hex') };
+    change(ctx);
+    assert.ok((await createAlphaProofOperator(ctx)).statusCode >= 400);
+    assert.equal(ctx.writes.length, 0);
   }
 });

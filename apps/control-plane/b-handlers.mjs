@@ -794,7 +794,7 @@ async function deleteWorkspace(ctx) {
 // ---- service accounts (= confidential Keycloak client in the tenant realm) --
 // POST /v1/workspaces/{workspaceId}/service-accounts
 async function createServiceAccount(ctx) {
-  if (ctx.body?.alphaProofOperator === true) return createAlphaProofOperator(ctx);
+  if (ctx.body?.alphaProofOperator === true || ctx.body?.alphaProofInvoker === true) return createAlphaProofOperator(ctx);
   const { body, identity, pool } = ctx;
   const r = await resolveWorkspaceForManage(ctx); if (r.error) return r.error;
   const displayName = body.displayName ?? body.name;

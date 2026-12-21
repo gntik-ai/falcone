@@ -44,8 +44,10 @@ async function execute(argv, env, services) {
   const log = services.log ?? (text => process.stdout.write(text));
   const base = required(env, 'FUNCTIONS_MIGRATION_API_URL');
   if (command === 'seed') {
+    config.invokerSecret = await read(required(env, 'ALPHA_PROOF_WORKFLOW_INVOKE_SECRET_FILE'), 'utf8');
+    if (!/^[a-f0-9]{64}(?![\s\S])/.test(config.invokerSecret)) throw new Error('ALPHA_PROOF_INVOKER_SECRET_REQUIRED');
     const platform = JSON.parse(await read(required(env, 'ALPHA_PROOF_PLATFORM_CREDENTIAL_FILE'), 'utf8'));
-    const sensitive = [platform.password];
+    const sensitive = [platform.password, config.invokerSecret];
     let platformToken, expiresAt = 0;
     const api = async (...args) => {
       if (!platformToken || Date.now() >= expiresAt - 30000) {

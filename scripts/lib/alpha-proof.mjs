@@ -21,7 +21,8 @@ const id = value => {
 // exception messages may contain credentials, so they are never emitted.
 export async function seedAlphaProof(config, { api, bao, kube, log = () => {} }) {
   requireProofScope(config.scope);
-  const secrets = config.secrets ?? [];
+  if (!/^[a-f0-9]{64}(?![\s\S])/.test(config.invokerSecret ?? '')) throw new Error('ALPHA_PROOF_INVOKER_SECRET_REQUIRED');
+  const secrets = [...config.secrets ?? [], config.invokerSecret];
   const ensure = async (path, field, name, body, resultId) => {
     const response = await api(path);
     if (!Array.isArray(response?.items)) throw new Error('ALPHA_SEED_INVALID_COLLECTION');
@@ -62,6 +63,12 @@ export async function seedAlphaProof(config, { api, bao, kube, log = () => {} })
       log(`${credentialExists ? 'reused' : 'created'} alpha-${name}-${kind}-credential\n`);
     }
   }
+  // Let the gated endpoint verify the fixed client id even on retries; a matching
+  // display name alone cannot establish that the platform client was registered.
+  const invoker = await api(`/v1/workspaces/${workspaces.functions}/service-accounts`, 'POST',
+    { alphaProofInvoker: true, clientSecret: config.invokerSecret });
+  id(invoker.serviceAccountId);
+  log('registered alpha-proof-invoker\n');
   const [workload] = await readOwnerWorkloads();
   const functions = [];
   for (const [name, workspaceId] of [['json-transform', workspaces.functions], ['python-dry-run', workspaces['dry-run']]]) {

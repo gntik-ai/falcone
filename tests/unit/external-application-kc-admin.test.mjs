@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { randomBytes } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { kcAdmin, KEYCLOAK_ADMIN_SAFE_MESSAGE } from '../../apps/control-plane/kc-admin.mjs';
 
@@ -51,6 +52,12 @@ test('external OIDC clients configure declared flows, PKCE and redirect URIs wit
     });
     assert.deepEqual(clients.at(-1).defaultClientScopes, ['profile', 'roles'], 'openid is not a Keycloak client scope');
     assert.deepEqual(clients.at(-1).optionalClientScopes, ['email']);
+    const secret = randomBytes(32).toString('hex');
+    await kcAdmin.createConfidentialClient('tenant/realm', { clientId: 'alpha-invoker', secret, enabled: false });
+    assert.equal(clients.at(-1).secret, secret);
+    assert.equal(clients.at(-1).enabled, false);
+    assert.equal(clients.at(-1).implicitFlowEnabled, false);
+    assert.equal(clients.at(-1).directAccessGrantsEnabled, false);
     await kcAdmin.createConfidentialClient('tenant/realm', { clientId: 'existing-service-account' });
     assert.equal(clients.at(-1).attributes['in-falcone.kind'], 'service-account');
     assert.equal(clients.at(-1).standardFlowEnabled, false);
