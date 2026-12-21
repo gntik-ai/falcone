@@ -35,6 +35,15 @@ export function jsonClient(base, headers, fetchImpl = fetch) {
   };
 }
 
+export function resolveFlowIds(ids, settings = {}) {
+  for (const key of ['nativeFlowId', 'refusedFlowId', 'functionId']) {
+    if (!ids.flows?.[key] || (settings[key] !== undefined && settings[key] !== ids.flows[key])) {
+      throw new Error('ALPHA_PROOF_FLOW_IDS_MISMATCH');
+    }
+  }
+  return { ...settings, ...ids.flows };
+}
+
 async function execute(argv, env, services) {
   // Refuse scope and journey before opening any mounted file or contacting APIs.
   requireProofScope(env.ALPHA_PROOF_SCOPE);
@@ -85,10 +94,12 @@ async function execute(argv, env, services) {
   }
   const ids = JSON.parse((await kube.getConfigMap(config.idsConfigMap)).data['ids.json']);
   const settings = JSON.parse(await read(required(env, 'ALPHA_PROOF_SETTINGS_FILE'), 'utf8'));
+  const flowSettings = journeyName === 'flows' ? resolveFlowIds(ids, settings.flows) : undefined;
   const secrets = JSON.parse(await read(required(env, 'ALPHA_PROOF_CREDENTIALS_FILE'), 'utf8'));
   const sensitive = Object.values(secrets).flatMap(value => Object.values(value));
   const operatorToken = async name => {
     const credential = secrets[name];
+    if (!credential) throw new Error('ALPHA_PROOF_CREDENTIAL_REQUIRED');
     endpoint(credential.tokenEndpoint);
     let response;
     try {
@@ -106,11 +117,13 @@ async function execute(argv, env, services) {
   const runEnv = { ...env, DATABASE_URL: await file(env, 'ALPHA_PROOF_DATABASE_URL_FILE'),
     ...(flows ? { FLOW_ALPHA_OPERATOR_TOKEN: await operatorToken('flows'),
       FLOW_ALPHA_API_TOKEN: await operatorToken('flows-test'), FLOW_ALPHA_API_URL: base } : {
+      ALPHA_PROOF_API_URL: base,
       FUNCTIONS_MIGRATION_OPERATOR_TOKEN: await operatorToken('functions'),
       FUNCTIONS_MIGRATION_NAMED_OPERATOR_TOKEN: await operatorToken('dry-run') }),
     FUNCTIONS_NATIVE_ALPHA_ALLOWLIST: ids.allowList.join(','),
     ALPHA_PROOF_TENANT_ID: ids.tenantId, ALPHA_PROOF_WORKSPACE_ID: ids.workspaceId,
     ALPHA_PROOF_FLOWS_WORKSPACE_ID: ids.flowsWorkspaceId ?? '', ALPHA_PROOF_NAMED_WORKSPACE_ID: ids.namedWorkspaceId,
+    ALPHA_PROOF_REFUSED_FLOW_ID: ids.flows?.refusedFlowId ?? '',
     ALPHA_PROOF_FUNCTION_IDS: ids.functions.map(fn => fn.functionId).join(','),
     ALPHA_PROOF_NAMED_FUNCTION_IDS: ids.namedFunctionIds.join(',') };
   Object.assign(config, { journey: journeyName, commit: required(env, 'ALPHA_PROOF_COMMIT'),
@@ -120,7 +133,7 @@ async function execute(argv, env, services) {
   config.secrets = sensitive;
   return runAlphaProof(config, { kube, log, failure: services.failure ?? (text => process.stderr.write(text)),
     journey: (onStep, onFailure) => flows
-      ? (services.runFlowStaging ?? runFlowStaging)({ ...settings.flows, tenantId: ids.tenantId,
+      ? (services.runFlowStaging ?? runFlowStaging)({ ...flowSettings, tenantId: ids.tenantId,
         workspaceId: ids.flowsWorkspaceId, commit: config.commit }, runEnv, { inMemory: true, onStep, onFailure })
       : (services.runStaging ?? runStaging)({ ...settings, ...ids, commit: config.commit,
       reuseSeededComponent: true, functions: ids.functions.map(fn => ({ ...settings.functions?.find(item => item.workload === fn.workload), ...fn })) },

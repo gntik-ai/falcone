@@ -176,6 +176,7 @@ CMD ["node", "server.mjs"]
 # Preserve repository-relative module and contract paths; no Git client is used.
 COPY scripts/ /repo/scripts/
 COPY tests/support/ /repo/tests/support/
+COPY tests/staging-smoke/ /repo/tests/staging-smoke/
 COPY tests/fixtures/python-alpha/ /repo/tests/fixtures/python-alpha/
 COPY apps/control-plane/ /repo/apps/control-plane/
 COPY docs/contracts/ /repo/docs/contracts/

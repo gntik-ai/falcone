@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import pg from 'pg';
 import { resolve, relative, isAbsolute } from 'node:path';
@@ -192,11 +193,14 @@ export async function runStaging(config, env = process.env, options = {}) {
         });
       },
       smoke: async name => {
-        // Operator supplies existing staging journey entry points; local doubles cannot certify staging.
-        const argv = config.smoke?.[name];
+        const argv = config.smoke?.[name] ?? defaultSmokeCommand(name);
+        const smokeEnv = { ...env, ...(options.operatorToken ? {
+          ALPHA_PROOF_API_TOKEN: await options.operatorToken(name === 'function' ? 'functions-test' : 'flows-test'),
+        } : {}) };
+        delete smokeEnv.NODE_TEST_CONTEXT;
         requireValue(Array.isArray(argv) && argv.length > 0, `EXISTING_STAGING_${name.toUpperCase()}_SMOKE`);
         let output;
-        try { output = await exec(argv[0], argv.slice(1), { env, timeout: 900000, maxBuffer: 8 * 1024 * 1024 }); }
+        try { output = await exec(argv[0], argv.slice(1), { env: smokeEnv, timeout: 900000, maxBuffer: 8 * 1024 * 1024 }); }
         catch { throw new Error(`STAGING_${name.toUpperCase()}_SMOKE_FAILED`); }
         verifySmokeOutput(output.stdout);
       },
@@ -239,4 +243,10 @@ export function stagingApiFailure(status, code, path) {
     return new Error('ALPHA_NOT_ENABLED:BACKEND_SELECTION_ROUTE_UNAVAILABLE');
   }
   return new Error(`STAGING_API_HTTP_${status}:${safeCodes([code])}`);
+}
+
+export function defaultSmokeCommand(name) {
+  const file = name === 'function' ? 'functions' : name === 'workflow' ? 'workflows' : null;
+  if (!file) throw new Error('UNKNOWN_STAGING_SMOKE');
+  return [process.execPath, '--test', fileURLToPath(new URL(`../staging-smoke/${file}.test.mjs`, import.meta.url))];
 }

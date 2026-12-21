@@ -23,7 +23,7 @@ export async function createAlphaProofOperator(ctx) {
   const fetcher = ctx.body?.alphaProofFetcher === true;
   if (fetcher && (invoker || env.FUNCTIONS_NATIVE_ALPHA !== 'true')) return refuse(403, 'ALPHA_PROOF_SCOPE_REFUSED');
   const scopedClient = invoker || fetcher;
-  if (scopedClient && ws.slug !== 'alpha-functions') return refuse(403, 'ALPHA_PROOF_WORKSPACE_REFUSED');
+  if ((invoker && ws.slug !== 'alpha-flows') || (fetcher && ws.slug !== 'alpha-functions')) return refuse(403, 'ALPHA_PROOF_WORKSPACE_REFUSED');
   if (scopedClient && !/^[a-f0-9]{64}(?![\s\S])/.test(ctx.body?.clientSecret ?? '')) return refuse(400, fetcher ? 'ALPHA_PROOF_FETCHER_SECRET_REQUIRED' : 'ALPHA_PROOF_INVOKER_SECRET_REQUIRED');
   const clientId = fetcher ? `sa-alpha-proof-fetcher-${ws.id}` : invoker ? `sa-alpha-proof-invoker-${ws.id}` : `sa-alpha-proof-${ws.id}`;
   const name = fetcher ? 'alpha-proof-fetcher' : invoker ? 'alpha-proof-invoker' : 'alpha-proof-operator';
