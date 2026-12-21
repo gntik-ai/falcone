@@ -1,3 +1,5 @@
+import { nativeAlphaFetchIdentity } from '../../native-alpha-fetch-identity.mjs';
+import { nativeAlphaAllowList } from '../../native-alpha-allowlist.mjs';
 import { createHash, createPrivateKey, sign } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
@@ -84,7 +86,7 @@ export function requirePythonAlpha(env = process.env, clock = () => new Date()) 
 export async function deployPythonComponent(db, scope, input, { env = process.env, clock, objects, readSigningKey = readFile } = {}) {
   requirePythonAlpha(env, clock);
   const args = scopeArgs(scope);
-  if (!String(env.FUNCTIONS_NATIVE_ALPHA_ALLOWLIST ?? '').split(',').map(id => id.trim()).includes(scope.function_id)) refuse('FUNCTION_NOT_ALLOWLISTED');
+  if (!(await nativeAlphaAllowList(env)).includes(scope.function_id)) refuse('FUNCTION_NOT_ALLOWLISTED');
   if (!input || typeof input !== 'object' || Array.isArray(input)) refuse('INVALID_COMPONENT_REQUEST');
   const payload = structuredClone(input);
   const { build, manifest } = payload;
@@ -180,7 +182,7 @@ async function verifiedObject(objects, key, expected) {
 // identity is supplied only by the server's JWT verifier. The configured subject is installation-owned.
 export async function fetchPythonComponent(db, identity, scope, artifactDigest, { env = process.env, clock, objects } = {}) {
   requirePythonAlpha(env, clock);
-  if (!identity?.isServiceAccount || identity.invalidWorkspaceBinding || !env.FUNCTIONS_NATIVE_WORKER_SUBJECT || identity.sub !== env.FUNCTIONS_NATIVE_WORKER_SUBJECT
+  if (!nativeAlphaFetchIdentity(identity, env)
     || identity.tenantId !== scope?.tenant_id || identity.workspaceId !== scope?.workspace_id) refuse('ARTIFACT_NOT_FOUND');
   const signature = artifactDigest?.endsWith('.signature.json');
   if (signature) artifactDigest = artifactDigest.slice(0, -15);

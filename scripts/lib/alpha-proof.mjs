@@ -1,5 +1,8 @@
+import { pullAlphaProofComponent, deriveAlphaProofComponent } from './alpha-proof-component.mjs';
 import { flowEvidence, requiredSteps as flowSteps } from '../../tests/support/flow-alpha-evidence.mjs';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
+import { createHash } from 'node:crypto';
 import { readOwnerWorkloads } from '../../tests/support/python-alpha-staging.mjs';
 import { validateEvidence, requiredSteps } from '../../tests/support/python-alpha-evidence.mjs';
 
@@ -20,10 +23,11 @@ const id = value => {
 
 // Only fixed labels and validated ids reach the log or ConfigMap. API objects and
 // exception messages may contain credentials, so they are never emitted.
-export async function seedAlphaProof(config, { api, bao, kube, log = () => {} }) {
+export async function seedAlphaProof(config, { api, bao, kube, log = () => {}, wait = sleep, now = Date.now }) {
   requireProofScope(config.scope);
   if (!/^[a-f0-9]{64}(?![\s\S])/.test(config.invokerSecret ?? '')) throw new Error('ALPHA_PROOF_INVOKER_SECRET_REQUIRED');
-  const secrets = [...config.secrets ?? [], config.invokerSecret];
+  if (!/^[a-f0-9]{64}(?![\s\S])/.test(config.fetcherSecret ?? '')) throw new Error('ALPHA_PROOF_FETCHER_SECRET_REQUIRED');
+  const secrets = [...config.secrets ?? [], config.invokerSecret, config.fetcherSecret];
   const ensure = async (path, field, name, body, resultId) => {
     const response = await api(path);
     if (!Array.isArray(response?.items)) throw new Error('ALPHA_SEED_INVALID_COLLECTION');
@@ -70,6 +74,10 @@ export async function seedAlphaProof(config, { api, bao, kube, log = () => {} })
     { alphaProofInvoker: true, clientSecret: config.invokerSecret });
   id(invoker.serviceAccountId);
   log('registered alpha-proof-invoker\n');
+  const fetcher = await api(`/v1/workspaces/${workspaces.functions}/service-accounts`, 'POST',
+    { alphaProofFetcher: true, clientSecret: config.fetcherSecret });
+  id(fetcher.serviceAccountId);
+  log('registered alpha-proof-fetcher\n');
   const [workload] = await readOwnerWorkloads();
   const functions = [];
   for (const [name, workspaceId] of [['json-transform', workspaces.functions], ['python-dry-run', workspaces['dry-run']]]) {
@@ -82,15 +90,32 @@ export async function seedAlphaProof(config, { api, bao, kube, log = () => {} })
     functions.push(id(fn.resourceId));
     log(`${existing ? 'reused' : 'created'} ${name}\n`);
   }
+  const pulled = await pullAlphaProofComponent(config.componentDigest, config.componentRequest);
+  const { record, bytes } = pulled;
+  if (record.sourceDigest !== `sha256:${createHash('sha256').update(workload.source).digest('hex')}`) throw new Error('ALPHA_PROOF_COMPONENT_SOURCE_MISMATCH');
+  const payload = deriveAlphaProofComponent(record, bytes, pulled);
   const data = { 'ids.json': JSON.stringify({ tenantId, workspaceId: workspaces.functions,
     flowsWorkspaceId: workspaces.flows, namedWorkspaceId: workspaces['dry-run'],
-    functions: [{ workload: 'json-transform', functionId: functions[0] }], namedFunctionIds: [functions[1]],
+    functions: [{ workload: 'json-transform', functionId: functions[0], artifactDigest: payload.artifactDigest }], namedFunctionIds: [functions[1]],
     allowList: functions }) };
   if (secrets.some(secret => secret && JSON.stringify(data).includes(secret))) throw new Error('ALPHA_SEED_SECRET_IN_IDS');
   const current = await kube.getConfigMap(config.idsConfigMap);
   if (!current) await kube.createConfigMap(config.idsConfigMap, data);
   else if (!isDeepStrictEqual(current.data, data)) throw new Error('ALPHA_SEED_IDS_CONFIGMAP_CONFLICT');
   log(`${current ? 'reused' : 'created'} alpha-proof-ids\n`);
+  // A directory-mounted ConfigMap arrives asynchronously after seed creation.
+  const deadline = now() + 180000;
+  for (;;) {
+    try {
+      await api(`/v1/functions/actions/${functions[0]}`, 'PATCH', { actionName: 'json-transform', prebuiltComponent: payload });
+      break;
+    } catch (error) {
+      if (error?.code !== 'FUNCTION_NOT_ALLOWLISTED') throw error;
+      const remaining = deadline - now();
+      if (remaining <= 0) throw new Error('ALPHA_PROOF_ALLOWLIST_PROPAGATION_TIMEOUT');
+      await wait(Math.min(5000, remaining));
+    }
+  }
   return data;
 }
 

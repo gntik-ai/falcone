@@ -132,3 +132,50 @@ test('invoker refuses wrong workspace and malformed secret before writes', async
     assert.equal(ctx.writes.length, 0);
   }
 });
+
+test('fetcher has no realm roles and remains disabled until its revocation handle is stored', async () => {
+  const ctx = context();
+  ctx.env.FUNCTIONS_NATIVE_ALPHA = 'true';
+  ctx.body = { alphaProofFetcher: true, clientSecret: randomBytes(32).toString('hex') };
+  assert.equal((await LOCAL_HANDLERS.createServiceAccount(ctx)).statusCode, 201);
+  const { options } = ctx.writes[0];
+  assert.equal(options.clientId, 'sa-alpha-proof-fetcher-workspace');
+  assert.equal(options.serviceAccountsEnabled, true);
+  assert.equal(options.standardFlowEnabled, false);
+  assert.equal(options.secret, ctx.body.clientSecret);
+  assert.equal(options.enabled, false);
+  assert.equal(options.attributes['access.token.signed.response.alg'], 'RS256');
+  assert.deepEqual(options.defaultClientScopes, []);
+  assert.equal(ctx.writes[1].kcClientId, options.clientId);
+  assert.deepEqual(ctx.writes[2], ['platform', 'client', true]);
+  const count = ctx.writes.length;
+  assert.equal((await createAlphaProofOperator(ctx)).statusCode, 200);
+  assert.equal(ctx.writes.length, count);
+});
+
+test('fetcher refuses unsafe scope, identity, workspace and secret without writes', async () => {
+  for (const change of [ctx => { delete ctx.env.ALPHA_PROOF_SCOPE; }, ctx => { delete ctx.env.FUNCTIONS_NATIVE_ALPHA; },
+    ctx => { ctx.env.FUNCTIONS_INSTALLATION_SCOPE = 'production'; }, ctx => { ctx.identity.trustKind = 'tenant'; },
+    ctx => { ctx.identity.actorType = 'tenant_owner'; }, ctx => { ctx.ws.slug = 'alpha-flows'; },
+    ctx => { ctx.tenant.slug = 'customer'; }, ctx => { ctx.ws.environment = 'production'; },
+    ctx => { ctx.body.clientSecret += '\n'; }, ctx => { delete ctx.body.clientSecret; },
+    ctx => { ctx.body.alphaProofInvoker = true; }]) {
+    const ctx = context(); ctx.env.FUNCTIONS_NATIVE_ALPHA = 'true';
+    ctx.body = { alphaProofFetcher: true, clientSecret: randomBytes(32).toString('hex') };
+    change(ctx);
+    assert.ok((await createAlphaProofOperator(ctx)).statusCode >= 400);
+    assert.deepEqual(ctx.writes, []);
+  }
+});
+
+test('partial fetcher state refuses adoption and failed handle storage leaves it disabled', async () => {
+  const ctx = context(); ctx.env.FUNCTIONS_NATIVE_ALPHA = 'true';
+  ctx.body = { alphaProofFetcher: true, clientSecret: randomBytes(32).toString('hex') };
+  ctx.kcAdmin.findClient = async () => ({ id: 'existing' });
+  assert.equal((await createAlphaProofOperator(ctx)).statusCode, 409);
+  assert.deepEqual(ctx.writes, []);
+  ctx.kcAdmin.findClient = async () => null;
+  ctx.store.insertServiceAccount = async () => { throw new Error('store unavailable'); };
+  assert.equal((await createAlphaProofOperator(ctx)).statusCode, 502);
+  assert.deepEqual(ctx.writes.at(-1), ['platform', 'client', false]);
+});

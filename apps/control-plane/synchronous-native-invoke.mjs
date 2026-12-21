@@ -1,3 +1,4 @@
+import { nativeAlphaAllowList } from './native-alpha-allowlist.mjs';
 import { createPublicKey, randomUUID } from 'node:crypto';
 import { readSelection } from './functions-api/backend-selection/index.mjs';
 import { createActiveRevisionBinding } from './functions-api/revisions/active-binding.mjs';
@@ -40,7 +41,7 @@ export async function pinSynchronousInvoke(ctx, row) {
       }
       if (selection.backend !== 'native') return { backend: 'knative', generation: selection.generation, alphaEnabled: true };
       if (env.FUNCTIONS_INSTALLATION_SCOPE !== 'non-production'
-        || !String(env.FUNCTIONS_NATIVE_ALPHA_ALLOWLIST ?? '').split(',').map(id => id.trim()).includes(row.resource_id)) {
+        || !(await nativeAlphaAllowList(env)).includes(row.resource_id)) {
         return { refusal: invokeRefusal(ctx, row, 'mode') };
       }
       const revisionScope = { tenant_id: scope.tenantId, workspace_id: scope.workspaceId, function_id: scope.resourceId };

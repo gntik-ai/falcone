@@ -23,7 +23,14 @@ export function jsonClient(base, headers, fetchImpl = fetch) {
         redirect: 'error', signal: AbortSignal.timeout(180000), ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     } catch { throw new Error('ALPHA_PROOF_TRANSPORT_FAILED'); }
     if (response.status === 404) return null;
-    if (!response.ok) throw new Error('ALPHA_PROOF_API_FAILED');
+    if (!response.ok) {
+      // Preserve only the admission diagnostic needed for ConfigMap propagation.
+      let code;
+      try { code = (await response.json())?.code; } catch { /* Discard untrusted response bodies. */ }
+      const error = new Error('ALPHA_PROOF_API_FAILED');
+      if (code === 'FUNCTION_NOT_ALLOWLISTED') error.code = code;
+      throw error;
+    }
     try { return await response.json(); } catch { throw new Error('ALPHA_PROOF_RESPONSE_INVALID'); }
   };
 }
@@ -47,8 +54,12 @@ async function execute(argv, env, services) {
   if (command === 'seed') {
     config.invokerSecret = await read(required(env, 'ALPHA_PROOF_WORKFLOW_INVOKE_SECRET_FILE'), 'utf8');
     if (!/^[a-f0-9]{64}(?![\s\S])/.test(config.invokerSecret)) throw new Error('ALPHA_PROOF_INVOKER_SECRET_REQUIRED');
+    config.fetcherSecret = await read(required(env, 'ALPHA_PROOF_FUNCTIONS_FETCH_SECRET_FILE'), 'utf8');
+    if (!/^[a-f0-9]{64}(?![\s\S])/.test(config.fetcherSecret)) throw new Error('ALPHA_PROOF_FETCHER_SECRET_REQUIRED');
+    config.componentDigest = required(env, 'ALPHA_PROOF_COMPONENT_OCI_DIGEST');
+    config.componentRequest = fetchImpl;
     const platform = JSON.parse(await read(required(env, 'ALPHA_PROOF_PLATFORM_CREDENTIAL_FILE'), 'utf8'));
-    const sensitive = [platform.password, config.invokerSecret];
+    const sensitive = [platform.password, config.invokerSecret, config.fetcherSecret];
     let platformToken, expiresAt = 0;
     const api = async (...args) => {
       if (!platformToken || Date.now() >= expiresAt - 30000) {
@@ -112,7 +123,7 @@ async function execute(argv, env, services) {
       ? (services.runFlowStaging ?? runFlowStaging)({ ...settings.flows, tenantId: ids.tenantId,
         workspaceId: ids.flowsWorkspaceId, commit: config.commit }, runEnv, { inMemory: true, onStep, onFailure })
       : (services.runStaging ?? runStaging)({ ...settings, ...ids, commit: config.commit,
-      functions: ids.functions.map(fn => ({ ...settings.functions.find(item => item.workload === fn.workload), ...fn })) },
+      reuseSeededComponent: true, functions: ids.functions.map(fn => ({ ...settings.functions?.find(item => item.workload === fn.workload), ...fn })) },
     runEnv, { inMemory: true, onStep, onFailure, operatorToken }),
   });
 }
@@ -121,7 +132,7 @@ const publicErrors = new Set(['ALPHA_PROOF_SCOPE_REFUSED:missing: only falcone-s
   'ALPHA_PROOF_SCOPE_REFUSED:production: only falcone-staging is permitted',
   'ALPHA_PROOF_SCOPE_REFUSED:unsupported: only falcone-staging is permitted',
   'ALPHA_PROOF_UNKNOWN_JOURNEY', 'ALPHA_PROOF_NAMESPACE_REFUSED',
-  'ALPHA_NOT_ENABLED', 'ALPHA_PROOF_FAILED']);
+  'ALPHA_NOT_ENABLED', 'ALPHA_PROOF_FAILED', 'ALPHA_PROOF_ALLOWLIST_PROPAGATION_TIMEOUT']);
 
 export async function main(argv = process.argv.slice(2), env = process.env, services = {}) {
   try { return await execute(argv, env, services); }
