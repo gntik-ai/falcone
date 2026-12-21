@@ -1,0 +1,54 @@
+name: Python json-transform component
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '20'
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        with:
+          version: '10.0.0'
+      - name: Install test dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Test build and publication contracts
+        run: node --test tests/unit/python-alpha-component.test.mjs
+      - name: Install pinned composition and validation tools
+        run: |
+          cargo install --locked wac-cli --version 0.12.0
+          cargo install --locked wasm-tools --version 1.240.0
+      - name: Build once and validate the component
+        run: node scripts/build-json-transform-component.mjs python-component-build
+      - name: Publish and verify anonymous retrieval by digest
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'gntik-ai/falcone'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/publish-json-transform-component.mjs python-component-build
+      - name: Preserve the measured record and exact component
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: python-json-transform-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            python-component-build/component-record.json
+            python-component-build/source.py
+            python-component-build/component.wasm
+            python-component-build/component.wit
+          if-no-files-found: error
+          retention-days: 90

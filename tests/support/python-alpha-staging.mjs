@@ -10,6 +10,7 @@ import { createRevisionRouteStore } from '../../apps/control-plane/revision-rout
 import { createActiveRevisionBinding } from '../../apps/control-plane/functions-api/revisions/active-binding.mjs';
 import { runPythonAlphaJourney } from './python-alpha-journey.mjs';
 import { workloadNames } from './python-alpha-evidence.mjs';
+import { assemblePythonAlphaSource } from '../../scripts/lib/python-alpha-source.mjs';
 
 const exec = promisify(execFile);
 const digest = bytes => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
@@ -201,9 +202,7 @@ export async function readOwnerWorkloads() {
   assert.equal(cases.example, 'json-transform');
   assert.equal(cases.cases.length, 1);
   assert.deepEqual(input, cases.cases[0].params);
-  // Adapt the owner's byte handler to Falcone's JSON entry point on both backends.
-  const adapter = '\n\ndef handle(params):\n    return json.loads(Handler().handle(json.dumps(params).encode()))\n';
-  return [{ name: 'json-transform', source: files.get('json-transform/handler.py') + adapter,
+  return [{ name: 'json-transform', source: assemblePythonAlphaSource(files.get('json-transform/handler.py')),
     entrypoint: 'handle', input, expected: cases.cases[0].expected,
     ownerCommit: provenance.commit, ownerRepository: provenance.repository, fixtureFiles: provenance.files }];
 }

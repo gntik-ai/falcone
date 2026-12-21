@@ -1,0 +1,5 @@
+package falcone:python-json-transform;
+
+// Keep the compiler's initialization interface private; preserve the owner imports.
+let sample = new falcone:python-sample { ... };
+export sample["falcone:host/handler@0.2.0"];

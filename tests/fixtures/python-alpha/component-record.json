@@ -1,0 +1,40 @@
+{
+  "status": "pending-main-publication",
+  "artifactId": null,
+  "ociDigest": null,
+  "ci": null,
+  "registry": "ghcr.io/gntik-ai/in-falcone-fn-runtime",
+  "fixture": {
+    "repository": "https://github.com/gntik-ai/falcone-serverless",
+    "commit": "7b911fb8d266e23cbbf8f07df9298196a74a61f4",
+    "path": "worker/qualification/profiles/python/examples/json-transform/handler.py"
+  },
+  "sourceDigest": "sha256:84efa5c006e9f8261c499293b7f1b028f2268c8ccfcf465f119eb57c3c2c581b",
+  "compiler": {
+    "version": "0.25.1",
+    "cpython": "3.14.0",
+    "image": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
+    "recipeCommit": "5c1a41b501921762a8503e02d74c89fe74fa2eea",
+    "requirementsDigest": "sha256:2441299ba8507125a5ec3aabb7ea5364e9c576b6b5013278c01c399d9e90537e"
+  },
+  "ownerInputs": {
+    "repository": "https://github.com/gntik-ai/falcone-serverless",
+    "commit": "d7ced5210902eea6ceb76faa2b6eebbceda5c248",
+    "wit": "worker/wit/host.wit",
+    "composition": "worker/qualification/python/sample.wac",
+    "requirements": "worker/qualification/python/requirements.lock"
+  },
+  "tools": {
+    "wac": "0.12.0",
+    "wasmTools": "1.240.0"
+  },
+  "inputs": {
+    "json-transform/handler.py": "sha256:8ac33f8f123b74f612af4db2adf0361084e88efd4231df736e30fbb68ce0ee2c",
+    "component/host.wit": "sha256:d638248c783784917f9edf6286948bb74906e534633dbccd2a0852983ec9c17a",
+    "component/sample.wac": "sha256:fb9ed869f86367813ed2ca919e99bd3cc37416529c4b96de325e327b60b52913",
+    "component/app.py": "sha256:d56a811fd2e103958994c3b8c0661c357f24eae1b0ea86cbf6651146fe467b0e",
+    "component/requirements.lock": "sha256:2441299ba8507125a5ec3aabb7ea5364e9c576b6b5013278c01c399d9e90537e"
+  },
+  "compilation": "compilation reproducibility unproven",
+  "qualification": "non-production-compatibility-only"
+}
