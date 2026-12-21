@@ -19,8 +19,11 @@ export async function createAlphaProofOperator(ctx) {
       || ws.environment !== 'staging' || tenant.status !== 'active') return refuse(403, 'ALPHA_PROOF_WORKSPACE_REFUSED');
   const { platformRealm: realm } = deriveRealmTopology(env.KEYCLOAK_ISSUER, env.KEYCLOAK_JWKS_URL);
   if (!realm || !env.KEYCLOAK_AUDIENCE) return refuse(503, 'ALPHA_PROOF_IDENTITY_CONFIGURATION_REQUIRED');
-  const clientId = `sa-alpha-proof-${ws.id}`;
-  const name = 'alpha-proof-operator';
+  const invoker = ctx.body?.alphaProofInvoker === true;
+  if (invoker && ws.slug !== 'alpha-functions') return refuse(403, 'ALPHA_PROOF_WORKSPACE_REFUSED');
+  if (invoker && !/^[a-f0-9]{64}(?![\s\S])/.test(ctx.body?.clientSecret ?? '')) return refuse(400, 'ALPHA_PROOF_INVOKER_SECRET_REQUIRED');
+  const clientId = invoker ? `sa-alpha-proof-invoker-${ws.id}` : `sa-alpha-proof-${ws.id}`;
+  const name = invoker ? 'alpha-proof-invoker' : 'alpha-proof-operator';
   const existing = (await st.listServiceAccounts(ctx.pool, ws.id)).items.find(sa => sa.kc_client_id === clientId);
   if (existing) return { statusCode: 200, body: { serviceAccountId: existing.id, displayName: name } };
   // A pre-existing client without the registry row is a partial seed, never an
@@ -31,13 +34,14 @@ export async function createAlphaProofOperator(ctx) {
       'access.token.claim': 'true', 'id.token.claim': 'true', 'userinfo.token.claim': 'true' } });
   let uuid;
   try {
-    uuid = await kc.createConfidentialClient(realm, { clientId, enabled: false, defaultClientScopes: ['roles'], optionalClientScopes: [],
+    uuid = await kc.createConfidentialClient(realm, { clientId, ...(invoker ? { secret: ctx.body.clientSecret } : {}), enabled: false, defaultClientScopes: ['roles'], optionalClientScopes: [],
       protocolMappers: [claim('tenant_id', tenant.id), claim('workspace_id', ws.id), {
         name: 'alpha-proof-audience', protocol: 'openid-connect', protocolMapper: 'oidc-audience-mapper',
         config: { 'included.custom.audience': env.KEYCLOAK_AUDIENCE, 'access.token.claim': 'true' },
-      }], attributes: { 'in-falcone.kind': 'alpha-proof-operator' } });
+      }], attributes: { 'in-falcone.kind': name, ...(invoker ? { 'access.token.signed.response.alg': 'RS256' } : {}) } });
+    if (invoker) await kc.createRealmRole(realm, 'workspace_operator');
     const user = await kc.getServiceAccountUser(realm, uuid);
-    await kc.assignRealmRoles(realm, user.id, ['platform_operator']);
+    await kc.assignRealmRoles(realm, user.id, [invoker ? 'workspace_operator' : 'platform_operator']);
     const rec = await st.insertServiceAccount(ctx.pool, { id: randomUUID(), workspaceId: ws.id, tenantId: tenant.id,
       iamRealm: realm, kcClientId: clientId, kcClientUuid: uuid, displayName: name, createdBy: ctx.identity.sub });
     await kc.setClientEnabled(realm, uuid, true);

@@ -485,13 +485,14 @@ export const kcAdmin = {
     return (await kc('GET', `/realms/${encodeURIComponent(realm)}/clients/${encodeURIComponent(clientUuid)}`)).json;
   },
   async createConfidentialClient(realm, {
-    clientId, name, serviceAccountsEnabled = true, standardFlowEnabled = false, enabled = true,
+    clientId, name, secret, serviceAccountsEnabled = true, standardFlowEnabled = false, enabled = true,
     redirectUris, webOrigins, defaultClientScopes, optionalClientScopes, protocolMappers,
     frontchannelLogout, frontchannelLogoutUrl, attributes = { 'in-falcone.kind': 'service-account' },
   }) {
     const created = await kc('POST', `/realms/${encodeURIComponent(realm)}/clients`, {
       clientId, name: name ?? clientId, enabled, protocol: 'openid-connect',
-      publicClient: false, serviceAccountsEnabled, standardFlowEnabled, directAccessGrantsEnabled: false,
+      publicClient: false, secret, serviceAccountsEnabled, standardFlowEnabled, directAccessGrantsEnabled: false,
+      implicitFlowEnabled: false,
       redirectUris, webOrigins, defaultClientScopes, optionalClientScopes, protocolMappers,
       frontchannelLogout, frontchannelLogoutUrl, attributes,
     });

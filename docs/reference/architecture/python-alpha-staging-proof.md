@@ -239,3 +239,33 @@ to a later Falcone run, which reviews and commits it under `docs/`. The in-clust
 Job has no repository write responsibility. To roll back, revert the change and
 stop the Jobs in charts; seeded non-production objects and OpenBao records remain
 for the administrator to remove.
+
+### Workflow invoker credential (charts #118 / #119)
+
+The seed also registers `sa-alpha-proof-invoker-<alpha-functions workspace id>`
+in `in-falcone-platform`, through the same staging-only platform administrator
+path as the proof operator. The audience is exactly the control plane's
+`KEYCLOAK_AUDIENCE`, shared with the proof operator's `alpha-proof-audience`
+mapper; #119 must use that audience, not the client id. The issuer is the realm
+issuer derived from `KEYCLOAK_ISSUER` / `KEYCLOAK_JWKS_URL`.
+
+Mount key `value` of Secret `in-falcone-alpha-workflow-invoke-route` in namespace
+`in-falcone-staging` into the seed Job and set
+`ALPHA_PROOF_WORKFLOW_INVOKE_SECRET_FILE` to that file. ExternalSecret
+`alpha-workflow-invoke-route` supplies it from OpenBao
+`secret/alpha/workflow/invoke-route` (falcone-charts #118, PR #122).
+The seed requires exactly 64 lowercase hexadecimal characters without a newline;
+it never generates, prints, copies to OpenBao or writes this credential to disk.
+The existing Secret remains the source of truth for the #119 refresher.
+
+The confidential client allows only `client_credentials`, requests RS256 signing
+with the realm's active key, and has fixed tenant/workspace claims and only the
+`workspace_operator` role, the least existing invocation role. It can invoke
+`json-transform` in `alpha-functions` but cannot deploy functions or invoke another
+workspace. A service-account registry revocation handle is persisted before the
+client is enabled. Its `sa-alpha-proof-` prefix participates in the existing
+staging-only platform revocation check. Retries reuse registered clients and
+refuse orphan Keycloak clients; they do not rotate the Secret.
+
+Charts must mount the Secret for seed before enabling this updated seed image.
+No worker token or credential is stored in the proof IDs ConfigMap.

@@ -22,7 +22,12 @@ function harness() {
   const api = async (path, method = 'GET', body) => {
     if (path.endsWith('/credential-issuance')) return { clientId: 'client', clientSecret: secrets[0], tokenEndpoint: 'https://issuer.example' };
     if (method === 'GET') return { items: structuredClone(collections.get(path) ?? []) };
-    const value = { ...body, tenantId: `tenant-${++sequence}`, workspaceId: `workspace-${sequence}`,
+    if (body.alphaProofInvoker) {
+      const existing = (collections.get(path) ?? []).find(sa => sa.displayName === 'alpha-proof-invoker');
+      if (existing) return existing;
+    }
+    const { clientSecret: _secret, ...safeBody } = body;
+    const value = { ...safeBody, ...(body.alphaProofInvoker ? { displayName: 'alpha-proof-invoker' } : {}), tenantId: `tenant-${++sequence}`, workspaceId: `workspace-${sequence}`,
       serviceAccountId: `sa-${sequence}`, resourceId: `function-${sequence}` };
     const collectionPath = path === '/v1/functions/actions' ? `/v1/functions/workspaces/${body.workspaceId}/actions` : path;
     collections.set(collectionPath, [...collections.get(collectionPath) ?? [], value]);
@@ -38,7 +43,7 @@ function harness() {
   } };
   return { api, bao, kube, maps, values, writes, output, secrets, log: text => output.push(text), failure: text => output.push(text) };
 }
-const seedConfig = { scope: 'falcone-staging', baoPath: 'secret/data/alpha', idsConfigMap: 'alpha-ids' };
+const seedConfig = { invokerSecret: randomBytes(32).toString('hex'), scope: 'falcone-staging', baoPath: 'secret/data/alpha', idsConfigMap: 'alpha-ids' };
 const runConfig = { scope: 'falcone-staging', journey: 'python-functions', commit: 'a'.repeat(40), imageDigest: digest,
   runId: 'run-1', evidenceConfigMap: 'evidence-run-1' };
 
@@ -51,7 +56,7 @@ test('seed reuses every tenant, workspace, credential and function without a sec
   assert.deepEqual(h.writes, writes);
   assert.equal(h.output.filter(line => line.startsWith('created')).length, 19);
   const visible = JSON.stringify([...h.maps]) + h.output.join('');
-  for (const secret of h.secrets) assert.equal(visible.includes(secret), false);
+  for (const secret of [...h.secrets, seedConfig.invokerSecret]) assert.equal(visible.includes(secret), false);
   const ids = JSON.parse(first['ids.json']);
   assert.notEqual(ids.workspaceId, ids.flowsWorkspaceId);
   assert.notEqual(ids.workspaceId, ids.namedWorkspaceId);
@@ -152,9 +157,9 @@ test('seed command wires mounted credentials to HTTP APIs and never emits them',
   const password = randomBytes(32).toString('hex'), token = randomBytes(32).toString('hex'), baoToken = randomBytes(32).toString('hex');
   const env = { ALPHA_PROOF_SCOPE: 'falcone-staging', ALPHA_PROOF_IDS_CONFIGMAP: 'ids',
     FUNCTIONS_MIGRATION_API_URL: 'https://falcone.example', ALPHA_PROOF_PLATFORM_CREDENTIAL_FILE: '/mounted/platform',
-    ALPHA_PROOF_BAO_URL: 'https://bao.example', ALPHA_PROOF_BAO_TOKEN_FILE: '/mounted/bao', ALPHA_PROOF_BAO_PATH: 'secret/data/alpha' };
+    ALPHA_PROOF_WORKFLOW_INVOKE_SECRET_FILE: '/mounted/invoker', ALPHA_PROOF_BAO_URL: 'https://bao.example', ALPHA_PROOF_BAO_TOKEN_FILE: '/mounted/bao', ALPHA_PROOF_BAO_PATH: 'secret/data/alpha' };
   const services = { log: h.log, createKubernetesApi: async () => h.kube,
-    readFile: async path => path === '/mounted/platform' ? JSON.stringify({ username: 'admin', password }) : baoToken,
+    readFile: async path => path === '/mounted/invoker' ? seedConfig.invokerSecret : path === '/mounted/platform' ? JSON.stringify({ username: 'admin', password }) : baoToken,
     fetch: async (url, options) => {
       const target = new URL(url), body = options.body && JSON.parse(options.body);
       let value;
@@ -225,6 +230,14 @@ test('exported command sanitizes credential-file failures for TAP callers', asyn
     createKubernetesApi: async () => ({ namespace: 'in-falcone-staging' }),
     readFile: async () => { throw new Error(secret); },
   }), error => error.message === 'ALPHA_PROOF_COMMAND_FAILED' && !error.message.includes(secret));
+});
+
+test('seed refuses a missing or malformed invoker secret before any mutation', async () => {
+  for (const invokerSecret of [undefined, randomBytes(32).toString('hex') + '\n', randomBytes(31).toString('hex')]) {
+    const h = harness();
+    await assert.rejects(seedAlphaProof({ ...seedConfig, invokerSecret }, h), /ALPHA_PROOF_INVOKER_SECRET_REQUIRED/);
+    assert.deepEqual(h.writes, []);
+  }
 });
 
 test('flows runner uses mounted workspace credentials and records only complete evidence', async () => {
