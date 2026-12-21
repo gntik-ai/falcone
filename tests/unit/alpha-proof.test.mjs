@@ -70,16 +70,16 @@ test('missing and production scopes refuse before accessing any dependency', asy
     await assert.rejects(main(['seed'], { ALPHA_PROOF_SCOPE: scope }), /ALPHA_PROOF_SCOPE_REFUSED/);
   }
   assert.throws(() => execFileSync(process.execPath, ['scripts/alpha-proof.mjs', 'run', 'flows'], {
-    env: { ...process.env, ALPHA_PROOF_SCOPE: 'falcone-staging' }, encoding: 'utf8', stdio: 'pipe',
+    env: { ...process.env, ALPHA_PROOF_SCOPE: 'falcone-staging', FLOWS_NATIVE_ALPHA: 'false' }, encoding: 'utf8', stdio: 'pipe',
   }), error => {
-    assert.match(error.stderr.toString(), /ALPHA_PROOF_FLOWS_NOT_AVAILABLE/);
+    assert.match(error.stderr.toString(), /ALPHA_NOT_ENABLED/);
     assert.equal(error.stdout.toString(), '');
     return true;
   });
 });
 
-test('unknown journey and unavailable flows are refused by name', async () => {
-  for (const [journey, code] of [['unknown', 'UNKNOWN_JOURNEY'], ['flows', 'FLOWS_NOT_AVAILABLE']]) {
+test('unknown journey is refused by name', async () => {
+  for (const [journey, code] of [['unknown', 'UNKNOWN_JOURNEY']]) {
     await assert.rejects(runAlphaProof({ ...runConfig, journey }, {}), new RegExp(code));
     await assert.rejects(main(['run', journey], { ALPHA_PROOF_SCOPE: 'falcone-staging' }), new RegExp(code));
   }
@@ -196,7 +196,7 @@ test('runner command consumes ids and mounted credentials and publishes only saf
     smoke: { function: ['live-function'], workflow: ['live-workflow'] } }),
   '/credentials': JSON.stringify({ functions: credential, 'dry-run': credential }),
   '/database': `postgres://db:${h.secrets[0]}@database.example/falcone` };
-  const env = { ALPHA_PROOF_SCOPE: 'falcone-staging', ALPHA_PROOF_IDS_CONFIGMAP: 'ids',
+  const env = { ALPHA_PROOF_SCOPE: 'falcone-staging', FLOWS_NATIVE_ALPHA: 'true', ALPHA_PROOF_IDS_CONFIGMAP: 'ids',
     FUNCTIONS_MIGRATION_API_URL: 'https://falcone.example', ALPHA_PROOF_SETTINGS_FILE: '/settings',
     ALPHA_PROOF_CREDENTIALS_FILE: '/credentials', ALPHA_PROOF_DATABASE_URL_FILE: '/database',
     ALPHA_PROOF_COMMIT: runConfig.commit, ALPHA_PROOF_IMAGE_DIGEST: digest, ALPHA_PROOF_RUN_ID: 'run-1', ALPHA_PROOF_EVIDENCE_CONFIGMAP: 'evidence' };
@@ -238,4 +238,43 @@ test('seed refuses a missing or malformed invoker secret before any mutation', a
     await assert.rejects(seedAlphaProof({ ...seedConfig, invokerSecret }, h), /ALPHA_PROOF_INVOKER_SECRET_REQUIRED/);
     assert.deepEqual(h.writes, []);
   }
+});
+
+test('flows runner uses mounted workspace credentials and records only complete evidence', async () => {
+  const h = harness(); h.kube.namespace = 'in-falcone-staging';
+  h.maps.set('ids', { data: { 'ids.json': JSON.stringify({ tenantId: 'tenant', flowsWorkspaceId: 'flows',
+    functions: [], namedFunctionIds: [], allowList: [] }) } });
+  const credential = { clientId: 'client', clientSecret: h.secrets[0], tokenEndpoint: 'https://issuer.example/token' };
+  const files = { '/settings': JSON.stringify({ flows: { nativeFlowId: 'native', refusedFlowId: 'control', functionId: 'function' } }),
+    '/credentials': JSON.stringify({ flows: credential, 'flows-test': credential }), '/database': 'postgres://db:password@database/falcone' };
+  const env = { ALPHA_PROOF_SCOPE: 'falcone-staging', FLOWS_NATIVE_ALPHA: 'true', ALPHA_PROOF_IDS_CONFIGMAP: 'ids',
+    FUNCTIONS_MIGRATION_API_URL: 'https://falcone.example', ALPHA_PROOF_SETTINGS_FILE: '/settings',
+    ALPHA_PROOF_CREDENTIALS_FILE: '/credentials', ALPHA_PROOF_DATABASE_URL_FILE: '/database',
+    ALPHA_PROOF_COMMIT: runConfig.commit, ALPHA_PROOF_IMAGE_DIGEST: digest, ALPHA_PROOF_RUN_ID: 'run-1', ALPHA_PROOF_EVIDENCE_CONFIGMAP: 'evidence' };
+  const { requiredSteps: flowSteps } = await import('../support/flow-alpha-evidence.mjs');
+  const data = { commit: runConfig.commit, time: new Date().toISOString(), tenantId: 'tenant', workspaceId: 'flows', cohortVersion: 1,
+    steps: Object.fromEntries(flowSteps.map(step => [step, 'passed'])), activationId: 'activation',
+    native: { executionId: 'native', runId: 'engine', backend: 'native', status: 'Completed' },
+    temporal: { executionId: 'control', runId: 'temporal', backend: 'temporal', status: 'Completed' } };
+  const services = { log: h.log, failure: h.failure, createKubernetesApi: async () => h.kube,
+    readFile: async path => files[path], fetch: async () => ({ ok: true, json: async () => ({ access_token: h.secrets[0] }) }),
+    runFlowStaging: async (config, runEnv, options) => {
+      assert.equal(config.workspaceId, 'flows'); assert.equal(config.nativeFlowId, 'native');
+      assert.equal(config.commit, runConfig.commit); assert.equal(options.inMemory, true);
+      assert.equal(runEnv.FLOW_ALPHA_OPERATOR_TOKEN, h.secrets[0]);
+      assert.equal(runEnv.FLOW_ALPHA_API_TOKEN, h.secrets[0]);
+      return data;
+    } };
+  await main(['run', 'flows'], env, services);
+  assert.equal(h.output.join(''), h.maps.get('evidence').data['evidence.json']);
+  assert.equal(h.output.join('').includes(h.secrets[0]), false);
+  for (const step of flowSteps) {
+    h.maps.delete('evidence'); data.steps[step] = 'skipped';
+    await assert.rejects(main(['run', 'flows'], env, services), /ALPHA_PROOF_FAILED/);
+    assert.equal(h.maps.has('evidence'), false); data.steps[step] = 'passed';
+  }
+});
+
+test('flows runner reports a disabled switch before accessing mounts or APIs', async () => {
+  await assert.rejects(main(['run', 'flows'], { ALPHA_PROOF_SCOPE: 'falcone-staging', FLOWS_NATIVE_ALPHA: 'false' }), /ALPHA_NOT_ENABLED/);
 });

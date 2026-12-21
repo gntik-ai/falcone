@@ -1,0 +1,93 @@
+# Flow alpha staging proof
+
+Issue #2166 records an alpha run, not a parity or production qualification.
+No staging proof is committed by implementation. The #2219 seed and charts
+Job supply credentials through OpenBao and mounted Secrets; never request or
+copy those credentials into the sandbox. Run only after #2163, the cohort administration
+and activity bridge changes, falcone-workflow and its worker are deployed.
+
+## Workspace command
+
+Run in the executor's staging environment with its metadata database, JWT trust
+and native signing configuration. Pipe the operator assertion through stdin
+from the credential manager; never put it in arguments or a file.
+
+```sh
+node apps/control-plane-executor/src/runtime/flow-native-cohort-cli.mjs \
+  test-workspace 0 'Staging workspace publication' --workspace
+```
+
+The command enumerates this workspace's definitions and submits each latest
+immutable published version to the real alpha definition API. Its JSON report
+lists accepted versions, unsupported-node refusals with their reason, and drafts
+as `NO_PUBLISHED_VERSION`. Only accepted definitions replace workspace membership;
+other workspaces retain theirs. Transport errors or invalid plans abort membership
+publication. The prior active version provides concurrency protection. Empty
+explicit entries still remove the workspace cohort as documented in
+[native cohort administration](native-alpha-cohort.md).
+
+## Recorded journey
+
+Reserve an idle test workspace with exactly two published flows and a dedicated
+function used only by this journey. The native candidate must contain a sequence
+and exactly one task with `taskType: functions.invoke` and `input.actionId` equal
+to the configured function ID. All its nodes must be sequence or task nodes.
+The control flow must contain a node refused by the deployed alpha, yet complete
+without manual intervention on Temporal (for example a parallel node).
+Provision these through the existing staging administration tools before running.
+The workspace must initially be outside the cohort.
+
+Run the existing charts alpha-proof Job with command
+`node scripts/alpha-proof.mjs run flows`, scope `falcone-staging`, and namespace
+`in-falcone-staging`. Deploy an image containing this journey first. The #2219
+seed's IDs ConfigMap supplies `tenantId` and `flowsWorkspaceId`; the runner uses
+the latter as this journey's workspace, preserving the functions workspace.
+The mounted settings JSON must contain a `flows` object with `nativeFlowId`,
+`refusedFlowId`, and `functionId` for the prepared fixtures described above.
+
+The mounted credentials JSON must expose `flows` (the seeded `flows/operator`
+credential) and `flows-test` (the seeded `flows/test` credential), each containing
+`clientId`, `clientSecret`, and `tokenEndpoint`. The runner exchanges both only
+in memory. Use the existing `ALPHA_PROOF_*` mounted paths, build identity,
+unique run ID and evidence ConfigMap settings, `FUNCTIONS_MIGRATION_API_URL`
+for the public HTTPS origin, and the executor's JWT and `FLOWS_NATIVE_*`
+configuration. `FLOWS_NATIVE_ALPHA` must be `true`; disabling it fails the run.
+Do not store or print credentials or enable shell tracing.
+
+The runner executes without Git or a writable checkout, using the deployed
+`ALPHA_PROOF_COMMIT`. It publishes identical secret-free JSON to its log and
+an immutable evidence ConfigMap only after every check and cleanup passes.
+Retrieve those actual bytes after the Job succeeds and commit them under
+`docs/`; never create a placeholder or reconstruct proof from expected results.
+Missing mounted settings in the local test suite skips registration and records
+no proof. No journey step may skip.
+
+The journey publishes the workspace, verifies acceptance and refusal, starts
+through the public route, polls for terminal success, checks the native locator
+and cohort version, and requires exactly one new successful activation of the
+dedicated function. It then completes the refused flow through the public route
+and verifies its Temporal locator. Keep the workspace idle to make the activation
+comparison unambiguous. The journey always attempts cohort removal after
+publication, including on failure. Concurrent cohort changes fail rollback rather
+than overwriting another operator's work; resolve these using the latest version.
+
+Only after all checks and rollback pass does the run publish evidence.
+It refuses to overwrite previous evidence. Evidence names the deployed commit,
+UTC time, workspace, execution IDs, native engine run ID, activation ID, checks
+and deferred capabilities. Inputs, results and credentials are excluded. The
+administrator should retain the generated file with the recorded 4–6 January
+run and inspect the named run and activation records.
+
+Deferred: timers, approvals, schedules, SSE history, in-flight migration, parity,
+and production readiness. Published engine definitions remain unused after
+rollback. No live staging run has been certified by the local unit tests.
+
+## Implementation validation and staging prerequisite
+
+The local unit tests cover workspace publication, mounted-credential routing,
+complete flow evidence, refusal after any skipped step, and switch-off failure.
+They do not certify staging. This sandbox has no Kubernetes CLI, alpha-proof mounted settings or
+service-account mount for administering the staging Job. The remaining step is to deploy this implementation in the charts
+Job image, prepare the two flows and dedicated function in seeded alpha-flows,
+run that Job on falcone-staging, and retain its actual evidence. No recorded
+run evidence is included until that post-deployment step succeeds.
