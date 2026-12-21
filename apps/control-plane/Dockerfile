@@ -104,6 +104,8 @@ COPY apps/control-plane/server.mjs apps/control-plane/routes.mjs \
 # families are wired.
 COPY packages/provisioning-orchestrator /repo/packages/provisioning-orchestrator
 COPY packages/internal-contracts        /repo/packages/internal-contracts
+# The flow proof imports the definition store and its lifecycle event builder.
+COPY packages/audit                     /repo/packages/audit
 COPY packages/adapters                  /repo/packages/adapters
 COPY packages/event-gateway             /repo/packages/event-gateway
 COPY packages/scheduling-engine         /repo/packages/scheduling-engine
@@ -114,6 +116,9 @@ COPY packages/webhook-engine            /repo/packages/webhook-engine
 # exits (server.mjs) -> CrashLoopBackOff on any build after v0.6.3.
 COPY packages/workspace-docs-service    /repo/packages/workspace-docs-service
 COPY apps/control-plane-executor                 /repo/apps/control-plane-executor
+# Pure task descriptors used by the flow definition store; no Temporal worker runtime.
+COPY apps/workflow-worker/src/activities/catalog-names.mjs /repo/apps/workflow-worker/src/activities/catalog-names.mjs
+COPY apps/workflow-worker/src/activities/llm-batch-schema.mjs /repo/apps/workflow-worker/src/activities/llm-batch-schema.mjs
 # Orchestrator audit writers resolve their shared append seam relative to /repo.
 COPY apps/control-plane/audit-store.mjs           /repo/apps/control-plane/audit-store.mjs
 COPY apps/control-plane/audit-hash.mjs            /repo/apps/control-plane/audit-hash.mjs

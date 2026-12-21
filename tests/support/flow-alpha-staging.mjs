@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { resolve, relative, isAbsolute } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import pg from 'pg';
+import { withPostgresSsl } from '../../packages/internal-contracts/src/transport-security.mjs';
+import { createFlowStore } from '../../apps/control-plane-executor/src/runtime/flow-executor.mjs';
+import { publishNativeCohort } from '../../apps/control-plane-executor/src/runtime/flow-native-cohort-cli.mjs';
+import { createJwtVerifier, jwtVerifierOptionsFromEnv } from '../../apps/control-plane-executor/src/runtime/jwt-verify.mjs';
+import { writeFlowEvidence } from './flow-alpha-evidence.mjs';
+
+export async function runFlowStaging(config, env = process.env, options = {}) {
+  assert.equal(env.FLOWS_NATIVE_ALPHA, 'true', 'ALPHA_NOT_ENABLED');
+  for (const key of ['FLOW_ALPHA_OPERATOR_TOKEN', 'FLOW_ALPHA_API_TOKEN', 'DATABASE_URL', 'FLOW_ALPHA_API_URL']) assert.ok(env[key], `MISSING_PREREQUISITE:${key}`);
+  const origin = new URL(env.FLOW_ALPHA_API_URL);
+  assert.equal(origin.protocol, 'https:');
+  assert.ok(!(origin.username || origin.password || origin.search || origin.hash), 'API_ORIGIN_MUST_NOT_CONTAIN_CREDENTIALS_OR_QUERY');
+  for (const key of ['workspaceId', 'tenantId', 'nativeFlowId', 'refusedFlowId', 'functionId']) assert.ok(config[key], `MISSING_CONFIG:${key}`);
+  assert.notEqual(config.nativeFlowId, config.refusedFlowId);
+  if (!options.inMemory) {
+    assert.ok(config.evidencePath, 'MISSING_CONFIG:evidencePath');
+    const destination = relative(resolve('docs'), resolve(config.evidencePath));
+    assert.ok(destination && !destination.startsWith('..') && !isAbsolute(destination), 'EVIDENCE_PATH_MUST_BE_UNDER_DOCS');
+  }
+  const dependencies = options.dependencies ?? {};
+  const pool = dependencies.pool ?? new pg.Pool(withPostgresSsl({ connectionString: env.DATABASE_URL }));
+  const scopedQuery = async (sql, values) => {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SELECT set_config('app.tenant_id',$1,true),set_config('app.workspace_id',$2,true)", [config.tenantId, config.workspaceId]);
+      return await client.query(sql, values);
+    } finally { await client.query('ROLLBACK'); client.release(); }
+  };
+  const steps = {};
+  const report = { commit: config.commit ?? execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+    time: new Date().toISOString(), tenantId: config.tenantId, workspaceId: config.workspaceId, steps };
+  const verifier = dependencies.verifier ?? createJwtVerifier(jwtVerifierOptionsFromEnv(env));
+  const command = (version, flags) => (dependencies.publishNativeCohort ?? publishNativeCohort)({ args: [config.workspaceId, String(version), 'Staging flow alpha proof', ...flags],
+    token: env.FLOW_ALPHA_OPERATOR_TOKEN, verifier, pool, env });
+  const request = async (path, method = 'GET') => {
+    let response;
+    try {
+      response = await (dependencies.fetch ?? fetch)(new URL(path, origin), { method, redirect: 'error', signal: AbortSignal.timeout(30000),
+        headers: { authorization: `Bearer ${env.FLOW_ALPHA_API_TOKEN}`, 'content-type': 'application/json' },
+        ...(method === 'POST' ? { body: '{}' } : {}) });
+    } catch { throw new Error('STAGING_API_UNAVAILABLE'); }
+    assert.ok(response.ok, `STAGING_API_HTTP_${response.status}`);
+    return response.json();
+  };
+  const run = async (flowId, backend) => {
+    const path = `/v1/flows/workspaces/${encodeURIComponent(config.workspaceId)}/flows/${encodeURIComponent(flowId)}/executions`;
+    const receipt = await request(path, 'POST');
+    assert.ok(receipt.executionId);
+    let status;
+    const deadline = Date.now() + 180000;
+    do {
+      status = await request(`${path}/${encodeURIComponent(receipt.executionId)}`);
+      if (['Completed', 'Failed', 'Cancelled', 'Terminated', 'TimedOut'].includes(status.status)) break;
+      await delay(1000);
+    } while (Date.now() < deadline);
+    assert.equal(status.status, 'Completed', 'FLOW_NOT_SUCCESSFUL');
+    const locator = (await pool.query('SELECT backend, cohort_version FROM flow_backend_locators WHERE tenant_id=$1 AND workspace_id=$2 AND execution_id=$3',
+      [config.tenantId, config.workspaceId, receipt.executionId])).rows[0];
+    assert.equal(locator?.backend, backend, 'LOCATOR_BACKEND_MISMATCH');
+    const native = (await pool.query('SELECT run_id FROM flow_native_runs WHERE tenant_id=$1 AND workspace_id=$2 AND execution_id=$3',
+      [config.tenantId, config.workspaceId, receipt.executionId])).rows[0];
+    if (backend === 'native') assert.equal(Number(locator.cohort_version), report.cohortVersion);
+    return { executionId: receipt.executionId, runId: native?.run_id ?? receipt.runId, backend, status: status.status };
+  };
+  const step = name => options.onStep?.(name);
+  let cohortVersion;
+  try {
+    step('preflight');
+    const active = (await pool.query('SELECT record FROM flow_native_cohort_versions ORDER BY version DESC LIMIT 1')).rows[0]?.record;
+    assert.ok(!(active?.entries ?? []).some(row => row.tenantId === config.tenantId && row.workspaceId === config.workspaceId), 'TEST_WORKSPACE_MUST_START_OUTSIDE_COHORT');
+    const store = dependencies.store ?? createFlowStore({ pool });
+    const flows = await store.listDefinitions(config);
+    assert.deepEqual(flows.map(flow => flow.flowId).sort(), [config.nativeFlowId, config.refusedFlowId].sort(), 'DEDICATED_TEST_WORKSPACE_REQUIRED');
+    const definition = (await store.getLatestVersion({ ...config, flowId: config.nativeFlowId, includeDefinition: true }))?.definition;
+    assert.ok(definition?.nodes?.some(node => node.type === 'sequence'), 'SEQUENCE_REQUIRED');
+    assert.ok(definition.nodes.every(node => ['sequence', 'task'].includes(node.type)), 'ALPHA_SHAPE_REQUIRED');
+    const tasks = definition.nodes.filter(node => node.type === 'task');
+    assert.equal(tasks.length, 1, 'ONE_FUNCTION_TASK_REQUIRED');
+    assert.equal(tasks[0].taskType, 'functions.invoke', 'FUNCTION_INVOKE_REQUIRED');
+    assert.equal(tasks[0].input?.actionId, config.functionId, 'FUNCTION_BINDING_MISMATCH');
+    const baseline = (await scopedQuery('SELECT activation_id FROM fn_activations WHERE tenant_id=$1 AND workspace_id=$2 AND resource_id=$3',
+      [config.tenantId, config.workspaceId, config.functionId])).rows.map(row => row.activation_id);
+    steps.preflight = 'passed';
+    step('publish');
+    const publication = await command(active?.version ?? 0, ['--workspace']);
+    cohortVersion = publication.version;
+    report.cohortVersion = cohortVersion;
+    assert.equal(publication.report.find(row => row.flowId === config.nativeFlowId)?.result, 'accepted');
+    const refused = publication.report.find(row => row.flowId === config.refusedFlowId);
+    assert.equal(refused?.result, 'refused');
+    assert.ok(refused.reason);
+    steps.publish = 'passed';
+    step('native');
+    report.native = await run(config.nativeFlowId, 'native');
+    steps.native = 'passed';
+    step('activation');
+    const activation = (await scopedQuery("SELECT activation_id FROM fn_activations WHERE tenant_id=$1 AND workspace_id=$2 AND resource_id=$3 AND NOT (activation_id = ANY($4::text[])) AND status='success'",
+      [config.tenantId, config.workspaceId, config.functionId, baseline])).rows;
+    assert.equal(activation.length, 1, 'NEW_FUNCTION_ACTIVATION_REQUIRED');
+    report.activationId = activation[0].activation_id;
+    steps.activation = 'passed';
+    step('temporal');
+    report.temporal = await run(config.refusedFlowId, 'temporal');
+    steps.temporal = 'passed';
+  } catch (error) {
+    options.onFailure?.();
+    throw error;
+  } finally {
+    try {
+      if (cohortVersion !== undefined) {
+        step('move-back');
+        await command(cohortVersion, []);
+        steps['move-back'] = 'passed';
+      }
+    } finally { await pool.end(); }
+  }
+  if (!options.inMemory) await (dependencies.writeFlowEvidence ?? writeFlowEvidence)(config.evidencePath, report);
+  return report;
+}
