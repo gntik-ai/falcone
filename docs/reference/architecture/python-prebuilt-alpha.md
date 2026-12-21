@@ -7,6 +7,12 @@ The immutable imported owner matrix, compiler digest and toolchain pins are in
 This implements artifact intake and retrieval, with no production or security
 qualification claim. Platform source builds remain disabled.
 
+For #2169's pinned json-transform workload, use the
+[GitHub-built artifact workflow](python-json-transform-artifact.md), not the
+operator helper below. It records and publishes the exact journey source's
+component by digest. Compilation reproducibility unproven; the measured artifact
+and OCI digest follow the main CI run.
+
 ## Operator build
 
 Use only pure-Python standard-library code. The function's registered source must
