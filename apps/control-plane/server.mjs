@@ -246,6 +246,7 @@ async function authenticate(headers) {
     actorType: deriveActorType(payload),
     privilegeDomains: payload.privilegeDomains ?? payload.privilege_domains ?? {},
     isServiceAccount: isServiceAccountClientId(clientIdFromClaims(payload)),
+    clientId: clientIdFromClaims(payload),
     trustKind: trust.kind,
     roles, scopes,
     // The trusted x-* headers a Falcone action / buildCallerContext expects.

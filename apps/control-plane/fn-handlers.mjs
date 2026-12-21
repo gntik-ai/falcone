@@ -1,3 +1,4 @@
+import { nativeAlphaFetchIdentity } from './native-alpha-fetch-identity.mjs';
 // Console Functions page (/console/functions) handlers — REAL execution.
 //
 // Wires the repo's /v1/functions/* surface to the real Kubernetes function
@@ -1204,8 +1205,7 @@ async function fnPythonComponent(ctx, res) {
   const env = ctx.env ?? process.env;
   const deny = () => { res.writeHead(404, { 'content-type': 'application/json' }); res.end(JSON.stringify({ code: 'ARTIFACT_NOT_FOUND' })); };
   if (env.FUNCTIONS_NATIVE_ALPHA !== 'true' || env.FUNCTIONS_INSTALLATION_SCOPE !== 'non-production'
-    || !ctx.identity?.isServiceAccount || !env.FUNCTIONS_NATIVE_WORKER_SUBJECT
-    || ctx.identity.sub !== env.FUNCTIONS_NATIVE_WORKER_SUBJECT
+    || !nativeAlphaFetchIdentity(ctx.identity, env)
     || !ctx.identity.tenantId || !ctx.identity.workspaceId) return deny();
   try {
     const bytes = await fetchPythonComponent(ctx.pool, ctx.identity, {

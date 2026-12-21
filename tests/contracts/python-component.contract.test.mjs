@@ -1,3 +1,6 @@
+import { pullAlphaProofComponent, deriveAlphaProofComponent } from '../../scripts/lib/alpha-proof-component.mjs';
+import { recordedComponent } from '../support/alpha-proof-oci.mjs';
+import { readOwnerWorkloads, readSeededAlphaComponent } from '../support/python-alpha-staging.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -182,4 +185,28 @@ test('Functions deploy uses the alpha producer and binary worker route without K
   assert.equal(off.statusCode, 400);
   assert.equal(off.body.message, 'source.inlineCode is required');
   assert.deepEqual(await createActiveRevisionBinding(db).read(scope), active);
+}));
+
+
+test('seed OCI payload deploys once with a stable revision and signature', { skip: !process.env.DATABASE_URL && 'PostgreSQL unavailable' }, () => database(async db => {
+  const pulled = await pullAlphaProofComponent(recordedComponent().digest, recordedComponent().request);
+  const payload = deriveAlphaProofComponent(pulled.record, pulled.bytes, pulled);
+  const [workload] = await readOwnerWorkloads();
+  await db.query('UPDATE fn_actions SET source_code=$1', [workload.source]);
+  const objects = memoryObjects();
+  const options = { env, clock, objects, readSigningKey };
+  const first = await deployPythonComponent(db, scope, payload, options);
+  const writes = [...objects.writes];
+  const entries = [...objects.entries].map(([key, value]) => [key, Buffer.from(value)]);
+  const second = await deployPythonComponent(db, scope, payload, options);
+  assert.deepEqual(second, first);
+  assert.deepEqual(objects.writes, writes);
+  assert.deepEqual([...objects.entries], entries);
+  assert.deepEqual(first.manifest.budgets, payload.manifest.budgets);
+  const reused = await readSeededAlphaComponent(db, scope, payload.sourceDigest, payload.artifactDigest);
+  assert.equal(reused.revisionId, first.revision.revision_id);
+  assert.deepEqual(await readSeededAlphaComponent(db, scope, payload.sourceDigest), reused);
+  await assert.rejects(readSeededAlphaComponent(db, scope, hash('stale'), payload.artifactDigest), /ACTIVE_REVISION_SOURCE_MISMATCH/);
+  await assert.rejects(readSeededAlphaComponent(db, scope, payload.sourceDigest, hash('other')), /ACTIVE_REVISION_ARTIFACT_MISMATCH/);
+  assert.deepEqual(objects.writes, writes);
 }));

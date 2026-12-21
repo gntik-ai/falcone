@@ -18,6 +18,16 @@ const json = async path => JSON.parse(await readFile(path, 'utf8'));
 const safeCodes = codes => (codes ?? []).filter(code => /^[A-Z][A-Z0-9_-]*$/.test(code)).join(',');
 const requireValue = (value, name) => assert.ok(value, `MISSING_PREREQUISITE:${name}`);
 
+export async function readSeededAlphaComponent(db, scope, sourceDigest, artifactDigest) {
+  const active = await createActiveRevisionBinding(db).read(scope);
+  const stored = await createRevisionRouteStore(db).getRevision(scope, active.revision_id);
+  assert.equal(stored?.record.code_digest, sourceDigest, 'ACTIVE_REVISION_SOURCE_MISMATCH');
+  if (artifactDigest !== undefined) assert.equal(stored?.record.artifact_digest, artifactDigest, 'ACTIVE_REVISION_ARTIFACT_MISMATCH');
+  assert.equal(stored?.record.profile, 'python', 'ACTIVE_REVISION_PROFILE_MISMATCH');
+  assert.equal(stored?.record.runtime_mode, 'wasm', 'ACTIVE_REVISION_RUNTIME_MISMATCH');
+  return { artifactDigest: stored.record.artifact_digest, revisionId: active.revision_id, revisionGeneration: active.generation };
+}
+
 export async function runStaging(config, env = process.env, options = {}) {
   assert.equal(env.FUNCTIONS_NATIVE_ALPHA, 'true', 'ALPHA_NOT_ENABLED');
   for (const name of ['DATABASE_URL', 'FUNCTIONS_MIGRATION_OPERATOR_TOKEN', 'FUNCTIONS_MIGRATION_NAMED_OPERATOR_TOKEN', 'FUNCTIONS_MIGRATION_API_URL', 'NATIVE_WORKER_READINESS_URL']) requireValue(env[name], name);
@@ -33,10 +43,12 @@ export async function runStaging(config, env = process.env, options = {}) {
   requireValue(config.namedFunctionIds?.length, 'namedFunctionIds');
   for (const fn of config.functions) {
     requireValue(fn.functionId, 'functionId');
+    if (config.reuseSeededComponent) continue;
     requireValue(fn.componentPath, `component:${fn.workload}`);
     requireValue(fn.payloadPath, `prebuilt-payload:${fn.workload}`);
   }
   for (const fn of config.functions) {
+    if (config.reuseSeededComponent) continue;
     try { await readFile(fn.componentPath); await json(fn.payloadPath); }
     catch { throw new Error(`MISSING_PREREQUISITE:COMPONENT_OR_PAYLOAD:${fn.workload}`); }
   }
@@ -121,13 +133,18 @@ export async function runStaging(config, env = process.env, options = {}) {
       },
       deploySource: async workload => {
         const fn = config.functions.find(item => item.workload === workload.name);
-        const response = await request(path(fn.functionId), 'PATCH', { actionName: fn.actionName, workspaceId: config.workspaceId,
+        const response = config.reuseSeededComponent ? { resourceId: fn.functionId } : await request(path(fn.functionId), 'PATCH', { actionName: fn.actionName, workspaceId: config.workspaceId,
           source: { inlineCode: workload.source }, execution: { runtime: fn.runtime, entrypoint: workload.entrypoint ?? 'handle' } });
         assert.equal(response.resourceId, fn.functionId);
         return { functionId: fn.functionId, sourceDigest: digest(workload.source),
           ownerCommit: workload.ownerCommit, ownerRepository: workload.ownerRepository, fixtureFiles: workload.fixtureFiles };
       },
       deployComponent: async fn => {
+        if (config.reuseSeededComponent) {
+          return scoped(db => readSeededAlphaComponent(db, {
+            tenant_id: config.tenantId, workspace_id: config.workspaceId, function_id: fn.functionId,
+          }, fn.sourceDigest, config.functions.find(item => item.functionId === fn.functionId).artifactDigest));
+        }
         const files = config.functions.find(item => item.functionId === fn.functionId);
         const bytes = await readFile(files.componentPath);
         const payload = await json(files.payloadPath);

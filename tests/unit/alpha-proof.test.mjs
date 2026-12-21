@@ -1,6 +1,7 @@
+import { recordedComponent } from '../support/alpha-proof-oci.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { seedAlphaProof, runAlphaProof } from '../../scripts/lib/alpha-proof.mjs';
 import { jsonClient, main } from '../../scripts/alpha-proof.mjs';
@@ -19,15 +20,22 @@ function harness() {
   const maps = new Map(), values = new Map(), collections = new Map(), writes = [], output = [];
   const secrets = [randomBytes(32).toString('hex')];
   let sequence = 0;
+  const components = new Map();
   const api = async (path, method = 'GET', body) => {
     if (path.endsWith('/credential-issuance')) return { clientId: 'client', clientSecret: secrets[0], tokenEndpoint: 'https://issuer.example' };
+    if (body?.prebuiltComponent) {
+      assert.equal(body.actionName, 'json-transform');
+      if (!components.has(path)) { components.set(path, body.prebuiltComponent); writes.push(path); }
+      else assert.deepEqual(components.get(path), body.prebuiltComponent);
+      return { revisionId: 'python-revision' };
+    }
     if (method === 'GET') return { items: structuredClone(collections.get(path) ?? []) };
-    if (body.alphaProofInvoker) {
-      const existing = (collections.get(path) ?? []).find(sa => sa.displayName === 'alpha-proof-invoker');
+    if (body.alphaProofInvoker || body.alphaProofFetcher) {
+      const existing = (collections.get(path) ?? []).find(sa => sa.displayName === (body.alphaProofFetcher ? 'alpha-proof-fetcher' : 'alpha-proof-invoker'));
       if (existing) return existing;
     }
     const { clientSecret: _secret, ...safeBody } = body;
-    const value = { ...safeBody, ...(body.alphaProofInvoker ? { displayName: 'alpha-proof-invoker' } : {}), tenantId: `tenant-${++sequence}`, workspaceId: `workspace-${sequence}`,
+    const value = { ...safeBody, ...(body.alphaProofFetcher ? { displayName: 'alpha-proof-fetcher' } : body.alphaProofInvoker ? { displayName: 'alpha-proof-invoker' } : {}), tenantId: `tenant-${++sequence}`, workspaceId: `workspace-${sequence}`,
       serviceAccountId: `sa-${sequence}`, resourceId: `function-${sequence}` };
     const collectionPath = path === '/v1/functions/actions' ? `/v1/functions/workspaces/${body.workspaceId}/actions` : path;
     collections.set(collectionPath, [...collections.get(collectionPath) ?? [], value]);
@@ -43,24 +51,83 @@ function harness() {
   } };
   return { api, bao, kube, maps, values, writes, output, secrets, log: text => output.push(text), failure: text => output.push(text) };
 }
-const seedConfig = { invokerSecret: randomBytes(32).toString('hex'), scope: 'falcone-staging', baoPath: 'secret/data/alpha', idsConfigMap: 'alpha-ids' };
+const oci = recordedComponent();
+const seedConfig = { fetcherSecret: randomBytes(32).toString('hex'), componentDigest: oci.digest, componentRequest: oci.request, invokerSecret: randomBytes(32).toString('hex'), scope: 'falcone-staging', baoPath: 'secret/data/alpha', idsConfigMap: 'alpha-ids' };
 const runConfig = { scope: 'falcone-staging', journey: 'python-functions', commit: 'a'.repeat(40), imageDigest: digest,
   runId: 'run-1', evidenceConfigMap: 'evidence-run-1' };
 
 test('seed reuses every tenant, workspace, credential and function without a second write', async () => {
   const h = harness();
-  const first = await seedAlphaProof(seedConfig, h);
+  await seedAlphaProof(seedConfig, h);
+  const first = h.maps.get(seedConfig.idsConfigMap).data;
   const writes = [...h.writes];
-  const second = await seedAlphaProof(seedConfig, h);
+  await seedAlphaProof(seedConfig, h);
+  const second = h.maps.get(seedConfig.idsConfigMap).data;
   assert.deepEqual(second, first);
   assert.deepEqual(h.writes, writes);
   assert.equal(h.output.filter(line => line.startsWith('created')).length, 19);
   const visible = JSON.stringify([...h.maps]) + h.output.join('');
-  for (const secret of [...h.secrets, seedConfig.invokerSecret]) assert.equal(visible.includes(secret), false);
+  for (const secret of [...h.secrets, seedConfig.invokerSecret, seedConfig.fetcherSecret]) assert.equal(visible.includes(secret), false);
   const ids = JSON.parse(first['ids.json']);
   assert.notEqual(ids.workspaceId, ids.flowsWorkspaceId);
   assert.notEqual(ids.workspaceId, ids.namedWorkspaceId);
   assert.equal(ids.allowList.length, 2);
+  assert.equal(h.writes.filter(path => path === `/v1/functions/actions/${ids.functions[0].functionId}`).length, 1);
+});
+
+test('seed waits for allow-list propagation and reuses the component without another write', async () => {
+  const h = harness();
+  let attempts = 0;
+  const waits = [];
+  const api = async (path, method, body) => {
+    if (body?.prebuiltComponent && ++attempts === 1) {
+      assert.ok(h.maps.has(seedConfig.idsConfigMap));
+      throw Object.assign(new Error('ALPHA_PROOF_API_FAILED'), { code: 'FUNCTION_NOT_ALLOWLISTED' });
+    }
+    return h.api(path, method, body);
+  };
+  const dependencies = { ...h, api, wait: async ms => waits.push(ms) };
+  await seedAlphaProof(seedConfig, dependencies);
+  assert.equal(attempts, 2);
+  assert.deepEqual(waits, [5000]);
+  const ids = JSON.parse(h.maps.get(seedConfig.idsConfigMap).data['ids.json']);
+  assert.equal(ids.functions[0].artifactDigest, `sha256:${createHash('sha256').update(oci.bytes).digest('hex')}`);
+  const writes = [...h.writes];
+  assert.equal(writes.filter(path => path === `/v1/functions/actions/${ids.functions[0].functionId}`).length, 1);
+  await seedAlphaProof(seedConfig, dependencies);
+  assert.deepEqual(h.writes, writes);
+});
+
+test('seed bounds propagation retries and does not retry other errors', async () => {
+  for (const code of ['FUNCTION_NOT_ALLOWLISTED', 'FORBIDDEN']) {
+    const h = harness();
+    let elapsed = 0, attempts = 0;
+    await assert.rejects(seedAlphaProof(seedConfig, {
+      ...h, now: () => elapsed, wait: async ms => { elapsed += ms; },
+      api: async (path, method, body) => {
+        if (body?.prebuiltComponent) {
+          attempts++;
+          throw Object.assign(new Error('ALPHA_PROOF_API_FAILED'), { code });
+        }
+        return h.api(path, method, body);
+      },
+    }), code === 'FUNCTION_NOT_ALLOWLISTED' ? /ALPHA_PROOF_ALLOWLIST_PROPAGATION_TIMEOUT/ : /ALPHA_PROOF_API_FAILED/);
+    assert.equal(elapsed, code === 'FUNCTION_NOT_ALLOWLISTED' ? 180000 : 0);
+    assert.equal(attempts, code === 'FUNCTION_NOT_ALLOWLISTED' ? 37 : 1);
+  }
+});
+
+test('HTTP client preserves only the allow-list propagation code', async () => {
+  for (const code of ['FUNCTION_NOT_ALLOWLISTED', 'FORBIDDEN']) {
+    const api = jsonClient('https://staging.example', {}, async () => ({
+      status: 400, ok: false, json: async () => ({ code, message: 'untrusted response' }),
+    }));
+    await assert.rejects(api('/'), error => {
+      assert.equal(error.message, 'ALPHA_PROOF_API_FAILED');
+      assert.equal(error.code, code === 'FUNCTION_NOT_ALLOWLISTED' ? code : undefined);
+      return true;
+    });
+  }
 });
 
 test('missing and production scopes refuse before accessing any dependency', async () => {
@@ -157,10 +224,12 @@ test('seed command wires mounted credentials to HTTP APIs and never emits them',
   const password = randomBytes(32).toString('hex'), token = randomBytes(32).toString('hex'), baoToken = randomBytes(32).toString('hex');
   const env = { ALPHA_PROOF_SCOPE: 'falcone-staging', ALPHA_PROOF_IDS_CONFIGMAP: 'ids',
     FUNCTIONS_MIGRATION_API_URL: 'https://falcone.example', ALPHA_PROOF_PLATFORM_CREDENTIAL_FILE: '/mounted/platform',
+    ALPHA_PROOF_FUNCTIONS_FETCH_SECRET_FILE: '/mounted/fetcher', ALPHA_PROOF_COMPONENT_OCI_DIGEST: oci.digest,
     ALPHA_PROOF_WORKFLOW_INVOKE_SECRET_FILE: '/mounted/invoker', ALPHA_PROOF_BAO_URL: 'https://bao.example', ALPHA_PROOF_BAO_TOKEN_FILE: '/mounted/bao', ALPHA_PROOF_BAO_PATH: 'secret/data/alpha' };
   const services = { log: h.log, createKubernetesApi: async () => h.kube,
-    readFile: async path => path === '/mounted/invoker' ? seedConfig.invokerSecret : path === '/mounted/platform' ? JSON.stringify({ username: 'admin', password }) : baoToken,
+    readFile: async path => path === '/mounted/fetcher' ? seedConfig.fetcherSecret : path === '/mounted/invoker' ? seedConfig.invokerSecret : path === '/mounted/platform' ? JSON.stringify({ username: 'admin', password }) : baoToken,
     fetch: async (url, options) => {
+      if (new URL(url).host === 'ghcr.io') return oci.request(url, options);
       const target = new URL(url), body = options.body && JSON.parse(options.body);
       let value;
       if (target.host === 'bao.example') {
@@ -189,11 +258,10 @@ test('runner command consumes ids and mounted credentials and publishes only saf
   const h = harness(); h.kube.namespace = 'in-falcone-staging';
   const data = report(), accessToken = randomBytes(32).toString('hex');
   const ids = { tenantId: data.tenantId, workspaceId: data.workspaceId, namedWorkspaceId: data.namedWorkspaceId,
-    functions: [{ workload: 'json-transform', functionId: 'function-id' }], namedFunctionIds: ['named'], allowList: ['function-id', 'named'] };
+    functions: [{ workload: 'json-transform', functionId: 'function-id', artifactDigest: digest }], namedFunctionIds: ['named'], allowList: ['function-id', 'named'] };
   h.maps.set('ids', { data: { 'ids.json': JSON.stringify(ids) } });
   const credential = { clientId: 'operator-client', clientSecret: h.secrets[0], tokenEndpoint: 'https://issuer.example/token' };
-  const files = { '/settings': JSON.stringify({ functions: [{ workload: 'json-transform', componentPath: '/artifact', payloadPath: '/payload' }],
-    smoke: { function: ['live-function'], workflow: ['live-workflow'] } }),
+  const files = { '/settings': JSON.stringify({ smoke: { function: ['live-function'], workflow: ['live-workflow'] } }),
   '/credentials': JSON.stringify({ functions: credential, 'dry-run': credential }),
   '/database': `postgres://db:${h.secrets[0]}@database.example/falcone` };
   const env = { ALPHA_PROOF_SCOPE: 'falcone-staging', FLOWS_NATIVE_ALPHA: 'true', ALPHA_PROOF_IDS_CONFIGMAP: 'ids',
@@ -208,7 +276,9 @@ test('runner command consumes ids and mounted credentials and publishes only saf
       return { ok: true, json: async () => ({ access_token: accessToken }) };
     }, runStaging: async (config, runEnv, options) => {
       assert.equal(config.functions[0].functionId, 'function-id');
-      assert.equal(config.functions[0].componentPath, '/artifact');
+      assert.equal(config.reuseSeededComponent, true);
+      assert.equal(config.functions[0].artifactDigest, digest);
+      assert.equal(config.functions[0].componentPath, undefined);
       assert.equal(runEnv.FUNCTIONS_MIGRATION_OPERATOR_TOKEN, accessToken);
       assert.equal(runEnv.FUNCTIONS_NATIVE_ALPHA_ALLOWLIST, 'function-id,named');
       assert.equal(runEnv.ALPHA_PROOF_TENANT_ID, data.tenantId);
@@ -277,4 +347,13 @@ test('flows runner uses mounted workspace credentials and records only complete 
 
 test('flows runner reports a disabled switch before accessing mounts or APIs', async () => {
   await assert.rejects(main(['run', 'flows'], { ALPHA_PROOF_SCOPE: 'falcone-staging', FLOWS_NATIVE_ALPHA: 'false' }), /ALPHA_NOT_ENABLED/);
+});
+
+
+test('seed refuses a missing or malformed fetcher secret before any mutation', async () => {
+  for (const fetcherSecret of [undefined, randomBytes(32).toString('hex') + '\n', randomBytes(31).toString('hex')]) {
+    const h = harness();
+    await assert.rejects(seedAlphaProof({ ...seedConfig, fetcherSecret }, h), /ALPHA_PROOF_FETCHER_SECRET_REQUIRED/);
+    assert.deepEqual(h.writes, []);
+  }
 });

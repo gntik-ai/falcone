@@ -1,3 +1,6 @@
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
@@ -35,6 +38,15 @@ test('alpha selection migration, refusals, isolation and unchanged function snap
     assert.equal((await selectionHandler({ ...ctx, env: { ...env, FUNCTIONS_NATIVE_ALPHA_ALLOWLIST: '' } })).body.code, 'FUNCTION_NOT_ALLOWLISTED');
     assert.equal((await set({ backend: 'native', generation: 0 })).body.code, 'TARGET_MODE_REQUIRED');
     assert.equal((await set({ backend: 'native', targetMode: 'oci', generation: 0 })).body.code, 'TARGET_MODE_UNSUPPORTED');
+    const idsDir = await mkdtemp(join(tmpdir(), 'selection-ids-'));
+    try {
+      ctx.env = { ...env, FUNCTIONS_NATIVE_ALPHA_ALLOWLIST: '', FUNCTIONS_NATIVE_ALPHA_IDS_FILE: join(idsDir, 'ids.json') };
+      assert.equal((await set({ backend: 'native', targetMode: 'wasm', generation: 0 })).body.code, 'FUNCTION_NOT_ALLOWLISTED');
+      await writeFile(ctx.env.FUNCTIONS_NATIVE_ALPHA_IDS_FILE, JSON.stringify({ allowList: ['f'] }));
+      assert.equal((await set({ backend: 'native', generation: 0 })).body.code, 'TARGET_MODE_REQUIRED');
+      await writeFile(ctx.env.FUNCTIONS_NATIVE_ALPHA_IDS_FILE, '{');
+      assert.equal((await set({ backend: 'native', targetMode: 'wasm', generation: 0 })).body.code, 'FUNCTION_NOT_ALLOWLISTED');
+    } finally { ctx.env = env; await rm(idsDir, { recursive: true, force: true }); }
     const native = await set({ backend: 'native', targetMode: 'wasm', generation: 0, tenantId: 'other', workspaceId: 'other' });
     assert.equal(native.body.generation, 1);
     assert.equal(native.body.actor, 'operator');

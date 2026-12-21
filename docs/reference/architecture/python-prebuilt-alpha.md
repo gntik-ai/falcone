@@ -155,3 +155,58 @@ mounting trust roots. Fetch does not launch a worker or claim end-to-end executi
 Rollback: turn off `FUNCTIONS_NATIVE_ALPHA`. Existing revisions remain inert;
 the Knative path does not consume them. No upstream profile status or production
 qualification requirement is changed.
+
+## Staging proof seed and chart inputs
+
+The staging seed reads `ALPHA_PROOF_FUNCTIONS_FETCH_SECRET_FILE` (exactly 64
+lowercase hexadecimal characters with no newline) and
+`ALPHA_PROOF_COMPONENT_OCI_DIGEST` (the #2220 manifest `sha256:...` in
+`ghcr.io/gntik-ai/in-falcone-fn-runtime`). Secrets stay in memory and must never
+appear in ids.json, evidence or chart values. Anonymous OCI pulls verify SHA256
+for the manifest, config and component layer independently.
+
+The registered client id is exactly
+`sa-alpha-proof-fetcher-<alpha-functions workspace id>`. It has fixed tenant and
+workspace claims, the configured audience, RS256 and no realm role. Registration
+and fetch are limited to the native alpha, non-production installation and
+falcone-staging proof gates. The configured worker subject remains supported.
+
+Set the control plane's `FUNCTIONS_NATIVE_ALPHA_IDS_FILE` to the seed ConfigMap's
+mounted `ids.json`, mounted as a directory without `subPath`. Its `allowList` is
+read on every admission check and invalid or unavailable files fail closed.
+Without this setting the environment allow-list is unchanged. The charts handoff
+must share the mounted fetcher secret with the seed and worker and delay the
+worker pool until component deployment has succeeded.
+
+The seed derives the build and complete runtime manifest from the verified OCI
+config, committed owner allowance and the administrator decision of 21 December
+2026 for json-transform only. Budgets are fuel 100000000, timeoutMs 30000,
+memoryBytes 268435456 and maxHostCalls 1, based on the owner's revision 5
+`worker/tests/profile_python_runtime.rs`, `worker/qualification/python/README.md`
+and `docs/contracts/worker-execution-api/execution-api-v1.md`. Grants cover the
+four capability-bearing imports: storage prefixes `alpha-proofs/json-transform`,
+HTTP hosts `json-transform.invalid`, event topics `alpha-json-transform` and
+workflow targets `alpha-json-transform`. Nothing serves these scopes. The other
+four imports need no scope; `effectiveConfiguration` is `{}`.
+
+For this alpha the SBOM reference is the published OCI config blob,
+`oci://ghcr.io/gntik-ai/in-falcone-fn-runtime@<manifest digest>#config`, with its
+verified SHA256 digest. It records pinned build inputs; no separate SBOM document
+is produced. Producer provenance references the verified manifest digest.
+
+The seed PATCHes json-transform with `prebuiltComponent` before workers start.
+Repeating the seed reuses the same revision and signature without writes. The
+proof runner reuses that active revision in its deploy-components step and checks
+its source digest and Python Wasm profile, without redeploying source or
+components. The seed records the verified artifact digest in ids.json so the runner also
+checks the reused artifact. Existing seeds may supply an optional expected
+artifact digest in the function settings.
+Standalone staging runs retain their explicit component/payload file inputs.
+Do not start a pool merely because ids.json exists: require seed success.
+
+The ids ConfigMap volume must set `optional: true` so the control plane can
+start before the first seed creates it. A missing ids.json refuses admission
+until the kubelet syncs the volume. Propagation can take a minute or more; the
+seed retries only `FUNCTION_NOT_ALLOWLISTED` every five seconds for up to three
+minutes, then reports `ALPHA_PROOF_ALLOWLIST_PROPAGATION_TIMEOUT`. Other deployment
+errors fail immediately. Keep worker pools stopped until the seed succeeds.

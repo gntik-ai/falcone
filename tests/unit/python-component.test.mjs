@@ -1,3 +1,6 @@
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deployPythonComponent, fetchPythonComponent, PYTHON_COMPONENT_LIMIT, PYTHON_DEPLOY_BODY_LIMIT } from '../../apps/control-plane/functions-api/revisions/python-component.mjs';
@@ -129,4 +132,68 @@ for (const configuration of [
   await assert.rejects(deployPythonComponent({ query() { assert.fail('database accessed'); } }, scope, fixture(), {
     env: configuration, clock, readSigningKey() { assert.fail('key read'); },
   }), { code: 'PYTHON_ALPHA_REFUSED' });
+});
+
+test('fetcher downloads component and signature only with exact verified staging scope', async () => {
+  const f = fixture();
+  const identity = { isServiceAccount: true, trustKind: 'platform', clientId: 'sa-alpha-proof-fetcher-workspace',
+    tenantId: 'tenant', workspaceId: 'workspace', workspaceIds: ['workspace'] };
+  const staging = { ...env, ALPHA_PROOF_SCOPE: 'falcone-staging' };
+  const db = { query: async () => ({ rows: [{ record: { runtime_mode: 'wasm', profile: 'python', artifact_digest: f.artifactDigest }, runtime_manifest: f.manifest }] }) };
+  const objects = { get: async key => key.endsWith('.signature.json') ? Buffer.from('signature') : Buffer.from(f.componentBase64, 'base64') };
+  for (const suffix of ['', '.signature.json']) {
+    const actual = await fetchPythonComponent(db, identity, scope, f.artifactDigest + suffix, { env: staging, clock, objects });
+    assert.ok(actual.length > 0);
+    for (const change of [i => { i.clientId = 'prefix-' + i.clientId; }, i => { i.clientId += '-suffix'; },
+      i => { i.clientId = 'sa-other'; }, i => { i.tenantId = 'foreign'; }, i => { i.workspaceId = 'foreign'; },
+      i => { i.invalidWorkspaceBinding = true; }, i => { i.workspaceIds.push('foreign'); },
+      i => { i.trustKind = 'tenant'; }, i => { i.isServiceAccount = false; }]) {
+      const altered = structuredClone(identity); change(altered);
+      await assert.rejects(fetchPythonComponent(db, altered, scope, f.artifactDigest + suffix, { env: staging, clock, objects }));
+    }
+    for (const setting of ['FUNCTIONS_NATIVE_ALPHA', 'FUNCTIONS_INSTALLATION_SCOPE', 'ALPHA_PROOF_SCOPE']) {
+      await assert.rejects(fetchPythonComponent(db, identity, scope, f.artifactDigest + suffix, { env: { ...staging, [setting]: '' }, clock, objects }));
+    }
+  }
+});
+
+test('HTTP component route applies fetcher identity checks to component and signature', async () => {
+  const f = fixture();
+  const base = { env: { ...env, ALPHA_PROOF_SCOPE: 'falcone-staging' }, pythonAlphaClock: clock,
+    identity: { isServiceAccount: true, trustKind: 'platform', clientId: 'sa-alpha-proof-fetcher-workspace',
+      tenantId: 'tenant', workspaceId: 'workspace', workspaceIds: ['workspace'] },
+    pool: { query: async (_sql, args) => ({ rows: args[0] === 'tenant' && args[1] === 'workspace'
+      ? [{ record: { runtime_mode: 'wasm', profile: 'python', artifact_digest: f.artifactDigest }, runtime_manifest: f.manifest }] : [] }) },
+    pythonComponentObjects: { get: async key => key.endsWith('.signature.json') ? Buffer.from('signature') : Buffer.from(f.componentBase64, 'base64') } };
+  for (const suffix of ['', '.signature.json']) {
+    const request = async ctx => {
+      let status;
+      await FN_HANDLERS.fnPythonComponent({ ...ctx, params: { actionId: scope.function_id, digest: f.artifactDigest + suffix } },
+        { writeHead: value => { status = value; }, end() {} });
+      return status;
+    };
+    assert.equal(await request(base), 200);
+    for (const change of [ctx => { ctx.identity.clientId = 'prefix-' + ctx.identity.clientId; },
+      ctx => { ctx.identity.clientId += '-suffix'; }, ctx => { ctx.identity.tenantId = 'foreign'; },
+      ctx => { ctx.identity.workspaceId = 'foreign'; }, ctx => { ctx.identity.invalidWorkspaceBinding = true; },
+      ctx => { ctx.identity.workspaceIds.push('foreign'); }, ctx => { delete ctx.env.ALPHA_PROOF_SCOPE; },
+      ctx => { ctx.env.FUNCTIONS_NATIVE_ALPHA = 'false'; }, ctx => { ctx.env.FUNCTIONS_INSTALLATION_SCOPE = 'production'; }]) {
+      const ctx = { ...base, identity: structuredClone(base.identity), env: { ...base.env } }; change(ctx);
+      assert.equal(await request(ctx), 404);
+    }
+  }
+});
+
+
+test('component deploy admission rereads the ids allow-list without a restart', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'deploy-ids-'));
+  const settings = { ...env, FUNCTIONS_NATIVE_ALPHA_ALLOWLIST: '', FUNCTIONS_NATIVE_ALPHA_IDS_FILE: join(dir, 'ids.json') };
+  const deploy = () => deployPythonComponent(null, scope, {}, { env: settings, clock });
+  try {
+    await assert.rejects(deploy(), { code: 'FUNCTION_NOT_ALLOWLISTED' });
+    await writeFile(settings.FUNCTIONS_NATIVE_ALPHA_IDS_FILE, JSON.stringify({ allowList: [scope.function_id] }));
+    await assert.rejects(deploy(), { code: 'WRONG_PROFILE' });
+    await writeFile(settings.FUNCTIONS_NATIVE_ALPHA_IDS_FILE, '{}');
+    await assert.rejects(deploy(), { code: 'FUNCTION_NOT_ALLOWLISTED' });
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });

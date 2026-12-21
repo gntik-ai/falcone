@@ -1,3 +1,6 @@
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
@@ -305,3 +308,20 @@ for (const value of ['production', undefined]) {
     assert.equal(f.calls.knative.length + f.calls.worker.length + f.calls.tokens, 0);
   });
 }
+
+
+test('synchronous native admission rereads the ids allow-list without a restart', async t => {
+  const f = fixture(t);
+  const dir = await mkdtemp(join(tmpdir(), 'invoke-ids-'));
+  f.ctx.env.FUNCTIONS_NATIVE_ALPHA_IDS_FILE = join(dir, 'ids.json');
+  f.ctx.env.FUNCTIONS_NATIVE_ALPHA_ALLOWLIST = '';
+  try {
+    const refused = await FN_HANDLERS.fnInvoke(f.ctx);
+    assert.notEqual(refused.statusCode, 202);
+    await writeFile(f.ctx.env.FUNCTIONS_NATIVE_ALPHA_IDS_FILE, JSON.stringify({ allowList: [f.row.resource_id] }));
+    assert.equal((await FN_HANDLERS.fnInvoke(f.ctx)).statusCode, 202);
+    await writeFile(f.ctx.env.FUNCTIONS_NATIVE_ALPHA_IDS_FILE, '{}');
+    assert.notEqual((await FN_HANDLERS.fnInvoke(f.ctx)).statusCode, 202);
+    assert.equal(f.calls.worker.length, 1);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});

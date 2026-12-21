@@ -37,6 +37,10 @@ without building anything, use `readOwnerWorkloads()` exported by
 
 ## Operator configuration
 
+The seeded proof command takes function IDs from ids.json
+and reuses the deployed revision; its settings need no component or payload
+paths. The configuration below also supports standalone staging runs.
+
 Supply a credential-free JSON configuration with these fields:
 
 | Field | Meaning |
@@ -48,7 +52,8 @@ Supply a credential-free JSON configuration with these fields:
 | `smoke.function`, `smoke.workflow` | Argument arrays for existing real staging smoke journey commands |
 | `evidencePath` | New output file under `docs/`, unique for the recorded run |
 
-Each `functions` entry has `workload`, `functionId`, `componentPath` and
+For standalone staging runs, each `functions` entry has `workload`,
+`functionId`, `componentPath` and
 `payloadPath`. The last is the credential-free prebuilt deploy object documented
 in [Python deployment](python-prebuilt-alpha.md), excluding `componentBase64`;
 the journey reads component bytes locally and supplies that field. It checks
@@ -269,3 +274,66 @@ refuse orphan Keycloak clients; they do not rotate the Secret.
 
 Charts must mount the Secret for seed before enabling this updated seed image.
 No worker token or credential is stored in the proof IDs ConfigMap.
+
+## Request-time allow-list and worker fetch handoff
+
+The seed also registers `sa-alpha-proof-fetcher-<alpha-functions workspace id>`.
+Set `ALPHA_PROOF_FUNCTIONS_FETCH_SECRET_FILE` to a mounted file containing exactly
+64 lowercase hexadecimal characters, without a trailing newline. The seed reads
+it into memory and passes it only to the gated registration endpoint. Never put
+its contents in settings, evidence, ids.json or chart values. The client uses
+client_credentials, RS256, fixed tenant/workspace claims and `KEYCLOAK_AUDIENCE`,
+with no assigned realm role. Its revocation handle is stored before enablement.
+Registration and fetch require `FUNCTIONS_NATIVE_ALPHA=true`,
+`FUNCTIONS_INSTALLATION_SCOPE=non-production` and
+`ALPHA_PROOF_SCOPE=falcone-staging`. Fetch accepts only its exact client id and
+verified singular workspace binding. The configured worker subject still works.
+
+Set `ALPHA_PROOF_COMPONENT_OCI_DIGEST` to the immutable `sha256:...` manifest
+digest published by #2220 in `ghcr.io/gntik-ai/in-falcone-fn-runtime`.
+The seed pulls anonymously and verifies the manifest, config and component layer
+SHA256 digests before deriving any deployment input. There is no tag fallback.
+
+The seed derives the build and complete runtime manifest from the verified OCI
+config, committed owner allowance and the administrator decision of 21 December
+2026 for json-transform only. Budgets are fuel 100000000, timeoutMs 30000,
+memoryBytes 268435456 and maxHostCalls 1, based on the owner's revision 5
+`worker/tests/profile_python_runtime.rs`, `worker/qualification/python/README.md`
+and `docs/contracts/worker-execution-api/execution-api-v1.md`. Grants cover the
+four capability-bearing imports: storage prefixes `alpha-proofs/json-transform`,
+HTTP hosts `json-transform.invalid`, event topics `alpha-json-transform` and
+workflow targets `alpha-json-transform`. Nothing serves these scopes. The other
+four imports need no scope; `effectiveConfiguration` is `{}`.
+
+For this alpha the SBOM reference is the published OCI config blob,
+`oci://ghcr.io/gntik-ai/in-falcone-fn-runtime@<manifest digest>#config`, with its
+verified SHA256 digest. It records pinned build inputs; no separate SBOM document
+is produced. Producer provenance references the verified manifest digest.
+
+The seed PATCHes json-transform with `prebuiltComponent` before workers start.
+Repeating the seed reuses the same revision and signature without writes. The
+proof runner reuses that active revision in its deploy-components step and checks
+its source digest and Python Wasm profile, without redeploying source or
+components. The seed records the verified artifact digest in ids.json so the runner also
+checks the reused artifact. Existing seeds may supply an optional expected
+artifact digest in the function settings.
+Standalone staging runs retain their explicit component/payload file inputs.
+Do not start a pool merely because ids.json exists: require seed success.
+
+For falcone-charts #120/#121, mount the ids ConfigMap as a directory, without
+`subPath`, and set `FUNCTIONS_NATIVE_ALPHA_IDS_FILE` to its `ids.json` path in the
+control plane. All three native allow-list checks reread that file on every use;
+missing, unreadable or invalid contents refuse admission. When this setting is
+absent, `FUNCTIONS_NATIVE_ALPHA_ALLOWLIST` retains its existing behavior.
+Mount the same fetcher secret for seed registration and worker client_credentials
+requests; derive the client id from ids.json's functions workspace id. Start the
+worker pool only after a successful seed component deployment; a written ids
+ConfigMap alone does not mean the seed succeeded. No worker subject UUID needs
+to be known beforehand. Charts changes belong in the companion repository.
+
+The ids ConfigMap volume must set `optional: true` so the control plane can
+start before the first seed creates it. A missing ids.json refuses admission
+until the kubelet syncs the volume. Propagation can take a minute or more; the
+seed retries only `FUNCTION_NOT_ALLOWLISTED` every five seconds for up to three
+minutes, then reports `ALPHA_PROOF_ALLOWLIST_PROPAGATION_TIMEOUT`. Other deployment
+errors fail immediately. Keep worker pools stopped until the seed succeeds.
