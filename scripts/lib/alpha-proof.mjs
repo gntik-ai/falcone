@@ -1,3 +1,4 @@
+import { flowEvidence, requiredSteps as flowSteps } from '../../tests/support/flow-alpha-evidence.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { readOwnerWorkloads } from '../../tests/support/python-alpha-staging.mjs';
 import { validateEvidence, requiredSteps } from '../../tests/support/python-alpha-evidence.mjs';
@@ -88,8 +89,9 @@ export async function seedAlphaProof(config, { api, bao, kube, log = () => {} })
 
 export async function runAlphaProof(config, { journey, kube, log = () => {}, failure = () => {} }) {
   requireProofScope(config.scope);
-  if (config.journey === 'flows') throw new Error('ALPHA_PROOF_FLOWS_NOT_AVAILABLE: awaiting #2166');
-  if (config.journey !== 'python-functions') throw new Error('ALPHA_PROOF_UNKNOWN_JOURNEY');
+  const flows = config.journey === 'flows';
+  const steps = flows ? flowSteps : requiredSteps;
+  if (!flows && config.journey !== 'python-functions') throw new Error('ALPHA_PROOF_UNKNOWN_JOURNEY');
   if (!/^[a-f0-9]{40}$/.test(config.commit ?? '') || !/^sha256:[a-f0-9]{64}$/.test(config.imageDigest ?? '')) {
     throw new Error('ALPHA_PROOF_BUILD_IDENTITY_REQUIRED');
   }
@@ -98,14 +100,15 @@ export async function runAlphaProof(config, { journey, kube, log = () => {}, fai
   if (await kube.getConfigMap(config.evidenceConfigMap)) throw new Error('ALPHA_PROOF_EVIDENCE_ALREADY_EXISTS');
   const state = { firstStep: 'preflight' };
   try {
-    const report = await journey(name => { if (!state.failed) state.firstStep = requiredSteps.includes(name) ? name : 'unknown-step'; }, () => { state.failed = true; });
-    const incomplete = requiredSteps.find(name => report?.steps?.[name] !== 'passed');
+    const report = await journey(name => { if (!state.failed) state.firstStep = steps.includes(name) ? name : 'unknown-step'; }, () => { state.failed = true; });
+    const incomplete = steps.find(name => report?.steps?.[name] !== 'passed');
     if (incomplete) state.firstStep = incomplete;
     else if (Object.values(report.steps).some(status => status !== 'passed')) state.firstStep = 'unknown-step';
-    validateEvidence(report);
+    if (!flows) validateEvidence(report);
     const activation = value => ({ functionId: id(value.functionId), activationId: id(value.activationId),
       backend: value.backend, generation: value.generation, status: value.status });
-    const evidence = { journey: config.journey, commit: config.commit, imageDigest: config.imageDigest,
+    const evidence = flows ? { ...flowEvidence(report), journey: config.journey, commit: config.commit,
+      imageDigest: config.imageDigest, runId: config.runId, tenantId: id(report.tenantId) } : { journey: config.journey, commit: config.commit, imageDigest: config.imageDigest,
       time: report.time, runId: config.runId, tenantId: id(report.tenantId), workspaceId: id(report.workspaceId),
       namedWorkspaceId: id(report.namedWorkspaceId), steps: Object.fromEntries(requiredSteps.map(name => [name, 'passed'])),
       functions: report.functions.map(fn => ({ workload: 'json-transform', resultsMatch: true, before: activation(fn.before), after: activation(fn.after),
@@ -115,7 +118,7 @@ export async function runAlphaProof(config, { journey, kube, log = () => {}, fai
         codes: (fn.codes ?? []).map(code => safeDiagnostics.has(code) ? code : 'UNREPORTED_DIAGNOSTIC') })),
       notTested: ['production readiness', 'security qualification', 'load', 'isolation', 'egress', 'asynchronous invocation',
         'migration of named functions', 'public URL comparison', 'text-regex: Python source not published',
-        'hash-sha256: Python source not published', 'flows journey: awaiting #2166'] };
+        'hash-sha256: Python source not published'] };
     const text = `${JSON.stringify(evidence, null, 2)}\n`;
     if ((config.secrets ?? []).some(secret => secret && text.includes(secret))) throw new Error('ALPHA_PROOF_SECRET_IN_EVIDENCE');
     await kube.createConfigMap(config.evidenceConfigMap, { 'evidence.json': text }, true);

@@ -1,3 +1,4 @@
+import { runFlowStaging } from '../tests/support/flow-alpha-staging.mjs';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { createKubernetesApi } from '../apps/control-plane/kubernetes-api.mjs';
@@ -32,8 +33,8 @@ async function execute(argv, env, services) {
   requireProofScope(env.ALPHA_PROOF_SCOPE);
   const [command, journeyName] = argv;
   if (!['seed', 'run'].includes(command)) throw new Error('ALPHA_PROOF_COMMAND_UNKNOWN');
-  if (command === 'run' && journeyName === 'flows') throw new Error('ALPHA_PROOF_FLOWS_NOT_AVAILABLE: awaiting #2166');
-  if (command === 'run' && journeyName !== 'python-functions') throw new Error('ALPHA_PROOF_UNKNOWN_JOURNEY');
+  if (command === 'run' && !['python-functions', 'flows'].includes(journeyName)) throw new Error('ALPHA_PROOF_UNKNOWN_JOURNEY');
+  if (command === 'run' && journeyName === 'flows' && env.FLOWS_NATIVE_ALPHA !== 'true') throw new Error('ALPHA_NOT_ENABLED');
   const read = services.readFile ?? readFile;
   const file = async (env, name) => (await read(required(env, name), 'utf8')).trim();
   const fetchImpl = services.fetch ?? fetch;
@@ -88,9 +89,12 @@ async function execute(argv, env, services) {
     sensitive.push(result.access_token);
     return result.access_token;
   };
+  const flows = journeyName === 'flows';
   const runEnv = { ...env, DATABASE_URL: await file(env, 'ALPHA_PROOF_DATABASE_URL_FILE'),
-    FUNCTIONS_MIGRATION_OPERATOR_TOKEN: await operatorToken('functions'),
-    FUNCTIONS_MIGRATION_NAMED_OPERATOR_TOKEN: await operatorToken('dry-run'),
+    ...(flows ? { FLOW_ALPHA_OPERATOR_TOKEN: await operatorToken('flows'),
+      FLOW_ALPHA_API_TOKEN: await operatorToken('flows-test'), FLOW_ALPHA_API_URL: base } : {
+      FUNCTIONS_MIGRATION_OPERATOR_TOKEN: await operatorToken('functions'),
+      FUNCTIONS_MIGRATION_NAMED_OPERATOR_TOKEN: await operatorToken('dry-run') }),
     FUNCTIONS_NATIVE_ALPHA_ALLOWLIST: ids.allowList.join(','),
     ALPHA_PROOF_TENANT_ID: ids.tenantId, ALPHA_PROOF_WORKSPACE_ID: ids.workspaceId,
     ALPHA_PROOF_FLOWS_WORKSPACE_ID: ids.flowsWorkspaceId ?? '', ALPHA_PROOF_NAMED_WORKSPACE_ID: ids.namedWorkspaceId,
@@ -102,7 +106,10 @@ async function execute(argv, env, services) {
   sensitive.push(runEnv.DATABASE_URL, decodeURIComponent(new URL(runEnv.DATABASE_URL).password));
   config.secrets = sensitive;
   return runAlphaProof(config, { kube, log, failure: services.failure ?? (text => process.stderr.write(text)),
-    journey: (onStep, onFailure) => (services.runStaging ?? runStaging)({ ...settings, ...ids, commit: config.commit,
+    journey: (onStep, onFailure) => flows
+      ? (services.runFlowStaging ?? runFlowStaging)({ ...settings.flows, tenantId: ids.tenantId,
+        workspaceId: ids.flowsWorkspaceId, commit: config.commit }, runEnv, { inMemory: true, onStep, onFailure })
+      : (services.runStaging ?? runStaging)({ ...settings, ...ids, commit: config.commit,
       functions: ids.functions.map(fn => ({ ...settings.functions.find(item => item.workload === fn.workload), ...fn })) },
     runEnv, { inMemory: true, onStep, onFailure, operatorToken }),
   });
@@ -111,8 +118,8 @@ async function execute(argv, env, services) {
 const publicErrors = new Set(['ALPHA_PROOF_SCOPE_REFUSED:missing: only falcone-staging is permitted',
   'ALPHA_PROOF_SCOPE_REFUSED:production: only falcone-staging is permitted',
   'ALPHA_PROOF_SCOPE_REFUSED:unsupported: only falcone-staging is permitted',
-  'ALPHA_PROOF_FLOWS_NOT_AVAILABLE: awaiting #2166', 'ALPHA_PROOF_UNKNOWN_JOURNEY', 'ALPHA_PROOF_NAMESPACE_REFUSED',
-  'ALPHA_PROOF_FAILED']);
+  'ALPHA_PROOF_UNKNOWN_JOURNEY', 'ALPHA_PROOF_NAMESPACE_REFUSED',
+  'ALPHA_NOT_ENABLED', 'ALPHA_PROOF_FAILED']);
 
 export async function main(argv = process.argv.slice(2), env = process.env, services = {}) {
   try { return await execute(argv, env, services); }

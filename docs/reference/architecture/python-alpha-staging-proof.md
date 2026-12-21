@@ -128,7 +128,7 @@ node /repo/scripts/alpha-proof.mjs run python-functions
 Both commands require `ALPHA_PROOF_SCOPE=falcone-staging` and the in-cluster
 service account namespace must be `in-falcone-staging`. Missing scope,
 `production`, `prod`, and even the generic name `staging` are refused. The
-`flows` journey is explicitly unavailable until #2166 adds it; unknown journey
+`flows` journey is documented in [Flow alpha staging proof](../../contracts/workflow/alpha-staging-proof.md); unknown journey
 names are errors. The deployment test gate visibly skips each unconfigured
 journey and never treats the skip as staging proof.
 

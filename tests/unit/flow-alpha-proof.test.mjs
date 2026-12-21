@@ -1,0 +1,179 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, access, rm, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createNativeCohort } from '../../apps/control-plane-executor/src/runtime/flow-native-cohort.mjs';
+import { writeFlowEvidence, requiredSteps } from '../support/flow-alpha-evidence.mjs';
+import { runFlowStaging } from '../support/flow-alpha-staging.mjs';
+
+const identity = { tenantId: 'tenant', workspaceId: 'workspace', actorId: 'operator', platformCaller: true };
+test('Workspace publication reports refusals and admits only accepted definitions', async () => {
+  const cohort = createNativeCohort({ definitions: { getVersion: async () => ({ definition: {} }) },
+    acceptDefinition: async (_, flow) => {
+      if (flow.flowId === 'unsupported') throw Object.assign(new Error('Unsupported node: approval'), { code: 'NATIVE_DEFINITION_REJECTED' });
+      return { compiledPlanHash: `sha256:${'a'.repeat(64)}` };
+    } });
+  const result = await cohort.publish({ identity, entries: ['unsupported', 'supported'].map(flowId => ({ flowId, version: 1 })),
+    reason: 'test', priorVersion: 0, reportRefusals: true });
+  assert.deepEqual(result.report, [
+    { flowId: 'unsupported', version: 1, result: 'refused', reason: 'Unsupported node: approval' },
+    { flowId: 'supported', version: 1, result: 'accepted' },
+  ]);
+  assert.equal(await cohort.resolve(identity, 'unsupported'), undefined);
+  assert.equal((await cohort.resolve(identity, 'supported')).version, 1);
+  await cohort.publish({ identity, entries: [], reason: 'rollback', priorVersion: 1 });
+  assert.equal(await cohort.resolve(identity, 'supported'), undefined);
+});
+test('Workspace publication preserves the active cohort when the definition API is unavailable', async () => {
+  const cohort = createNativeCohort({ definitions: { getVersion: async () => ({ definition: {} }) },
+    acceptDefinition: async (_, flow) => {
+      if (flow.flowId === 'unavailable') throw new Error('Definition API unavailable');
+      return { compiledPlanHash: `sha256:${'a'.repeat(64)}` };
+    } });
+  await cohort.publish({ identity, entries: [{ flowId: 'original', version: 1 }], reason: 'initial', priorVersion: 0 });
+  await assert.rejects(cohort.publish({ identity,
+    entries: [{ flowId: 'replacement', version: 1 }, { flowId: 'unavailable', version: 1 }],
+    reason: 'replacement', priorVersion: 1, reportRefusals: true }), /Definition API unavailable/);
+  assert.equal((await cohort.resolve(identity, 'original')).cohortVersion, 1);
+  assert.equal(await cohort.resolve(identity, 'replacement'), undefined);
+});
+test('Evidence refuses every skipped step before creating a file and strips secrets', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'flow-proof-'));
+  try {
+    const path = join(directory, 'evidence.json');
+    const report = { commit: 'a'.repeat(40), time: new Date().toISOString(), workspaceId: 'workspace', cohortVersion: 1,
+      steps: Object.fromEntries(requiredSteps.map(step => [step, 'passed'])),
+      native: { status: 'Completed', backend: 'native', executionId: 'native', runId: 'engine' },
+      temporal: { status: 'Completed', backend: 'temporal', executionId: 'temporal', runId: 'temporal-run' }, activationId: 'activation', token: 'secret' };
+    for (const step of [...requiredSteps, 'extra']) {
+      await assert.rejects(writeFlowEvidence(path, { ...report, steps: { ...report.steps, [step]: 'skipped' } }));
+      await assert.rejects(access(path));
+    }
+    await writeFlowEvidence(path, report);
+    const evidence = await readFile(path, 'utf8');
+    assert.ok(!evidence.includes('secret'));
+    assert.ok(JSON.parse(evidence).notTested.includes('parity'));
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+test('Staging journey fails explicitly when the switch is off', async () => {
+  await assert.rejects(runFlowStaging({}, { FLOWS_NATIVE_ALPHA: 'false' }), /ALPHA_NOT_ENABLED/);
+});
+
+test('Workspace command enumerates current published versions and reports drafts', async () => {
+  const { publishNativeCohort } = await import('../../apps/control-plane-executor/src/runtime/flow-native-cohort-cli.mjs');
+  const { createFlowStore } = await import('../../apps/control-plane-executor/src/runtime/flow-executor.mjs');
+  const store = createFlowStore();
+  for (const flowId of ['supported', 'unsupported', 'draft']) await store.createDefinition({ ...identity, flowId, name: flowId });
+  for (const flowId of ['supported', 'unsupported']) await store.insertVersion({ ...identity, flowId, definition: {} });
+  await store.insertVersion({ ...identity, flowId: 'supported', definition: {} });
+  const calls = [];
+  const cohort = createNativeCohort({ definitions: store, acceptDefinition: async (_, flow) => {
+    calls.push([flow.flowId, flow.version]);
+    if (flow.flowId === 'unsupported') throw Object.assign(new Error('Unsupported node: parallel'), { code: 'NATIVE_DEFINITION_REJECTED' });
+    return { compiledPlanHash: `sha256:${'b'.repeat(64)}` };
+  } });
+  const report = await publishNativeCohort({ args: [identity.workspaceId, '0', 'test', '--workspace'], token: 'runtime-only',
+    verifier: { verify: async () => identity }, definitionStore: store, env: { FLOWS_NATIVE_ALPHA: 'true' },
+    backendFactory: () => ({ ensureSchema: async () => {}, cohort }) });
+  assert.deepEqual(calls, [['supported', 2], ['unsupported', 1]]);
+  assert.equal(report.report.length, 3);
+  assert.deepEqual(report.report.find(row => row.flowId === 'draft'), { flowId: 'draft', result: 'refused', reason: 'NO_PUBLISHED_VERSION' });
+  assert.deepEqual(report.entries.map(row => row.flowId), ['supported']);
+});
+
+function stagingHarness(overrides = {}) {
+  const config = { tenantId: 'tenant', workspaceId: 'workspace', nativeFlowId: 'supported', refusedFlowId: 'unsupported',
+    functionId: 'function', commit: 'a'.repeat(40), evidencePath: 'docs/flow-alpha-unit-evidence.json' };
+  // Runtime-only placeholders: no staging credentials are needed by these dependencies.
+  const env = { FLOWS_NATIVE_ALPHA: 'true', FLOW_ALPHA_OPERATOR_TOKEN: 'unit-placeholder', FLOW_ALPHA_API_TOKEN: 'unit-placeholder',
+    DATABASE_URL: 'postgresql://localhost/unit', FLOW_ALPHA_API_URL: 'https://staging.invalid' };
+  const commands = [], requests = [], evidence = [], activationQueries = [];
+  let ended = false;
+  const definition = { nodes: [{ type: 'sequence' }, { type: 'task', taskType: 'functions.invoke', input: { actionId: config.functionId } }] };
+  const dependencies = {
+    verifier: {},
+    store: { listDefinitions: async () => [{ flowId: 'supported' }, { flowId: 'unsupported' }],
+      getLatestVersion: async () => ({ definition: overrides.definition ?? definition }) },
+    pool: {
+      query: async (sql, values) => {
+        if (sql.includes('flow_native_cohort_versions')) return { rows: [] };
+        if (sql.includes('flow_backend_locators')) return { rows: [{ backend: values[2] === 'native-execution' ? (overrides.backend ?? 'native') : (overrides.temporalBackend ?? 'temporal'), cohort_version: overrides.cohortVersion ?? '5' }] };
+        if (sql.includes('flow_native_runs')) return { rows: values[2] === 'native-execution' ? [{ run_id: 'engine-run' }] : [] };
+        throw new Error(`Unexpected query: ${sql}`);
+      },
+      connect: async () => ({ query: async (sql, values) => {
+        if (sql.includes('fn_activations')) {
+          activationQueries.push({ sql, values });
+          return { rows: sql.includes('NOT') ? (overrides.activations ?? [{ activation_id: 'new-activation' }]) : [{ activation_id: 'old-activation' }] };
+        }
+        assert.ok(sql === 'BEGIN' || sql === 'ROLLBACK' || sql.includes('set_config'));
+        return { rows: [] };
+      }, release() {} }),
+      end: async () => { ended = true; },
+    },
+    publishNativeCohort: async ({ args }) => {
+      commands.push(args);
+      return { version: 5, report: overrides.publication ?? [
+        { flowId: 'supported', result: 'accepted' }, { flowId: 'unsupported', result: 'refused', reason: 'Unsupported node: approval' },
+      ] };
+    },
+    fetch: async (url, options) => {
+      requests.push([url.pathname, options.method]);
+      const native = url.pathname.includes('/supported/');
+      return { ok: true, json: async () => options.method === 'POST'
+        ? { executionId: native ? 'native-execution' : 'temporal-execution', runId: 'temporal-run' }
+        : { status: overrides.status ?? 'Completed' } };
+    },
+    writeFlowEvidence: async (_, report) => { evidence.push(report); },
+  };
+  return { config, env, commands, requests, evidence, activationQueries, ended: () => ended,
+    run: () => runFlowStaging(config, env, { dependencies }) };
+}
+
+test('Staging journey accepts pg bigint strings, proves activation and keeps the refused flow on Temporal', async () => {
+  const harness = stagingHarness();
+  const report = await harness.run();
+  assert.deepEqual(report.steps, Object.fromEntries(requiredSteps.map(step => [step, 'passed'])));
+  assert.equal(report.native.runId, 'engine-run');
+  assert.equal(report.temporal.backend, 'temporal');
+  assert.equal(report.temporal.executionId, 'temporal-execution');
+  assert.equal(report.activationId, 'new-activation');
+  assert.deepEqual(harness.activationQueries[1].values[3], ['old-activation']);
+  assert.match(harness.activationQueries[1].sql, /status='success'/);
+  assert.equal(harness.requests.filter(([, method]) => method === 'POST').length, 2);
+  assert.deepEqual(harness.commands.map(args => args.slice(1)), [
+    ['0', 'Staging flow alpha proof', '--workspace'], ['5', 'Staging flow alpha proof'],
+  ]);
+  assert.equal(harness.evidence.length, 1);
+  assert.equal(harness.ended(), true);
+});
+
+test('Staging journey rolls back and emits no evidence after a failed published step', async t => {
+  for (const [name, overrides, error] of [
+    ['terminal failure', { status: 'Failed' }, /FLOW_NOT_SUCCESSFUL/],
+    ['wrong locator', { backend: 'temporal' }, /LOCATOR_BACKEND_MISMATCH/],
+    ['refused flow routed natively', { temporalBackend: 'native' }, /LOCATOR_BACKEND_MISMATCH/],
+    ['wrong cohort version', { cohortVersion: '4' }, /strictly equal/],
+    ['no new activation', { activations: [] }, /NEW_FUNCTION_ACTIVATION_REQUIRED/],
+    ['accepted flow refused', { publication: [{ flowId: 'supported', result: 'refused' }] }, /accepted/],
+    ['refused flow accepted', { publication: [{ flowId: 'supported', result: 'accepted' }, { flowId: 'unsupported', result: 'accepted' }] }, /refused/],
+    ['missing refusal reason', { publication: [{ flowId: 'supported', result: 'accepted' }, { flowId: 'unsupported', result: 'refused' }] }, /assert/],
+  ]) await t.test(name, async () => {
+    const harness = stagingHarness(overrides);
+    await assert.rejects(harness.run(), error);
+    assert.equal(harness.commands.length, 2);
+    assert.deepEqual(harness.commands[1], ['workspace', '5', 'Staging flow alpha proof']);
+    assert.equal(harness.evidence.length, 0);
+    assert.equal(harness.ended(), true);
+  });
+});
+
+test('Staging preflight rejects an unsupported native shape before publishing or writing evidence', async () => {
+  const harness = stagingHarness({ definition: { nodes: [{ type: 'sequence' }, { type: 'approval' }] } });
+  await assert.rejects(harness.run(), /ALPHA_SHAPE_REQUIRED/);
+  assert.equal(harness.commands.length, 0);
+  assert.equal(harness.requests.length, 0);
+  assert.equal(harness.evidence.length, 0);
+  assert.equal(harness.ended(), true);
+});

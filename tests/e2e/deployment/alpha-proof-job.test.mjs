@@ -6,4 +6,7 @@ test('in-cluster Python functions alpha records proof only after every step pass
   timeout: 3600000,
 }, async () => { await main(['run', 'python-functions']); });
 
-test('in-cluster flows alpha', { skip: 'Flows journey is not available until #2166 adds it; no proof was recorded' }, () => {});
+test('in-cluster flows alpha', {
+  skip: process.env.ALPHA_PROOF_SETTINGS_FILE ? false : 'Staging Job settings not configured; no alpha proof was recorded',
+  timeout: 600000,
+}, async () => { await main(['run', 'flows']); });
