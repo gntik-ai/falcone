@@ -99,6 +99,7 @@ test('executor and control plane agree on opt-in staging operator revocation', a
 
 test('invoker uses the supplied secret, scoped invocation role and existing revocation registration', async () => {
   const ctx = context();
+  ctx.ws.slug = 'alpha-flows';
   ctx.body = { alphaProofInvoker: true, clientSecret: randomBytes(32).toString('hex') };
   assert.equal((await LOCAL_HANDLERS.createServiceAccount(ctx)).statusCode, 201);
   const { options } = ctx.writes[0];
@@ -124,9 +125,10 @@ test('invoker uses the supplied secret, scoped invocation role and existing revo
 });
 
 test('invoker refuses wrong workspace and malformed secret before writes', async () => {
-  for (const change of [ctx => { ctx.ws.slug = 'alpha-flows'; }, ctx => { ctx.body.clientSecret += '\n'; },
+  for (const change of [ctx => { ctx.ws.slug = 'alpha-functions'; }, ctx => { ctx.body.clientSecret += '\n'; },
     ctx => { delete ctx.body.clientSecret; }, ctx => { ctx.identity.trustKind = 'tenant'; }]) {
-    const ctx = context(); ctx.body = { alphaProofInvoker: true, clientSecret: randomBytes(32).toString('hex') };
+    const ctx = context(); ctx.ws.slug = 'alpha-flows';
+    ctx.body = { alphaProofInvoker: true, clientSecret: randomBytes(32).toString('hex') };
     change(ctx);
     assert.ok((await createAlphaProofOperator(ctx)).statusCode >= 400);
     assert.equal(ctx.writes.length, 0);

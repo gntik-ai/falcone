@@ -34,16 +34,22 @@ and exactly one task with `taskType: functions.invoke` and `input.actionId` equa
 to the configured function ID. All its nodes must be sequence or task nodes.
 The control flow must contain a node refused by the deployed alpha, yet complete
 without manual intervention on Temporal (for example a parallel node).
-Provision these through the existing staging administration tools before running.
+The proof seed creates `flow-json-transform`, `alpha-native-candidate` and
+`alpha-temporal-control` through the function and flow definition APIs and publishes
+both flows. The control uses parallel function tasks. The dedicated function stays
+on Knative and is not added to the native functions allow-list.
 The workspace must initially be outside the cohort.
 
 Run the existing charts alpha-proof Job with command
 `node scripts/alpha-proof.mjs run flows`, scope `falcone-staging`, and namespace
 `in-falcone-staging`. Deploy an image containing this journey first. The #2219
-seed's IDs ConfigMap supplies `tenantId` and `flowsWorkspaceId`; the runner uses
-the latter as this journey's workspace, preserving the functions workspace.
-The mounted settings JSON must contain a `flows` object with `nativeFlowId`,
-`refusedFlowId`, and `functionId` for the prepared fixtures described above.
+seed's IDs ConfigMap supplies `tenantId`, `flowsWorkspaceId` and
+`flows: {nativeFlowId, refusedFlowId, functionId}`. The runner uses
+`flowsWorkspaceId` as this journey's workspace, preserving the functions workspace.
+The runner reads all three fixture IDs from `ids.json`. The settings `flows`
+object is optional; any supplied ID must equal its seeded ID or the runner refuses.
+The workflow invoker is `sa-alpha-proof-invoker-<alpha-flows workspace id>`
+and can invoke functions only in that workspace.
 
 The mounted credentials JSON must expose `flows` (the seeded `flows/operator`
 credential) and `flows-test` (the seeded `flows/test` credential), each containing
@@ -88,6 +94,16 @@ The local unit tests cover workspace publication, mounted-credential routing,
 complete flow evidence, refusal after any skipped step, and switch-off failure.
 They do not certify staging. This sandbox has no Kubernetes CLI, alpha-proof mounted settings or
 service-account mount for administering the staging Job. The remaining step is to deploy this implementation in the charts
-Job image, prepare the two flows and dedicated function in seeded alpha-flows,
+Job image, run the seed to prepare both flows and the dedicated function in alpha-flows,
 run that Job on falcone-staging, and retain its actual evidence. No recorded
 run evidence is included until that post-deployment step succeeds.
+
+The functions proof defaults to the shipped `node --test` entry points
+`tests/staging-smoke/functions.test.mjs` and
+`tests/staging-smoke/workflows.test.mjs`. Mount `functions-test` and `flows-test`
+in the credentials JSON alongside the operator keys. Each credential has
+`clientId`, `clientSecret` and `tokenEndpoint`. The runner passes only an in-memory
+short-lived token as `ALPHA_PROOF_API_TOKEN`, with `ALPHA_PROOF_API_URL` and seeded
+IDs. The workflow smoke checks completion and the database Temporal locator;
+the function smoke checks the public result and activation history. Missing
+credentials, routes or objects fail; neither journey skips or uses doubles.

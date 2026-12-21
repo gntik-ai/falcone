@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { seedAlphaProof, runAlphaProof } from '../../scripts/lib/alpha-proof.mjs';
-import { jsonClient, main } from '../../scripts/alpha-proof.mjs';
+import { jsonClient, main, resolveFlowIds } from '../../scripts/alpha-proof.mjs';
 import { requiredSteps } from '../support/python-alpha-evidence.mjs';
 
 const digest = `sha256:${'a'.repeat(64)}`;
@@ -36,7 +36,7 @@ function harness() {
     }
     const { clientSecret: _secret, ...safeBody } = body;
     const value = { ...safeBody, ...(body.alphaProofFetcher ? { displayName: 'alpha-proof-fetcher' } : body.alphaProofInvoker ? { displayName: 'alpha-proof-invoker' } : {}), tenantId: `tenant-${++sequence}`, workspaceId: `workspace-${sequence}`,
-      serviceAccountId: `sa-${sequence}`, resourceId: `function-${sequence}` };
+      serviceAccountId: `sa-${sequence}`, resourceId: `function-${sequence}`, flowId: `flow-${sequence}` };
     const collectionPath = path === '/v1/functions/actions' ? `/v1/functions/workspaces/${body.workspaceId}/actions` : path;
     collections.set(collectionPath, [...collections.get(collectionPath) ?? [], value]);
     writes.push(path);
@@ -65,7 +65,7 @@ test('seed reuses every tenant, workspace, credential and function without a sec
   const second = h.maps.get(seedConfig.idsConfigMap).data;
   assert.deepEqual(second, first);
   assert.deepEqual(h.writes, writes);
-  assert.equal(h.output.filter(line => line.startsWith('created')).length, 19);
+  assert.equal(h.output.filter(line => line.startsWith('created')).length, 22);
   const visible = JSON.stringify([...h.maps]) + h.output.join('');
   for (const secret of [...h.secrets, seedConfig.invokerSecret, seedConfig.fetcherSecret]) assert.equal(visible.includes(secret), false);
   const ids = JSON.parse(first['ids.json']);
@@ -312,7 +312,7 @@ test('seed refuses a missing or malformed invoker secret before any mutation', a
 
 test('flows runner uses mounted workspace credentials and records only complete evidence', async () => {
   const h = harness(); h.kube.namespace = 'in-falcone-staging';
-  h.maps.set('ids', { data: { 'ids.json': JSON.stringify({ tenantId: 'tenant', flowsWorkspaceId: 'flows',
+  h.maps.set('ids', { data: { 'ids.json': JSON.stringify({ tenantId: 'tenant', flowsWorkspaceId: 'flows', flows: { nativeFlowId: 'native', refusedFlowId: 'control', functionId: 'function' },
     functions: [], namedFunctionIds: [], allowList: [] }) } });
   const credential = { clientId: 'client', clientSecret: h.secrets[0], tokenEndpoint: 'https://issuer.example/token' };
   const files = { '/settings': JSON.stringify({ flows: { nativeFlowId: 'native', refusedFlowId: 'control', functionId: 'function' } }),
@@ -355,5 +355,71 @@ test('seed refuses a missing or malformed fetcher secret before any mutation', a
     const h = harness();
     await assert.rejects(seedAlphaProof({ ...seedConfig, fetcherSecret }, h), /ALPHA_PROOF_FETCHER_SECRET_REQUIRED/);
     assert.deepEqual(h.writes, []);
+  }
+});
+
+test('flow ids are authoritative and settings are optional or equal', () => {
+  const flows = { nativeFlowId: 'native', refusedFlowId: 'control', functionId: 'function' };
+  assert.deepEqual(resolveFlowIds({ flows }), flows);
+  assert.deepEqual(resolveFlowIds({ flows }, flows), flows);
+  for (const key of Object.keys(flows)) assert.throws(() => resolveFlowIds({ flows }, { [key]: 'other' }), /MISMATCH/);
+  assert.throws(() => resolveFlowIds({}), /MISMATCH/);
+});
+
+test('seed publishes the native and refused control shapes bound to a dedicated function', async () => {
+  const h = harness(), calls = [];
+  await seedAlphaProof(seedConfig, { ...h, api: async (...args) => { calls.push(args); return h.api(...args); } });
+  const ids = JSON.parse(h.maps.get(seedConfig.idsConfigMap).data['ids.json']);
+  const definitions = calls.filter(([path, method]) => path.endsWith('/flows') && method === 'POST');
+  assert.equal(definitions.length, 2);
+  const { validateFlowDefinitionSchema } = await import('../../packages/internal-contracts/src/flow-definition-schema-validator.mjs');
+  const { validateFlowDefinition } = await import('../../packages/internal-contracts/src/flow-definition-validator.mjs');
+  for (const [, , body] of definitions) {
+    assert.deepEqual(validateFlowDefinitionSchema(body.definition), { ok: true, errors: [] });
+    assert.deepEqual(validateFlowDefinition(body.definition, { taskTypeCatalog: ['functions.invoke'] }), { ok: true, errors: [] });
+  }
+  const native = definitions[0][2].definition;
+  assert.deepEqual(native.nodes.map(node => node.type), ['sequence', 'task']);
+  assert.equal(native.nodes[1].taskType, 'functions.invoke');
+  assert.equal(native.nodes[1].input.actionId, ids.flows.functionId);
+  assert.ok(definitions[1][2].definition.nodes.some(node => node.type === 'parallel'));
+  assert.equal(calls.filter(([path, method]) => path.endsWith('/versions') && method === 'POST').length, 2);
+  assert.equal(ids.allowList.includes(ids.flows.functionId), false);
+  assert.ok(calls.some(([path, , body]) => body?.alphaProofInvoker && path === `/v1/workspaces/${ids.flowsWorkspaceId}/service-accounts`));
+});
+
+test('seed refuses ambiguous functions and flows', async () => {
+  for (const type of ['function', 'flow']) {
+    const h = harness();
+    await assert.rejects(seedAlphaProof(seedConfig, { ...h, api: async (path, method, body) => {
+      if ((!method || method === 'GET') && (type === 'function' ? path.endsWith('/actions') : path.endsWith('/flows'))) {
+        return { items: Array.from({ length: 2 }, () => type === 'function' ? { actionName: 'json-transform' } : { name: 'alpha-native-candidate' }) };
+      }
+      return h.api(path, method, body);
+    } }), /AMBIGUOUS/);
+  }
+});
+
+test('smoke defaults point at shipped Node TAP journeys', async () => {
+  const { defaultSmokeCommand } = await import('../support/python-alpha-staging.mjs');
+  const { access } = await import('node:fs/promises');
+  for (const name of ['function', 'workflow']) {
+    const command = defaultSmokeCommand(name);
+    assert.deepEqual(command.slice(0, 2), [process.execPath, '--test']);
+    await access(command[2]);
+  }
+});
+
+test('shipped smoke journeys fail with sanitized TAP rather than skipping missing credentials', async () => {
+  const { defaultSmokeCommand } = await import('../support/python-alpha-staging.mjs');
+  for (const name of ['function', 'workflow']) {
+    const [executable, ...args] = defaultSmokeCommand(name);
+    assert.throws(() => execFileSync(executable, args, { env: { PATH: process.env.PATH }, encoding: 'utf8', stdio: 'pipe' }), error => {
+      assert.match(error.stdout, /# tests 1\b/);
+      assert.match(error.stdout, /# fail 1\b/);
+      assert.match(error.stdout, /# skipped 0\b/);
+      assert.match(error.stdout, /STAGING_(FUNCTION|WORKFLOW)_SMOKE_FAILED/);
+      return true;
+    });
   }
 });

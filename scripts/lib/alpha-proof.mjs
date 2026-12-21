@@ -70,7 +70,7 @@ export async function seedAlphaProof(config, { api, bao, kube, log = () => {}, w
   }
   // Let the gated endpoint verify the fixed client id even on retries; a matching
   // display name alone cannot establish that the platform client was registered.
-  const invoker = await api(`/v1/workspaces/${workspaces.functions}/service-accounts`, 'POST',
+  const invoker = await api(`/v1/workspaces/${workspaces.flows}/service-accounts`, 'POST',
     { alphaProofInvoker: true, clientSecret: config.invokerSecret });
   id(invoker.serviceAccountId);
   log('registered alpha-proof-invoker\n');
@@ -80,15 +80,32 @@ export async function seedAlphaProof(config, { api, bao, kube, log = () => {}, w
   log('registered alpha-proof-fetcher\n');
   const [workload] = await readOwnerWorkloads();
   const functions = [];
-  for (const [name, workspaceId] of [['json-transform', workspaces.functions], ['python-dry-run', workspaces['dry-run']]]) {
+  for (const [name, workspaceId] of [['json-transform', workspaces.functions], ['python-dry-run', workspaces['dry-run']], ['flow-json-transform', workspaces.flows]]) {
     const items = (await api(`/v1/functions/workspaces/${workspaceId}/actions`)).items;
-    const existing = items.find(fn => fn.actionName === name);
+    if (!Array.isArray(items)) throw new Error('ALPHA_SEED_INVALID_COLLECTION');
+    const matches = items.filter(fn => fn.actionName === name);
+    if (matches.length > 1) throw new Error('ALPHA_SEED_AMBIGUOUS_OBJECT');
+    const existing = matches[0];
     const fn = existing ?? await api('/v1/functions/actions', 'POST', {
       workspaceId, actionName: name, source: { inlineCode: workload.source },
       execution: { runtime: 'python:3.12', entrypoint: 'handle' },
     });
     functions.push(id(fn.resourceId));
     log(`${existing ? 'reused' : 'created'} ${name}\n`);
+  }
+  const flowBase = `/v1/flows/workspaces/${workspaces.flows}/flows`;
+  const task = nodeId => ({ id: nodeId, type: 'task', taskType: 'functions.invoke',
+    input: { actionId: functions[2], params: workload.input } });
+  const flowIds = [];
+  for (const [name, nodes] of [
+    ['alpha-native-candidate', [{ id: 'root', type: 'sequence', steps: ['invoke'] }, task('invoke')]],
+    ['alpha-temporal-control', [{ id: 'root', type: 'parallel', branches: ['left', 'right'] }, task('left'), task('right')]],
+  ]) {
+    const flowId = await ensure(flowBase, 'name', name, { name, definition: { apiVersion: 'v1.0', name, nodes } }, 'flowId');
+    const versions = await api(`${flowBase}/${flowId}/versions`);
+    if (!Array.isArray(versions?.items)) throw new Error('ALPHA_SEED_INVALID_COLLECTION');
+    if (!versions.items.length) await api(`${flowBase}/${flowId}/versions`, 'POST', {});
+    flowIds.push(flowId);
   }
   const pulled = await pullAlphaProofComponent(config.componentDigest, config.componentRequest);
   const { record, bytes } = pulled;
@@ -97,7 +114,8 @@ export async function seedAlphaProof(config, { api, bao, kube, log = () => {}, w
   const data = { 'ids.json': JSON.stringify({ tenantId, workspaceId: workspaces.functions,
     flowsWorkspaceId: workspaces.flows, namedWorkspaceId: workspaces['dry-run'],
     functions: [{ workload: 'json-transform', functionId: functions[0], artifactDigest: payload.artifactDigest }], namedFunctionIds: [functions[1]],
-    allowList: functions }) };
+    flows: { nativeFlowId: flowIds[0], refusedFlowId: flowIds[1], functionId: functions[2] },
+    allowList: functions.slice(0, 2) }) };
   if (secrets.some(secret => secret && JSON.stringify(data).includes(secret))) throw new Error('ALPHA_SEED_SECRET_IN_IDS');
   const current = await kube.getConfigMap(config.idsConfigMap);
   if (!current) await kube.createConfigMap(config.idsConfigMap, data);

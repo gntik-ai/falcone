@@ -49,7 +49,7 @@ Supply a credential-free JSON configuration with these fields:
 | `functions` | One existing reusable function record, described below |
 | `namedWorkspaceId` | Separate workspace for administrator-selected dry runs |
 | `namedFunctionIds` | Explicit administrator-selected function IDs |
-| `smoke.function`, `smoke.workflow` | Argument arrays for existing real staging smoke journey commands |
+| `smoke.function`, `smoke.workflow` | Optional argument arrays overriding the shipped staging smoke journeys |
 | `evidencePath` | New output file under `docs/`, unique for the recorded run |
 
 For standalone staging runs, each `functions` entry has `workload`,
@@ -82,10 +82,10 @@ are read only from the environment, never configured in this JSON or evidence.
 The API and database must belong to the same staging installation.
 
 Smoke commands must target that real installation and produce Node TAP summaries
-with nonzero tests, zero failures, zero skips and zero todos. Choose the existing
-function and workflow staging journeys from the administrator's runner; local
-executor doubles and repository scaffolds are not staging smoke certification.
-There is no default command that silently substitutes a local test.
+with nonzero tests, zero failures, zero skips and zero todos. The proof Job defaults
+to the shipped real function and workflow staging journeys described below.
+Overrides must meet the same requirements; local executor doubles and repository
+scaffolds are not staging smoke certification.
 
 ## Recorded proof and rollback
 
@@ -169,7 +169,8 @@ closed for administrator inspection rather than adopting or rotating records.
 
 `ALPHA_PROOF_IDS_CONFIGMAP` names the ConfigMap created via the Kubernetes API.
 Its `ids.json` contains `tenantId`, `workspaceId`, `flowsWorkspaceId`,
-`namedWorkspaceId`, `functions`, `namedFunctionIds`, and `allowList` (the two
+`namedWorkspaceId`, `functions`, `namedFunctionIds`,
+`flows: {nativeFlowId, refusedFlowId, functionId}`, and `allowList` (the two
 Python function ids). It contains no credentials. Configure the control plane
 and worker's installation allow-list from these ids before running the proof;
 the runner's own environment cannot enable a server-side allow-list.
@@ -204,16 +205,23 @@ control-plane database credential. Use the existing installation's scoped
 migration database access through ExternalSecrets.
 
 Mount credential-free `ALPHA_PROOF_SETTINGS_FILE` with the `functions` component
-and payload paths and `smoke.function` / `smoke.workflow` command arrays described
-above. Component files and the existing real-stack smoke entry points must be
-available at those paths in the Job (for example via read-only mounted artifacts).
+and payload paths when not reusing the seeded component. Optional
+`smoke.function` / `smoke.workflow` command arrays override the defaults:
+`node --test tests/staging-smoke/functions.test.mjs` and
+`node --test tests/staging-smoke/workflows.test.mjs`. Both ship in the image.
 The seed supplies function ids; no administrator selects test objects or enters
 credentials. Smoke commands receive `ALPHA_PROOF_TENANT_ID`,
 `ALPHA_PROOF_WORKSPACE_ID`, `ALPHA_PROOF_FLOWS_WORKSPACE_ID`,
 `ALPHA_PROOF_NAMED_WORKSPACE_ID`, `ALPHA_PROOF_FUNCTION_IDS`, and
 `ALPHA_PROOF_NAMED_FUNCTION_IDS` from the ids ConfigMap (function lists are comma
-separated). Mount the generated test credentials at the paths expected by those
-smoke entry points through ExternalSecrets. Fake smoke scaffolds, skipped tests and unavailable components are
+separated), plus `ALPHA_PROOF_REFUSED_FLOW_ID`. Mount `functions-test` and
+`flows-test` keys in `ALPHA_PROOF_CREDENTIALS_FILE`, alongside `functions` and
+`dry-run` operator keys (and `flows` for the flows proof). Each value contains
+`clientId`, `clientSecret`, `tokenEndpoint`. The runner exchanges test credentials
+in memory for each smoke and passes `ALPHA_PROOF_API_URL` and
+`ALPHA_PROOF_API_TOKEN` without printing them. The function smoke invokes the
+public route and checks its result and activation history. The workflow smoke
+starts the seeded control, polls completion and checks its Temporal locator. Fake smoke scaffolds, skipped tests and unavailable components are
 failures, not substitutes for real staging journeys. Keep the existing alpha,
 readiness, installation scope and private execution settings installed.
 
@@ -247,7 +255,7 @@ for the administrator to remove.
 
 ### Workflow invoker credential (charts #118 / #119)
 
-The seed also registers `sa-alpha-proof-invoker-<alpha-functions workspace id>`
+The seed also registers `sa-alpha-proof-invoker-<alpha-flows workspace id>`
 in `in-falcone-platform`, through the same staging-only platform administrator
 path as the proof operator. The audience is exactly the control plane's
 `KEYCLOAK_AUDIENCE`, shared with the proof operator's `alpha-proof-audience`
@@ -266,7 +274,7 @@ The existing Secret remains the source of truth for the #119 refresher.
 The confidential client allows only `client_credentials`, requests RS256 signing
 with the realm's active key, and has fixed tenant/workspace claims and only the
 `workspace_operator` role, the least existing invocation role. It can invoke
-`json-transform` in `alpha-functions` but cannot deploy functions or invoke another
+`flow-json-transform` in `alpha-flows` but cannot deploy functions or invoke another
 workspace. A service-account registry revocation handle is persisted before the
 client is enabled. Its `sa-alpha-proof-` prefix participates in the existing
 staging-only platform revocation check. Retries reuse registered clients and
@@ -337,3 +345,13 @@ until the kubelet syncs the volume. Propagation can take a minute or more; the
 seed retries only `FUNCTION_NOT_ALLOWLISTED` every five seconds for up to three
 minutes, then reports `ALPHA_PROOF_ALLOWLIST_PROPAGATION_TIMEOUT`. Other deployment
 errors fail immediately. Keep worker pools stopped until the seed succeeds.
+
+The seed also creates `flow-json-transform` in `alpha-flows` from the committed
+owner Python workload (`python:3.12`, entrypoint `handle`) and publishes
+`alpha-native-candidate` (sequence and one `functions.invoke` task) and
+`alpha-temporal-control` (parallel function tasks). This workspace remains outside
+the native workflow cohort until the flows proof. The dedicated function stays
+on Knative, so it is excluded from `allowList`. The flows runner reads the three
+`flows` IDs from `ids.json`; optional `settings.flows` IDs must match exactly.
+The workflow invoker's workspace binding is `flowsWorkspaceId`; the charts
+refresher must use that ID. The fetcher remains bound to the functions workspace.
