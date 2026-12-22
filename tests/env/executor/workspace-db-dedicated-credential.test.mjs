@@ -26,7 +26,7 @@ import {
   isWorkspaceDatabaseEmpty,
 } from '../../../apps/control-plane/dataplane.mjs';
 
-const { Pool } = pg;
+const { Client, Pool } = pg;
 
 const PGHOST = process.env.PGHOST ?? 'localhost';
 const PGPORT = process.env.PGPORT ?? '55432';
@@ -125,15 +125,17 @@ test('rotateWorkspaceDatabaseCredential performs a REAL rotation: old rejected, 
 
 test('#967: any user table, including an empty table outside public, prevents unforced deletion', async () => {
   assert.ok(provisioned, 'provisioning test must run first');
-  const database = new Pool({ host: PGHOST, port: Number(PGPORT), user: PGUSER,
-    password: PGPASSWORD, database: provisioned.database, max: 1 });
+  const database = new Client({ host: PGHOST, port: Number(PGPORT), user: PGUSER,
+    password: PGPASSWORD, database: provisioned.database });
   try {
+    await database.connect();
     assert.equal(await isWorkspaceDatabaseEmpty(admin, provisioned.database, database), true);
     await database.query('CREATE SCHEMA app; CREATE TABLE app.notes (id integer)');
     assert.equal(await isWorkspaceDatabaseEmpty(admin, provisioned.database, database), false);
     await database.query('DROP TABLE app.notes');
     assert.equal(await isWorkspaceDatabaseEmpty(admin, provisioned.database, database), true);
   } finally {
+    // Wait for the connection to close before the next test terminates database sessions.
     await database.end();
   }
 });

@@ -118,7 +118,7 @@ const developer = { tenantId: TENANT, workspaceId: WORKSPACE, actorId: 'dev', ro
 const noRoles = { tenantId: TENANT, workspaceId: WORKSPACE, actorId: 'noroles', roles: [] };
 const apiKey = { tenantId: TENANT, workspaceId: WORKSPACE, actorId: 'apikey:service', dbRole: 'falcone_service', scopes: ['data:write'] };
 const owner = { tenantId: TENANT, workspaceId: WORKSPACE, actorId: 'owner', roles: ['tenant_owner'] };
-const wsadmin = { tenantId: TENANT, workspaceId: WORKSPACE, actorId: 'wsadmin', roles: ['workspace_admin'] };
+const wsadmin = { tenantId: TENANT, workspaceId: WORKSPACE, actorId: 'alpha-proof-operator', trustKind: 'platform', roles: ['platform_operator', 'workspace_admin'] };
 const superadmin = { tenantId: TENANT, workspaceId: WORKSPACE, actorId: 'root', roles: ['superadmin'] };
 
 // The four DEFINITION-WRITE operations the gate covers, with the params each needs.

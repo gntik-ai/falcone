@@ -28,7 +28,19 @@ export async function createAlphaProofOperator(ctx) {
   const clientId = fetcher ? `sa-alpha-proof-fetcher-${ws.id}` : invoker ? `sa-alpha-proof-invoker-${ws.id}` : `sa-alpha-proof-${ws.id}`;
   const name = fetcher ? 'alpha-proof-fetcher' : invoker ? 'alpha-proof-invoker' : 'alpha-proof-operator';
   const existing = (await st.listServiceAccounts(ctx.pool, ws.id)).items.find(sa => sa.kc_client_id === clientId);
-  if (existing) return { statusCode: 200, body: { serviceAccountId: existing.id, displayName: name } };
+  if (existing) {
+    if (!scopedClient) {
+      try {
+        const user = await kc.getServiceAccountUser(realm, existing.kc_client_uuid);
+        const roles = await kc.listUserRealmRoles(realm, user.id);
+        if (!roles.some(role => role.name === 'workspace_admin')) {
+          await kc.createRealmRole(realm, 'workspace_admin');
+          await kc.assignRealmRoles(realm, user.id, ['workspace_admin']);
+        }
+      } catch { return refuse(502, 'ALPHA_PROOF_OPERATOR_FAILED'); }
+    }
+    return { statusCode: 200, body: { serviceAccountId: existing.id, displayName: name } };
+  }
   // A pre-existing client without the registry row is a partial seed, never an
   // invitation to adopt an unrelated privileged client. Stop for inspection.
   if (await kc.findClient(realm, clientId)) return refuse(409, 'ALPHA_PROOF_OPERATOR_PARTIAL');
@@ -42,9 +54,9 @@ export async function createAlphaProofOperator(ctx) {
         name: 'alpha-proof-audience', protocol: 'openid-connect', protocolMapper: 'oidc-audience-mapper',
         config: { 'included.custom.audience': env.KEYCLOAK_AUDIENCE, 'access.token.claim': 'true' },
       }], attributes: { 'in-falcone.kind': name, ...(scopedClient ? { 'access.token.signed.response.alg': 'RS256' } : {}) } });
-    if (invoker) await kc.createRealmRole(realm, 'workspace_operator');
+    if (!fetcher) await kc.createRealmRole(realm, invoker ? 'workspace_operator' : 'workspace_admin');
     const user = await kc.getServiceAccountUser(realm, uuid);
-    if (!fetcher) await kc.assignRealmRoles(realm, user.id, [invoker ? 'workspace_operator' : 'platform_operator']);
+    if (!fetcher) await kc.assignRealmRoles(realm, user.id, invoker ? ['workspace_operator'] : ['platform_operator', 'workspace_admin']);
     const rec = await st.insertServiceAccount(ctx.pool, { id: randomUUID(), workspaceId: ws.id, tenantId: tenant.id,
       iamRealm: realm, kcClientId: clientId, kcClientUuid: uuid, displayName: name, createdBy: ctx.identity.sub });
     await kc.setClientEnabled(realm, uuid, true);

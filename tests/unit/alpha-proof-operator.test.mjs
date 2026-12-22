@@ -16,8 +16,8 @@ function context() {
     env: { ALPHA_PROOF_SCOPE: 'falcone-staging', FUNCTIONS_INSTALLATION_SCOPE: 'non-production',
       KEYCLOAK_ISSUER: 'https://identity.example/realms/platform', KEYCLOAK_AUDIENCE: 'console' },
     store: { getWorkspace: async () => ws, getTenant: async () => tenant, listServiceAccounts: async () => ({ items: rows }),
-      insertServiceAccount: async (_pool, sa) => { rows.push({ id: sa.id, kc_client_id: sa.kcClientId }); writes.push(sa); return sa; } },
-    kcAdmin: { createRealmRole: async () => {}, findClient: async () => null, createConfidentialClient: async (realm, options) => { writes.push({ realm, options }); return 'client'; },
+      insertServiceAccount: async (_pool, sa) => { rows.push({ id: sa.id, kc_client_uuid: sa.kcClientUuid, kc_client_id: sa.kcClientId }); writes.push(sa); return sa; } },
+    kcAdmin: { listUserRealmRoles: async () => [{ name: 'workspace_admin' }], createRealmRole: async () => {}, findClient: async () => null, createConfidentialClient: async (realm, options) => { writes.push({ realm, options }); return 'client'; },
       getServiceAccountUser: async () => ({ id: 'user' }), assignRealmRoles: async (...args) => writes.push(args),
       setClientEnabled: async (...args) => writes.push(args) },
   };
@@ -33,7 +33,7 @@ test('only a staging platform administrator can provision proof operators in ded
   }
 });
 
-test('proof operator has fixed tenant/workspace claims and platform role and is reused without writes', async () => {
+test('proof operator has fixed tenant/workspace claims and workspace write role and is reused without writes', async () => {
   const ctx = context();
   assert.equal((await createAlphaProofOperator(ctx)).statusCode, 201);
   const client = ctx.writes[0];
@@ -41,7 +41,7 @@ test('proof operator has fixed tenant/workspace claims and platform role and is 
   assert.equal(client.options.enabled, false);
   assert.equal(client.options.protocolMappers.find(m => m.name === 'tenant_id').config['claim.value'], 'tenant');
   assert.equal(client.options.protocolMappers.find(m => m.name === 'workspace_id').config['claim.value'], 'workspace');
-  assert.deepEqual(ctx.writes[1], ['platform', 'user', ['platform_operator']]);
+  assert.deepEqual(ctx.writes[1], ['platform', 'user', ['platform_operator', 'workspace_admin']]);
   assert.deepEqual(ctx.writes.at(-1), ['platform', 'client', true]);
   const count = ctx.writes.length;
   assert.equal((await createAlphaProofOperator(ctx)).statusCode, 200);
@@ -180,4 +180,23 @@ test('partial fetcher state refuses adoption and failed handle storage leaves it
   ctx.store.insertServiceAccount = async () => { throw new Error('store unavailable'); };
   assert.equal((await createAlphaProofOperator(ctx)).statusCode, 502);
   assert.deepEqual(ctx.writes.at(-1), ['platform', 'client', false]);
+});
+
+test('existing proof operator receives the missing workspace write role without credential rotation', async () => {
+  const ctx = context();
+  ctx.rows.push({ id: 'existing', kc_client_id: 'sa-alpha-proof-workspace', kc_client_uuid: 'client' });
+  ctx.kcAdmin.listUserRealmRoles = async () => [{ name: 'platform_operator' }];
+  assert.equal((await createAlphaProofOperator(ctx)).statusCode, 200);
+  assert.deepEqual(ctx.writes, [['platform', 'user', ['workspace_admin']]]);
+  const identity = { tenantId: 'tenant', workspaceId: 'workspace', roles: ['platform_operator', 'workspace_admin'] };
+  assert.equal(canMutateFunctionWorkspace(identity, ctx.ws), true);
+  assert.equal(canMutateFunctionWorkspace({ ...identity, tenantId: 'other' }, ctx.ws), false);
+});
+
+test('existing operator role reconciliation fails closed without rotating credentials', async () => {
+  const ctx = context();
+  ctx.rows.push({ id: 'existing', kc_client_id: 'sa-alpha-proof-workspace', kc_client_uuid: 'client' });
+  ctx.kcAdmin.listUserRealmRoles = async () => { throw new Error('role lookup failed'); };
+  assert.equal((await createAlphaProofOperator(ctx)).statusCode, 502);
+  assert.deepEqual(ctx.writes, []);
 });

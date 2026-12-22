@@ -67,6 +67,20 @@ async function execute(argv, env, services) {
   if (kube.namespace !== 'in-falcone-staging') throw new Error('ALPHA_PROOF_NAMESPACE_REFUSED');
   const config = { scope: env.ALPHA_PROOF_SCOPE, idsConfigMap: required(env, 'ALPHA_PROOF_IDS_CONFIGMAP') };
   const base = required(env, 'FUNCTIONS_MIGRATION_API_URL');
+  const credentialToken = async (credential, sensitive) => {
+    endpoint(credential.tokenEndpoint);
+    let response;
+    try {
+      response = await fetchImpl(credential.tokenEndpoint, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30000),
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ grant_type: 'client_credentials', client_id: credential.clientId, client_secret: credential.clientSecret }) });
+    } catch { throw new Error('ALPHA_PROOF_OPERATOR_AUTH_FAILED'); }
+    if (!response.ok) throw new Error('ALPHA_PROOF_OPERATOR_AUTH_FAILED');
+    const result = await response.json();
+    if (!result.access_token) throw new Error('ALPHA_PROOF_OPERATOR_AUTH_FAILED');
+    sensitive.push(result.access_token);
+    return result.access_token;
+  };
   if (command === 'seed') {
     log('ALPHA_SEED_PHASE:OPERATOR_LOGIN\n');
     config.invokerSecret = await read(required(env, 'ALPHA_PROOF_WORKFLOW_INVOKE_SECRET_FILE'), 'utf8');
@@ -103,7 +117,13 @@ async function execute(argv, env, services) {
     };
     sensitive.push(baoToken);
     config.secrets = sensitive;
-    return seedAlphaProof(config, { api, bao, kube, log });
+    const workspaceApi = credential => {
+      return async (...args) => {
+        const token = await credentialToken(credential, sensitive);
+        return client(base, { authorization: `Bearer ${token}` })(...args);
+      };
+    };
+    return seedAlphaProof(config, { api, workspaceApi, bao, kube, log });
   }
   const ids = JSON.parse((await kube.getConfigMap(config.idsConfigMap)).data['ids.json']);
   const settings = JSON.parse(await read(required(env, 'ALPHA_PROOF_SETTINGS_FILE'), 'utf8'));
@@ -113,18 +133,7 @@ async function execute(argv, env, services) {
   const operatorToken = async name => {
     const credential = secrets[name];
     if (!credential) throw new Error('ALPHA_PROOF_CREDENTIAL_REQUIRED');
-    endpoint(credential.tokenEndpoint);
-    let response;
-    try {
-      response = await fetchImpl(credential.tokenEndpoint, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30000),
-        headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ grant_type: 'client_credentials', client_id: credential.clientId, client_secret: credential.clientSecret }) });
-    } catch { throw new Error('ALPHA_PROOF_OPERATOR_AUTH_FAILED'); }
-    if (!response.ok) throw new Error('ALPHA_PROOF_OPERATOR_AUTH_FAILED');
-    const result = await response.json();
-    if (!result.access_token) throw new Error('ALPHA_PROOF_OPERATOR_AUTH_FAILED');
-    sensitive.push(result.access_token);
-    return result.access_token;
+    return credentialToken(credential, sensitive);
   };
   const flows = journeyName === 'flows';
   const runEnv = { ...env, DATABASE_URL: await file(env, 'ALPHA_PROOF_DATABASE_URL_FILE'),

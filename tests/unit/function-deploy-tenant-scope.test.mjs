@@ -227,3 +227,23 @@ test('bbx-fn-deploy-scope-05: fnDeploy targeting an unknown workspace returns th
   assert.equal(inserts.length, 0, 'must not write an fn_actions row for an unknown workspace');
   assert.equal(deploys.length, 0, 'must not deploy a Knative service for an unknown workspace');
 });
+
+test('platform login without workspace claims cannot deploy Functions', async () => {
+  const inserts = [], deploys = [];
+  const identity = { trustKind: 'platform', actorType: 'superadmin', roles: ['superadmin'], tenantId: null, workspaceId: null };
+  const result = await FN_HANDLERS.fnDeploy(ctx(identity, { workspaceId: 'ws-a', actionName: 'platform-attempt' }, { inserts, deploys }));
+  assert.equal(result.statusCode, 403);
+  assert.deepEqual(inserts, []);
+  assert.deepEqual(deploys, []);
+});
+
+test('workspace-bound proof operator can deploy Functions with its workspace admin role', async () => {
+  const inserts = [], deploys = [];
+  const identity = { ...IDENTITY_A, trustKind: 'platform', roles: ['platform_operator', 'workspace_admin'] };
+  const result = await FN_HANDLERS.fnDeploy(ctx(identity, {
+    workspaceId: 'ws-a', actionName: 'proof-function', source: { inlineCode: 'function main(){return {ok:true};}' },
+  }, { inserts, deploys }));
+  assert.equal(result.statusCode, 202);
+  assert.equal(inserts.length, 1);
+  assert.equal(deploys.length, 1);
+});
