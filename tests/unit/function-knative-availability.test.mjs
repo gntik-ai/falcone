@@ -203,3 +203,94 @@ test('function-knative-08: copied platform roles, actor-type spoofing, and wrong
     assert.equal(result.body.code, 'ACTION_NOT_FOUND');
   }
 });
+
+const nativePythonEnv = {
+  FUNCTIONS_NATIVE_ALPHA: 'true', FUNCTIONS_INSTALLATION_SCOPE: 'non-production',
+};
+const pythonBody = {
+  workspaceId: WS.id, actionName: 'hello', source: { inlineCode: 'def handle(params): return params' },
+  execution: { runtime: 'python:3.12', entrypoint: 'handle' },
+};
+
+for (const update of [false, true]) test(`native Python ${update ? 'update' : 'create'} registers without Knative`, async () => {
+  let saved;
+  const result = await FN_HANDLERS.fnDeploy(context({
+    params: update ? { actionId: ACTION.resource_id } : {}, body: pythonBody,
+    runtime: { functionsEnabled: true, status() { assert.fail('Knative status read'); },
+      canServeWorkloads() { assert.fail('Knative availability read'); } },
+    storeOverrides: {
+      getFnAction: async () => ({ ...ACTION, runtime: 'python:3.12', ksvc_name: null }),
+      countTenantFunctions: async () => 0,
+      upsertFnAction: async (_pool, input) => { saved = input; return { ...ACTION, resource_id: input.resourceId }; },
+    },
+    extra: { env: nativePythonEnv, functionSecretLockHeld: true,
+      deployKnativeService() { assert.fail('Knative deploy called'); } },
+  }));
+  assert.equal(result.statusCode, 202);
+  assert.equal(saved.runtime, 'python:3.12');
+  assert.equal(saved.entrypoint, 'handle');
+  assert.equal(saved.sourceCode, pythonBody.source.inlineCode);
+  assert.equal(saved.ksvcName, null);
+  if (update) assert.equal(saved.resourceId, ACTION.resource_id);
+});
+
+for (const [configuration, runtime] of [
+  [{}, 'python:3.12'],
+  [{ ...nativePythonEnv, FUNCTIONS_NATIVE_ALPHA: 'false' }, 'python:3.12'],
+  [{ ...nativePythonEnv, FUNCTIONS_INSTALLATION_SCOPE: 'production' }, 'python:3.12'],
+  [nativePythonEnv, 'nodejs:22'],
+  [nativePythonEnv, 'python:3.11'],
+]) test(`registration retains Knative gate for ${runtime} with ${JSON.stringify(configuration)}`, async () => {
+  const result = await FN_HANDLERS.fnDeploy(context({
+    body: { ...pythonBody, execution: { runtime } },
+    extra: { env: configuration, functionSecretLockHeld: true },
+  }));
+  assert.equal(result.statusCode, 503);
+  assert.equal(result.body.code, 'KNATIVE_UNAVAILABLE');
+});
+
+test('native Python metadata and unselected invocation do not read Knative status', async () => {
+  const row = { ...ACTION, runtime: 'python:3.12', ksvc_name: null };
+  const ctx = context({ params: { actionId: ACTION.resource_id, workspaceId: WS.id },
+    runtime: { functionsEnabled: true, status() { assert.fail('Knative status read'); },
+      canServeWorkloads() { assert.fail('Knative availability read'); } },
+    storeOverrides: { getFnAction: async () => row, listFnActions: async () => [row] },
+    extra: { env: nativePythonEnv, pool: {
+      connect: async () => ({ query: async () => ({ rows: [] }), release() {} }),
+      query: async () => ({ rows: [] }),
+    }, waitKsvcReady() { assert.fail('Knative readiness called'); },
+    invokeKnative() { assert.fail('Knative invoke called'); } },
+  });
+  for (const handler of ['fnInventory', 'fnListActions', 'fnActionDetail']) {
+    const result = await FN_HANDLERS[handler](ctx);
+    assert.equal(result.statusCode, 200);
+    assert.equal(JSON.stringify(result.body).includes('runtimeDependency'), false);
+  }
+  const result = await FN_HANDLERS.fnInvoke(ctx);
+  assert.equal(result.body.code, 'GW_REVISION_UNAVAILABLE');
+});
+
+test('native Python registration preserves the disabled Functions gate', async () => {
+  const result = await FN_HANDLERS.fnDeploy(context({ body: pythonBody,
+    runtime: { ...unavailableRuntime, functionsEnabled: false },
+    extra: { env: nativePythonEnv, functionSecretLockHeld: true },
+  }));
+  assert.equal(result.statusCode, 501);
+  assert.equal(result.body.code, 'FUNCTIONS_DISABLED');
+});
+
+for (const [configuration, runtime] of [[{}, 'python:3.12'], [nativePythonEnv, 'nodejs:22']]) {
+  for (const update of [false, true]) test(`Knative deploy is retained for ${runtime}, alpha=${configuration.FUNCTIONS_NATIVE_ALPHA ?? 'off'}, update=${update}`, async () => {
+    let deploys = 0;
+    const result = await FN_HANDLERS.fnDeploy(context({
+      params: update ? { actionId: ACTION.resource_id } : {},
+      body: { ...pythonBody, execution: { runtime } },
+      runtime: { functionsEnabled: true, status: () => ({ state: 'ready' }), canServeWorkloads: () => true },
+      storeOverrides: { countTenantFunctions: async () => 0, upsertFnAction: async () => ACTION },
+      extra: { env: configuration, functionSecretLockHeld: true,
+        deployKnativeService: async () => { deploys++; } },
+    }));
+    assert.equal(result.statusCode, 202);
+    assert.equal(deploys, 1);
+  });
+}

@@ -7,7 +7,7 @@ import { nativeAlphaFetchIdentity } from './native-alpha-fetch-identity.mjs';
 // match what ConsoleFunctionsPage consumes (FunctionAction / FunctionActivation /
 // FunctionInvocationAccepted / GatewayMutationAccepted).
 import { randomUUID } from 'node:crypto';
-import { pinSynchronousInvoke, dispatchPinnedNative } from './synchronous-native-invoke.mjs';
+import { pinSynchronousInvoke, dispatchPinnedNative, invokeRefusal } from './synchronous-native-invoke.mjs';
 import { deployPythonComponent, fetchPythonComponent } from './functions-api/revisions/python-component.mjs';
 import { withFunctionSecretLock } from './function-secret-lock.mjs';
 import { normalizeFunctionSecretRefs, functionSecretRefs } from './function-secret-refs.mjs';
@@ -275,6 +275,17 @@ function runtimeFor(ctx) {
   return ctx.knativeRuntime;
 }
 
+function nativeAlphaPython(ctx, runtime) {
+  const env = ctx.env ?? process.env;
+  return env.FUNCTIONS_NATIVE_ALPHA === 'true'
+    && env.FUNCTIONS_INSTALLATION_SCOPE === 'non-production'
+    && runtime === 'python:3.12';
+}
+
+function functionRuntimeStatus(ctx, row) {
+  return nativeAlphaPython(ctx, row.runtime) ? null : runtimeFor(ctx).status();
+}
+
 function functionDependencyGate(ctx, operation, scope, requiresKnative = true) {
   const runtime = runtimeFor(ctx);
   const correlationId = ctx.callerContext?.correlationId ?? randomUUID();
@@ -517,9 +528,11 @@ async function fnDeploy(ctx) {
   }
   // Ownership and validation precede dependency status, but the gate precedes secret resolution,
   // registry writes, and every Kubernetes call. An adjacent tenant therefore gets no status oracle.
+  const runtime = b.execution?.runtime ?? 'nodejs:22';
+  const registerNativePython = nativeAlphaPython(ctx, runtime);
   const dependencyError = functionDependencyGate(ctx, ctx.params.actionId ? 'update' : 'deploy', {
     tenantId: ws.tenant_id, workspaceId: ws.id,
-  });
+  }, !registerNativePython);
   if (dependencyError) return dependencyError;
   if (!existing) {
     const decision = await checkDimensionQuota(ctx.pool, ws.tenant_id, 'max_functions',
@@ -533,7 +546,9 @@ async function fnDeploy(ctx) {
   const timeoutMs = Number(limits.timeoutMs) || 60000;
   // Per-(tenant, workspace) ksvc name so two tenants' same-named workspaces never
   // collide on a shared Knative Service (P0 ISO-FUNCTIONS).
-  const name = existing?.ksvc_name ?? ksvcNameForWorkspace(ws, actionName);
+  // Native registration creates no Service; retain an older Service identity for cleanup.
+  const name = registerNativePython ? (existing?.ksvc_name ?? null)
+    : existing?.ksvc_name ?? ksvcNameForWorkspace(ws, actionName);
   // Resolve declared references from OpenBao for the owned Secret projection.
   // Values are read from THIS workspace's own KV path,
   // so a function only ever sees its own tenant/workspace secrets.
@@ -541,13 +556,13 @@ async function fnDeploy(ctx) {
   if (resolutionError) return resolutionError;
   const saveAction = () => st.upsertFnAction(ctx.pool, {
     resourceId, workspaceId: ws.id, tenantId: ws.tenant_id, actionName,
-    runtime: b.execution?.runtime ?? 'nodejs:22', entrypoint: b.execution?.entrypoint ?? 'main',
+    runtime, entrypoint: b.execution?.entrypoint ?? 'main',
     sourceCode: code, parameters: b.execution?.parameters ?? null, memoryMb, timeoutMs,
     ksvcName: name, createdBy: ctx.identity?.sub, secretRefs
   });
   // Deploy/update the function's Knative Service (new revision on code change).
   try {
-    await (ctx.deployKnativeService ?? deployKnativeService)(name, code, {
+    if (!registerNativePython) await (ctx.deployKnativeService ?? deployKnativeService)(name, code, {
       tenantId: ws.tenant_id,
       workspaceId: ws.id,
       functionResourceId: resourceId,
@@ -590,14 +605,13 @@ async function fnInventory(ctx) {
   const ws = await ownedWorkspace(ctx, ctx.params.workspaceId);
   if (!ws) return err(403, 'FORBIDDEN', 'not authorized for this workspace');
   const rows = await st.listFnActions(ctx.pool, ws.id, callerTenantId(ctx.identity));
-  const runtimeStatus = runtimeFor(ctx).status();
   const actions = [];
   for (const r of rows) {
     actions.push(actionOut(
       r,
       await st.latestFnActivation(ctx.pool, r.resource_id),
       await st.getFnActionVersionSummary(ctx.pool, r),
-      runtimeStatus
+      functionRuntimeStatus(ctx, r)
     ));
   }
   return ok(200, { workspaceId: ws.id, actions, counts: { actions: actions.length, packages: 0, rules: 0, triggers: 0, httpExposures: 0 } });
@@ -608,9 +622,8 @@ async function fnListActions(ctx) {
   const ws = await ownedWorkspace(ctx, ctx.params.workspaceId);
   if (!ws) return err(403, 'FORBIDDEN', 'not authorized for this workspace');
   const rows = await st.listFnActions(ctx.pool, ws.id, callerTenantId(ctx.identity));
-  const runtimeStatus = runtimeFor(ctx).status();
   const items = [];
-  for (const r of rows) items.push(actionOut(r, null, await st.getFnActionVersionSummary(ctx.pool, r), runtimeStatus));
+  for (const r of rows) items.push(actionOut(r, null, await st.getFnActionVersionSummary(ctx.pool, r), functionRuntimeStatus(ctx, r)));
   return ok(200, { items, page: { total: rows.length } });
 }
 // GET /v1/functions/actions/{actionId}
@@ -622,7 +635,7 @@ async function fnActionDetail(ctx) {
     r,
     await st.latestFnActivation(ctx.pool, r.resource_id),
     await st.getFnActionVersionSummary(ctx.pool, r),
-    runtimeFor(ctx).status()
+    functionRuntimeStatus(ctx, r)
   ));
 }
 // DELETE /v1/functions/actions/{actionId}
@@ -709,10 +722,13 @@ async function fnInvoke(ctx) {
   if (!functionVisible(ctx, r, 'invoke')) return err(404, 'ACTION_NOT_FOUND', `action ${ctx.params.actionId} not found`);
   const pinned = await pinSynchronousInvoke(ctx, r);
   if (pinned.refusal) return pinned.refusal;
+  const awaitingNativeRevision = pinned.backend !== 'native' && !r.ksvc_name && nativeAlphaPython(ctx, r.runtime);
   const dependencyError = functionDependencyGate(ctx, 'invoke', {
     tenantId: r.tenant_id, workspaceId: r.workspace_id, resourceId: r.resource_id,
-  }, pinned.backend !== 'native');
+  }, pinned.backend !== 'native' && !awaitingNativeRevision);
   if (dependencyError) return dependencyError;
+  // Registration precedes the prebuilt revision and backend selection.
+  if (awaitingNativeRevision) return invokeRefusal(ctx, r, 'revision');
   const params = invocationInput(ctx.body);
   const startedAt = new Date().toISOString();
   let activationId;
