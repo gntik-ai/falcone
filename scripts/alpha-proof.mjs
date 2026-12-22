@@ -6,7 +6,7 @@ import { seedAlphaProof, runAlphaProof, requireProofScope } from './lib/alpha-pr
 import { runStaging } from '../tests/support/python-alpha-staging.mjs';
 
 const required = (env, name) => {
-  if (!env[name]) throw new Error('ALPHA_PROOF_SETTING_REQUIRED');
+  if (!env[name]) throw new Error(`ALPHA_PROOF_SETTING_REQUIRED:${name}`);
   return env[name];
 };
 const endpoint = value => {
@@ -15,19 +15,24 @@ const endpoint = value => {
   return url;
 };
 export function jsonClient(base, headers, fetchImpl = fetch) {
-  endpoint(base);
+  const target = endpoint(base);
   return async (path, method = 'GET', body) => {
     let response;
     try {
       response = await fetchImpl(new URL(path, base), { method, headers: { ...headers, 'content-type': 'application/json' },
         redirect: 'error', signal: AbortSignal.timeout(180000), ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-    } catch { throw new Error('ALPHA_PROOF_TRANSPORT_FAILED'); }
+    } catch (error) {
+      const cause = transportCodes.has(error?.cause?.code) ? error.cause.code : 'UNKNOWN';
+      throw new Error(`ALPHA_PROOF_TRANSPORT_FAILED:${target.host}:${cause}`);
+    }
     if (response.status === 404) return null;
     if (!response.ok) {
       // Preserve only the admission diagnostic needed for ConfigMap propagation.
       let code;
       try { code = (await response.json())?.code; } catch { /* Discard untrusted response bodies. */ }
-      const error = new Error('ALPHA_PROOF_API_FAILED');
+      const segment = new URL(path, base).pathname.split('/').filter(Boolean).slice(0, 2).join('/');
+      const route = /^v1\/[a-z-]+$/.test(segment) ? `/${segment}` : '/';
+      const error = new Error(`ALPHA_PROOF_API_FAILED:${response.status}:${route}`);
       if (code === 'FUNCTION_NOT_ALLOWLISTED') error.code = code;
       throw error;
     }
@@ -55,12 +60,14 @@ async function execute(argv, env, services) {
   const file = async (env, name) => (await read(required(env, name), 'utf8')).trim();
   const fetchImpl = services.fetch ?? fetch;
   const client = (base, headers) => jsonClient(base, headers, fetchImpl);
+  const log = services.log ?? (text => process.stdout.write(text));
+  if (command === 'seed') log('ALPHA_SEED_PHASE:KUBERNETES\n');
   const kube = await (services.createKubernetesApi ?? createKubernetesApi)(env);
   if (kube.namespace !== 'in-falcone-staging') throw new Error('ALPHA_PROOF_NAMESPACE_REFUSED');
   const config = { scope: env.ALPHA_PROOF_SCOPE, idsConfigMap: required(env, 'ALPHA_PROOF_IDS_CONFIGMAP') };
-  const log = services.log ?? (text => process.stdout.write(text));
   const base = required(env, 'FUNCTIONS_MIGRATION_API_URL');
   if (command === 'seed') {
+    log('ALPHA_SEED_PHASE:OPERATOR_LOGIN\n');
     config.invokerSecret = await read(required(env, 'ALPHA_PROOF_WORKFLOW_INVOKE_SECRET_FILE'), 'utf8');
     if (!/^[a-f0-9]{64}(?![\s\S])/.test(config.invokerSecret)) throw new Error('ALPHA_PROOF_INVOKER_SECRET_REQUIRED');
     config.fetcherSecret = await read(required(env, 'ALPHA_PROOF_FUNCTIONS_FETCH_SECRET_FILE'), 'utf8');
@@ -72,6 +79,7 @@ async function execute(argv, env, services) {
     let platformToken, expiresAt = 0;
     const api = async (...args) => {
       if (!platformToken || Date.now() >= expiresAt - 30000) {
+        log('ALPHA_SEED_PHASE:OPERATOR_LOGIN\n');
         const login = await client(base, {})('/v1/auth/login-sessions', 'POST', platform);
         platformToken = login?.tokenSet?.accessToken;
         if (!platformToken) throw new Error('ALPHA_PROOF_OPERATOR_AUTH_FAILED');
@@ -80,12 +88,16 @@ async function execute(argv, env, services) {
       }
       return client(base, { authorization: `Bearer ${platformToken}` })(...args);
     };
+    log('ALPHA_SEED_PHASE:OPENBAO\n');
     const baoToken = await file(env, 'ALPHA_PROOF_BAO_TOKEN_FILE');
     const baoApi = client(required(env, 'ALPHA_PROOF_BAO_URL'), { 'X-Vault-Token': baoToken });
     config.baoPath = required(env, 'ALPHA_PROOF_BAO_PATH');
     if (!/^[a-zA-Z0-9/_-]+$/.test(config.baoPath) || config.baoPath.split('/').includes('..')) throw new Error('ALPHA_PROOF_BAO_PATH_INVALID');
     const bao = {
-      get: async path => (await baoApi(`/v1/${path}`))?.data?.data ?? null,
+      get: async path => {
+        log('ALPHA_SEED_PHASE:OPENBAO\n');
+        return (await baoApi(`/v1/${path}`))?.data?.data ?? null;
+      },
       create: (path, data) => baoApi(`/v1/${path}`, 'POST', { options: { cas: 0 }, data }),
     };
     sensitive.push(baoToken);
@@ -147,12 +159,135 @@ const publicErrors = new Set(['ALPHA_PROOF_SCOPE_REFUSED:missing: only falcone-s
   'ALPHA_PROOF_UNKNOWN_JOURNEY', 'ALPHA_PROOF_NAMESPACE_REFUSED',
   'ALPHA_NOT_ENABLED', 'ALPHA_PROOF_FAILED', 'ALPHA_PROOF_ALLOWLIST_PROPAGATION_TIMEOUT']);
 
+const transportCodes = new Set(['ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'EAI_AGAIN', 'ETIMEDOUT',
+  'EHOSTUNREACH', 'ENETUNREACH', 'CERT_HAS_EXPIRED', 'DEPTH_ZERO_SELF_SIGNED_CERT',
+  'SELF_SIGNED_CERT_IN_CHAIN', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'UND_ERR_CONNECT_TIMEOUT', 'UNKNOWN']);
+const fixedErrors = new Set([
+  'ALPHA_NOT_ENABLED',
+  'ALPHA_NOT_ENABLED:BACKEND_SELECTION_ROUTE_UNAVAILABLE',
+  'ALPHA_PROOF_ALLOWLIST_PROPAGATION_TIMEOUT',
+  'ALPHA_PROOF_API_FAILED',
+  'ALPHA_PROOF_BAO_PATH_INVALID',
+  'ALPHA_PROOF_BUILD_IDENTITY_REQUIRED',
+  'ALPHA_PROOF_COMMAND_UNKNOWN',
+  'ALPHA_PROOF_COMPONENT_SOURCE_MISMATCH',
+  'ALPHA_PROOF_CREDENTIAL_REQUIRED',
+  'ALPHA_PROOF_EVIDENCE_ALREADY_EXISTS',
+  'ALPHA_PROOF_FAILED',
+  'ALPHA_PROOF_FETCHER_SECRET_REQUIRED',
+  'ALPHA_PROOF_FLOW_IDS_MISMATCH',
+  'ALPHA_PROOF_HTTPS_REQUIRED',
+  'ALPHA_PROOF_INVALID_ID',
+  'ALPHA_PROOF_INVOKER_SECRET_REQUIRED',
+  'ALPHA_PROOF_NAMESPACE_REFUSED',
+  'ALPHA_PROOF_OPERATOR_AUTH_FAILED',
+  'ALPHA_PROOF_RESPONSE_INVALID',
+  'ALPHA_PROOF_SECRET_IN_EVIDENCE',
+  'ALPHA_PROOF_SETTING_REQUIRED',
+  'ALPHA_PROOF_TRANSPORT_FAILED',
+  'ALPHA_PROOF_UNKNOWN_JOURNEY',
+  'ALPHA_SEED_AMBIGUOUS_OBJECT',
+  'ALPHA_SEED_IDS_CONFIGMAP_CONFLICT',
+  'ALPHA_SEED_INCOMPLETE_COLLECTION',
+  'ALPHA_SEED_INVALID_COLLECTION',
+  'ALPHA_SEED_SECRET_IN_IDS',
+  'MISSING_PREREQUISITE:DATABASE_URL',
+  'MISSING_PREREQUISITE:FUNCTIONS_MIGRATION_OPERATOR_TOKEN',
+  'MISSING_PREREQUISITE:FUNCTIONS_MIGRATION_NAMED_OPERATOR_TOKEN',
+  'MISSING_PREREQUISITE:FUNCTIONS_MIGRATION_API_URL',
+  'MISSING_PREREQUISITE:NATIVE_WORKER_READINESS_URL',
+  'MISSING_PREREQUISITE:tenantId',
+  'MISSING_PREREQUISITE:workspaceId',
+  'MISSING_PREREQUISITE:namedWorkspaceId',
+  'MISSING_PREREQUISITE:evidencePath',
+  'MISSING_PREREQUISITE:namedFunctionIds',
+  'MISSING_PREREQUISITE:functionId',
+  'MISSING_PREREQUISITE:ACTIVATION_HISTORY',
+  'MISSING_PREREQUISITE:NAMED_FUNCTION_NOT_FOUND',
+  'MISSING_PREREQUISITE:EXISTING_STAGING_FUNCTION_SMOKE',
+  'MISSING_PREREQUISITE:EXISTING_STAGING_WORKFLOW_SMOKE',
+  'MISSING_PREREQUISITE:FLOW_ALPHA_OPERATOR_TOKEN',
+  'MISSING_PREREQUISITE:FLOW_ALPHA_API_TOKEN',
+  'MISSING_PREREQUISITE:FLOW_ALPHA_API_URL',
+  'MISSING_PREREQUISITE:component:json-transform',
+  'MISSING_PREREQUISITE:prebuilt-payload:json-transform',
+  'MISSING_PREREQUISITE:COMPONENT_OR_PAYLOAD:json-transform',
+  'MISSING_CONFIG:workspaceId',
+  'MISSING_CONFIG:tenantId',
+  'MISSING_CONFIG:nativeFlowId',
+  'MISSING_CONFIG:refusedFlowId',
+  'MISSING_CONFIG:functionId',
+  'MISSING_CONFIG:evidencePath',
+  'ACTIVE_REVISION_ARTIFACT_MISMATCH',
+  'ACTIVE_REVISION_PROFILE_MISMATCH',
+  'ACTIVE_REVISION_RUNTIME_MISMATCH',
+  'ACTIVE_REVISION_SOURCE_MISMATCH',
+  'ALPHA_SHAPE_REQUIRED',
+  'API_ORIGIN_MUST_NOT_CONTAIN_CREDENTIALS_OR_QUERY',
+  'COMPONENT_DIGEST_MISMATCH',
+  'COMPONENT_SOURCE_MISMATCH',
+  'DEDICATED_TEST_WORKSPACE_REQUIRED',
+  'EVIDENCE_PATH_MUST_BE_UNDER_DOCS',
+  'FLOW_NOT_SUCCESSFUL',
+  'FUNCTION_BINDING_MISMATCH',
+  'FUNCTION_INVOKE_REQUIRED',
+  'FUNCTION_NOT_PYTHON',
+  'LOCATOR_BACKEND_MISMATCH',
+  'NAMED_WORKSPACE_MUST_BE_SEPARATE',
+  'NEW_FUNCTION_ACTIVATION_REQUIRED',
+  'ONE_FUNCTION_TASK_REQUIRED',
+  'OWNER_FIXTURE_DIGEST_MISMATCH',
+  'PUBLIC_ACTIVATION_HISTORY_MISSING',
+  'PUBLIC_INVOCATION_FAILED',
+  'REUSED_WORKLOAD_FUNCTIONS_REQUIRED',
+  'SEQUENCE_REQUIRED',
+  'TEST_WORKSPACE_MUST_START_OUTSIDE_COHORT',
+  'MIGRATION_COMMAND_FAILED',
+  'MIGRATION_REPORT_INVALID',
+  'STAGING_API_UNAVAILABLE',
+  'STAGING_FUNCTION_SMOKE_FAILED',
+  'STAGING_WORKFLOW_SMOKE_FAILED',
+  'UNKNOWN_STAGING_SMOKE',
+]);
+const settingNames = new Set([
+  'ALPHA_PROOF_DATABASE_URL_FILE',
+  'ALPHA_PROOF_BAO_TOKEN_FILE',
+  'ALPHA_PROOF_BAO_PATH',
+  'ALPHA_PROOF_BAO_URL',
+  'ALPHA_PROOF_COMMIT',
+  'ALPHA_PROOF_COMPONENT_OCI_DIGEST',
+  'ALPHA_PROOF_CREDENTIALS_FILE',
+  'ALPHA_PROOF_EVIDENCE_CONFIGMAP',
+  'ALPHA_PROOF_FUNCTIONS_FETCH_SECRET_FILE',
+  'ALPHA_PROOF_IDS_CONFIGMAP',
+  'ALPHA_PROOF_IMAGE_DIGEST',
+  'ALPHA_PROOF_PLATFORM_CREDENTIAL_FILE',
+  'ALPHA_PROOF_RUN_ID',
+  'ALPHA_PROOF_SETTINGS_FILE',
+  'ALPHA_PROOF_WORKFLOW_INVOKE_SECRET_FILE',
+  'FUNCTIONS_MIGRATION_API_URL',
+]);
+const kubeErrors = new Set(['KUBE_CONFIG_UNAVAILABLE', 'KUBE_RESPONSE_INVALID', 'KUBE_REQUEST_FAILED', 'KUBE_DRAIN_TIMEOUT']);
+function publicError(error) {
+  if (typeof error?.code === 'string' && !/[\r\n]/.test(error.code)
+    && (kubeErrors.has(error.code) || /^KUBE_HTTP_[1-5][0-9]{2}$/.test(error.code))) return error.code;
+  const message = error?.message;
+  if (publicErrors.has(message) || fixedErrors.has(message)) return message;
+  if (typeof message !== 'string' || /[\r\n]/.test(message)) return 'ALPHA_PROOF_COMMAND_FAILED';
+  if (message.startsWith('ALPHA_PROOF_SETTING_REQUIRED:') && settingNames.has(message.slice('ALPHA_PROOF_SETTING_REQUIRED:'.length))) return message;
+  if (/^ALPHA_PROOF_API_FAILED:[1-5][0-9]{2}:\/(?:v1\/[a-z-]+)?$/.test(message)) return message;
+  const transport = /^ALPHA_PROOF_TRANSPORT_FAILED:((?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\])(?::[0-9]{1,5})?):([A-Z_]+)$/.exec(message);
+  if (transport && transportCodes.has(transport[2])) return message;
+  if (/^STAGING_API_HTTP_[1-5][0-9]{2}(?::(?:FUNCTION_NOT_ALLOWLISTED|FORBIDDEN|NO_ROUTE|ALPHA_NOT_ENABLED)?)?$/.test(message)) return message;
+  return 'ALPHA_PROOF_COMMAND_FAILED';
+}
+
 export async function main(argv = process.argv.slice(2), env = process.env, services = {}) {
   try { return await execute(argv, env, services); }
   catch (error) {
     // Sanitize the exported entry point too: a TAP caller must not serialize raw
     // JSON parser, transport, database or assertion errors containing credentials.
-    throw new Error(publicErrors.has(error?.message) ? error.message : 'ALPHA_PROOF_COMMAND_FAILED');
+    throw new Error(publicError(error));
   }
 }
 

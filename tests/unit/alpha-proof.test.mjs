@@ -123,7 +123,7 @@ test('HTTP client preserves only the allow-list propagation code', async () => {
       status: 400, ok: false, json: async () => ({ code, message: 'untrusted response' }),
     }));
     await assert.rejects(api('/'), error => {
-      assert.equal(error.message, 'ALPHA_PROOF_API_FAILED');
+      assert.equal(error.message, 'ALPHA_PROOF_API_FAILED:400:/');
       assert.equal(error.code, code === 'FUNCTION_NOT_ALLOWLISTED' ? code : undefined);
       return true;
     });
@@ -233,11 +233,13 @@ test('seed command wires mounted credentials to HTTP APIs and never emits them',
       const target = new URL(url), body = options.body && JSON.parse(options.body);
       let value;
       if (target.host === 'bao.example') {
+        assert.equal(h.output.at(-1), 'ALPHA_SEED_PHASE:OPENBAO\n');
         assert.equal(options.headers['X-Vault-Token'], baoToken);
         const path = target.pathname.slice('/v1/'.length);
         if (options.method === 'POST') { assert.equal(body.options.cas, 0); await h.bao.create(path, body.data); value = {}; }
         else { const data = await h.bao.get(path); value = data ? { data: { data } } : null; }
       } else if (target.pathname === '/v1/auth/login-sessions') {
+        assert.equal(h.output.at(-1), 'ALPHA_SEED_PHASE:OPERATOR_LOGIN\n');
         assert.equal(body.password, password); value = { tokenSet: { accessToken: token } };
       } else {
         assert.equal(options.headers.authorization, `Bearer ${token}`);
@@ -246,6 +248,7 @@ test('seed command wires mounted credentials to HTTP APIs and never emits them',
       return { status: value === null ? 404 : 200, ok: true, json: async () => value };
     } };
   await main(['seed'], env, services);
+  for (const phase of ['KUBERNETES', 'OPERATOR_LOGIN', 'OPENBAO']) assert.ok(h.output.includes(`ALPHA_SEED_PHASE:${phase}\n`));
   const writes = [...h.writes];
   await main(['seed'], env, services);
   assert.deepEqual(h.writes, writes);
@@ -296,7 +299,8 @@ test('runner command consumes ids and mounted credentials and publishes only saf
 test('exported command sanitizes credential-file failures for TAP callers', async () => {
   const secret = randomBytes(32).toString('hex');
   await assert.rejects(main(['seed'], { ALPHA_PROOF_SCOPE: 'falcone-staging', ALPHA_PROOF_IDS_CONFIGMAP: 'ids',
-    FUNCTIONS_MIGRATION_API_URL: 'https://falcone.example', ALPHA_PROOF_PLATFORM_CREDENTIAL_FILE: '/mounted/platform' }, {
+    FUNCTIONS_MIGRATION_API_URL: 'https://falcone.example', ALPHA_PROOF_PLATFORM_CREDENTIAL_FILE: '/mounted/platform',
+    ALPHA_PROOF_WORKFLOW_INVOKE_SECRET_FILE: '/mounted/invoker' }, {
     createKubernetesApi: async () => ({ namespace: 'in-falcone-staging' }),
     readFile: async () => { throw new Error(secret); },
   }), error => error.message === 'ALPHA_PROOF_COMMAND_FAILED' && !error.message.includes(secret));
@@ -422,4 +426,153 @@ test('shipped smoke journeys fail with sanitized TAP rather than skipping missin
       return true;
     });
   }
+});
+
+test('main preserves the fixed public error inventory and rejects untrusted suffixes', async () => {
+  const codes = [
+    'ALPHA_NOT_ENABLED',
+    'ALPHA_NOT_ENABLED:BACKEND_SELECTION_ROUTE_UNAVAILABLE',
+    'ALPHA_PROOF_ALLOWLIST_PROPAGATION_TIMEOUT',
+    'ALPHA_PROOF_API_FAILED',
+    'ALPHA_PROOF_BAO_PATH_INVALID',
+    'ALPHA_PROOF_BUILD_IDENTITY_REQUIRED',
+    'ALPHA_PROOF_COMMAND_UNKNOWN',
+    'ALPHA_PROOF_COMPONENT_SOURCE_MISMATCH',
+    'ALPHA_PROOF_CREDENTIAL_REQUIRED',
+    'ALPHA_PROOF_EVIDENCE_ALREADY_EXISTS',
+    'ALPHA_PROOF_FAILED',
+    'ALPHA_PROOF_FETCHER_SECRET_REQUIRED',
+    'ALPHA_PROOF_FLOW_IDS_MISMATCH',
+    'ALPHA_PROOF_HTTPS_REQUIRED',
+    'ALPHA_PROOF_INVALID_ID',
+    'ALPHA_PROOF_INVOKER_SECRET_REQUIRED',
+    'ALPHA_PROOF_NAMESPACE_REFUSED',
+    'ALPHA_PROOF_OPERATOR_AUTH_FAILED',
+    'ALPHA_PROOF_RESPONSE_INVALID',
+    'ALPHA_PROOF_SECRET_IN_EVIDENCE',
+    'ALPHA_PROOF_SETTING_REQUIRED',
+    'ALPHA_PROOF_TRANSPORT_FAILED',
+    'ALPHA_PROOF_UNKNOWN_JOURNEY',
+    'ALPHA_SEED_AMBIGUOUS_OBJECT',
+    'ALPHA_SEED_IDS_CONFIGMAP_CONFLICT',
+    'ALPHA_SEED_INCOMPLETE_COLLECTION',
+    'ALPHA_SEED_INVALID_COLLECTION',
+    'ALPHA_SEED_SECRET_IN_IDS',
+    'MISSING_PREREQUISITE:DATABASE_URL',
+    'MISSING_PREREQUISITE:FUNCTIONS_MIGRATION_OPERATOR_TOKEN',
+    'MISSING_PREREQUISITE:FUNCTIONS_MIGRATION_NAMED_OPERATOR_TOKEN',
+    'MISSING_PREREQUISITE:FUNCTIONS_MIGRATION_API_URL',
+    'MISSING_PREREQUISITE:NATIVE_WORKER_READINESS_URL',
+    'MISSING_PREREQUISITE:tenantId',
+    'MISSING_PREREQUISITE:workspaceId',
+    'MISSING_PREREQUISITE:namedWorkspaceId',
+    'MISSING_PREREQUISITE:evidencePath',
+    'MISSING_PREREQUISITE:namedFunctionIds',
+    'MISSING_PREREQUISITE:functionId',
+    'MISSING_PREREQUISITE:ACTIVATION_HISTORY',
+    'MISSING_PREREQUISITE:NAMED_FUNCTION_NOT_FOUND',
+    'MISSING_PREREQUISITE:EXISTING_STAGING_FUNCTION_SMOKE',
+    'MISSING_PREREQUISITE:EXISTING_STAGING_WORKFLOW_SMOKE',
+    'MISSING_PREREQUISITE:FLOW_ALPHA_OPERATOR_TOKEN',
+    'MISSING_PREREQUISITE:FLOW_ALPHA_API_TOKEN',
+    'MISSING_PREREQUISITE:FLOW_ALPHA_API_URL',
+    'MISSING_PREREQUISITE:component:json-transform',
+    'MISSING_PREREQUISITE:prebuilt-payload:json-transform',
+    'MISSING_PREREQUISITE:COMPONENT_OR_PAYLOAD:json-transform',
+    'MISSING_CONFIG:workspaceId',
+    'MISSING_CONFIG:tenantId',
+    'MISSING_CONFIG:nativeFlowId',
+    'MISSING_CONFIG:refusedFlowId',
+    'MISSING_CONFIG:functionId',
+    'MISSING_CONFIG:evidencePath',
+    'ACTIVE_REVISION_ARTIFACT_MISMATCH',
+    'ACTIVE_REVISION_PROFILE_MISMATCH',
+    'ACTIVE_REVISION_RUNTIME_MISMATCH',
+    'ACTIVE_REVISION_SOURCE_MISMATCH',
+    'ALPHA_SHAPE_REQUIRED',
+    'API_ORIGIN_MUST_NOT_CONTAIN_CREDENTIALS_OR_QUERY',
+    'COMPONENT_DIGEST_MISMATCH',
+    'COMPONENT_SOURCE_MISMATCH',
+    'DEDICATED_TEST_WORKSPACE_REQUIRED',
+    'EVIDENCE_PATH_MUST_BE_UNDER_DOCS',
+    'FLOW_NOT_SUCCESSFUL',
+    'FUNCTION_BINDING_MISMATCH',
+    'FUNCTION_INVOKE_REQUIRED',
+    'FUNCTION_NOT_PYTHON',
+    'LOCATOR_BACKEND_MISMATCH',
+    'NAMED_WORKSPACE_MUST_BE_SEPARATE',
+    'NEW_FUNCTION_ACTIVATION_REQUIRED',
+    'ONE_FUNCTION_TASK_REQUIRED',
+    'OWNER_FIXTURE_DIGEST_MISMATCH',
+    'PUBLIC_ACTIVATION_HISTORY_MISSING',
+    'PUBLIC_INVOCATION_FAILED',
+    'REUSED_WORKLOAD_FUNCTIONS_REQUIRED',
+    'SEQUENCE_REQUIRED',
+    'TEST_WORKSPACE_MUST_START_OUTSIDE_COHORT',
+    'MIGRATION_COMMAND_FAILED',
+    'MIGRATION_REPORT_INVALID',
+    'STAGING_API_UNAVAILABLE',
+    'STAGING_FUNCTION_SMOKE_FAILED',
+    'STAGING_WORKFLOW_SMOKE_FAILED',
+    'UNKNOWN_STAGING_SMOKE',
+  ];
+  codes.push('ALPHA_PROOF_API_FAILED:401:/v1/auth', 'ALPHA_PROOF_TRANSPORT_FAILED:api.example:ECONNREFUSED',
+    'ALPHA_PROOF_TRANSPORT_FAILED:[::1]:8443:ECONNREFUSED',
+    'ALPHA_PROOF_SETTING_REQUIRED:ALPHA_PROOF_BAO_TOKEN_FILE', 'STAGING_API_HTTP_403', 'STAGING_API_HTTP_403:FORBIDDEN', 'STAGING_API_HTTP_500:');
+  const invoke = error => main(['seed'], { ALPHA_PROOF_SCOPE: 'falcone-staging' }, {
+    log: () => {}, createKubernetesApi: async () => { throw error; },
+  });
+  const settings = [
+    'ALPHA_PROOF_DATABASE_URL_FILE',
+    'ALPHA_PROOF_BAO_TOKEN_FILE',
+    'ALPHA_PROOF_BAO_PATH',
+    'ALPHA_PROOF_BAO_URL',
+    'ALPHA_PROOF_COMMIT',
+    'ALPHA_PROOF_COMPONENT_OCI_DIGEST',
+    'ALPHA_PROOF_CREDENTIALS_FILE',
+    'ALPHA_PROOF_EVIDENCE_CONFIGMAP',
+    'ALPHA_PROOF_FUNCTIONS_FETCH_SECRET_FILE',
+    'ALPHA_PROOF_IDS_CONFIGMAP',
+    'ALPHA_PROOF_IMAGE_DIGEST',
+    'ALPHA_PROOF_PLATFORM_CREDENTIAL_FILE',
+    'ALPHA_PROOF_RUN_ID',
+    'ALPHA_PROOF_SETTINGS_FILE',
+    'ALPHA_PROOF_WORKFLOW_INVOKE_SECRET_FILE',
+    'FUNCTIONS_MIGRATION_API_URL',
+  ];
+  codes.push(...settings.map(name => `ALPHA_PROOF_SETTING_REQUIRED:${name}`));
+  for (const code of codes) await assert.rejects(invoke(new Error(code)), { message: code });
+  for (const code of ['KUBE_HTTP_403', 'KUBE_CONFIG_UNAVAILABLE', 'KUBE_RESPONSE_INVALID', 'KUBE_REQUEST_FAILED', 'KUBE_DRAIN_TIMEOUT']) {
+    await assert.rejects(invoke(Object.assign(new Error('untrusted library message'), { code })), { message: code });
+  }
+  const privateValue = randomBytes(32).toString('hex');
+  for (const message of [privateValue, `Bearer ${privateValue}`, 'raw library message',
+    `ALPHA_PROOF_SETTING_REQUIRED:${privateValue}`, `ALPHA_SEED_${privateValue}`, `STAGING_API_HTTP_403:${privateValue.toUpperCase()}`,
+    `ALPHA_PROOF_API_FAILED:401:/v1/auth?token=${privateValue}`,
+    `ALPHA_PROOF_TRANSPORT_FAILED:api.example:${privateValue}`]) {
+    await assert.rejects(invoke(new Error(message)), { message: 'ALPHA_PROOF_COMMAND_FAILED' });
+  }
+});
+
+test('HTTP diagnostics retain only status, route prefix, host and a known cause code', async () => {
+  const rejected = jsonClient('https://api.example', {}, async () => ({ status: 401, ok: false, json: async () => ({ message: randomBytes(32).toString('hex') }) }));
+  await assert.rejects(rejected('/v1/auth/login-sessions?private=value'), { message: 'ALPHA_PROOF_API_FAILED:401:/v1/auth' });
+  for (const code of ['ECONNREFUSED', 'untrusted']) {
+    const unavailable = jsonClient('https://api.example', {}, async () => {
+      throw new Error('private transport message', { cause: { code } });
+    });
+    await assert.rejects(unavailable('/'), { message: `ALPHA_PROOF_TRANSPORT_FAILED:api.example:${code === 'ECONNREFUSED' ? code : 'UNKNOWN'}` });
+  }
+});
+
+
+test('seed logs the Kubernetes phase before client initialization fails', async () => {
+  const output = [];
+  await assert.rejects(main(['seed'], { ALPHA_PROOF_SCOPE: 'falcone-staging' }, {
+    log: text => output.push(text),
+    createKubernetesApi: async () => {
+      assert.deepEqual(output, ['ALPHA_SEED_PHASE:KUBERNETES\n']);
+      throw Object.assign(new Error('private client details'), { code: 'KUBE_CONFIG_UNAVAILABLE' });
+    },
+  }), { message: 'KUBE_CONFIG_UNAVAILABLE' });
 });
