@@ -12,6 +12,7 @@ test('recorded OCI build config derives deterministic build evidence and the app
   assert.deepEqual(deriveAlphaProofBuild(pulled.record, pulled.bytes), {
     profile: matrix.profiles.python.id, compilerImage: allowance.compiler.image,
     componentizePy: allowance.componentizePy, cpython: allowance.cpython, wasmtimeVersion: matrix.profiles.python.wasmtimeVersion,
+    recipeCommit: allowance.compiler.recipeCommit, ownerCommit: readPythonOwnerImport().provenance.commit,
     entryPoint: allowance.entryPoint, wrapper: { originalEntryPoint: 'handle', digest: fixture.record.inputs['component/app.py'] },
   });
   const payload = deriveAlphaProofComponent(pulled.record, pulled.bytes, pulled);
@@ -43,3 +44,41 @@ for (const kind of ['MANIFEST', 'CONFIG', 'LAYER']) {
     await assert.rejects(pullAlphaProofComponent(fixture.digest, request), new RegExp(`ALPHA_PROOF_${kind}_DIGEST_MISMATCH`));
   });
 }
+
+test('derived build evidence passes the real migration evidence check', async () => {
+  const { migratePythonWorkspace } = await import('../../scripts/lib/migrate-python-workspace.mjs');
+  const { readPythonOwnerImport: loadOwner } = await import('../../apps/control-plane/python-wasm-preflight.mjs');
+  const fixture = recordedComponent();
+  const pulled = await pullAlphaProofComponent(fixture.digest, fixture.request);
+  const owner = loadOwner();
+  const build = deriveAlphaProofBuild(pulled.record, pulled.bytes);
+  assert.equal(build.recipeCommit, owner.allowance.compiler.recipeCommit);
+  assert.equal(build.ownerCommit, owner.provenance.commit);
+  const { createHash } = await import('node:crypto');
+  const source = 'def handle(event):\n    return event\n';
+  const fn = { resource_id: 'fn', runtime: 'python:3.12', source_code: source };
+  const adapters = { list: async () => [fn], selection: async () => ({ backend: 'knative', generation: 1 }), busy: async () => false,
+    component: async () => ({ sourceDigest: `sha256:${createHash('sha256').update(source).digest('hex')}`, build,
+      allowance: { ...owner.allowance, sourceCommit: owner.provenance.commit, importedDigests: owner.provenance.files } }),
+    ready: async () => false };
+  // Test clock inside the owner's window; the production window is not touched.
+  const inWindow = () => new Date(`${owner.allowance.windowStart}`);
+  const env = { FUNCTIONS_INSTALLATION_SCOPE: 'non-production', FUNCTIONS_NATIVE_ALPHA: 'true', FUNCTIONS_NATIVE_ALPHA_ALLOWLIST: 'fn' };
+  const run = async buildOverride => {
+    const adapters = { list: async () => [fn], selection: async () => ({ backend: 'knative', generation: 1 }), busy: async () => false,
+      component: async () => ({ sourceDigest: `sha256:${createHash('sha256').update(source).digest('hex')}`, build: buildOverride,
+        allowance: { ...owner.allowance, sourceCommit: owner.provenance.commit, importedDigests: owner.provenance.files } }),
+      ready: async () => false };
+    const report = await migratePythonWorkspace({ tenantId: 't', workspaceId: 'w', idle: true }, adapters,
+      { env, clock: inWindow, loadOwner: () => owner });
+    return report.functions.flatMap(row => row.diagnostics).concat(report.diagnostics);
+  };
+  const ok = await run(build);
+  assert.equal(ok.includes('OUTSIDE_ALPHA_WINDOW'), false, JSON.stringify(ok));
+  assert.ok(ok.includes('WORKER_NOT_READY'), JSON.stringify(ok));
+  assert.equal(ok.includes('COMPONENT_BUILD_EVIDENCE_MISMATCH'), false);
+  for (const field of ['recipeCommit', 'ownerCommit']) {
+    const { [field]: _removed, ...partial } = build;
+    assert.ok((await run(partial)).includes('COMPONENT_BUILD_EVIDENCE_MISMATCH'), field);
+  }
+});

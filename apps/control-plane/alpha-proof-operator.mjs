@@ -23,7 +23,7 @@ export async function createAlphaProofOperator(ctx) {
   const fetcher = ctx.body?.alphaProofFetcher === true;
   if (fetcher && (invoker || env.FUNCTIONS_NATIVE_ALPHA !== 'true')) return refuse(403, 'ALPHA_PROOF_SCOPE_REFUSED');
   const scopedClient = invoker || fetcher;
-  if ((invoker && ws.slug !== 'alpha-flows') || (fetcher && ws.slug !== 'alpha-functions')) return refuse(403, 'ALPHA_PROOF_WORKSPACE_REFUSED');
+  if ((invoker && ws.slug !== 'alpha-functions') || (fetcher && ws.slug !== 'alpha-functions')) return refuse(403, 'ALPHA_PROOF_WORKSPACE_REFUSED');
   if (scopedClient && !/^[a-f0-9]{64}(?![\s\S])/.test(ctx.body?.clientSecret ?? '')) return refuse(400, fetcher ? 'ALPHA_PROOF_FETCHER_SECRET_REQUIRED' : 'ALPHA_PROOF_INVOKER_SECRET_REQUIRED');
   const clientId = fetcher ? `sa-alpha-proof-fetcher-${ws.id}` : invoker ? `sa-alpha-proof-invoker-${ws.id}` : `sa-alpha-proof-${ws.id}`;
   const name = fetcher ? 'alpha-proof-fetcher' : invoker ? 'alpha-proof-invoker' : 'alpha-proof-operator';
@@ -35,10 +35,13 @@ export async function createAlphaProofOperator(ctx) {
     console.error(`[control-plane] createAlphaProofOperator failed step=${failedStep}: ${Number.isInteger(status) && status >= 100 && status <= 599 ? `Keycloak status ${status}` : 'Identity provisioning failed'}`);
   };
   if (existing) {
-    if (!scopedClient) {
+    if (!fetcher) {
       try {
         const client = await step('findClient', () => kc.findClient(realm, existing.kc_client_id));
         if (!client?.id) throw new Error('Service-account client is missing');
+        // Keycloak 26 carries `sub` in the `basic` scope; clients made with ['roles'] only lack it.
+        await step('ensureClientDefaultScope', () => kc.ensureClientDefaultScope(realm, client.id, 'basic'));
+        if (scopedClient) return { statusCode: 200, body: { serviceAccountId: existing.id, displayName: name } };
         const user = await step('getServiceAccountUser', () => kc.getServiceAccountUser(realm, client.id));
         const roles = await step('listUserRealmRoles', () => kc.listUserRealmRoles(realm, user.id));
         if (!roles.some(role => role.name === 'workspace_admin')) {
@@ -60,7 +63,7 @@ export async function createAlphaProofOperator(ctx) {
   let uuid;
   try {
     failedStep = 'createConfidentialClient';
-    uuid = await kc.createConfidentialClient(realm, { clientId, ...(fetcher ? { serviceAccountsEnabled: true, standardFlowEnabled: false } : {}), ...(scopedClient ? { secret: ctx.body.clientSecret } : {}), enabled: false, defaultClientScopes: fetcher ? [] : ['roles'], optionalClientScopes: [],
+    uuid = await kc.createConfidentialClient(realm, { clientId, ...(fetcher ? { serviceAccountsEnabled: true, standardFlowEnabled: false } : {}), ...(scopedClient ? { secret: ctx.body.clientSecret } : {}), enabled: false, defaultClientScopes: fetcher ? [] : ['roles', 'basic'], optionalClientScopes: [],
       protocolMappers: [claim('tenant_id', tenant.id), claim('workspace_id', ws.id), {
         name: 'alpha-proof-audience', protocol: 'openid-connect', protocolMapper: 'oidc-audience-mapper',
         config: { 'included.custom.audience': env.KEYCLOAK_AUDIENCE, 'access.token.claim': 'true' },
