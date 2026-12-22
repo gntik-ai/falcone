@@ -205,6 +205,51 @@ test('the online re-check fails closed on an API error, a rejected request and a
   assert.match(tokenless.problems.join('\n'), /online re-check requested without a GitHub token/);
 });
 
+test('the online re-check retries transient server failures and validates the recovered evidence', async () => {
+  for (const status of [500, 502, 503, 504]) {
+    for (const mismatch of [false, true]) {
+      const evidence = fixture();
+      const api = apiFor(evidence.entries, (entry, kind) =>
+        mismatch && kind === 'issue' && entry.issue === 101 ? { state: 'open' } : {});
+      const attempts = new Map();
+      let discarded = 0;
+      const result = await runGate({ evidence, rollback: rollback(), online: true, token: 'fixture-token',
+        fetchImpl: async (url, init) => {
+          const count = (attempts.get(url) ?? 0) + 1;
+          attempts.set(url, count);
+          if (count < 3) return { ok: false, status, body: { cancel: async () => { discarded += 1; } } };
+          return api.fetchImpl(url, init);
+        }
+      });
+      assert.equal(result.ok, !mismatch);
+      if (mismatch) assert.match(result.problems.join('\n'), /issue #101 is open, not closed/);
+      assert.equal(attempts.size, 6);
+      assert.ok([...attempts.values()].every((count) => count === 3));
+      assert.equal(discarded, 12);
+    }
+  }
+});
+
+test('the online re-check bounds server retries and never retries permanent API errors', async () => {
+  for (const status of [503, 401, 403, 404, 422, 429]) {
+    const evidence = fixture();
+    const api = apiFor(evidence.entries);
+    const attempts = new Map();
+    const result = await runGate({ evidence, rollback: rollback(), online: true, token: 'fixture-token',
+      fetchImpl: async (url, init) => {
+        if (url.includes('/pulls/')) return api.fetchImpl(url, init);
+        attempts.set(url, (attempts.get(url) ?? 0) + 1);
+        return { ok: false, status };
+      }
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.problems.length, 3);
+    assert.ok(result.problems.every((problem) => problem.endsWith(`answered ${status}`)));
+    assert.equal(attempts.size, 3);
+    assert.ok([...attempts.values()].every((count) => count === (status === 503 ? 3 : 1)));
+  }
+});
+
 test('referencesIssue accepts #N, the issue URL and issue-N or agent branches, and nothing else', () => {
   const repo = 'gntik-ai/falcone';
   assert.equal(referencesIssue({ title: 'fix: x (#1304)' }, repo, 1304), true);

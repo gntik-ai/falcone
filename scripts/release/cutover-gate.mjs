@@ -16,6 +16,7 @@
 // The gate also requires a well-formed release-evidence/web-console-rollback.json (prior tag and digest).
 import { readFile, appendFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
 
 export const ALLOWED_REPOSITORIES = ['gntik-ai/falcone', 'gntik-ai/gntik-ui'];
 export const DEFAULT_EVIDENCE = 'release-evidence/cutover-gate.json';
@@ -118,16 +119,24 @@ export function judgeObservedEntry(entry, { issue, pull }) {
 }
 
 async function getJson(fetchImpl, token, path) {
-  const response = await fetchImpl(`${API_BASE}${path}`, {
-    headers: {
-      accept: 'application/vnd.github+json',
-      authorization: `Bearer ${token}`,
-      'x-github-api-version': '2022-11-28',
-      'user-agent': 'falcone-cutover-gate'
+  for (let attempt = 0; ; attempt += 1) {
+    const response = await fetchImpl(`${API_BASE}${path}`, {
+      headers: {
+        accept: 'application/vnd.github+json',
+        authorization: `Bearer ${token}`,
+        'x-github-api-version': '2022-11-28',
+        'user-agent': 'falcone-cutover-gate'
+      }
+    });
+    // Retry transient server failures only; every successful response still needs full validation.
+    if (!response?.ok && [500, 502, 503, 504].includes(response?.status) && attempt < 2) {
+      await response.body?.cancel();
+      await delay(250 * 2 ** attempt);
+      continue;
     }
-  });
-  if (!response?.ok) throw new Error(`GitHub API ${path} answered ${response?.status ?? 'no response'}`);
-  return response.json();
+    if (!response?.ok) throw new Error(`GitHub API ${path} answered ${response?.status ?? 'no response'}`);
+    return response.json();
+  }
 }
 
 export async function recheckEntryOnline(entry, { fetchImpl, token }) {

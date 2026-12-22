@@ -1,0 +1,103 @@
+import { createHash } from 'node:crypto';
+import type pg from 'pg';
+import { transaction, type VerifiedScope } from '../persistence/index.js';
+
+export interface DefinitionScope extends VerifiedScope { actorSubject: string }
+type Input = { kind: 'literal'; value: unknown } | { kind: 'previous_output' };
+interface Task { id: string; type: 'functions.invoke'; target: string; input: Input }
+export interface PublishDefinitionRequest {
+  flowRef: string; definitionVersion: string;
+  definition: { apiVersion: 'v1.0'; sequence: Task[] };
+}
+export interface Publication extends PublishDefinitionRequest {
+  definitionHash: string; compiledPlanHash: string;
+  plan: { interpreterVersion: 'alpha-sequence-v1'; nodes: { operationId: string; dependencies: string[]; type: 'functions.invoke'; target: string; input: Input }[] };
+}
+type Reason = 'identity_required' | 'invalid_request' | 'unsupported_version' | 'unsupported_node' | 'invalid_sequence' | 'immutable_version_conflict' | 'not_found';
+export class DefinitionError extends Error {
+  constructor(public readonly reason: Reason, public readonly node?: string) {
+    super(node ? `${reason}: ${node}` : reason); this.name = 'DefinitionError';
+  }
+}
+const object = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
+const text = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
+function keys(v: Record<string, unknown>, expected: string[]): boolean {
+  return Object.keys(v).length === expected.length && expected.every(k => Object.hasOwn(v, k));
+}
+export function canonical(value: unknown): string {
+  if (value === null || typeof value !== 'object') {
+    const encoded = JSON.stringify(value);
+    if (encoded === undefined || (typeof value === 'number' && !Number.isFinite(value))) throw new DefinitionError('invalid_request');
+    return encoded;
+  }
+  if (Array.isArray(value)) return '[' + Array.from(value, canonical).join(',') + ']';
+  if (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) throw new DefinitionError('invalid_request');
+  return '{' + Object.keys(value).sort().map(k => JSON.stringify(k) + ':' + canonical((value as Record<string, unknown>)[k])).join(',') + '}';
+}
+const digest = (v: unknown) => 'sha256:' + createHash('sha256').update(canonical(v)).digest('hex');
+function identity(scope: unknown): asserts scope is DefinitionScope {
+  if (!object(scope) || !keys(scope, ['tenantId', 'workspaceId', 'actorSubject']) || !text(scope.tenantId) || !text(scope.workspaceId) || !text(scope.actorSubject)) throw new DefinitionError('identity_required');
+}
+/** Pure compilation. Callers must authenticate the facade before supplying scope. */
+export function compileDefinition(scope: DefinitionScope, request: unknown): Publication {
+  identity(scope);
+  if (!object(request)) throw new DefinitionError('invalid_request');
+  const d = request.definition;
+  if (object(d) && d.apiVersion !== undefined && d.apiVersion !== 'v1.0') throw new DefinitionError('unsupported_version');
+  if (object(d) && Array.isArray(d.sequence)) for (const n of d.sequence) {
+    if (object(n) && n.type !== 'functions.invoke') throw new DefinitionError('unsupported_node', String(n.id ?? n.type));
+  }
+  if (!keys(request, ['flowRef', 'definitionVersion', 'definition']) || !text(request.flowRef) || !text(request.definitionVersion) ||
+    !object(d) || !keys(d, ['apiVersion', 'sequence']) || d.apiVersion !== 'v1.0' || !Array.isArray(d.sequence) || !d.sequence.length) throw new DefinitionError('invalid_request');
+  for (const n of d.sequence) {
+    if (!object(n) || !keys(n, ['id', 'type', 'target', 'input']) || !text(n.id) || n.type !== 'functions.invoke' || !text(n.target) || !object(n.input) ||
+      !(n.input.kind === 'literal' ? keys(n.input, ['kind', 'value']) : n.input.kind === 'previous_output' && keys(n.input, ['kind']))) throw new DefinitionError('invalid_request', object(n) ? String(n.id) : undefined);
+  }
+  // Snapshot JSON data before hashing or any asynchronous storage operation.
+  const copy = JSON.parse(canonical(request)) as PublishDefinitionRequest;
+  const tasks = copy.definition.sequence;
+  if (new Set(tasks.map(n => n.id)).size !== tasks.length || tasks[0]!.input.kind === 'previous_output') throw new DefinitionError('invalid_sequence');
+  const plan: Publication['plan'] = { interpreterVersion: 'alpha-sequence-v1', nodes: tasks.map((n, i) => ({ operationId: n.id, dependencies: i ? [tasks[i - 1]!.id] : [], type: n.type, target: n.target, input: n.input })) };
+  const domain = { contractVersion: 'ctr-engine-definition-api/v1', tenantId: scope.tenantId, workspaceId: scope.workspaceId, flowRef: copy.flowRef, definitionVersion: copy.definitionVersion };
+  return { ...copy, definitionHash: digest({ ...domain, definition: copy.definition }), compiledPlanHash: digest({ ...domain, plan }), plan };
+}
+type Result = { status: 200 | 201; body: Publication } | { status: 400 | 401 | 404 | 409 | 422; body: { reason: Reason } };
+function refusal(error: unknown): Result {
+  if (!(error instanceof DefinitionError)) throw error;
+  return { status: error.reason === 'identity_required' ? 401 : error.reason === 'invalid_request' ? 400 : error.reason === 'not_found' ? 404 : error.reason === 'immutable_version_conflict' ? 409 : 422, body: { reason: error.reason } };
+}
+interface Stored { flow_id: string; hash: string; definition_version: string; interpreter_version: string; plan: Publication['plan']; publication: Publication }
+function verify(scope: DefinitionScope, row: Stored): Publication {
+  const p = row.publication;
+  if (!p) throw new Error('Missing stored publication');
+  const expected = compileDefinition(scope, { flowRef: p.flowRef, definitionVersion: p.definitionVersion, definition: p.definition });
+  if (canonical(expected) !== canonical(p) || row.flow_id !== p.flowRef || row.hash !== p.compiledPlanHash || row.definition_version !== p.definitionVersion || row.interpreter_version !== p.plan.interpreterVersion || canonical(row.plan) !== canonical(p.plan)) throw new Error('Corrupt stored publication');
+  return p;
+}
+export async function publishDefinition(pool: pg.Pool, scope: DefinitionScope, request: unknown): Promise<Result> {
+  let next: Publication;
+  try { next = compileDefinition(scope, request); } catch (e) { return refusal(e); }
+  return transaction(pool, scope, async c => {
+    const key = [scope.tenantId, scope.workspaceId, next.flowRef, next.definitionVersion];
+    await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [JSON.stringify(key)]);
+    const prior = await c.query<Stored>('SELECT * FROM pinned_plans WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3 AND definition_version=$4', key);
+    if (prior.rows[0]) {
+      const p = verify(scope, prior.rows[0]);
+      return canonical(p) === canonical(next) ? { status: 200, body: p } : { status: 409, body: { reason: 'immutable_version_conflict' } };
+    }
+    await c.query('INSERT INTO pinned_plans (tenant_id,workspace_id,flow_id,hash,definition_version,interpreter_version,plan,publication) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+      [scope.tenantId, scope.workspaceId, next.flowRef, next.compiledPlanHash, next.definitionVersion, next.plan.interpreterVersion, JSON.stringify(next.plan), JSON.stringify(next)]);
+    return { status: 201, body: next };
+  });
+}
+export async function getDefinition(pool: pg.Pool, scope: DefinitionScope, request: unknown): Promise<Result> {
+  try {
+    identity(scope);
+    if (!object(request) || !keys(request, ['flowRef', 'compiledPlanHash']) || !text(request.flowRef) || typeof request.compiledPlanHash !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(request.compiledPlanHash)) throw new DefinitionError('invalid_request');
+  } catch (e) { return refusal(e); }
+  const r = request as { flowRef: string; compiledPlanHash: string };
+  return transaction(pool, scope, async c => {
+    const result = await c.query<Stored>('SELECT * FROM pinned_plans WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3 AND hash=$4', [scope.tenantId, scope.workspaceId, r.flowRef, r.compiledPlanHash]);
+    return result.rows[0] ? { status: 200, body: verify(scope, result.rows[0]) } : { status: 404, body: { reason: 'not_found' } };
+  });
+}

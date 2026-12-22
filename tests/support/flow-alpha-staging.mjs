@@ -38,12 +38,12 @@ export async function runFlowStaging(config, env = process.env, options = {}) {
   const verifier = dependencies.verifier ?? createJwtVerifier(jwtVerifierOptionsFromEnv(env));
   const command = (version, flags) => (dependencies.publishNativeCohort ?? publishNativeCohort)({ args: [config.workspaceId, String(version), 'Staging flow alpha proof', ...flags],
     token: env.FLOW_ALPHA_OPERATOR_TOKEN, verifier, pool, env });
-  const request = async (path, method = 'GET') => {
+  const request = async (path, method = 'GET', body, operator = false) => {
     let response;
     try {
       response = await (dependencies.fetch ?? fetch)(new URL(path, origin), { method, redirect: 'error', signal: AbortSignal.timeout(30000),
-        headers: { authorization: `Bearer ${env.FLOW_ALPHA_API_TOKEN}`, 'content-type': 'application/json' },
-        ...(method === 'POST' ? { body: '{}' } : {}) });
+        headers: { authorization: `Bearer ${operator ? env.FLOW_ALPHA_OPERATOR_TOKEN : env.FLOW_ALPHA_API_TOKEN}`, 'content-type': 'application/json' },
+        ...(['POST', 'PUT'].includes(method) ? { body: JSON.stringify(body ?? {}) } : {}) });
     } catch { throw new Error('STAGING_API_UNAVAILABLE'); }
     assert.ok(response.ok, `STAGING_API_HTTP_${response.status}`);
     return response.json();
@@ -69,7 +69,9 @@ export async function runFlowStaging(config, env = process.env, options = {}) {
     return { executionId: receipt.executionId, runId: native?.run_id ?? receipt.runId, backend, status: status.status };
   };
   const step = name => options.onStep?.(name);
-  let cohortVersion;
+  let cohortVersion, previousSelection, selected, primaryError;
+  const selectionPath = `/v1/platform/functions/${encodeURIComponent(config.functionId)}/backend-selection`;
+  const select = body => request(selectionPath, 'PUT', body, true);
   try {
     step('preflight');
     const active = (await pool.query('SELECT record FROM flow_native_cohort_versions ORDER BY version DESC LIMIT 1')).rows[0]?.record;
@@ -96,6 +98,12 @@ export async function runFlowStaging(config, env = process.env, options = {}) {
     assert.equal(refused?.result, 'refused');
     assert.ok(refused.reason);
     steps.publish = 'passed';
+    step('select-native');
+    previousSelection = await request(selectionPath, 'GET', undefined, true);
+    selected = await select({ backend: 'native', targetMode: 'wasm', generation: Number(previousSelection.generation) });
+    report.functionSelection = { previous: previousSelection.backend, selected: selected.backend };
+    assert.equal(selected.backend, 'native', 'FUNCTION_NATIVE_SELECTION_REQUIRED');
+    steps['select-native'] = 'passed';
     step('native');
     report.native = await run(config.nativeFlowId, 'native');
     steps.native = 'passed';
@@ -110,15 +118,31 @@ export async function runFlowStaging(config, env = process.env, options = {}) {
     steps.temporal = 'passed';
   } catch (error) {
     options.onFailure?.();
-    throw error;
+    primaryError = error;
   } finally {
-    try {
-      if (cohortVersion !== undefined) {
-        step('move-back');
-        await command(cohortVersion, []);
-        steps['move-back'] = 'passed';
-      }
-    } finally { await pool.end(); }
+    const cleanupErrors = [];
+    if (selected) {
+      step('restore-selection');
+      try {
+        const restored = await select({ backend: previousSelection.backend, targetMode: 'wasm', generation: Number(selected.generation) });
+        assert.equal(restored.backend, previousSelection.backend, 'FUNCTION_SELECTION_RESTORE_MISMATCH');
+        report.functionSelection.restored = restored.backend;
+        steps['restore-selection'] = 'passed';
+      } catch (error) { options.onFailure?.(); steps['restore-selection'] = 'failed'; cleanupErrors.push(error); }
+    }
+    if (cohortVersion !== undefined) {
+      step('move-back');
+      try { await command(cohortVersion, []); steps['move-back'] = 'passed'; }
+      catch (error) { steps['move-back'] = 'failed'; cleanupErrors.push(error); }
+    }
+    try { await pool.end(); } catch (error) { cleanupErrors.push(error); }
+    if (primaryError || cleanupErrors.length) {
+      const error = primaryError && !cleanupErrors.length ? primaryError
+        : new AggregateError([primaryError, ...cleanupErrors].filter(Boolean),
+          [primaryError?.message, ...cleanupErrors.map(error => `Cleanup failed: ${error.message}`)].filter(Boolean).join('; '), { cause: primaryError });
+      error.report = report;
+      throw error;
+    }
   }
   if (!options.inMemory) await (dependencies.writeFlowEvidence ?? writeFlowEvidence)(config.evidencePath, report);
   return report;

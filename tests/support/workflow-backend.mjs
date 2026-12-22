@@ -29,7 +29,7 @@ export async function harness(t, { nativeAlpha = true, temporalClient, cohort = 
   const native = createNativeWorkflowBackend({ baseUrl, issuer: 'facade', audience: 'engine', caller: 'falcone', keyId: 'alpha', privateKey: keys.privateKey.export({ type: 'pkcs8', format: 'pem' }), plans: [{ ...identity, flowId, version: 1, compiledPlanHash: `sha256:${'a'.repeat(64)}` }] });
   const workflowBackend = createWorkflowBackend({ nativeAlpha, native, cohort });
   const store = createFlowStore();
-  await store.insertVersion({ ...identity, flowId, definition: { apiVersion: 'v1.0' } });
+  await store.insertVersion({ ...identity, flowId, definition: { apiVersion: 'v1.0', nodes: [{ id: 'invoke', type: 'task', taskType: 'functions.invoke', input: { actionId: 'json-transform', params: {} } }] } });
   const executor = createFlowExecutor({ store, temporalClient, logger: { error() {} } });
   const server = createControlPlaneServer({ idempotencyPool, registry: {}, controlPlaneUpstream: proxy ? baseUrl : undefined, flowExecutor: executor, workflowBackend, gatewaySharedSecret: 'required', jwtVerifier: { verify: async token => token === 'verified' ? { ...identity } : undefined }, logger: { error() {} } });
   const publicUrl = await listen(server);

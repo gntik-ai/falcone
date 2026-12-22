@@ -21,7 +21,8 @@ export function cohortCases() {
   test('Native cohort admits accepted definitions using verified scope and routes later starts back', async t => {
     const { h, cohort, publish } = await setup(t, { temporalClient: { workflow: { start: async () => ({ firstExecutionRunId: 'temporal-run' }), async *list() {} } } });
     assert.equal(h.calls[0].path, '/definitions');
-    assert.deepEqual(h.calls[0].body.definition, { apiVersion: 'v1.0' });
+    assert.equal(h.calls[0].body.definition.sequence[0].target, 'json-transform');
+    assert.deepEqual(Object.keys(h.calls[0].body), ['flowRef', 'definitionVersion', 'definition']);
     assert.equal(await cohort.resolve({ ...identity, workspaceId: 'other' }, flowId), undefined);
     assert.equal(await cohort.resolve({ ...identity, tenantId: 'other' }, flowId), undefined);
     const foreign = { operation: 'start_execution', identity: { ...identity, workspaceId: 'other' }, flowId };

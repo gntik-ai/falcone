@@ -15,7 +15,7 @@ test('Native cohort versions survive restart and reject concurrent stale publica
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, options: `-c search_path=${schema}` });
   t.after(async () => { await pool.end(); await admin.query(`DROP SCHEMA ${schema} CASCADE`); await admin.end(); });
   const identity = { tenantId: 'tenant', workspaceId: 'workspace', actorId: 'operator', platformCaller: true };
-  const options = { pool, definitions: { getVersion: async () => ({ definition: {} }) }, acceptDefinition: async () => ({ compiledPlanHash: `sha256:${'b'.repeat(64)}` }) };
+  const options = { pool, definitions: { getVersion: async () => ({ definition: { apiVersion: 'v1.0', nodes: [{ id: 'invoke', type: 'task', taskType: 'functions.invoke', input: { actionId: 'json-transform', params: {} } }] } }) }, acceptDefinition: async () => ({ compiledPlanHash: `sha256:${'b'.repeat(64)}` }) };
   await createNativeCohort(options).ensureSchema();
   await createBackendLocator(pool).ensureSchema();
   const cohort = createNativeCohort(options);
