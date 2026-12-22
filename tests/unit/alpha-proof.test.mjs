@@ -391,13 +391,17 @@ test('flows runner uses mounted workspace credentials and records only complete 
   await main(['run', 'flows-rehearsal'], env, { ...services, runFlowStaging: async (config, runEnv, options) => {
     assert.equal(options.rehearsal, true);
     await services.runFlowStaging(config, runEnv, options);
-    return { ...data, rehearsal: true, steps: Object.fromEntries(['preflight', 'publish', 'temporal', 'move-back'].map(name => [name, 'passed'])) };
+    return { ...data, rehearsal: true, nativeRefused: { executionId: 'native', runId: 'engine', backend: 'native',
+      cohortVersion: 1, status: 'Failed', auditId: 'audit', actorId: 'invoker', code: 'GW_REVISION_UNAVAILABLE', auditStatus: 404,
+      rawBody: 'sensitive-value' }, steps: Object.fromEntries(['preflight', 'publish', 'native-refused', 'temporal', 'move-back'].map(name => [name, 'passed'])) };
   } });
   const rehearsal = JSON.parse(h.maps.get('evidence').data['evidence.json']);
   assert.equal(rehearsal.rehearsal, true);
   assert.equal(rehearsal.journey, 'flows-rehearsal');
-  assert.deepEqual(rehearsal.notTested, ['native run', 'Function call', 'proof']);
+  assert.deepEqual(rehearsal.notTested, ['successful native run', 'Function result', 'proof']);
   assert.equal(rehearsal.native, undefined);
+  assert.equal(rehearsal.nativeRefused.code, 'GW_REVISION_UNAVAILABLE');
+  assert.equal(rehearsal.nativeRefused.rawBody, undefined);
   h.maps.delete('evidence');
   await assert.rejects(main(['run', 'flows-rehearsal'], env, { ...services, runFlowStaging: async (_, __, options) => {
     options.onStep('publish'); options.onFailure(); options.onStep('move-back');
@@ -405,6 +409,15 @@ test('flows runner uses mounted workspace credentials and records only complete 
   } }), { message: 'ALPHA_PROOF_FAILED' });
   assert.equal(h.maps.has('evidence'), false);
   assert.equal(h.output.at(-1), 'ALPHA_PROOF_FAILED:publish\n');
+  const { nativeRefusedCodes } = await import('../support/flow-alpha-staging.mjs');
+  for (const code of [...nativeRefusedCodes, 'sensitive-value']) {
+    await assert.rejects(main(['run', 'flows-rehearsal'], env, { ...services, runFlowStaging: async (_, __, options) => {
+      options.onStep('native-refused'); options.onFailure(); options.onStep('move-back');
+      throw new Error(`FLOW_REHEARSAL_FAILED:native-refused:${code}`);
+    } }), { message: 'ALPHA_PROOF_FAILED' });
+    assert.equal(h.output.at(-1), `ALPHA_PROOF_FAILED:native-refused${nativeRefusedCodes.has(code) ? `:${code}` : ''}\n`);
+    assert.equal(h.maps.has('evidence'), false);
+  }
   for (const step of flowSteps) {
     h.maps.delete('evidence'); data.steps[step] = 'skipped';
     await assert.rejects(main(['run', 'flows'], env, services), /ALPHA_PROOF_FAILED/);

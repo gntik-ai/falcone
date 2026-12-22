@@ -119,25 +119,57 @@ mounted credentials, seeded IDs and scope as `run flows`. Use a separate, unique
 run ID and evidence ConfigMap. The companion falcone-charts Job supplies this
 command; synchronize falcone-staging after the updated image is deployed.
 
-The rehearsal runs only `preflight`, `publish`, `temporal`, then `move-back`.
-Preflight also checks that the control contains only parallel and wait nodes,
-so it cannot invoke a Function. Publication requires the native candidate to be accepted and the control flow
-to be refused with a reason. Only the control flow executes, completing on
-Temporal. Move-back is attempted even when preflight, publication or Temporal
-fails; if publication did not return a version, cleanup reads the current cohort
-version before removing workspace membership.
+The rehearsal runs `preflight`, `publish`, `native-refused`, `temporal`, then
+`move-back`. Preflight checks that the control contains only parallel and wait
+nodes, so the control cannot invoke a Function. It also checks that the bound
+function is json-transform with runtime python:3.12, no Knative service and no
+stored revision, refusing before a start if any runtime is present. Publication requires the native
+candidate to be accepted and the control flow to be refused with a reason.
 
-This journey never selects a Function backend, executes the native candidate,
-calls a Function or reaches `requirePythonAlpha`. It can rehearse the staging
-engine before the Python window opens on 2026-12-28. The seed remains unchanged
-and can still stop at `PYTHON_ALPHA_REFUSED` before that date; rehearsal requires
-the already seeded and published flows.
+`native-refused` starts the published candidate through the public executions
+route and uses a 180-second deadline to wait for its terminal status and audit
+record. It requires a native locator with this publication's cohort version and
+an engine run ID in `flow_native_runs`. The run must end `Failed`: its only task
+calls the existing json-transform, which has neither a native revision nor a
+Knative service. The check snapshots the function's invoke audit IDs before the
+start, then requires exactly one new `workspace.function.invoke` row for that
+function. The row must identify the verified invoker service-account client
+`sa-alpha-proof-invoker-<workspace id>`, have a subject, belong to the owning
+workspace, and carry status `404` and code `GW_REVISION_UNAVAILABLE`.
+The handler supplies tenant, workspace and resource ID from the trusted function
+row; the audit writer records only the refusal's closed code list. An identity
+refusal remains `ACTION_NOT_FOUND`, distinguishable in audit without changing
+either public response.
 
-The separate record contains `rehearsal: true`, the four passed steps, and
-`notTested: ["native run", "Function call", "proof"]`. The flows evidence validator
-rejects rehearsal records, including records that claim all proof steps passed.
-Failure output identifies the first failed step with a safe fixed code and
-never includes raw API bodies or credentials. Verify the rehearsal Job log and
-record after deployment. The existing `flows` and `python-functions` commands
-retain their required steps and evidence. Revert the image change and remove
-the companion rehearsal Job to roll back.
+Failures use fixed codes: `START_REFUSED`, `WRONG_BACKEND`, `WRONG_COHORT`,
+`ENGINE_RUN_MISSING`, `NEVER_ENDED`, `UNEXPECTED_END`, `CALL_NEVER_ARRIVED`,
+`REFUSED_FOR_IDENTITY`, `REFUSED_FOR_ANOTHER_REASON`, `MORE_THAN_ONE_CALL`, or
+`CHECK_FAILED` for an unavailable check. The Job reports
+`ALPHA_PROOF_FAILED:native-refused:<code>` and discards raw errors and bodies.
+Temporal then completes the wait-only control. Move-back is attempted after
+every failure, including preflight and native-refused; if publication did not
+return a version, cleanup reads the current cohort version before removing
+workspace membership.
+
+This journey never selects a Function backend, deploys a revision, runs Python,
+or reaches `requirePythonAlpha`. It leaves the 2026-12-28 Python window untouched.
+The seed remains unchanged and can still stop at `PYTHON_ALPHA_REFUSED` before
+that date; rehearsal requires the already seeded and published flows.
+
+The separate record contains `rehearsal: true`, the five passed steps, bounded
+`nativeRefused` evidence (execution, engine run, cohort, failed status and audit
+identity/status/code), and
+`notTested: ["successful native run", "Function result", "proof"]`.
+The flows evidence validator rejects rehearsal records, including records that
+claim all proof steps passed. Verify the rehearsal Job log and record after
+deployment. The existing `flows` and `python-functions` commands retain their
+required steps and evidence.
+
+No falcone-charts change is needed. Checked the existing
+[alpha-proof Job template](https://github.com/gntik-ai/falcone-charts/blob/8e14e2affc6643b2a30f1d9fef2ee1c8b16f40df/charts/in-falcone/templates/alpha-proof.yaml):
+it adds the `flows-rehearsal` journey and passes `run, flows-rehearsal` to the
+runner with the flows environment. Merge this change, let argocd-image-updater
+bring the image to falcone-staging, then have the administrator sync
+falcone-staging. After deployment verify all five steps passed, including the
+native failed run and its single 404 revision-refusal audit. Roll back by
+reverting this merge; there is no chart change to undo.

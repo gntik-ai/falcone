@@ -8,7 +8,9 @@ import { withPostgresSsl } from '../../packages/internal-contracts/src/transport
 import { createFlowStore } from '../../apps/control-plane-executor/src/runtime/flow-executor.mjs';
 import { publishNativeCohort } from '../../apps/control-plane-executor/src/runtime/flow-native-cohort-cli.mjs';
 import { createJwtVerifier, jwtVerifierOptionsFromEnv } from '../../apps/control-plane-executor/src/runtime/jwt-verify.mjs';
-import { flowRehearsalEvidence, writeFlowEvidence } from './flow-alpha-evidence.mjs';
+import { flowRehearsalEvidence, writeFlowEvidence, nativeRefusedCodes } from './flow-alpha-evidence.mjs';
+
+export { nativeRefusedCodes } from './flow-alpha-evidence.mjs';
 
 export async function runFlowStaging(config, env = process.env, options = {}) {
   assert.equal(env.FLOWS_NATIVE_ALPHA, 'true', 'ALPHA_NOT_ENABLED');
@@ -40,10 +42,10 @@ export async function runFlowStaging(config, env = process.env, options = {}) {
   const verifier = dependencies.verifier ?? createJwtVerifier(jwtVerifierOptionsFromEnv(env));
   const command = (version, flags) => (dependencies.publishNativeCohort ?? publishNativeCohort)({ args: [config.workspaceId, String(version), 'Staging flow alpha proof', ...flags],
     token: env.FLOW_ALPHA_OPERATOR_TOKEN, verifier, pool, env });
-  const request = async (path, method = 'GET', body, operator = false) => {
+  const request = async (path, method = 'GET', body, operator = false, timeoutMs = 30000) => {
     let response;
     try {
-      response = await (dependencies.fetch ?? fetch)(new URL(path, origin), { method, redirect: 'error', signal: AbortSignal.timeout(30000),
+      response = await (dependencies.fetch ?? fetch)(new URL(path, origin), { method, redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
         headers: { authorization: `Bearer ${operator ? env.FLOW_ALPHA_OPERATOR_TOKEN : env.FLOW_ALPHA_API_TOKEN}`, 'content-type': 'application/json' },
         ...(['POST', 'PUT'].includes(method) ? { body: JSON.stringify(body ?? {}) } : {}) });
     } catch { throw new Error('STAGING_API_UNAVAILABLE'); }
@@ -70,6 +72,55 @@ export async function runFlowStaging(config, env = process.env, options = {}) {
     if (backend === 'native') assert.equal(Number(locator.cohort_version), report.cohortVersion);
     return { executionId: receipt.executionId, runId: native?.run_id ?? receipt.runId, backend, status: status.status };
   };
+  const nativeRefused = async () => {
+    const fail = code => { throw Object.assign(new Error(code), { nativeRefusedCode: code }); };
+    const auditRows = async () => (await scopedQuery(
+      "SELECT id, actor_id, new_state FROM plan_audit_events WHERE tenant_id=$1 AND action_type='workspace.function.invoke' AND new_state->>'resourceId'=$2",
+      [config.tenantId, config.functionId])).rows;
+    const baseline = new Set((await auditRows()).map(row => row.id));
+    const path = `/v1/flows/workspaces/${encodeURIComponent(config.workspaceId)}/flows/${encodeURIComponent(config.nativeFlowId)}/executions`;
+    const now = dependencies.now ?? Date.now;
+    const pause = dependencies.delay ?? delay;
+    const deadline = now() + 180000;
+    let receipt;
+    try { receipt = await request(path, 'POST'); } catch { fail('START_REFUSED'); }
+    if (!receipt?.executionId) fail('START_REFUSED');
+    const locator = (await pool.query('SELECT backend, cohort_version FROM flow_backend_locators WHERE tenant_id=$1 AND workspace_id=$2 AND execution_id=$3',
+      [config.tenantId, config.workspaceId, receipt.executionId])).rows[0];
+    if (locator?.backend !== 'native') fail('WRONG_BACKEND');
+    if (Number(locator.cohort_version) !== report.cohortVersion) fail('WRONG_COHORT');
+    const native = (await pool.query('SELECT run_id FROM flow_native_runs WHERE tenant_id=$1 AND workspace_id=$2 AND execution_id=$3',
+      [config.tenantId, config.workspaceId, receipt.executionId])).rows[0];
+    if (!native?.run_id) fail('ENGINE_RUN_MISSING');
+    let status;
+    do {
+      if (now() >= deadline) fail('NEVER_ENDED');
+      try { status = await request(`${path}/${encodeURIComponent(receipt.executionId)}`, 'GET', undefined, false, Math.min(30000, deadline - now())); } catch { fail('NEVER_ENDED'); }
+      if (['Completed', 'Failed', 'Cancelled', 'Terminated', 'TimedOut'].includes(status?.status)) break;
+      if (now() >= deadline) fail('NEVER_ENDED');
+      await pause(1000);
+    } while (now() < deadline);
+    if (!['Completed', 'Failed', 'Cancelled', 'Terminated', 'TimedOut'].includes(status?.status)) fail('NEVER_ENDED');
+    if (status.status !== 'Failed') fail('UNEXPECTED_END');
+    // Audit writes are best effort and may finish just after the worker's response.
+    let calls;
+    do {
+      calls = (await auditRows()).filter(row => !baseline.has(row.id));
+      if (calls.length || now() >= deadline) break;
+      await pause(1000);
+    } while (now() < deadline);
+    if (!calls.length) fail('CALL_NEVER_ARRIVED');
+    if (calls.length !== 1) fail('MORE_THAN_ONE_CALL');
+    const call = calls[0];
+    if (!call.actor_id || call.actor_id === 'unknown'
+      || call.new_state?.serviceAccountClientId !== `sa-alpha-proof-invoker-${config.workspaceId}`
+      || [401, 403].includes(call.new_state?.status) || call.new_state?.code === 'ACTION_NOT_FOUND') fail('REFUSED_FOR_IDENTITY');
+    if (call.new_state?.workspaceId !== config.workspaceId || call.new_state?.status !== 404
+      || call.new_state?.code !== 'GW_REVISION_UNAVAILABLE') fail('REFUSED_FOR_ANOTHER_REASON');
+    return { executionId: receipt.executionId, runId: native.run_id, backend: 'native', cohortVersion: report.cohortVersion,
+      status: 'Failed', functionId: config.functionId, serviceAccountClientId: call.new_state.serviceAccountClientId,
+      auditId: call.id, actorId: call.actor_id, code: 'GW_REVISION_UNAVAILABLE', auditStatus: 404 };
+  };
   let currentStep;
   const step = name => { currentStep = name; options.onStep?.(name); };
   let cohortVersion, previousSelection, selected, primaryError;
@@ -92,6 +143,12 @@ export async function runFlowStaging(config, env = process.env, options = {}) {
     if (rehearsal) {
       const control = (await store.getLatestVersion({ ...config, flowId: config.refusedFlowId, includeDefinition: true }))?.definition;
       assert.ok(control?.nodes?.length && control.nodes.every(node => ['parallel', 'wait'].includes(node.type)), 'REHEARSAL_CONTROL_MUST_ONLY_WAIT');
+      const fixture = (await scopedQuery(`SELECT action_name, runtime, ksvc_name,
+        EXISTS (SELECT 1 FROM function_revisions WHERE tenant_id=$1 AND workspace_id=$2 AND function_id=$3) AS has_revision
+        FROM fn_actions WHERE tenant_id=$1 AND workspace_id=$2 AND resource_id=$3`,
+        [config.tenantId, config.workspaceId, config.functionId])).rows[0];
+      assert.ok(fixture?.action_name === 'json-transform' && fixture.runtime === 'python:3.12'
+        && !fixture.ksvc_name && fixture.has_revision === false, 'REHEARSAL_FUNCTION_MUST_HAVE_NO_RUNTIME');
     }
     const baseline = rehearsal ? [] : (await scopedQuery('SELECT activation_id FROM fn_activations WHERE tenant_id=$1 AND workspace_id=$2 AND resource_id=$3',
       [config.tenantId, config.workspaceId, config.functionId])).rows.map(row => row.activation_id);
@@ -122,12 +179,19 @@ export async function runFlowStaging(config, env = process.env, options = {}) {
       report.activationId = activation[0].activation_id;
       steps.activation = 'passed';
     }
+    if (rehearsal) {
+      step('native-refused');
+      report.nativeRefused = await nativeRefused();
+      steps['native-refused'] = 'passed';
+    }
     step('temporal');
     report.temporal = await run(config.refusedFlowId, 'temporal');
     steps.temporal = 'passed';
   } catch (error) {
     options.onFailure?.();
-    primaryError = rehearsal ? new Error(`FLOW_REHEARSAL_FAILED:${currentStep}:STEP_FAILED`) : error;
+    const code = currentStep === 'native-refused'
+      ? (nativeRefusedCodes.has(error?.nativeRefusedCode) ? error.nativeRefusedCode : 'CHECK_FAILED') : 'STEP_FAILED';
+    primaryError = rehearsal ? new Error(`FLOW_REHEARSAL_FAILED:${currentStep}:${code}`) : error;
     if (rehearsal) steps[currentStep] = 'failed';
   } finally {
     const cleanupErrors = [];

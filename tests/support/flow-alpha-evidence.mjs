@@ -4,12 +4,22 @@ import { writeFile } from 'node:fs/promises';
 export const requiredSteps = ['preflight', 'publish', 'select-native', 'native', 'activation', 'temporal', 'restore-selection', 'move-back'];
 export const deferred = ['timers', 'approvals', 'schedules', 'SSE history', 'in-flight migration', 'parity', 'production readiness'];
 
-export const rehearsalSteps = ['preflight', 'publish', 'temporal', 'move-back'];
+export const nativeRefusedCodes = new Set([
+  'START_REFUSED', 'WRONG_BACKEND', 'WRONG_COHORT', 'ENGINE_RUN_MISSING',
+  'NEVER_ENDED', 'UNEXPECTED_END', 'CALL_NEVER_ARRIVED', 'REFUSED_FOR_IDENTITY',
+  'REFUSED_FOR_ANOTHER_REASON', 'MORE_THAN_ONE_CALL', 'CHECK_FAILED',
+]);
+
+export const rehearsalSteps = ['preflight', 'publish', 'native-refused', 'temporal', 'move-back'];
 export function flowRehearsalEvidence(report, validate = true) {
   if (validate) for (const step of rehearsalSteps) assert.equal(report.steps?.[step], 'passed', `EVIDENCE_STEP_NOT_PASSED:${step}`);
   return { rehearsal: true, commit: report.commit, time: report.time, tenantId: report.tenantId,
     workspaceId: report.workspaceId, steps: Object.fromEntries(rehearsalSteps.filter(step => report.steps?.[step] !== undefined).map(step => [step, report.steps[step]])),
-    notTested: ['native run', 'Function call', 'proof'] };
+    ...(report.nativeRefused ? { nativeRefused: { executionId: report.nativeRefused.executionId, runId: report.nativeRefused.runId,
+      backend: report.nativeRefused.backend, cohortVersion: report.nativeRefused.cohortVersion, status: report.nativeRefused.status,
+      functionId: report.nativeRefused.functionId, serviceAccountClientId: report.nativeRefused.serviceAccountClientId,
+      auditId: report.nativeRefused.auditId, actorId: report.nativeRefused.actorId, code: report.nativeRefused.code, auditStatus: report.nativeRefused.auditStatus } } : {}),
+    notTested: ['successful native run', 'Function result', 'proof'] };
 }
 
 export function flowEvidence(report) {
