@@ -16,9 +16,9 @@ function context() {
     env: { ALPHA_PROOF_SCOPE: 'falcone-staging', FUNCTIONS_INSTALLATION_SCOPE: 'non-production',
       KEYCLOAK_ISSUER: 'https://identity.example/realms/platform', KEYCLOAK_AUDIENCE: 'console' },
     store: { getWorkspace: async () => ws, getTenant: async () => tenant, listServiceAccounts: async () => ({ items: rows }),
-      insertServiceAccount: async (_pool, sa) => { rows.push({ id: sa.id, kc_client_uuid: sa.kcClientUuid, kc_client_id: sa.kcClientId }); writes.push(sa); return sa; } },
-    kcAdmin: { listUserRealmRoles: async () => [{ name: 'workspace_admin' }], createRealmRole: async () => {}, findClient: async () => null, createConfidentialClient: async (realm, options) => { writes.push({ realm, options }); return 'client'; },
-      getServiceAccountUser: async () => ({ id: 'user' }), assignRealmRoles: async (...args) => writes.push(args),
+      insertServiceAccount: async (_pool, sa) => { rows.push({ id: sa.id, kc_client_id: sa.kcClientId }); writes.push(sa); return sa; } },
+    kcAdmin: { listUserRealmRoles: async () => [{ name: 'workspace_admin' }], createRealmRole: async () => {}, findClient: async (_realm, clientId) => rows.some(row => row.kc_client_id === clientId) ? { id: 'client' } : null, createConfidentialClient: async (realm, options) => { writes.push({ realm, options }); return 'client'; },
+      getServiceAccountUser: async (realm, uuid) => { assert.equal(realm, 'platform'); assert.equal(uuid, 'client'); return { id: 'user' }; }, assignRealmRoles: async (...args) => writes.push(args),
       setClientEnabled: async (...args) => writes.push(args) },
   };
 }
@@ -184,7 +184,7 @@ test('partial fetcher state refuses adoption and failed handle storage leaves it
 
 test('existing proof operator receives the missing workspace write role without credential rotation', async () => {
   const ctx = context();
-  ctx.rows.push({ id: 'existing', kc_client_id: 'sa-alpha-proof-workspace', kc_client_uuid: 'client' });
+  ctx.rows.push({ id: 'existing', kc_client_id: 'sa-alpha-proof-workspace' });
   ctx.kcAdmin.listUserRealmRoles = async () => [{ name: 'platform_operator' }];
   assert.equal((await createAlphaProofOperator(ctx)).statusCode, 200);
   assert.deepEqual(ctx.writes, [['platform', 'user', ['workspace_admin']]]);
@@ -195,8 +195,58 @@ test('existing proof operator receives the missing workspace write role without 
 
 test('existing operator role reconciliation fails closed without rotating credentials', async () => {
   const ctx = context();
-  ctx.rows.push({ id: 'existing', kc_client_id: 'sa-alpha-proof-workspace', kc_client_uuid: 'client' });
+  ctx.rows.push({ id: 'existing', kc_client_id: 'sa-alpha-proof-workspace' });
   ctx.kcAdmin.listUserRealmRoles = async () => { throw new Error('role lookup failed'); };
   assert.equal((await createAlphaProofOperator(ctx)).statusCode, 502);
   assert.deepEqual(ctx.writes, []);
+});
+
+for (const failedStep of ['findClient', 'getServiceAccountUser', 'listUserRealmRoles', 'createRealmRole', 'assignRealmRoles']) {
+  test(`existing operator logs ${failedStep} without exposing upstream details`, async t => {
+    const ctx = context();
+    ctx.rows.push({ id: 'existing', kc_client_id: 'sa-alpha-proof-workspace' });
+    ctx.kcAdmin.listUserRealmRoles = async () => [{ name: 'platform_operator' }];
+    ctx.kcAdmin[failedStep] = async () => { throw Object.assign(new Error('sensitive upstream details'), { kcStatus: 404 }); };
+    const messages = [];
+    t.mock.method(console, 'error', message => messages.push(message));
+    assert.equal((await createAlphaProofOperator(ctx)).body.code, 'ALPHA_PROOF_OPERATOR_FAILED');
+    assert.deepEqual(messages, [`[control-plane] createAlphaProofOperator failed step=${failedStep}: Keycloak status 404`]);
+    assert.deepEqual(ctx.writes, []);
+  });
+}
+
+test('existing operator refuses a missing Keycloak client before requesting its user', async t => {
+  const ctx = context();
+  ctx.rows.push({ id: 'existing', kc_client_id: 'sa-alpha-proof-workspace' });
+  ctx.kcAdmin.findClient = async () => null;
+  const userLookup = t.mock.method(ctx.kcAdmin, 'getServiceAccountUser');
+  t.mock.method(console, 'error', () => {});
+  assert.equal((await createAlphaProofOperator(ctx)).statusCode, 502);
+  assert.equal(userLookup.mock.callCount(), 0);
+});
+
+test('platform operator token claims authorize only its own Function workspace after reconciliation', async () => {
+  const { startDenialServer } = await import('../blackbox/helpers/authorization-denial-server.mjs');
+  const ctx = context();
+  await createAlphaProofOperator(ctx);
+  const { options } = ctx.writes[0];
+  const claims = Object.fromEntries(options.protocolMappers.filter(mapper => mapper.protocolMapper === 'oidc-hardcoded-claim-mapper')
+    .map(mapper => [mapper.config['claim.name'], mapper.config['claim.value']]));
+  ctx.kcAdmin.listUserRealmRoles = async () => [{ name: 'platform_operator' }];
+  ctx.writes.length = 0;
+  assert.equal((await createAlphaProofOperator(ctx)).statusCode, 200);
+  const roles = ['platform_operator', ...ctx.writes[0][2]];
+  const server = await startDenialServer({ localHandlers: { getWorkspace: async ({ identity }) => {
+    assert.equal(identity.trustKind, 'platform');
+    assert.equal(identity.tenantId, ctx.tenant.id);
+    assert.equal(identity.workspaceId, ctx.ws.id);
+    assert.equal(canMutateFunctionWorkspace(identity, ctx.ws), true);
+    assert.equal(canMutateFunctionWorkspace(identity, { ...ctx.ws, id: 'other' }), false);
+    assert.equal(canMutateFunctionWorkspace(identity, { ...ctx.ws, tenant_id: 'other' }), false);
+    return { statusCode: 200, body: {} };
+  } } });
+  const response = await server.request('/v1/workspaces/workspace', {
+    bearer: server.token({ ...claims, iss: 'http://fixture/realms/platform', realm_access: { roles } }),
+  });
+  assert.equal(response.status, 200);
 });
