@@ -387,6 +387,24 @@ test('flows runner uses mounted workspace credentials and records only complete 
   await main(['run', 'flows'], env, services);
   assert.equal(h.output.join(''), h.maps.get('evidence').data['evidence.json']);
   assert.equal(h.output.join('').includes(h.secrets[0]), false);
+  h.maps.delete('evidence');
+  await main(['run', 'flows-rehearsal'], env, { ...services, runFlowStaging: async (config, runEnv, options) => {
+    assert.equal(options.rehearsal, true);
+    await services.runFlowStaging(config, runEnv, options);
+    return { ...data, rehearsal: true, steps: Object.fromEntries(['preflight', 'publish', 'temporal', 'move-back'].map(name => [name, 'passed'])) };
+  } });
+  const rehearsal = JSON.parse(h.maps.get('evidence').data['evidence.json']);
+  assert.equal(rehearsal.rehearsal, true);
+  assert.equal(rehearsal.journey, 'flows-rehearsal');
+  assert.deepEqual(rehearsal.notTested, ['native run', 'Function call', 'proof']);
+  assert.equal(rehearsal.native, undefined);
+  h.maps.delete('evidence');
+  await assert.rejects(main(['run', 'flows-rehearsal'], env, { ...services, runFlowStaging: async (_, __, options) => {
+    options.onStep('publish'); options.onFailure(); options.onStep('move-back');
+    throw new Error('Bearer sensitive-value https://user:password@example.invalid response body');
+  } }), { message: 'ALPHA_PROOF_FAILED' });
+  assert.equal(h.maps.has('evidence'), false);
+  assert.equal(h.output.at(-1), 'ALPHA_PROOF_FAILED:publish\n');
   for (const step of flowSteps) {
     h.maps.delete('evidence'); data.steps[step] = 'skipped';
     await assert.rejects(main(['run', 'flows'], env, services), /ALPHA_PROOF_FAILED/);

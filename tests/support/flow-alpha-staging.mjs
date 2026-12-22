@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { resolve, relative, isAbsolute } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -7,7 +8,7 @@ import { withPostgresSsl } from '../../packages/internal-contracts/src/transport
 import { createFlowStore } from '../../apps/control-plane-executor/src/runtime/flow-executor.mjs';
 import { publishNativeCohort } from '../../apps/control-plane-executor/src/runtime/flow-native-cohort-cli.mjs';
 import { createJwtVerifier, jwtVerifierOptionsFromEnv } from '../../apps/control-plane-executor/src/runtime/jwt-verify.mjs';
-import { writeFlowEvidence } from './flow-alpha-evidence.mjs';
+import { flowRehearsalEvidence, writeFlowEvidence } from './flow-alpha-evidence.mjs';
 
 export async function runFlowStaging(config, env = process.env, options = {}) {
   assert.equal(env.FLOWS_NATIVE_ALPHA, 'true', 'ALPHA_NOT_ENABLED');
@@ -32,6 +33,7 @@ export async function runFlowStaging(config, env = process.env, options = {}) {
       return await client.query(sql, values);
     } finally { await client.query('ROLLBACK'); client.release(); }
   };
+  const rehearsal = options.rehearsal === true;
   const steps = {};
   const report = { commit: config.commit ?? execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
     time: new Date().toISOString(), tenantId: config.tenantId, workspaceId: config.workspaceId, steps };
@@ -68,7 +70,8 @@ export async function runFlowStaging(config, env = process.env, options = {}) {
     if (backend === 'native') assert.equal(Number(locator.cohort_version), report.cohortVersion);
     return { executionId: receipt.executionId, runId: native?.run_id ?? receipt.runId, backend, status: status.status };
   };
-  const step = name => options.onStep?.(name);
+  let currentStep;
+  const step = name => { currentStep = name; options.onStep?.(name); };
   let cohortVersion, previousSelection, selected, primaryError;
   const selectionPath = `/v1/platform/functions/${encodeURIComponent(config.functionId)}/backend-selection`;
   const select = body => request(selectionPath, 'PUT', body, true);
@@ -86,7 +89,11 @@ export async function runFlowStaging(config, env = process.env, options = {}) {
     assert.equal(tasks.length, 1, 'ONE_FUNCTION_TASK_REQUIRED');
     assert.equal(tasks[0].taskType, 'functions.invoke', 'FUNCTION_INVOKE_REQUIRED');
     assert.equal(tasks[0].input?.actionId, config.functionId, 'FUNCTION_BINDING_MISMATCH');
-    const baseline = (await scopedQuery('SELECT activation_id FROM fn_activations WHERE tenant_id=$1 AND workspace_id=$2 AND resource_id=$3',
+    if (rehearsal) {
+      const control = (await store.getLatestVersion({ ...config, flowId: config.refusedFlowId, includeDefinition: true }))?.definition;
+      assert.ok(control?.nodes?.length && control.nodes.every(node => ['parallel', 'wait'].includes(node.type)), 'REHEARSAL_CONTROL_MUST_ONLY_WAIT');
+    }
+    const baseline = rehearsal ? [] : (await scopedQuery('SELECT activation_id FROM fn_activations WHERE tenant_id=$1 AND workspace_id=$2 AND resource_id=$3',
       [config.tenantId, config.workspaceId, config.functionId])).rows.map(row => row.activation_id);
     steps.preflight = 'passed';
     step('publish');
@@ -98,27 +105,30 @@ export async function runFlowStaging(config, env = process.env, options = {}) {
     assert.equal(refused?.result, 'refused');
     assert.ok(refused.reason);
     steps.publish = 'passed';
-    step('select-native');
-    previousSelection = await request(selectionPath, 'GET', undefined, true);
-    selected = await select({ backend: 'native', targetMode: 'wasm', generation: Number(previousSelection.generation) });
-    report.functionSelection = { previous: previousSelection.backend, selected: selected.backend };
-    assert.equal(selected.backend, 'native', 'FUNCTION_NATIVE_SELECTION_REQUIRED');
-    steps['select-native'] = 'passed';
-    step('native');
-    report.native = await run(config.nativeFlowId, 'native');
-    steps.native = 'passed';
-    step('activation');
-    const activation = (await scopedQuery("SELECT activation_id FROM fn_activations WHERE tenant_id=$1 AND workspace_id=$2 AND resource_id=$3 AND NOT (activation_id = ANY($4::text[])) AND status='success'",
-      [config.tenantId, config.workspaceId, config.functionId, baseline])).rows;
-    assert.equal(activation.length, 1, 'NEW_FUNCTION_ACTIVATION_REQUIRED');
-    report.activationId = activation[0].activation_id;
-    steps.activation = 'passed';
+    if (!rehearsal) {
+      step('select-native');
+      previousSelection = await request(selectionPath, 'GET', undefined, true);
+      selected = await select({ backend: 'native', targetMode: 'wasm', generation: Number(previousSelection.generation) });
+      report.functionSelection = { previous: previousSelection.backend, selected: selected.backend };
+      assert.equal(selected.backend, 'native', 'FUNCTION_NATIVE_SELECTION_REQUIRED');
+      steps['select-native'] = 'passed';
+      step('native');
+      report.native = await run(config.nativeFlowId, 'native');
+      steps.native = 'passed';
+      step('activation');
+      const activation = (await scopedQuery("SELECT activation_id FROM fn_activations WHERE tenant_id=$1 AND workspace_id=$2 AND resource_id=$3 AND NOT (activation_id = ANY($4::text[])) AND status='success'",
+        [config.tenantId, config.workspaceId, config.functionId, baseline])).rows;
+      assert.equal(activation.length, 1, 'NEW_FUNCTION_ACTIVATION_REQUIRED');
+      report.activationId = activation[0].activation_id;
+      steps.activation = 'passed';
+    }
     step('temporal');
     report.temporal = await run(config.refusedFlowId, 'temporal');
     steps.temporal = 'passed';
   } catch (error) {
     options.onFailure?.();
-    primaryError = error;
+    primaryError = rehearsal ? new Error(`FLOW_REHEARSAL_FAILED:${currentStep}:STEP_FAILED`) : error;
+    if (rehearsal) steps[currentStep] = 'failed';
   } finally {
     const cleanupErrors = [];
     if (selected) {
@@ -130,19 +140,37 @@ export async function runFlowStaging(config, env = process.env, options = {}) {
         steps['restore-selection'] = 'passed';
       } catch (error) { options.onFailure?.(); steps['restore-selection'] = 'failed'; cleanupErrors.push(error); }
     }
-    if (cohortVersion !== undefined) {
+    if (cohortVersion !== undefined || rehearsal) {
       step('move-back');
-      try { await command(cohortVersion, []); steps['move-back'] = 'passed'; }
+      try {
+        if (rehearsal && cohortVersion === undefined) {
+          cohortVersion = (await pool.query('SELECT record FROM flow_native_cohort_versions ORDER BY version DESC LIMIT 1')).rows[0]?.record?.version ?? 0;
+        }
+        await command(cohortVersion, []);
+        steps['move-back'] = 'passed';
+      }
       catch (error) { steps['move-back'] = 'failed'; cleanupErrors.push(error); }
     }
     try { await pool.end(); } catch (error) { cleanupErrors.push(error); }
     if (primaryError || cleanupErrors.length) {
+      if (rehearsal) {
+        const error = primaryError ?? new Error('FLOW_REHEARSAL_FAILED:move-back:STEP_FAILED');
+        error.report = flowRehearsalEvidence(report, false);
+        throw error;
+      }
       const error = primaryError && !cleanupErrors.length ? primaryError
         : new AggregateError([primaryError, ...cleanupErrors].filter(Boolean),
           [primaryError?.message, ...cleanupErrors.map(error => `Cleanup failed: ${error.message}`)].filter(Boolean).join('; '), { cause: primaryError });
       error.report = report;
       throw error;
     }
+  }
+  if (rehearsal) {
+    const evidence = flowRehearsalEvidence(report);
+    if (!options.inMemory) {
+      await writeFile(config.evidencePath, JSON.stringify(evidence, null, 2) + '\n', { flag: 'wx' });
+    }
+    return evidence;
   }
   if (!options.inMemory) await (dependencies.writeFlowEvidence ?? writeFlowEvidence)(config.evidencePath, report);
   return report;

@@ -4,7 +4,16 @@ import { writeFile } from 'node:fs/promises';
 export const requiredSteps = ['preflight', 'publish', 'select-native', 'native', 'activation', 'temporal', 'restore-selection', 'move-back'];
 export const deferred = ['timers', 'approvals', 'schedules', 'SSE history', 'in-flight migration', 'parity', 'production readiness'];
 
+export const rehearsalSteps = ['preflight', 'publish', 'temporal', 'move-back'];
+export function flowRehearsalEvidence(report, validate = true) {
+  if (validate) for (const step of rehearsalSteps) assert.equal(report.steps?.[step], 'passed', `EVIDENCE_STEP_NOT_PASSED:${step}`);
+  return { rehearsal: true, commit: report.commit, time: report.time, tenantId: report.tenantId,
+    workspaceId: report.workspaceId, steps: Object.fromEntries(rehearsalSteps.filter(step => report.steps?.[step] !== undefined).map(step => [step, report.steps[step]])),
+    notTested: ['native run', 'Function call', 'proof'] };
+}
+
 export function flowEvidence(report) {
+  assert.notEqual(report.rehearsal, true, 'REHEARSAL_IS_NOT_PROOF');
   for (const step of requiredSteps) assert.equal(report.steps?.[step], 'passed', `EVIDENCE_STEP_NOT_PASSED:${step}`);
   assert.ok(Object.values(report.steps).every(value => value === 'passed'), 'EVIDENCE_STEP_SKIPPED');
   assert.match(report.commit, /^[a-f0-9]{40}$/);
