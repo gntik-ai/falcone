@@ -111,3 +111,33 @@ short-lived token as `ALPHA_PROOF_API_TOKEN`, with `ALPHA_PROOF_API_URL` and see
 IDs. The workflow smoke checks completion and the database Temporal locator;
 the function smoke checks the public result and activation history. Missing
 credentials, routes or objects fail; neither journey skips or uses doubles.
+
+## Rehearsal before the Python window
+
+Run `node scripts/alpha-proof.mjs run flows-rehearsal` with the same environment,
+mounted credentials, seeded IDs and scope as `run flows`. Use a separate, unique
+run ID and evidence ConfigMap. The companion falcone-charts Job supplies this
+command; synchronize falcone-staging after the updated image is deployed.
+
+The rehearsal runs only `preflight`, `publish`, `temporal`, then `move-back`.
+Preflight also checks that the control contains only parallel and wait nodes,
+so it cannot invoke a Function. Publication requires the native candidate to be accepted and the control flow
+to be refused with a reason. Only the control flow executes, completing on
+Temporal. Move-back is attempted even when preflight, publication or Temporal
+fails; if publication did not return a version, cleanup reads the current cohort
+version before removing workspace membership.
+
+This journey never selects a Function backend, executes the native candidate,
+calls a Function or reaches `requirePythonAlpha`. It can rehearse the staging
+engine before the Python window opens on 2026-12-28. The seed remains unchanged
+and can still stop at `PYTHON_ALPHA_REFUSED` before that date; rehearsal requires
+the already seeded and published flows.
+
+The separate record contains `rehearsal: true`, the four passed steps, and
+`notTested: ["native run", "Function call", "proof"]`. The flows evidence validator
+rejects rehearsal records, including records that claim all proof steps passed.
+Failure output identifies the first failed step with a safe fixed code and
+never includes raw API bodies or credentials. Verify the rehearsal Job log and
+record after deployment. The existing `flows` and `python-functions` commands
+retain their required steps and evidence. Revert the image change and remove
+the companion rehearsal Job to roll back.

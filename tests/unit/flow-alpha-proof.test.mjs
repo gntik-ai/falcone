@@ -4,7 +4,7 @@ import { mkdtemp, access, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createNativeCohort } from '../../apps/control-plane-executor/src/runtime/flow-native-cohort.mjs';
-import { writeFlowEvidence, requiredSteps } from '../support/flow-alpha-evidence.mjs';
+import { flowEvidence, writeFlowEvidence, requiredSteps } from '../support/flow-alpha-evidence.mjs';
 import { runFlowStaging } from '../support/flow-alpha-staging.mjs';
 
 const identity = { tenantId: 'tenant', workspaceId: 'workspace', actorId: 'operator', platformCaller: true };
@@ -55,6 +55,13 @@ test('Evidence refuses every skipped step before creating a file and strips secr
     const evidence = await readFile(path, 'utf8');
     assert.ok(!evidence.includes('secret'));
     assert.ok(JSON.parse(evidence).notTested.includes('parity'));
+    assert.equal(evidence, JSON.stringify({ commit: report.commit, time: report.time,
+      workspaceId: 'workspace', cohortVersion: 1, steps: report.steps,
+      native: { executionId: 'native', runId: 'engine', status: 'Completed', backend: 'native' },
+      temporal: { executionId: 'temporal', runId: 'temporal-run', status: 'Completed', backend: 'temporal' },
+      functionSelection: report.functionSelection, activationId: 'activation',
+      notTested: ['timers', 'approvals', 'schedules', 'SSE history', 'in-flight migration', 'parity', 'production readiness'],
+    }, null, 2) + '\n');
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 test('Staging journey fails explicitly when the switch is off', async () => {
@@ -95,7 +102,8 @@ function stagingHarness(overrides = {}) {
   const dependencies = {
     verifier: {},
     store: { listDefinitions: async () => [{ flowId: 'supported' }, { flowId: 'unsupported' }],
-      getLatestVersion: async () => ({ definition: overrides.definition ?? definition }) },
+      getLatestVersion: async ({ flowId }) => ({ definition: flowId === config.refusedFlowId
+        ? (overrides.controlDefinition ?? { nodes: [{ type: 'parallel' }, { type: 'wait' }] }) : overrides.definition ?? definition }) },
     pool: {
       query: async (sql, values) => {
         if (sql.includes('flow_native_cohort_versions')) return { rows: [] };
@@ -115,6 +123,8 @@ function stagingHarness(overrides = {}) {
     },
     publishNativeCohort: async ({ args }) => {
       commands.push(args);
+      if (overrides.moveBackThrows && !args.includes('--workspace')) throw new Error(overrides.moveBackThrows);
+      if (overrides.publishThrows && args.includes('--workspace')) throw new Error(overrides.publishThrows);
       return { version: 5, report: overrides.publication ?? [
         { flowId: 'supported', result: 'accepted' }, { flowId: 'unsupported', result: 'refused', reason: 'Unsupported node: approval' },
       ] };
@@ -136,7 +146,7 @@ function stagingHarness(overrides = {}) {
     writeFlowEvidence: async (_, report) => { evidence.push(report); },
   };
   return { config, env, commands, requests, evidence, activationQueries, ended: () => ended,
-    run: () => runFlowStaging(config, env, { dependencies }) };
+    run: (options = {}) => runFlowStaging(config, env, { dependencies, ...options }) };
 }
 
 test('Staging journey accepts pg bigint strings, proves activation and keeps the refused flow on Temporal', async () => {
@@ -224,4 +234,49 @@ test('Staging journey reports a failed restore after a successful run and still 
   assert.equal(harness.commands.length, 2);
   assert.equal(harness.ended(), true);
   assert.equal(harness.evidence.length, 0);
+});
+
+const rehearsalSteps = ['preflight', 'publish', 'temporal', 'move-back'];
+test('Flow rehearsal runs only publication and Temporal, with separate evidence', async () => {
+  const harness = stagingHarness();
+  const order = [];
+  const report = await harness.run({ rehearsal: true, inMemory: true, onStep: name => order.push(name) });
+  assert.deepEqual(order, rehearsalSteps);
+  assert.deepEqual(report.steps, Object.fromEntries(rehearsalSteps.map(name => [name, 'passed'])));
+  assert.equal(report.rehearsal, true);
+  assert.deepEqual(report.notTested, ['native run', 'Function call', 'proof']);
+  assert.deepEqual(harness.requests.map(([path, method]) => [path, method]), [
+    ['/v1/flows/workspaces/workspace/flows/unsupported/executions', 'POST'],
+    ['/v1/flows/workspaces/workspace/flows/unsupported/executions/temporal-execution', 'GET'],
+  ]);
+  assert.equal(harness.activationQueries.length, 0);
+  assert.equal(harness.commands.length, 2);
+  assert.equal(harness.ended(), true);
+  assert.throws(() => flowEvidence(report), /REHEARSAL_IS_NOT_PROOF/);
+  assert.throws(() => flowEvidence({ ...report, steps: Object.fromEntries(requiredSteps.map(name => [name, 'passed'])) }), /REHEARSAL_IS_NOT_PROOF/);
+});
+
+test('Flow rehearsal always moves back and exposes only the first failed step and a safe code', async t => {
+  for (const [step, overrides, order] of [
+    ['preflight', { definition: { nodes: [] } }, ['preflight', 'move-back']],
+    ['preflight', { controlDefinition: { nodes: [{ type: 'task', taskType: 'functions.invoke' }] } }, ['preflight', 'move-back']],
+    ['publish', { publishThrows: 'Bearer sensitive-value https://user:password@example.invalid response body' }, ['preflight', 'publish', 'move-back']],
+    ['publish', { publication: [] }, ['preflight', 'publish', 'move-back']],
+    ['temporal', { status: 'Failed' }, rehearsalSteps],
+    ['temporal', { status: 'Failed', moveBackThrows: 'sensitive-value' }, rehearsalSteps],
+    ['move-back', { moveBackThrows: 'sensitive-value' }, rehearsalSteps],
+  ]) await t.test(step, async () => {
+    const harness = stagingHarness(overrides);
+    const seen = [];
+    await assert.rejects(harness.run({ rehearsal: true, inMemory: true, onStep: name => seen.push(name) }), error => {
+      assert.equal(error.message, `FLOW_REHEARSAL_FAILED:${step}:STEP_FAILED`);
+      assert.equal(error.report.steps['move-back'], overrides.moveBackThrows ? 'failed' : 'passed');
+      assert.equal(error.cause, undefined);
+      assert.doesNotMatch(JSON.stringify(error), /sensitive-value|password|response body/);
+      return true;
+    });
+    assert.deepEqual(seen, order);
+    assert.ok(!harness.commands.at(-1).includes('--workspace'));
+    assert.equal(harness.ended(), true);
+  });
 });

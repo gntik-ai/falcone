@@ -56,8 +56,8 @@ async function execute(argv, env, services) {
   requireProofScope(env.ALPHA_PROOF_SCOPE);
   const [command, journeyName] = argv;
   if (!['seed', 'run'].includes(command)) throw new Error('ALPHA_PROOF_COMMAND_UNKNOWN');
-  if (command === 'run' && !['python-functions', 'flows'].includes(journeyName)) throw new Error('ALPHA_PROOF_UNKNOWN_JOURNEY');
-  if (command === 'run' && journeyName === 'flows' && env.FLOWS_NATIVE_ALPHA !== 'true') throw new Error('ALPHA_NOT_ENABLED');
+  if (command === 'run' && !['python-functions', 'flows', 'flows-rehearsal'].includes(journeyName)) throw new Error('ALPHA_PROOF_UNKNOWN_JOURNEY');
+  if (command === 'run' && ['flows', 'flows-rehearsal'].includes(journeyName) && env.FLOWS_NATIVE_ALPHA !== 'true') throw new Error('ALPHA_NOT_ENABLED');
   const read = services.readFile ?? readFile;
   const file = async (env, name) => (await read(required(env, name), 'utf8')).trim();
   const fetchImpl = services.fetch ?? fetch;
@@ -128,7 +128,7 @@ async function execute(argv, env, services) {
   }
   const ids = JSON.parse((await kube.getConfigMap(config.idsConfigMap)).data['ids.json']);
   const settings = JSON.parse(await read(required(env, 'ALPHA_PROOF_SETTINGS_FILE'), 'utf8'));
-  const flowSettings = journeyName === 'flows' ? resolveFlowIds(ids, settings.flows) : undefined;
+  const flowSettings = ['flows', 'flows-rehearsal'].includes(journeyName) ? resolveFlowIds(ids, settings.flows) : undefined;
   const secrets = JSON.parse(await read(required(env, 'ALPHA_PROOF_CREDENTIALS_FILE'), 'utf8'));
   const sensitive = Object.values(secrets).flatMap(value => Object.values(value));
   const operatorToken = async name => {
@@ -136,7 +136,7 @@ async function execute(argv, env, services) {
     if (!credential) throw new Error('ALPHA_PROOF_CREDENTIAL_REQUIRED');
     return credentialToken(credential, sensitive);
   };
-  const flows = journeyName === 'flows';
+  const flows = ['flows', 'flows-rehearsal'].includes(journeyName);
   const runEnv = { ...env, DATABASE_URL: await file(env, 'ALPHA_PROOF_DATABASE_URL_FILE'),
     ...(flows ? { FLOW_ALPHA_OPERATOR_TOKEN: await operatorToken('flows'),
       FLOW_ALPHA_API_TOKEN: await operatorToken('flows-test'), FLOW_ALPHA_API_URL: base } : {
@@ -157,7 +157,7 @@ async function execute(argv, env, services) {
   return (flows ? runAlphaProof : runPythonAlphaProof)(config, { kube, log, failure: services.failure ?? (text => process.stderr.write(text)),
     journey: (onStep, onFailure) => flows
       ? (services.runFlowStaging ?? runFlowStaging)({ ...flowSettings, tenantId: ids.tenantId,
-        workspaceId: ids.flowsWorkspaceId, commit: config.commit }, runEnv, { inMemory: true, onStep, onFailure })
+        workspaceId: ids.flowsWorkspaceId, commit: config.commit }, runEnv, { inMemory: true, onStep, onFailure, ...(journeyName === 'flows-rehearsal' ? { rehearsal: true } : {}) })
       : (services.runStaging ?? runStaging)({ ...settings, ...ids, commit: config.commit,
       reuseSeededComponent: true, functions: ids.functions.map(fn => ({ ...settings.functions?.find(item => item.workload === fn.workload), ...fn })) },
     runEnv, { inMemory: true, onStep, onFailure, operatorToken }),
