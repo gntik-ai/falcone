@@ -27,12 +27,13 @@ export function jsonClient(base, headers, fetchImpl = fetch) {
     }
     if (response.status === 404) return null;
     if (!response.ok) {
-      // Preserve only the admission diagnostic needed for ConfigMap propagation.
+      // Preserve only a bounded platform error code; discard all other response data.
       let code;
       try { code = (await response.json())?.code; } catch { /* Discard untrusted response bodies. */ }
       const segment = new URL(path, base).pathname.split('/').filter(Boolean).slice(0, 2).join('/');
       const route = /^v1\/[a-z-]+$/.test(segment) ? `/${segment}` : '/';
-      const error = new Error(`ALPHA_PROOF_API_FAILED:${response.status}:${route}`);
+      const suffix = typeof code === 'string' && /^[A-Z][A-Z0-9_]{1,63}$/.test(code) && !/[\r\n]/.test(code) ? `:${code}` : '';
+      const error = new Error(`ALPHA_PROOF_API_FAILED:${response.status}:${route}${suffix}`);
       if (code === 'FUNCTION_NOT_ALLOWLISTED') error.code = code;
       throw error;
     }
@@ -275,7 +276,7 @@ function publicError(error) {
   if (publicErrors.has(message) || fixedErrors.has(message)) return message;
   if (typeof message !== 'string' || /[\r\n]/.test(message)) return 'ALPHA_PROOF_COMMAND_FAILED';
   if (message.startsWith('ALPHA_PROOF_SETTING_REQUIRED:') && settingNames.has(message.slice('ALPHA_PROOF_SETTING_REQUIRED:'.length))) return message;
-  if (/^ALPHA_PROOF_API_FAILED:[1-5][0-9]{2}:\/(?:v1\/[a-z-]+)?$/.test(message)) return message;
+  if (/^ALPHA_PROOF_API_FAILED:[1-5][0-9]{2}:\/(?:v1\/[a-z-]+)?(?::[A-Z][A-Z0-9_]{1,63})?$/.test(message)) return message;
   const transport = /^ALPHA_PROOF_TRANSPORT_FAILED:((?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\])(?::[0-9]{1,5})?):([A-Z_]+)$/.exec(message);
   if (transport && transportCodes.has(transport[2])) return message;
   if (/^STAGING_API_HTTP_[1-5][0-9]{2}(?::(?:FUNCTION_NOT_ALLOWLISTED|FORBIDDEN|NO_ROUTE|ALPHA_NOT_ENABLED)?)?$/.test(message)) return message;

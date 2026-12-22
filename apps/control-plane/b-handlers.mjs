@@ -802,6 +802,7 @@ async function createServiceAccount(ctx) {
   const saId = randomUUID();
   const clientId = `sa-${r.ws.slug ?? r.ws.id.slice(0, 8)}-${slugify(displayName)}`;
   const kc = ctx.kcAdmin ?? kcAdmin;
+  let failedStep = 'findClient';
   let clientUuid;
   let registryInsertAttempted = false;
   let clientMayBeEnabled = false;
@@ -814,30 +815,49 @@ async function createServiceAccount(ctx) {
   };
   try {
     if (await kc.findClient(r.realm, clientId)) return err(409, 'SA_EXISTS', `service account client ${clientId} already exists`);
+    failedStep = 'createConfidentialClient';
     const uuid = await kc.createConfidentialClient(r.realm, { clientId, name: displayName, serviceAccountsEnabled: true, enabled: false });
     clientUuid = uuid;
     if (!uuid) throw new Error('Service-account client ID is missing');
+    failedStep = 'ensureTenantAudienceMapper';
     await kc.ensureTenantAudienceMapper(r.realm, uuid);
+    failedStep = 'createRealmRole';
     await kc.createRealmRole(r.realm, 'workspace_service_account');
+    failedStep = 'ensureWorkspaceIdMapper';
     await kc.ensureWorkspaceIdMapper(r.realm, uuid, r.ws.id);
+    failedStep = 'listClientDefaultScopes';
     for (const scope of await kc.listClientDefaultScopes(r.realm, uuid)) {
-      if (scope.name === 'workspace-context') await kc.removeClientDefaultScope(r.realm, uuid, scope.id);
+      if (scope.name === 'workspace-context') {
+        failedStep = 'removeClientDefaultScope';
+        await kc.removeClientDefaultScope(r.realm, uuid, scope.id);
+      }
     }
+    failedStep = 'listClientOptionalScopes';
     for (const scope of await kc.listClientOptionalScopes(r.realm, uuid)) {
-      if (scope.name === 'workspace-context') await kc.removeClientOptionalScope(r.realm, uuid, scope.id);
+      if (scope.name === 'workspace-context') {
+        failedStep = 'removeClientOptionalScope';
+        await kc.removeClientOptionalScope(r.realm, uuid, scope.id);
+      }
     }
+    failedStep = 'inspectWorkspaceClaimSources';
     await kc.inspectWorkspaceClaimSources(r.realm, uuid, r.ws.id);
+    failedStep = 'getServiceAccountUser';
     const saUser = await kc.getServiceAccountUser(r.realm, uuid);
     if (!saUser?.id) throw new Error('Service-account user is missing');
+    failedStep = 'assignRealmRoles';
     await kc.assignRealmRoles(r.realm, saUser.id, ['workspace_service_account']);
+    failedStep = 'listEffectiveRealmRoles';
     const roles = await kc.listEffectiveRealmRoles(r.realm, saUser.id);
     const allowedRoles = serviceAccountAllowedRoles(r.realm);
+    failedStep = 'verifyEffectiveRealmRoles';
     if (!roles.some(role => role.name === 'workspace_service_account') || roles.some(role => !allowedRoles.has(role.name))) {
       throw new Error('Service-account effective roles are not allowed');
     }
+    failedStep = 'insertServiceAccount';
     registryInsertAttempted = true;
     const rec = await store.insertServiceAccount(pool, { id: saId, workspaceId: r.ws.id, tenantId: r.ws.tenant_id, iamRealm: r.realm, kcClientId: clientId, kcClientUuid: uuid, displayName, createdBy: identity.sub });
     // This is the sole enable point. A lost acknowledgement may still mean success.
+    failedStep = 'setClientEnabled';
     clientMayBeEnabled = true;
     try { await kc.setClientEnabled(r.realm, uuid, true); }
     catch (enableError) {
@@ -856,6 +876,14 @@ async function createServiceAccount(ctx) {
     // Top-level serviceAccountId is what the console persists to fetch the SA back.
     return ok(201, { serviceAccountId: rec.id, ...serviceAccountOut({ ...rec, iam_realm: r.realm }), serviceAccount: rec });
   } catch (e) {
+    const status = e?.kcStatus;
+    const failureMessage = [
+      'Service-account client ID is missing', 'Service-account user is missing',
+      'Service-account effective roles are not allowed', 'Service-account workspace claim sources are not allowed',
+      'Service-account token mapper is not allowed', 'workspace identity mapper configuration mismatch',
+      'tenant audience mapper configuration mismatch',
+    ].includes(e?.message) ? e.message : KEYCLOAK_ADMIN_SAFE_MESSAGE;
+    console.error(`[control-plane] createServiceAccount failed step=${failedStep}: ${Number.isInteger(status) && status >= 100 && status <= 599 ? `Keycloak status ${status}` : failureMessage}`);
     const result = kcBackedErr(e, 'CREATE_SA_FAILED');
     if (clientUuid) {
       try { await kc.deleteClient(r.realm, clientUuid); clientMayBeEnabled = false; }
@@ -875,6 +903,7 @@ async function createServiceAccount(ctx) {
     return result;
   }
 }
+
 // GET /v1/workspaces/{workspaceId}/service-accounts/{serviceAccountId}
 async function getServiceAccount(ctx) {
   const r = await resolveWorkspaceForManage(ctx); if (r.error) return r.error;

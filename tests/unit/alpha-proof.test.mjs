@@ -123,7 +123,7 @@ test('HTTP client preserves only the allow-list propagation code', async () => {
       status: 400, ok: false, json: async () => ({ code, message: 'untrusted response' }),
     }));
     await assert.rejects(api('/'), error => {
-      assert.equal(error.message, 'ALPHA_PROOF_API_FAILED:400:/');
+      assert.equal(error.message, `ALPHA_PROOF_API_FAILED:400:/:${code}`);
       assert.equal(error.code, code === 'FUNCTION_NOT_ALLOWLISTED' ? code : undefined);
       return true;
     });
@@ -295,7 +295,6 @@ test('runner command consumes ids and mounted credentials and publishes only saf
   for (const secret of [accessToken, h.secrets[0]]) assert.equal(h.output.join('').includes(secret), false);
 });
 
-
 test('exported command sanitizes credential-file failures for TAP callers', async () => {
   const secret = randomBytes(32).toString('hex');
   await assert.rejects(main(['seed'], { ALPHA_PROOF_SCOPE: 'falcone-staging', ALPHA_PROOF_IDS_CONFIGMAP: 'ids',
@@ -352,7 +351,6 @@ test('flows runner uses mounted workspace credentials and records only complete 
 test('flows runner reports a disabled switch before accessing mounts or APIs', async () => {
   await assert.rejects(main(['run', 'flows'], { ALPHA_PROOF_SCOPE: 'falcone-staging', FLOWS_NATIVE_ALPHA: 'false' }), /ALPHA_NOT_ENABLED/);
 });
-
 
 test('seed refuses a missing or malformed fetcher secret before any mutation', async () => {
   for (const fetcherSecret of [undefined, randomBytes(32).toString('hex') + '\n', randomBytes(31).toString('hex')]) {
@@ -516,7 +514,7 @@ test('main preserves the fixed public error inventory and rejects untrusted suff
     'STAGING_WORKFLOW_SMOKE_FAILED',
     'UNKNOWN_STAGING_SMOKE',
   ];
-  codes.push('ALPHA_PROOF_API_FAILED:401:/v1/auth', 'ALPHA_PROOF_TRANSPORT_FAILED:api.example:ECONNREFUSED',
+  codes.push('ALPHA_PROOF_API_FAILED:502:/v1/workspaces:CREATE_SA_FAILED', 'ALPHA_PROOF_API_FAILED:401:/v1/auth', 'ALPHA_PROOF_TRANSPORT_FAILED:api.example:ECONNREFUSED',
     'ALPHA_PROOF_TRANSPORT_FAILED:[::1]:8443:ECONNREFUSED',
     'ALPHA_PROOF_SETTING_REQUIRED:ALPHA_PROOF_BAO_TOKEN_FILE', 'STAGING_API_HTTP_403', 'STAGING_API_HTTP_403:FORBIDDEN', 'STAGING_API_HTTP_500:');
   const invoke = error => main(['seed'], { ALPHA_PROOF_SCOPE: 'falcone-staging' }, {
@@ -565,7 +563,6 @@ test('HTTP diagnostics retain only status, route prefix, host and a known cause 
   }
 });
 
-
 test('seed logs the Kubernetes phase before client initialization fails', async () => {
   const output = [];
   await assert.rejects(main(['seed'], { ALPHA_PROOF_SCOPE: 'falcone-staging' }, {
@@ -575,4 +572,14 @@ test('seed logs the Kubernetes phase before client initialization fails', async 
       throw Object.assign(new Error('private client details'), { code: 'KUBE_CONFIG_UNAVAILABLE' });
     },
   }), { message: 'KUBE_CONFIG_UNAVAILABLE' });
+});
+
+test('HTTP failure diagnostics include only bounded platform codes', async () => {
+  for (const code of ['CREATE_SA_FAILED', 'AB', 'A'.repeat(64), 'A', 'A'.repeat(65), 'Bad_CODE', 'BAD\n', {}, null]) {
+    const api = jsonClient('https://staging.example', {}, async () => Response.json({ code, message: 'untrusted response' }, { status: 502 }));
+    const valid = typeof code === 'string' && /^[A-Z][A-Z0-9_]{1,63}$/.test(code) && !code.includes('\n');
+    await assert.rejects(api('/v1/workspaces/private/service-accounts'), {
+      message: `ALPHA_PROOF_API_FAILED:502:/v1/workspaces${valid ? `:${code}` : ''}`,
+    });
+  }
 });

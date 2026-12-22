@@ -26,7 +26,9 @@ export function isWorkspaceIdMapper(mapper, workspaceId) {
   const expected = { ...WORKSPACE_ID_MAPPER.config, 'claim.value': workspaceId };
   return mapper?.name === WORKSPACE_ID_MAPPER.name && mapper.protocol === WORKSPACE_ID_MAPPER.protocol
     && mapper.protocolMapper === WORKSPACE_ID_MAPPER.protocolMapper
-    && Object.keys(mapper.config ?? {}).length === Object.keys(expected).length
+    // Keycloak 26 returns effective mapper config, adding the introspection default.
+    && Object.keys(mapper.config ?? {}).every(key => Object.hasOwn(expected, key)
+      || (key === 'introspection.token.claim' && mapper.config[key] === 'true'))
     && Object.entries(expected).every(([key, value]) => mapper.config?.[key] === value);
 }
 

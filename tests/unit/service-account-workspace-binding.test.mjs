@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LOCAL_HANDLERS } from '../../apps/control-plane/b-handlers.mjs';
-import { kcAdmin, KeycloakAdminError } from '../../apps/control-plane/kc-admin.mjs';
+import { kcAdmin, KeycloakAdminError, TENANT_REALM_SCOPES, CONTEXT_SCOPE_CLAIM_MAPPERS } from '../../apps/control-plane/kc-admin.mjs';
 import { startMetricsServer, TENANT } from './helpers/control-plane-metrics-server.mjs';
 
 const W = 'workspace-one';
@@ -13,7 +13,7 @@ function fixture({ fail, enable = 'success', cleanupFails = false, roles = [ROLE
   const state = { enabled: false, row: null, deleted: false };
   const step = (name) => { calls.push(name); if (fail === name) throw new KeycloakAdminError({ body: 'private-provider-data' }); };
   const kc = {
-    findClient: async () => null,
+    findClient: async () => { if (fail === 'find') step('find'); return null; },
     createConfidentialClient: async (realm, input) => {
       step('create'); assert.equal(realm, REALM); state.createdInput = input;
       state.enabled = input.enabled; return 'client-one';
@@ -170,17 +170,26 @@ test('client scope removal, SA lookup and effective roles use the Keycloak admin
   ]);
 });
 
-for (const fail of ['audience', 'role', 'mapper', 'default-scopes', 'remove-default', 'optional-scopes',
+const failedSteps = { find: 'findClient', create: 'createConfidentialClient', audience: 'ensureTenantAudienceMapper',
+  role: 'createRealmRole', mapper: 'ensureWorkspaceIdMapper', 'default-scopes': 'listClientDefaultScopes',
+  'remove-default': 'removeClientDefaultScope', 'optional-scopes': 'listClientOptionalScopes',
+  'remove-optional': 'removeClientOptionalScope', inspect: 'inspectWorkspaceClaimSources',
+  'sa-user': 'getServiceAccountUser', assign: 'assignRealmRoles', effective: 'listEffectiveRealmRoles', insert: 'insertServiceAccount' };
+for (const fail of ['find', 'create', 'audience', 'role', 'mapper', 'default-scopes', 'remove-default', 'optional-scopes',
   'remove-optional', 'inspect', 'sa-user', 'assign', 'effective', 'insert']) {
-  test(`failure at ${fail} deletes the disabled client and leaves no registry entry`, async () => {
+  test(`failure at ${fail} cleans up any disabled client and leaves no registry entry`, async t => {
+    const logs = [];
+    t.mock.method(console, 'error', (...args) => logs.push(args));
     const { ctx, calls, state } = fixture({ fail });
     const result = await LOCAL_HANDLERS.createServiceAccount(ctx);
     assert.equal(result.body.code, 'CREATE_SA_FAILED');
-    assert.ok(calls.includes('delete'));
+    assert.equal(calls.includes('delete'), !['find', 'create'].includes(fail));
     assert.ok(!calls.includes('enable'));
     assert.equal(state.enabled, false);
     assert.equal(state.row, null);
-    assert.ok(!JSON.stringify(result).includes('private-provider-data'));
+    assert.equal(logs.length, 1);
+    assert.equal(logs[0][0], `[control-plane] createServiceAccount failed step=${failedSteps[fail]}: Keycloak status 502`);
+    assert.ok(!JSON.stringify([result, logs]).includes('private-provider-data'));
   });
 }
 
@@ -194,7 +203,7 @@ test('deletion failure after assigning roles is logged and surfaced while the cl
   assert.equal(state.enabled, false);
   assert.equal(state.row, null);
   assert.equal(result.body.cleanupErrors[0].operation, 'deleteClient');
-  assert.equal(logs.length, 1);
+  assert.equal(logs.length, 2);
   assert.ok(!JSON.stringify([result, logs]).includes('private-cleanup-data'));
 });
 
@@ -278,7 +287,8 @@ test('a registry insert that commits before throwing is compensated without enab
 function provisioningHttp(t, { defaultMappers = [], optionalMappers = [], removalIgnored = false,
   inheritedRoles = ['offline_access', 'uma_authorization', `default-roles-${REALM}`] } = {}) {
   const state = { mappers: [], enabled: false, assigned: [], deleted: false };
-  let defaults = [{ id: 'ws-scope', name: 'workspace-context' }, { id: 'custom-default', name: 'custom-ws' }];
+  let defaults = [...TENANT_REALM_SCOPES.map(name => ({ id: name === 'workspace-context' ? 'ws-scope' : name, name })),
+    { id: 'roles', name: 'roles' }, { id: 'custom-default', name: 'custom-ws' }];
   let optional = [{ id: 'custom-optional', name: 'custom-optional' }];
   const requests = keycloakHttp(t, r => {
     const base = `/realms/${REALM}`;
@@ -289,7 +299,9 @@ function provisioningHttp(t, { defaultMappers = [], optionalMappers = [], remova
     }
     if (r.path === `${base}/clients` && r.method === 'GET') return Response.json([]);
     if (r.path === `${client}/protocol-mappers/models`) {
-      if (r.method === 'GET') return Response.json(state.mappers);
+      if (r.method === 'GET') return Response.json(state.mappers.map(mapper => ({ ...mapper,
+        config: { ...mapper.config, 'introspection.token.claim': mapper.config['access.token.claim'] },
+      })));
       state.mappers.push(r.body); return new Response(null, { status: 201 });
     }
     if (r.path === `${base}/roles`) return Response.json({ error: 'already exists' }, { status: 409 });
@@ -300,6 +312,14 @@ function provisioningHttp(t, { defaultMappers = [], optionalMappers = [], remova
       if (!removalIgnored) defaults = defaults.filter(s => s.id !== 'ws-scope');
       return new Response(null, { status: 204 });
     }
+    for (const name of TENANT_REALM_SCOPES.filter(name => name !== 'workspace-context')) {
+      if (r.path === `${base}/client-scopes/${name}/protocol-mappers/models`) return Response.json(CONTEXT_SCOPE_CLAIM_MAPPERS[name] ?? []);
+    }
+    if (r.path === `${base}/client-scopes/roles/protocol-mappers/models`) return Response.json([
+      { name: 'realm roles', protocolMapper: 'oidc-usermodel-realm-role-mapper', config: { 'claim.name': 'realm_access.roles' } },
+      { name: 'client roles', protocolMapper: 'oidc-usermodel-client-role-mapper', config: { 'claim.name': 'resource_access.${client_id}.roles' } },
+      { name: 'audience resolve', protocolMapper: 'oidc-audience-resolve-mapper', config: {} },
+    ]);
     if (r.path === `${base}/client-scopes/custom-default/protocol-mappers/models`) return Response.json(defaultMappers);
     if (r.path === `${base}/client-scopes/custom-optional/protocol-mappers/models`) return Response.json(optionalMappers);
     if (r.path === `${base}/client-scopes/ws-scope/protocol-mappers/models`) {
@@ -319,7 +339,7 @@ function provisioningHttp(t, { defaultMappers = [], optionalMappers = [], remova
   return { state, requests };
 }
 
-test('real Keycloak helpers provision only the singular W source and allowlisted roles, tolerating role conflict', async t => {
+test('tenant provisioning scopes and Keycloak 26 effective mappers permit creation with only allowlisted roles', async t => {
   const http = provisioningHttp(t);
   const { ctx, state } = fixture();
   ctx.kcAdmin = kcAdmin;
@@ -383,4 +403,50 @@ test('signed singular SA workspace claims grant only its own workspace GET throu
     assert.equal(response.status, expected, response.body);
     if (expected === 403) assert.equal(JSON.parse(response.body).code, 'FORBIDDEN');
   }
+});
+
+test('unexpected exceptions log a fixed diagnostic instead of their message or body', async t => {
+  const logs = [];
+  t.mock.method(console, 'error', line => logs.push(line));
+  const { ctx } = fixture();
+  ctx.kcAdmin.inspectWorkspaceClaimSources = async () => { throw new Error('untrusted transport details'); };
+  await LOCAL_HANDLERS.createServiceAccount(ctx);
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /step=inspectWorkspaceClaimSources: Identity provider operation failed/);
+  assert.ok(!logs[0].includes('untrusted'));
+});
+
+test('workspace mapper accepts the Keycloak 26 effective introspection default without accepting other configuration changes', async t => {
+  const effective = { ...workspaceMapper(), config: { ...workspaceMapper().config, 'introspection.token.claim': 'true' } };
+  let mapper = effective;
+  const requests = keycloakHttp(t, r => {
+    if (r.path.endsWith('/protocol-mappers/models')) return Response.json([mapper]);
+    if (r.path.endsWith('-client-scopes')) return Response.json([]);
+    assert.fail(`unexpected request ${r.path}`);
+  });
+  assert.deepEqual(await kcAdmin.ensureWorkspaceIdMapper(REALM, 'client-one', W), { created: false });
+  await kcAdmin.inspectWorkspaceClaimSources(REALM, 'client-one', W);
+  for (const config of [
+    { ...effective.config, 'claim.value': 'other' },
+    { ...effective.config, 'access.token.claim': 'false' },
+    { ...effective.config, multivalued: 'true' },
+    { ...effective.config, unexpected: 'true' },
+    { ...effective.config, 'introspection.token.claim': 'false' },
+  ]) {
+    mapper = { ...effective, config };
+    await assert.rejects(() => kcAdmin.ensureWorkspaceIdMapper(REALM, 'client-one', W), /mismatch/);
+    await assert.rejects(() => kcAdmin.inspectWorkspaceClaimSources(REALM, 'client-one', W), /workspace claim sources/);
+  }
+  assert.ok(requests.every(r => r.method === 'GET'));
+});
+
+test('workspace claim verification failures log the fixed check text exactly once', async t => {
+  const logs = [];
+  t.mock.method(console, 'error', line => logs.push(line));
+  const { ctx } = fixture();
+  ctx.kcAdmin.inspectWorkspaceClaimSources = async () => {
+    throw new Error('Service-account workspace claim sources are not allowed');
+  };
+  await LOCAL_HANDLERS.createServiceAccount(ctx);
+  assert.deepEqual(logs, ['[control-plane] createServiceAccount failed step=inspectWorkspaceClaimSources: Service-account workspace claim sources are not allowed']);
 });
