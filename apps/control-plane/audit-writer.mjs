@@ -98,6 +98,14 @@ export function auditEventForRoute(route, ctx, result) {
       ...(actionType === 'workspace.iam-client.create' && result?.iamClientAudit
         ? { iamClient: result.iamClientAudit } : {}),
       ...(safeEvidence ? { knative: safeEvidence } : {}),
+      ...(actionType === 'workspace.function.invoke' ? {
+        resourceId: result?.auditScope?.resourceId ?? ctx.params?.actionId,
+        ...(ctx.identity?.isServiceAccount === true && ctx.identity?.clientId
+          ? { serviceAccountClientId: ctx.identity.clientId } : {}),
+        ...(['GW_REVISION_UNAVAILABLE', 'GW_OCI_NOT_AUTHORIZED', 'GW_ADMISSION_UNAVAILABLE'].includes(result?.auditRefusalCode)
+          ? { code: result.auditRefusalCode }
+          : result?.body?.code === 'ACTION_NOT_FOUND' ? { code: 'ACTION_NOT_FOUND' } : {}),
+      } : {}),
       ...(actionType === 'workspace.function.activation.rerun' && result?.auditScope?.resourceId
         ? { resourceId: result.auditScope.resourceId } : {}),
     }

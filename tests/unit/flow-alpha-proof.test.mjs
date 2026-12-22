@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createNativeCohort } from '../../apps/control-plane-executor/src/runtime/flow-native-cohort.mjs';
 import { flowEvidence, writeFlowEvidence, requiredSteps } from '../support/flow-alpha-evidence.mjs';
-import { runFlowStaging } from '../support/flow-alpha-staging.mjs';
+import { runFlowStaging, nativeRefusedCodes } from '../support/flow-alpha-staging.mjs';
 
 const identity = { tenantId: 'tenant', workspaceId: 'workspace', actorId: 'operator', platformCaller: true };
 test('Workspace publication reports refusals and admits only accepted definitions', async () => {
@@ -97,10 +97,13 @@ function stagingHarness(overrides = {}) {
   const env = { FLOWS_NATIVE_ALPHA: 'true', FLOW_ALPHA_OPERATOR_TOKEN: 'unit-placeholder', FLOW_ALPHA_API_TOKEN: 'unit-placeholder',
     DATABASE_URL: 'postgresql://localhost/unit', FLOW_ALPHA_API_URL: 'https://staging.invalid' };
   const commands = [], requests = [], evidence = [], activationQueries = [];
-  let ended = false;
+  let rehearsal = false;
+  let ended = false, auditReads = 0, clock = 0;
+  const audit = { id: 'new-audit', actor_id: 'invoker-sub', new_state: { workspaceId: config.workspaceId,
+    serviceAccountClientId: `sa-alpha-proof-invoker-${config.workspaceId}`, status: 404, code: 'GW_REVISION_UNAVAILABLE' } };
   const definition = { nodes: [{ type: 'sequence' }, { type: 'task', taskType: 'functions.invoke', input: { actionId: config.functionId } }] };
   const dependencies = {
-    verifier: {},
+    verifier: {}, now: () => clock, delay: async () => { clock += overrides.clockIncrement ?? 180000; },
     store: { listDefinitions: async () => [{ flowId: 'supported' }, { flowId: 'unsupported' }],
       getLatestVersion: async ({ flowId }) => ({ definition: flowId === config.refusedFlowId
         ? (overrides.controlDefinition ?? { nodes: [{ type: 'parallel' }, { type: 'wait' }] }) : overrides.definition ?? definition }) },
@@ -108,10 +111,21 @@ function stagingHarness(overrides = {}) {
       query: async (sql, values) => {
         if (sql.includes('flow_native_cohort_versions')) return { rows: [] };
         if (sql.includes('flow_backend_locators')) return { rows: [{ backend: values[2] === 'native-execution' ? (overrides.backend ?? 'native') : (overrides.temporalBackend ?? 'temporal'), cohort_version: overrides.cohortVersion ?? '5' }] };
-        if (sql.includes('flow_native_runs')) return { rows: values[2] === 'native-execution' ? [{ run_id: 'engine-run' }] : [] };
+        if (sql.includes('flow_native_runs')) return { rows: values[2] === 'native-execution' && !overrides.noEngineRun ? [{ run_id: 'engine-run' }] : [] };
         throw new Error(`Unexpected query: ${sql}`);
       },
       connect: async () => ({ query: async (sql, values) => {
+        if (sql.includes('FROM fn_actions')) return { rows: [overrides.functionFixture ??
+          { action_name: 'json-transform', runtime: 'python:3.12', ksvc_name: null, has_revision: false }] };
+        if (sql.includes('plan_audit_events')) {
+          if (overrides.auditThrows) throw new Error('sensitive-value');
+          auditReads++;
+          assert.deepEqual(values, [config.tenantId, config.functionId]);
+          assert.match(sql, /action_type='workspace.function.invoke'/);
+          assert.match(sql, /new_state->>'resourceId'=\$2/);
+          return { rows: auditReads <= (overrides.auditDelay ?? 1) ? [{ ...audit, id: 'old-audit' }] :
+            [{ ...audit, id: 'old-audit' }, ...(overrides.audits ?? [audit])] };
+        }
         if (sql.includes('fn_activations')) {
           activationQueries.push({ sql, values });
           return { rows: sql.includes('NOT') ? (overrides.activations ?? [{ activation_id: 'new-activation' }]) : [{ activation_id: 'old-activation' }] };
@@ -137,16 +151,18 @@ function stagingHarness(overrides = {}) {
         if (body.generation === 5 && overrides.restoreFails) throw new Error('restore unavailable');
         return { ok: true, json: async () => ({ backend: body.backend, generation: body.generation + 1 }) };
       }
+      if (overrides.pollThrows && url.pathname.includes('/supported/') && options.method === 'GET') throw new Error('sensitive-value');
       if (overrides.throws) throw new Error('run unavailable');
       const native = url.pathname.includes('/supported/');
+      if (native && overrides.startRefused && options.method === 'POST') return { ok: false, status: 403 };
       return { ok: true, json: async () => options.method === 'POST'
-        ? { executionId: native ? 'native-execution' : 'temporal-execution', runId: 'temporal-run' }
-        : { status: overrides.status ?? 'Completed' } };
+        ? (native && overrides.missingReceipt ? {} : { executionId: native ? 'native-execution' : 'temporal-execution', runId: 'temporal-run' })
+        : { status: native ? (overrides.nativeStatus ?? overrides.status ?? (rehearsal ? 'Failed' : 'Completed')) : (overrides.status ?? 'Completed') } };
     },
     writeFlowEvidence: async (_, report) => { evidence.push(report); },
   };
   return { config, env, commands, requests, evidence, activationQueries, ended: () => ended,
-    run: (options = {}) => runFlowStaging(config, env, { dependencies, ...options }) };
+    run: (options = {}) => { rehearsal = options.rehearsal === true; return runFlowStaging(config, env, { dependencies, ...options }); } };
 }
 
 test('Staging journey accepts pg bigint strings, proves activation and keeps the refused flow on Temporal', async () => {
@@ -236,16 +252,20 @@ test('Staging journey reports a failed restore after a successful run and still 
   assert.equal(harness.evidence.length, 0);
 });
 
-const rehearsalSteps = ['preflight', 'publish', 'temporal', 'move-back'];
-test('Flow rehearsal runs only publication and Temporal, with separate evidence', async () => {
+const rehearsalSteps = ['preflight', 'publish', 'native-refused', 'temporal', 'move-back'];
+test('Flow rehearsal verifies a native refusal and Temporal, with separate evidence', async () => {
   const harness = stagingHarness();
   const order = [];
   const report = await harness.run({ rehearsal: true, inMemory: true, onStep: name => order.push(name) });
   assert.deepEqual(order, rehearsalSteps);
   assert.deepEqual(report.steps, Object.fromEntries(rehearsalSteps.map(name => [name, 'passed'])));
   assert.equal(report.rehearsal, true);
-  assert.deepEqual(report.notTested, ['native run', 'Function call', 'proof']);
+  assert.deepEqual(report.nativeRefused, { executionId: 'native-execution', runId: 'engine-run', backend: 'native',
+    cohortVersion: 5, status: 'Failed', functionId: 'function', serviceAccountClientId: 'sa-alpha-proof-invoker-workspace', auditId: 'new-audit', actorId: 'invoker-sub', code: 'GW_REVISION_UNAVAILABLE', auditStatus: 404 });
+  assert.deepEqual(report.notTested, ['successful native run', 'Function result', 'proof']);
   assert.deepEqual(harness.requests.map(([path, method]) => [path, method]), [
+    ['/v1/flows/workspaces/workspace/flows/supported/executions', 'POST'],
+    ['/v1/flows/workspaces/workspace/flows/supported/executions/native-execution', 'GET'],
     ['/v1/flows/workspaces/workspace/flows/unsupported/executions', 'POST'],
     ['/v1/flows/workspaces/workspace/flows/unsupported/executions/temporal-execution', 'GET'],
   ]);
@@ -260,10 +280,12 @@ test('Flow rehearsal always moves back and exposes only the first failed step an
   for (const [step, overrides, order] of [
     ['preflight', { definition: { nodes: [] } }, ['preflight', 'move-back']],
     ['preflight', { controlDefinition: { nodes: [{ type: 'task', taskType: 'functions.invoke' }] } }, ['preflight', 'move-back']],
+    ...[{ has_revision: true }, { ksvc_name: 'service' }, { runtime: 'nodejs:22' }, { action_name: 'other' }].map(change =>
+      ['preflight', { functionFixture: { action_name: 'json-transform', runtime: 'python:3.12', ksvc_name: null, has_revision: false, ...change } }, ['preflight', 'move-back']]),
     ['publish', { publishThrows: 'Bearer sensitive-value https://user:password@example.invalid response body' }, ['preflight', 'publish', 'move-back']],
     ['publish', { publication: [] }, ['preflight', 'publish', 'move-back']],
-    ['temporal', { status: 'Failed' }, rehearsalSteps],
-    ['temporal', { status: 'Failed', moveBackThrows: 'sensitive-value' }, rehearsalSteps],
+    ['temporal', { nativeStatus: 'Failed', status: 'Failed' }, rehearsalSteps],
+    ['temporal', { nativeStatus: 'Failed', status: 'Failed', moveBackThrows: 'sensitive-value' }, rehearsalSteps],
     ['move-back', { moveBackThrows: 'sensitive-value' }, rehearsalSteps],
   ]) await t.test(step, async () => {
     const harness = stagingHarness(overrides);
@@ -279,4 +301,51 @@ test('Flow rehearsal always moves back and exposes only the first failed step an
     assert.ok(!harness.commands.at(-1).includes('--workspace'));
     assert.equal(harness.ended(), true);
   });
+});
+
+
+test('Native refusal rejects every failure with a fixed safe code and always moves back', async t => {
+  const call = (state = {}, row = {}) => ({ id: 'new-audit', actor_id: 'invoker-sub', ...row,
+    new_state: { workspaceId: 'workspace', serviceAccountClientId: 'sa-alpha-proof-invoker-workspace',
+      status: 404, code: 'GW_REVISION_UNAVAILABLE', ...state } });
+  const cases = [
+    ['START_REFUSED', { startRefused: true }], ['START_REFUSED', { missingReceipt: true }],
+    ['WRONG_BACKEND', { backend: 'temporal' }], ['WRONG_COHORT', { cohortVersion: 4 }],
+    ['ENGINE_RUN_MISSING', { noEngineRun: true }], ['NEVER_ENDED', { pollThrows: true }], ['NEVER_ENDED', { nativeStatus: 'Running' }],
+    ...['Completed', 'Cancelled', 'Terminated', 'TimedOut'].map(nativeStatus => ['UNEXPECTED_END', { nativeStatus }]),
+    ['CALL_NEVER_ARRIVED', { audits: [] }],
+    ['REFUSED_FOR_IDENTITY', { audits: [call({ code: 'ACTION_NOT_FOUND' })] }],
+    ['REFUSED_FOR_IDENTITY', { audits: [call({ serviceAccountClientId: 'another-client' })] }],
+    ['REFUSED_FOR_IDENTITY', { audits: [call({}, { actor_id: 'unknown' })] }],
+    ['REFUSED_FOR_IDENTITY', { audits: [call({ status: 403 })] }],
+    ['REFUSED_FOR_ANOTHER_REASON', { audits: [call({ code: 'GW_ADMISSION_UNAVAILABLE', status: 500 })] }],
+    ['REFUSED_FOR_ANOTHER_REASON', { audits: [call({ workspaceId: 'foreign' })] }],
+    ['MORE_THAN_ONE_CALL', { audits: [call(), call({}, { id: 'second-audit' })] }],
+    ['CHECK_FAILED', { auditThrows: true }],
+  ];
+  assert.deepEqual(new Set(cases.map(([code]) => code)), nativeRefusedCodes);
+  for (const [code, overrides] of cases) await t.test(code, async () => {
+    const harness = stagingHarness(overrides);
+    const order = [];
+    await assert.rejects(harness.run({ rehearsal: true, inMemory: true, onStep: name => order.push(name) }), error => {
+      assert.equal(error.message, `FLOW_REHEARSAL_FAILED:native-refused:${code}`);
+      assert.equal(error.report.rehearsal, true);
+      assert.equal(error.report.steps['native-refused'], 'failed');
+      assert.equal(error.report.steps['move-back'], 'passed');
+      assert.doesNotMatch(JSON.stringify(error), /sensitive-value/);
+      return true;
+    });
+    assert.deepEqual(order, ['preflight', 'publish', 'native-refused', 'move-back']);
+    assert.equal(harness.commands.length, 2);
+    assert.ok(harness.requests.every(([path, method]) => method !== 'PUT' && !path.includes('revision')));
+    assert.equal(harness.ended(), true);
+  });
+});
+
+
+test('Native refusal waits for the audit write within its own deadline', async () => {
+  const harness = stagingHarness({ auditDelay: 2, clockIncrement: 1000 });
+  const report = await harness.run({ rehearsal: true, inMemory: true });
+  assert.equal(report.steps['native-refused'], 'passed');
+  assert.equal(report.nativeRefused.auditId, 'new-audit');
 });

@@ -9,9 +9,11 @@ import YAML from 'yaml';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { buildNativeDispatch } from '../../apps/control-plane/serverless-native-dispatch.mjs';
 import { FN_HANDLERS } from '../../apps/control-plane/fn-handlers.mjs';
-import { pinSynchronousInvoke } from '../../apps/control-plane/synchronous-native-invoke.mjs';
+import { pinSynchronousInvoke, invokeRefusal } from '../../apps/control-plane/synchronous-native-invoke.mjs';
 import { compileSchema } from '../contracts/functions-api/support.mjs';
 import { nativeFixture, workerResult, tokenResponse, identity } from '../support/native-dispatch-fixture.mjs';
+
+import { auditEventForRoute, recordRouteAudit } from '../../apps/control-plane/audit-writer.mjs';
 
 const contract = YAML.parse(readFileSync(new URL('../../docs/contracts/serverless/functions-api/openapi.v1.3.yaml', import.meta.url), 'utf8'));
 const refusalResponses = contract.paths['/v1/functions/actions/{resourceId}/invocations'].post.responses;
@@ -324,4 +326,52 @@ test('synchronous native admission rereads the ids allow-list without a restart'
     assert.notEqual((await FN_HANDLERS.fnInvoke(f.ctx)).statusCode, 202);
     assert.equal(f.calls.worker.length, 1);
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+
+test('Revision refusal records trusted scope and a closed audit code without changing the public response', async t => {
+  const f = fixture(t);
+  f.state.selection = null;
+  f.row.ksvc_name = null;
+  f.row.runtime = 'python:3.12';
+  f.ctx.env.ALPHA_PROOF_SCOPE = 'falcone-staging';
+  f.ctx.identity = { ...f.ctx.identity, sub: 'invoker-sub', isServiceAccount: true,
+    clientId: `sa-alpha-proof-invoker-${f.row.workspace_id}` };
+  f.ctx.body = { tenantId: 'spoofed', workspaceId: 'spoofed', resourceId: 'spoofed', code: 'spoofed' };
+  const result = await FN_HANDLERS.fnInvoke(f.ctx);
+  assert.equal(result.statusCode, 404);
+  const { requestId, correlationId, timestamp, ...body } = result.body;
+  assert.ok(requestId && correlationId && timestamp);
+  assert.deepEqual(body, { status: 404, code: 'GW_REVISION_UNAVAILABLE',
+    message: 'The selected function revision is unavailable.', detail: { reason: 'revision_unavailable' }, retryable: false,
+    resource: { type: 'function_action', id: f.row.resource_id,
+      path: `/v1/functions/actions/${f.row.resource_id}/invocations` } });
+  assert.equal(validateError(result.body), true);
+  assert.deepEqual(result.auditScope, { tenantId: f.row.tenant_id, workspaceId: f.row.workspace_id, resourceId: f.row.resource_id });
+  const route = { method: 'POST', path: '/v1/functions/actions/{actionId}/invocations', audit: 'workspace.function.invoke' };
+  const rows = [];
+  const db = { query: async (sql, values) => {
+    if (!sql.includes('INSERT INTO plan_audit_events')) return { rows: [] };
+    const row = { tenant_id: values[3], actor_id: values[2], action_type: values[1], new_state: JSON.parse(values[5]) };
+    rows.push(row);
+    return { rows: [row] };
+  } };
+  await recordRouteAudit(db, route, f.ctx, result, 'correlation');
+  assert.deepEqual(rows[0], { tenant_id: f.row.tenant_id, actor_id: 'invoker-sub', action_type: 'workspace.function.invoke',
+    new_state: { method: 'POST', path: route.path, status: 404, workspaceId: f.row.workspace_id,
+      resourceId: f.row.resource_id, serviceAccountClientId: f.ctx.identity.clientId, code: 'GW_REVISION_UNAVAILABLE' } });
+  f.ctx.store.getFnAction = async () => null;
+  const invisible = await FN_HANDLERS.fnInvoke(f.ctx);
+  assert.deepEqual(invisible, { statusCode: 404, body: { code: 'ACTION_NOT_FOUND', message: `action ${f.row.resource_id} not found` } });
+  await recordRouteAudit(db, route, f.ctx, invisible, 'correlation-2');
+  assert.equal(rows[1].new_state.code, 'ACTION_NOT_FOUND');
+  assert.equal(rows[1].new_state.resourceId, f.row.resource_id);
+  assert.equal(rows[1].new_state.status, 404);
+  assert.equal(f.calls.worker.length + f.calls.knative.length + f.calls.readiness + f.calls.activations.length, 0);
+  assert.doesNotMatch(JSON.stringify(rows), /spoofed/);
+  for (const [kind, code] of [['revision', 'GW_REVISION_UNAVAILABLE'], ['mode', 'GW_OCI_NOT_AUTHORIZED'], ['admission', 'GW_ADMISSION_UNAVAILABLE']]) {
+    const event = auditEventForRoute(route, f.ctx, invokeRefusal(f.ctx, f.row, kind));
+    assert.equal(event.newState.code, code);
+  }
+  assert.equal(auditEventForRoute(route, f.ctx, { ...result, auditRefusalCode: 'UNTRUSTED_BODY' }).newState.code, undefined);
 });

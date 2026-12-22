@@ -18,7 +18,8 @@ export function invokeRefusal(ctx, row, kind) {
   };
   const [status, code, message, reason] = errors[kind];
   const requestId = randomUUID();
-  return { statusCode: status, body: { status, code, message, detail: reason ? { reason } : {},
+  return { auditScope: { tenantId: row.tenant_id, workspaceId: row.workspace_id, resourceId: row.resource_id },
+    auditRefusalCode: code, statusCode: status, body: { status, code, message, detail: reason ? { reason } : {},
     retryable: kind === 'admission', requestId,
     correlationId: ctx.callerContext?.correlationId ?? requestId, timestamp: new Date().toISOString(),
     resource: { type: 'function_action', id: row.resource_id,

@@ -1,5 +1,5 @@
 import { pullAlphaProofComponent, deriveAlphaProofComponent } from './alpha-proof-component.mjs';
-import { flowEvidence, flowRehearsalEvidence, rehearsalSteps, requiredSteps as flowSteps } from '../../tests/support/flow-alpha-evidence.mjs';
+import { flowEvidence, flowRehearsalEvidence, rehearsalSteps, nativeRefusedCodes, requiredSteps as flowSteps } from '../../tests/support/flow-alpha-evidence.mjs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
@@ -212,8 +212,11 @@ export async function runAlphaProof(config, { journey, kube, log = () => {}, fai
     await kube.createConfigMap(config.evidenceConfigMap, { 'evidence.json': text }, true);
     log(text);
     return text;
-  } catch {
-    failure(`ALPHA_PROOF_FAILED:${state.firstStep}\n`);
+  } catch (error) {
+    const code = error?.message?.split(':');
+    const refusal = rehearsal && state.firstStep === 'native-refused' && code?.length === 3
+      && code[0] === 'FLOW_REHEARSAL_FAILED' && code[1] === 'native-refused' && nativeRefusedCodes.has(code[2]) ? `:${code[2]}` : '';
+    failure(`ALPHA_PROOF_FAILED:${state.firstStep}${refusal}\n`);
     throw new Error('ALPHA_PROOF_FAILED');
   }
 }
