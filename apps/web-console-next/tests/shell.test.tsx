@@ -51,7 +51,7 @@ test('a rejected session check denies access and preserves the protected intent'
     if (this === sessionStorage && key === 'in-falcone.console-shell-session') throw new DOMException('Storage unavailable', 'SecurityError')
     return getItem.call(this, key)
   })
-  open('/console/quotas?x=1#section')
+  await act(async () => { open('/console/quotas?x=1#section') })
   expect(await screen.findByRole('heading', { name: 'Accede a In Falcone Console' })).toBeVisible()
   expect(readProtectedRouteIntent()).toBe('/console/quotas?x=1#section')
   expect(requests.mock.mock.calls.filter(([path]) => path !== '/v1/auth/signups/policy')).toHaveLength(0)
