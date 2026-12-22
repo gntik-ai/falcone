@@ -28,40 +28,57 @@ export async function createAlphaProofOperator(ctx) {
   const clientId = fetcher ? `sa-alpha-proof-fetcher-${ws.id}` : invoker ? `sa-alpha-proof-invoker-${ws.id}` : `sa-alpha-proof-${ws.id}`;
   const name = fetcher ? 'alpha-proof-fetcher' : invoker ? 'alpha-proof-invoker' : 'alpha-proof-operator';
   const existing = (await st.listServiceAccounts(ctx.pool, ws.id)).items.find(sa => sa.kc_client_id === clientId);
+  let failedStep;
+  const step = async (name, action) => { failedStep = name; return action(); };
+  const logFailure = error => {
+    const status = error?.kcStatus;
+    console.error(`[control-plane] createAlphaProofOperator failed step=${failedStep}: ${Number.isInteger(status) && status >= 100 && status <= 599 ? `Keycloak status ${status}` : 'Identity provisioning failed'}`);
+  };
   if (existing) {
     if (!scopedClient) {
       try {
-        const user = await kc.getServiceAccountUser(realm, existing.kc_client_uuid);
-        const roles = await kc.listUserRealmRoles(realm, user.id);
+        const client = await step('findClient', () => kc.findClient(realm, existing.kc_client_id));
+        if (!client?.id) throw new Error('Service-account client is missing');
+        const user = await step('getServiceAccountUser', () => kc.getServiceAccountUser(realm, client.id));
+        const roles = await step('listUserRealmRoles', () => kc.listUserRealmRoles(realm, user.id));
         if (!roles.some(role => role.name === 'workspace_admin')) {
-          await kc.createRealmRole(realm, 'workspace_admin');
-          await kc.assignRealmRoles(realm, user.id, ['workspace_admin']);
+          await step('createRealmRole', () => kc.createRealmRole(realm, 'workspace_admin'));
+          await step('assignRealmRoles', () => kc.assignRealmRoles(realm, user.id, ['workspace_admin']));
         }
-      } catch { return refuse(502, 'ALPHA_PROOF_OPERATOR_FAILED'); }
+      } catch (error) { logFailure(error); return refuse(502, 'ALPHA_PROOF_OPERATOR_FAILED'); }
     }
     return { statusCode: 200, body: { serviceAccountId: existing.id, displayName: name } };
   }
   // A pre-existing client without the registry row is a partial seed, never an
   // invitation to adopt an unrelated privileged client. Stop for inspection.
-  if (await kc.findClient(realm, clientId)) return refuse(409, 'ALPHA_PROOF_OPERATOR_PARTIAL');
+  try {
+    if (await step('findClient', () => kc.findClient(realm, clientId))) return refuse(409, 'ALPHA_PROOF_OPERATOR_PARTIAL');
+  } catch (error) { logFailure(error); return refuse(502, 'ALPHA_PROOF_OPERATOR_FAILED'); }
   const claim = (name, value) => ({ name, protocol: 'openid-connect', protocolMapper: 'oidc-hardcoded-claim-mapper',
     config: { 'claim.name': name, 'claim.value': value, 'jsonType.label': 'String',
       'access.token.claim': 'true', 'id.token.claim': 'true', 'userinfo.token.claim': 'true' } });
   let uuid;
   try {
+    failedStep = 'createConfidentialClient';
     uuid = await kc.createConfidentialClient(realm, { clientId, ...(fetcher ? { serviceAccountsEnabled: true, standardFlowEnabled: false } : {}), ...(scopedClient ? { secret: ctx.body.clientSecret } : {}), enabled: false, defaultClientScopes: fetcher ? [] : ['roles'], optionalClientScopes: [],
       protocolMappers: [claim('tenant_id', tenant.id), claim('workspace_id', ws.id), {
         name: 'alpha-proof-audience', protocol: 'openid-connect', protocolMapper: 'oidc-audience-mapper',
         config: { 'included.custom.audience': env.KEYCLOAK_AUDIENCE, 'access.token.claim': 'true' },
       }], attributes: { 'in-falcone.kind': name, ...(scopedClient ? { 'access.token.signed.response.alg': 'RS256' } : {}) } });
+    failedStep = 'createRealmRole';
     if (!fetcher) await kc.createRealmRole(realm, invoker ? 'workspace_operator' : 'workspace_admin');
+    failedStep = 'getServiceAccountUser';
     const user = await kc.getServiceAccountUser(realm, uuid);
+    failedStep = 'assignRealmRoles';
     if (!fetcher) await kc.assignRealmRoles(realm, user.id, invoker ? ['workspace_operator'] : ['platform_operator', 'workspace_admin']);
+    failedStep = 'insertServiceAccount';
     const rec = await st.insertServiceAccount(ctx.pool, { id: randomUUID(), workspaceId: ws.id, tenantId: tenant.id,
       iamRealm: realm, kcClientId: clientId, kcClientUuid: uuid, displayName: name, createdBy: ctx.identity.sub });
+    failedStep = 'setClientEnabled';
     await kc.setClientEnabled(realm, uuid, true);
     return { statusCode: 201, body: { serviceAccountId: rec.id, displayName: name } };
-  } catch {
+  } catch (error) {
+    logFailure(error);
     // Leave disabled unless every binding and revocation handle was persisted.
     if (uuid) { try { await kc.setClientEnabled(realm, uuid, false); } catch { /* Safe retry refuses partial state. */ } }
     return refuse(502, 'ALPHA_PROOF_OPERATOR_FAILED');
