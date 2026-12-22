@@ -19,7 +19,7 @@ function context() {
       insertServiceAccount: async (_pool, sa) => { rows.push({ id: sa.id, kc_client_id: sa.kcClientId }); writes.push(sa); return sa; } },
     kcAdmin: { listUserRealmRoles: async () => [{ name: 'workspace_admin' }], createRealmRole: async () => {}, findClient: async (_realm, clientId) => rows.some(row => row.kc_client_id === clientId) ? { id: 'client' } : null, createConfidentialClient: async (realm, options) => { writes.push({ realm, options }); return 'client'; },
       getServiceAccountUser: async (realm, uuid) => { assert.equal(realm, 'platform'); assert.equal(uuid, 'client'); return { id: 'user' }; }, assignRealmRoles: async (...args) => writes.push(args),
-      setClientEnabled: async (...args) => writes.push(args) },
+      setClientEnabled: async (...args) => writes.push(args), ensureClientDefaultScope: async () => {} },
   };
 }
 
@@ -99,7 +99,7 @@ test('executor and control plane agree on opt-in staging operator revocation', a
 
 test('invoker uses the supplied secret, scoped invocation role and existing revocation registration', async () => {
   const ctx = context();
-  ctx.ws.slug = 'alpha-flows';
+  ctx.ws.slug = 'alpha-functions';
   ctx.body = { alphaProofInvoker: true, clientSecret: randomBytes(32).toString('hex') };
   assert.equal((await LOCAL_HANDLERS.createServiceAccount(ctx)).statusCode, 201);
   const { options } = ctx.writes[0];
@@ -125,9 +125,9 @@ test('invoker uses the supplied secret, scoped invocation role and existing revo
 });
 
 test('invoker refuses wrong workspace and malformed secret before writes', async () => {
-  for (const change of [ctx => { ctx.ws.slug = 'alpha-functions'; }, ctx => { ctx.body.clientSecret += '\n'; },
+  for (const change of [ctx => { ctx.ws.slug = 'alpha-flows'; }, ctx => { ctx.body.clientSecret += '\n'; },
     ctx => { delete ctx.body.clientSecret; }, ctx => { ctx.identity.trustKind = 'tenant'; }]) {
-    const ctx = context(); ctx.ws.slug = 'alpha-flows';
+    const ctx = context(); ctx.ws.slug = 'alpha-functions';
     ctx.body = { alphaProofInvoker: true, clientSecret: randomBytes(32).toString('hex') };
     change(ctx);
     assert.ok((await createAlphaProofOperator(ctx)).statusCode >= 400);
@@ -201,7 +201,7 @@ test('existing operator role reconciliation fails closed without rotating creden
   assert.deepEqual(ctx.writes, []);
 });
 
-for (const failedStep of ['findClient', 'getServiceAccountUser', 'listUserRealmRoles', 'createRealmRole', 'assignRealmRoles']) {
+for (const failedStep of ['findClient', 'ensureClientDefaultScope', 'getServiceAccountUser', 'listUserRealmRoles', 'createRealmRole', 'assignRealmRoles']) {
   test(`existing operator logs ${failedStep} without exposing upstream details`, async t => {
     const ctx = context();
     ctx.rows.push({ id: 'existing', kc_client_id: 'sa-alpha-proof-workspace' });
@@ -249,4 +249,50 @@ test('platform operator token claims authorize only its own Function workspace a
     bearer: server.token({ ...claims, iss: 'http://fixture/realms/platform', realm_access: { roles } }),
   });
   assert.equal(response.status, 200);
+});
+
+test('invoker is accepted in alpha-functions and refused in alpha-flows', async () => {
+  for (const [slug, status] of [['alpha-functions', 201], ['alpha-flows', 403], ['alpha-dry-run', 403]]) {
+    const ctx = context(); ctx.ws.slug = slug;
+    ctx.body = { alphaProofInvoker: true, clientSecret: randomBytes(32).toString('hex') };
+    assert.equal((await createAlphaProofOperator(ctx)).statusCode, status);
+  }
+});
+
+// Keycloak 26 puts `sub` in the `basic` client scope: a token has it only when the client has it.
+function keycloakFake() {
+  const clients = new Map();
+  const kc = {
+    findClient: async (_realm, clientId) => clients.get(clientId) ?? null,
+    createConfidentialClient: async (_realm, o) => { clients.set(o.clientId, { id: `uuid-${o.clientId}`, scopes: new Set(o.defaultClientScopes) }); return `uuid-${o.clientId}`; },
+    ensureClientDefaultScope: async (_realm, uuid, scope) => { [...clients.values()].find(c => c.id === uuid).scopes.add(scope); },
+    listUserRealmRoles: async () => [{ name: 'workspace_admin' }], createRealmRole: async () => {}, assignRealmRoles: async () => {},
+    getServiceAccountUser: async () => ({ id: 'user' }), setClientEnabled: async () => {},
+  };
+  const token = clientId => { const c = clients.get(clientId); return c.scopes.has('basic') ? { sub: 'service-account' } : {}; };
+  return { clients, kc, token };
+}
+
+test('new operator and invoker clients get tokens with a subject', async () => {
+  for (const body of [{ alphaProofOperator: true }, { alphaProofInvoker: true, clientSecret: randomBytes(32).toString('hex') }]) {
+    const ctx = context(); const fake = keycloakFake();
+    Object.assign(ctx.kcAdmin, fake.kc); ctx.body = body;
+    assert.equal((await createAlphaProofOperator(ctx)).statusCode, 201);
+    const clientId = body.alphaProofInvoker ? 'sa-alpha-proof-invoker-workspace' : 'sa-alpha-proof-workspace';
+    assert.equal(fake.token(clientId).sub, 'service-account');
+  }
+});
+
+test('existing operator and invoker clients created with roles only are repaired to carry a subject', async () => {
+  for (const body of [{ alphaProofOperator: true }, { alphaProofInvoker: true, clientSecret: randomBytes(32).toString('hex') }]) {
+    const ctx = context(); const fake = keycloakFake();
+    Object.assign(ctx.kcAdmin, fake.kc); ctx.body = body;
+    const clientId = body.alphaProofInvoker ? 'sa-alpha-proof-invoker-workspace' : 'sa-alpha-proof-workspace';
+    fake.clients.set(clientId, { id: 'old', scopes: new Set(['roles']) });
+    ctx.rows.push({ id: 'existing', kc_client_id: clientId });
+    assert.equal(fake.token(clientId).sub, undefined);
+    assert.equal((await createAlphaProofOperator(ctx)).statusCode, 200);
+    assert.equal(fake.token(clientId).sub, 'service-account');
+    assert.equal((await createAlphaProofOperator(ctx)).statusCode, 200);
+  }
 });

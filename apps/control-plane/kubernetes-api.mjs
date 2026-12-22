@@ -85,6 +85,15 @@ export async function createKubernetesApi(env = process.env) {
         apiVersion: 'v1', kind: 'ConfigMap', metadata: { name, namespace: identity.namespace }, data, immutable,
       })).body;
     },
+    async replaceConfigMap(name, data) {
+      const current = await request('GET', `/api/v1/namespaces/${ns}/configmaps/${encode(name)}`);
+      if (current.status === 404 || current.body?.immutable) throw safeKubeError('KUBE_CONFIGMAP_NOT_REPLACEABLE');
+      return (await request('PUT', `/api/v1/namespaces/${ns}/configmaps/${encode(name)}`, {
+        apiVersion: 'v1', kind: 'ConfigMap',
+        metadata: { name, namespace: identity.namespace, resourceVersion: current.body?.metadata?.resourceVersion },
+        data, immutable: false,
+      })).body;
+    },
     async getSecret(name) {
       const result = await request('GET', `/api/v1/namespaces/${ns}/secrets/${encode(name)}`);
       return result.status === 404 ? null : result.body;

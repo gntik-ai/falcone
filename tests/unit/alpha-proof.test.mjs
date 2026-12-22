@@ -48,7 +48,7 @@ function harness() {
   } };
   const kube = { getConfigMap: async name => maps.get(name), createConfigMap: async (name, data) => {
     assert.equal(maps.has(name), false); maps.set(name, { data }); writes.push(name);
-  } };
+  }, replaceConfigMap: async (name, data) => { assert.equal(maps.has(name), true); maps.set(name, { data }); } };
   return { api, workspaceApi: () => (...args) => api(...args), bao, kube, maps, values, writes, output, secrets, log: text => output.push(text), failure: text => output.push(text) };
 }
 const oci = recordedComponent();
@@ -65,11 +65,11 @@ test('seed reuses every tenant, workspace, credential and function without a sec
   const second = h.maps.get(seedConfig.idsConfigMap).data;
   assert.deepEqual(second, first);
   assert.deepEqual(h.writes, writes);
-  assert.equal(h.output.filter(line => line.startsWith('created')).length, 22);
+  assert.equal(h.output.filter(line => line.startsWith('created')).length, 17);
   const visible = JSON.stringify([...h.maps]) + h.output.join('');
   for (const secret of [...h.secrets, seedConfig.invokerSecret, seedConfig.fetcherSecret]) assert.equal(visible.includes(secret), false);
   const ids = JSON.parse(first['ids.json']);
-  assert.notEqual(ids.workspaceId, ids.flowsWorkspaceId);
+  assert.equal(ids.workspaceId, ids.flowsWorkspaceId);
   assert.notEqual(ids.workspaceId, ids.namedWorkspaceId);
   assert.equal(ids.allowList.length, 2);
   assert.equal(h.writes.filter(path => path === `/v1/functions/actions/${ids.functions[0].functionId}`).length, 1);
@@ -391,10 +391,16 @@ test('seed publishes the native and refused control shapes bound to a dedicated 
   assert.deepEqual(native.nodes.map(node => node.type), ['sequence', 'task']);
   assert.equal(native.nodes[1].taskType, 'functions.invoke');
   assert.equal(native.nodes[1].input.actionId, ids.flows.functionId);
-  assert.ok(definitions[1][2].definition.nodes.some(node => node.type === 'parallel'));
+  assert.deepEqual(definitions[1][2].definition.nodes.map(node => node.type), ['parallel', 'wait', 'wait']);
+  assert.deepEqual(definitions[1][2].definition.nodes[0].branches, ['left', 'right']);
+  assert.equal(JSON.stringify(definitions[1][2].definition).includes('functions.invoke'), false);
   assert.equal(calls.filter(([path, method]) => path.endsWith('/versions') && method === 'POST').length, 2);
-  assert.equal(ids.allowList.includes(ids.flows.functionId), false);
+  assert.equal(ids.allowList.includes(ids.flows.functionId), true);
   assert.ok(calls.some(([path, , body]) => body?.alphaProofInvoker && path === `/v1/workspaces/${ids.flowsWorkspaceId}/service-accounts`));
+  assert.equal(ids.flowsWorkspaceId, ids.workspaceId);
+  assert.equal(ids.flows.functionId, ids.functions[0].functionId);
+  assert.ok(definitions.every(([path]) => path === `/v1/flows/workspaces/${ids.workspaceId}/flows`));
+  assert.equal(calls.some(([, , body]) => body?.actionName === 'flow-json-transform'), false);
 });
 
 test('seed refuses ambiguous functions and flows', async () => {
@@ -612,7 +618,55 @@ test('seed binds every Function deployment and prebuilt update and every flow wr
     else assert.equal(path.split('/')[4], workspaceId);
     return h.api(path, method, body);
   } });
-  assert.equal(calls.filter(call => call.path === '/v1/functions/actions' && call.method === 'POST').length, 3);
+  assert.equal(calls.filter(call => call.path === '/v1/functions/actions' && call.method === 'POST').length, 2);
   assert.equal(calls.filter(call => call.method === 'PATCH').length, 1);
   assert.equal(calls.filter(call => call.path.startsWith('/v1/flows/') && call.method === 'POST').length, 4);
+});
+
+test('seed creates no account, OpenBao record or credential for alpha-flows and keeps functions credentials working', async () => {
+  const h = harness(), calls = [];
+  const api = async (...args) => { calls.push(args); return h.api(...args); };
+  const stored = { clientId: 'stored-client', clientSecret: h.secrets[0], tokenEndpoint: 'https://issuer.example' };
+  h.values.set('secret/data/alpha/functions/operator', { ...stored });
+  h.values.set('secret/data/alpha/functions/test', { ...stored });
+  const before = structuredClone([...h.values]);
+  const used = [];
+  const deps = { ...h, api, workspaceApi: credential => { used.push(credential); return api; } };
+  await seedAlphaProof(seedConfig, deps);
+  await seedAlphaProof(seedConfig, deps);
+  const ids = JSON.parse(h.maps.get(seedConfig.idsConfigMap).data['ids.json']);
+  assert.equal([...h.values.keys()].some(path => path.includes('/flows/')), false);
+  assert.deepEqual([...h.values].filter(([path]) => path.includes('/functions/')), before);
+  assert.deepEqual([...h.values.keys()].sort(), ['secret/data/alpha/dry-run/operator', 'secret/data/alpha/dry-run/test',
+    'secret/data/alpha/functions/operator', 'secret/data/alpha/functions/test']);
+  // Only the two dry-run credentials are issued; functions/* are reused as stored.
+  assert.equal(calls.filter(([path]) => path.endsWith('/credential-issuance')).length, 2);
+  assert.ok(used.some(credential => credential.clientId === stored.clientId));
+  assert.ok(ids.flowsWorkspaceId);
+});
+
+test('seed upgrades the previous IDs layout once, keeps other identities, and a rerun is idempotent', async () => {
+  const h = harness();
+  await seedAlphaProof(seedConfig, h);
+  const current = JSON.parse(h.maps.get(seedConfig.idsConfigMap).data['ids.json']);
+  const previous = { ...current, flowsWorkspaceId: 'old-flows-workspace',
+    flows: { nativeFlowId: 'old-native', refusedFlowId: 'old-refused', functionId: 'old-flow-json-transform' } };
+  h.maps.set(seedConfig.idsConfigMap, { data: { 'ids.json': JSON.stringify(previous) } });
+  await seedAlphaProof(seedConfig, h);
+  const upgraded = JSON.parse(h.maps.get(seedConfig.idsConfigMap).data['ids.json']);
+  assert.deepEqual(upgraded, current);
+  assert.ok(h.output.includes('upgraded alpha-proof-ids\n'));
+  const writes = [...h.writes];
+  await seedAlphaProof(seedConfig, h);
+  assert.deepEqual(h.writes, writes);
+  assert.deepEqual(JSON.parse(h.maps.get(seedConfig.idsConfigMap).data['ids.json']), current);
+});
+
+test('seed refuses to replace an IDs ConfigMap whose unrelated identities differ', async () => {
+  const h = harness();
+  await seedAlphaProof(seedConfig, h);
+  const current = JSON.parse(h.maps.get(seedConfig.idsConfigMap).data['ids.json']);
+  const foreign = { ...current, flowsWorkspaceId: 'old-flows-workspace', tenantId: 'another-tenant' };
+  h.maps.set(seedConfig.idsConfigMap, { data: { 'ids.json': JSON.stringify(foreign) } });
+  await assert.rejects(seedAlphaProof(seedConfig, h), /ALPHA_SEED_IDS_CONFIGMAP_CONFLICT/);
 });

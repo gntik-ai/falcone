@@ -486,6 +486,16 @@ export const kcAdmin = {
   async getClient(realm, clientUuid) {
     return (await kc('GET', `/realms/${encodeURIComponent(realm)}/clients/${encodeURIComponent(clientUuid)}`)).json;
   },
+  // Idempotently attach a realm client scope to a client as a default scope (e.g. `basic`, which
+  // carries `sub` on Keycloak 26). No-op when already attached.
+  async ensureClientDefaultScope(realm, clientUuid, scopeName) {
+    const base = `/realms/${encodeURIComponent(realm)}/clients/${encodeURIComponent(clientUuid)}/default-client-scopes`;
+    const current = (await kc('GET', base)).json ?? [];
+    if (current.some((s) => s.name === scopeName)) return;
+    const scopeId = (await kc('GET', `/realms/${encodeURIComponent(realm)}/client-scopes`)).json?.find((s) => s.name === scopeName)?.id;
+    if (!scopeId) throw new Error(KEYCLOAK_ADMIN_SAFE_MESSAGE);
+    try { await kc('PUT', `${base}/${encodeURIComponent(scopeId)}`, {}); } catch (e) { if (e.kcStatus !== 409) throw e; }
+  },
   async createConfidentialClient(realm, {
     clientId, name, secret, serviceAccountsEnabled = true, standardFlowEnabled = false, enabled = true,
     redirectUris, webOrigins, defaultClientScopes, optionalClientScopes, protocolMappers,

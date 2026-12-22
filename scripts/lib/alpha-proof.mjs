@@ -21,6 +21,24 @@ const id = value => {
   return value;
 };
 
+// The seed before the relocation kept the flows in alpha-flows. That layout may be replaced
+// only when every other identity is unchanged and only the flows part differs.
+function isPreviousIdsLayout(currentData, nextData) {
+  try {
+    const keys = Object.keys(currentData ?? {});
+    if (keys.length !== 1 || keys[0] !== 'ids.json') return false;
+    const old = JSON.parse(currentData['ids.json']);
+    const next = JSON.parse(nextData['ids.json']);
+    if (!old?.flows || typeof old.flows !== 'object') return false;
+    if (!isDeepStrictEqual(Object.keys(old).sort(), Object.keys(next).sort())) return false;
+    if (!isDeepStrictEqual(Object.keys(old.flows).sort(), Object.keys(next.flows).sort())) return false;
+    if (old.flowsWorkspaceId === old.workspaceId || typeof old.flowsWorkspaceId !== 'string') return false;
+    const { flowsWorkspaceId: _a, flows: _b, ...oldRest } = old;
+    const { flowsWorkspaceId: _c, flows: _d, ...nextRest } = next;
+    return isDeepStrictEqual(oldRest, nextRest);
+  } catch { return false; }
+}
+
 // Only fixed labels and validated ids reach the log or ConfigMap. API objects and
 // exception messages may contain credentials, so they are never emitted.
 export async function seedAlphaProof(config, { api, workspaceApi, bao, kube, log = () => {}, wait = sleep, now = Date.now }) {
@@ -53,7 +71,9 @@ export async function seedAlphaProof(config, { api, workspaceApi, bao, kube, log
       { slug: `alpha-${name}`, displayName: `Alpha ${name}`, environment: 'staging' }, 'workspaceId');
   }
   const workspaceClients = {};
-  for (const name of ['functions', 'flows', 'dry-run']) {
+  // The flows proof runs in alpha-functions with the functions/* credentials, so alpha-flows
+  // gets no account, no credential and no OpenBao record from this seed.
+  for (const name of ['functions', 'dry-run']) {
     for (const kind of ['operator', 'test']) {
       const displayName = kind === 'operator' ? 'alpha-proof-operator' : 'alpha-test';
       const sa = await ensure(`/v1/workspaces/${workspaces[name]}/service-accounts`, 'displayName', displayName,
@@ -75,7 +95,7 @@ export async function seedAlphaProof(config, { api, workspaceApi, bao, kube, log
   }
   // Let the gated endpoint verify the fixed client id even on retries; a matching
   // display name alone cannot establish that the platform client was registered.
-  const invoker = await api(`/v1/workspaces/${workspaces.flows}/service-accounts`, 'POST',
+  const invoker = await api(`/v1/workspaces/${workspaces.functions}/service-accounts`, 'POST',
     { alphaProofInvoker: true, clientSecret: config.invokerSecret });
   id(invoker.serviceAccountId);
   log('registered alpha-proof-invoker\n');
@@ -85,7 +105,7 @@ export async function seedAlphaProof(config, { api, workspaceApi, bao, kube, log
   log('registered alpha-proof-fetcher\n');
   const [workload] = await readOwnerWorkloads();
   const functions = [];
-  for (const [name, workspaceId] of [['json-transform', workspaces.functions], ['python-dry-run', workspaces['dry-run']], ['flow-json-transform', workspaces.flows]]) {
+  for (const [name, workspaceId] of [['json-transform', workspaces.functions], ['python-dry-run', workspaces['dry-run']]]) {
     const call = workspaceClients[workspaceId];
     const items = (await call(`/v1/functions/workspaces/${workspaceId}/actions`)).items;
     if (!Array.isArray(items)) throw new Error('ALPHA_SEED_INVALID_COLLECTION');
@@ -99,14 +119,18 @@ export async function seedAlphaProof(config, { api, workspaceApi, bao, kube, log
     functions.push(id(fn.resourceId));
     log(`${existing ? 'reused' : 'created'} ${name}\n`);
   }
-  const flowsApi = workspaceClients[workspaces.flows];
-  const flowBase = `/v1/flows/workspaces/${workspaces.flows}/flows`;
+  // Both flows live in alpha-functions, the only workspace with a worker pool, and the
+  // candidate invokes json-transform (functions[0]) with a literal input.
+  const flowsApi = workspaceClients[workspaces.functions];
+  const flowBase = `/v1/flows/workspaces/${workspaces.functions}/flows`;
   const task = nodeId => ({ id: nodeId, type: 'task', taskType: 'functions.invoke',
-    input: { actionId: functions[2], params: workload.input } });
+    input: { actionId: functions[0], params: workload.input } });
   const flowIds = [];
   for (const [name, nodes] of [
     ['alpha-native-candidate', [{ id: 'root', type: 'sequence', steps: ['invoke'] }, task('invoke')]],
-    ['alpha-temporal-control', [{ id: 'root', type: 'parallel', branches: ['left', 'right'] }, task('left'), task('right')]],
+    // Wait nodes only: the alpha engine refuses the parallel node, Temporal completes it.
+    ['alpha-temporal-control', [{ id: 'root', type: 'parallel', branches: ['left', 'right'] },
+      { id: 'left', type: 'wait', duration: 'PT1S' }, { id: 'right', type: 'wait', duration: 'PT1S' }]],
   ]) {
     const flowId = await ensure(flowBase, 'name', name, { name, definition: { apiVersion: 'v1.0', name, nodes } }, 'flowId', flowsApi);
     const versions = await flowsApi(`${flowBase}/${flowId}/versions`);
@@ -119,16 +143,21 @@ export async function seedAlphaProof(config, { api, workspaceApi, bao, kube, log
   if (record.sourceDigest !== `sha256:${createHash('sha256').update(workload.source).digest('hex')}`) throw new Error('ALPHA_PROOF_COMPONENT_SOURCE_MISMATCH');
   const payload = deriveAlphaProofComponent(record, bytes, pulled);
   const data = { 'ids.json': JSON.stringify({ tenantId, workspaceId: workspaces.functions,
-    flowsWorkspaceId: workspaces.flows, namedWorkspaceId: workspaces['dry-run'],
+    flowsWorkspaceId: workspaces.functions, namedWorkspaceId: workspaces['dry-run'],
     functions: [{ workload: 'json-transform', functionId: functions[0], artifactDigest: payload.artifactDigest }], namedFunctionIds: [functions[1]],
-    flows: { nativeFlowId: flowIds[0], refusedFlowId: flowIds[1], functionId: functions[2] },
+    flows: { nativeFlowId: flowIds[0], refusedFlowId: flowIds[1], functionId: functions[0] },
     allowList: functions.slice(0, 2) }) };
   if (secrets.some(secret => secret && JSON.stringify(data).includes(secret))) throw new Error('ALPHA_SEED_SECRET_IN_IDS');
   log('ALPHA_SEED_PHASE:KUBERNETES\n');
   const current = await kube.getConfigMap(config.idsConfigMap);
   if (!current) await kube.createConfigMap(config.idsConfigMap, data);
-  else if (!isDeepStrictEqual(current.data, data)) throw new Error('ALPHA_SEED_IDS_CONFIGMAP_CONFLICT');
-  log(`${current ? 'reused' : 'created'} alpha-proof-ids\n`);
+  else if (!isDeepStrictEqual(current.data, data)) {
+    if (!isPreviousIdsLayout(current.data, data) || typeof kube.replaceConfigMap !== 'function') throw new Error('ALPHA_SEED_IDS_CONFIGMAP_CONFLICT');
+    await kube.replaceConfigMap(config.idsConfigMap, data);
+    log('upgraded alpha-proof-ids\n');
+  }
+  if (current && isDeepStrictEqual(current.data, data)) log('reused alpha-proof-ids\n');
+  else if (!current) log('created alpha-proof-ids\n');
   // A directory-mounted ConfigMap arrives asynchronously after seed creation.
   const deadline = now() + 180000;
   for (;;) {

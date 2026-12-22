@@ -28,16 +28,20 @@ explicit entries still remove the workspace cohort as documented in
 
 ## Recorded journey
 
-Reserve an idle test workspace with exactly two published flows and a dedicated
-function used only by this journey. The native candidate must contain a sequence
+Reserve the idle `alpha-functions` workspace with exactly two published flows. The
+function is `json-transform` (`functions[0]`), the only native Function; both
+proofs use it as one identity. The native candidate must contain a sequence
 and exactly one task with `taskType: functions.invoke` and `input.actionId` equal
 to the configured function ID. All its nodes must be sequence or task nodes.
 The control flow must contain a node refused by the deployed alpha, yet complete
-without manual intervention on Temporal (for example a parallel node).
-The proof seed creates `flow-json-transform`, `alpha-native-candidate` and
-`alpha-temporal-control` through the function and flow definition APIs and publishes
-both flows. The control uses parallel function tasks. The dedicated function stays
-on Knative and is not added to the native functions allow-list.
+without manual intervention on Temporal (a parallel node).
+The proof seed creates `alpha-native-candidate` and `alpha-temporal-control` in
+`alpha-functions` through the flow definition APIs and publishes both flows. The
+candidate is one `functions.invoke` of `json-transform` with a literal input. The
+control is two parallel branches of short `wait` nodes with no `functions.invoke`:
+the alpha engine refuses it and Temporal completes it. `json-transform` is native
+and on the native functions allow-list. `alpha-flows` and what it holds are not
+touched, and no flow-specific Function (`flow-json-transform`) exists.
 The workspace must initially be outside the cohort.
 
 Run the existing charts alpha-proof Job with command
@@ -45,14 +49,14 @@ Run the existing charts alpha-proof Job with command
 `in-falcone-staging`. Deploy an image containing this journey first. The #2219
 seed's IDs ConfigMap supplies `tenantId`, `flowsWorkspaceId` and
 `flows: {nativeFlowId, refusedFlowId, functionId}`. The runner uses
-`flowsWorkspaceId` as this journey's workspace, preserving the functions workspace.
+`flowsWorkspaceId` (the `alpha-functions` workspace) as this journey's workspace.
 The runner reads all three fixture IDs from `ids.json`. The settings `flows`
 object is optional; any supplied ID must equal its seeded ID or the runner refuses.
-The workflow invoker is `sa-alpha-proof-invoker-<alpha-flows workspace id>`
+The workflow invoker is `sa-alpha-proof-invoker-<alpha-functions workspace id>`
 and can invoke functions only in that workspace.
 
-The mounted credentials JSON must expose `flows` (the seeded `flows/operator`
-credential) and `flows-test` (the seeded `flows/test` credential), each containing
+The mounted credentials JSON must expose `flows` (mapped to the existing `functions/operator`
+record) and `flows-test` (mapped to the existing `functions/test` record), each containing
 `clientId`, `clientSecret`, and `tokenEndpoint`. The runner exchanges both only
 in memory. Use the existing `ALPHA_PROOF_*` mounted paths, build identity,
 unique run ID and evidence ConfigMap settings, `FUNCTIONS_MIGRATION_API_URL`
@@ -94,7 +98,7 @@ The local unit tests cover workspace publication, mounted-credential routing,
 complete flow evidence, refusal after any skipped step, and switch-off failure.
 They do not certify staging. This sandbox has no Kubernetes CLI, alpha-proof mounted settings or
 service-account mount for administering the staging Job. The remaining step is to deploy this implementation in the charts
-Job image, run the seed to prepare both flows and the dedicated function in alpha-flows,
+Job image, run the seed to prepare both flows and the candidate flow on `json-transform` in alpha-functions,
 run that Job on falcone-staging, and retain its actual evidence. No recorded
 run evidence is included until that post-deployment step succeeds.
 

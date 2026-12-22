@@ -37,14 +37,15 @@ export async function pullAlphaProofComponent(digest, request = fetch) {
 }
 
 export function deriveAlphaProofBuild(record, bytes) {
-  const { matrix, allowance } = readPythonOwnerImport();
+  const { matrix, allowance, provenance } = readPythonOwnerImport();
   const profile = matrix.profiles.python;
   if (record.artifactId !== hash(bytes) || !validDigest(record.sourceDigest)
     || record.compiler?.image !== allowance.compiler.image || record.compiler?.version !== allowance.componentizePy
     || record.compiler?.cpython !== allowance.cpython) refuse('ALPHA_PROOF_COMPONENT_RECORD_MISMATCH');
   if (!validDigest(record.inputs?.['component/app.py'])) refuse('ALPHA_PROOF_COMPONENT_RECORD_MISMATCH');
   return { profile: profile.id, compilerImage: record.compiler.image, componentizePy: record.compiler.version,
-    cpython: record.compiler.cpython, wasmtimeVersion: profile.wasmtimeVersion, entryPoint: allowance.entryPoint,
+    cpython: record.compiler.cpython, recipeCommit: allowance.compiler.recipeCommit, ownerCommit: provenance.commit,
+    wasmtimeVersion: profile.wasmtimeVersion, entryPoint: allowance.entryPoint,
     wrapper: { originalEntryPoint: 'handle', digest: record.inputs['component/app.py'] } };
 }
 
