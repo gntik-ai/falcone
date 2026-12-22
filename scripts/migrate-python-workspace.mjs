@@ -11,6 +11,7 @@ try {
     const flag = argv.shift();
     if (flag === '--tenant') options.tenantId = argv.shift();
     else if (flag === '--workspace') options.workspaceId = argv.shift();
+    else if (flag === '--verification-input') options.verificationInput = JSON.parse(argv.shift());
     else if (flag === '--move-back') options.mode = 'move-back';
     else if (flag === '--dry-run') options.dryRun = true;
     else if (flag === '--idle-workspace') options.idle = true;
@@ -18,7 +19,7 @@ try {
   }
   pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
   let adapter;
-  const lazy = Object.fromEntries(['list', 'selection', 'busy', 'component', 'ready', 'select', 'invoke'].map(name => [name, (...args) => {
+  const lazy = Object.fromEntries(['runtimeStatus', 'list', 'selection', 'busy', 'component', 'ready', 'select', 'invoke'].map(name => [name, (...args) => {
     adapter ??= createMigrationAdapters({ pool, token: process.env.FUNCTIONS_MIGRATION_OPERATOR_TOKEN });
     return adapter[name](...args);
   }]));

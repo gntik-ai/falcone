@@ -4,7 +4,7 @@ import { migratePythonWorkspace, sourceDigest } from '../../scripts/lib/migrate-
 import { readPythonOwnerImport } from '../../apps/control-plane/python-wasm-preflight.mjs';
 
 const owner = readPythonOwnerImport();
-const env = { FUNCTIONS_INSTALLATION_SCOPE: 'non-production', FUNCTIONS_NATIVE_ALPHA: 'true', FUNCTIONS_NATIVE_ALPHA_ALLOWLIST: 'one,two,socket,missing,stale' };
+const env = { FUNCTIONS_KNATIVE_AVAILABLE: 'true', FUNCTIONS_INSTALLATION_SCOPE: 'non-production', FUNCTIONS_NATIVE_ALPHA: 'true', FUNCTIONS_NATIVE_ALPHA_ALLOWLIST: 'one,two,socket,missing,stale' };
 const clock = () => new Date('2027-01-08T00:00:00Z');
 const options = { tenantId: 'tenant', workspaceId: 'workspace', idle: true };
 function fixture() {
@@ -96,4 +96,35 @@ test('adapter failures cannot leak credentials or user function output into repo
 test('idle confirmation and valid mode are mandatory even for rollback', async () => {
   assert.deepEqual((await run(fixture(), { idle: false })).diagnostics, ['IDLE_WORKSPACE_CONFIRMATION_REQUIRED']);
   assert.deepEqual((await run(fixture(), { mode: 'force' })).diagnostics, ['INVALID_ARGUMENTS']);
+});
+
+test('move and move-back pass the workload verification input', async () => {
+  const f = fixture(); const input = { items: [{ name: 'a', qty: 2 }] }; const invoke = f.adapters.invoke;
+  const backends = [];
+  f.adapters.invoke = async (scope, fn, backend, received) => {
+    assert.deepEqual(received, input); backends.push(backend);
+    return invoke(scope, fn, backend);
+  };
+  await run(f, { verificationInput: input });
+  await run(f, { mode: 'move-back', verificationInput: input });
+  assert.deepEqual(backends, ['native', 'native', 'knative', 'knative']);
+});
+test('move-back without Knative verifies selection and never invokes', async () => {
+  const f = fixture(); await run(f);
+  f.adapters.invoke = async () => assert.fail('Knative invocation forbidden');
+  const report = await run(f, { mode: 'move-back' }, { env: { ...env, FUNCTIONS_KNATIVE_AVAILABLE: 'false' } });
+  assert.ok(report.functions.slice(0, 2).every(row => row.result === 'verified' && row.verification === 'selection-only' && row.activationId === null));
+});
+
+test('selection-only move-back fails if selection changed before verification', async () => {
+  const f = fixture(); await run(f);
+  const select = f.adapters.select;
+  f.adapters.select = async (...args) => {
+    const result = await select(...args);
+    f.selected.set(args[1].resource_id, { backend: 'native', generation: result.generation + 1 });
+    return result;
+  };
+  f.adapters.invoke = async () => assert.fail('Knative invocation forbidden');
+  const report = await run(f, { mode: 'move-back' }, { env: { ...env, FUNCTIONS_KNATIVE_AVAILABLE: 'false' } });
+  assert.ok(report.functions.slice(0, 2).every(row => row.result === 'failed'));
 });
