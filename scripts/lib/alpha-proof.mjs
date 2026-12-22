@@ -117,6 +117,7 @@ export async function seedAlphaProof(config, { api, bao, kube, log = () => {}, w
     flows: { nativeFlowId: flowIds[0], refusedFlowId: flowIds[1], functionId: functions[2] },
     allowList: functions.slice(0, 2) }) };
   if (secrets.some(secret => secret && JSON.stringify(data).includes(secret))) throw new Error('ALPHA_SEED_SECRET_IN_IDS');
+  log('ALPHA_SEED_PHASE:KUBERNETES\n');
   const current = await kube.getConfigMap(config.idsConfigMap);
   if (!current) await kube.createConfigMap(config.idsConfigMap, data);
   else if (!isDeepStrictEqual(current.data, data)) throw new Error('ALPHA_SEED_IDS_CONFIGMAP_CONFLICT');
