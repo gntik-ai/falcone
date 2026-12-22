@@ -1,3 +1,5 @@
+import { readKnativeAvailability } from './python-knative-availability.mjs';
+import { warmNativeInvocation } from './python-invocation-warmup.mjs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
@@ -27,7 +29,7 @@ export function installationPreflight(env, owner, clock) {
 
 // The adapter returns only verified, scoped data. Raw errors, source, results and
 // credentials never enter the report: function output may itself contain secrets.
-export async function migratePythonWorkspace({ tenantId, workspaceId, mode = 'move', dryRun = false, idle = false }, adapters,
+export async function migratePythonWorkspace({ tenantId, workspaceId, mode = 'move', dryRun = false, idle = false, verificationInput = {} }, adapters,
   { env = process.env, clock = () => new Date(), loadOwner = readPythonOwnerImport } = {}) {
   const report = { tenantId, workspaceId, mode, dryRun, scope: 'non-production', securityQualified: false,
     installationScope: ['non-production', 'production'].includes(env.FUNCTIONS_INSTALLATION_SCOPE) ? env.FUNCTIONS_INSTALLATION_SCOPE : 'unknown',
@@ -39,6 +41,11 @@ export async function migratePythonWorkspace({ tenantId, workspaceId, mode = 'mo
   if (env.FUNCTIONS_NATIVE_ALPHA !== 'true') report.diagnostics.push('ALPHA_SWITCH_OFF');
   if (!idle) report.diagnostics.push('IDLE_WORKSPACE_CONFIRMATION_REQUIRED');
   if (report.diagnostics.length) return report;
+  let knativeAvailable;
+  if (mode === 'move-back') {
+    try { knativeAvailable = await readKnativeAvailability(env, () => adapters.runtimeStatus()); }
+    catch { report.diagnostics.push('KNATIVE_AVAILABILITY_STATEMENT_REQUIRED'); return report; }
+  }
   let owner;
   try {
     owner = loadOwner();
@@ -109,9 +116,21 @@ export async function migratePythonWorkspace({ tenantId, workspaceId, mode = 'mo
       row.afterBackend = after.backend;
       row.generation = after.generation;
       row.result = 'moved';
+      if (target === 'knative' && knativeAvailable === false) {
+        const selected = await adapters.selection(scope, fn);
+        if (selected.backend !== target || selected.generation !== after.generation) throw new Error('SELECTION_VERIFICATION_FAILED');
+        row.verification = 'selection-only'; row.result = 'verified';
+        continue;
+      }
+      row.verification = 'invocation';
       let invocation;
-      try { invocation = await adapters.invoke(scope, fn, target); }
-      catch { invocation = { activationId: null, ok: false }; }
+      try {
+        if (target === 'native') {
+          const warmed = await warmNativeInvocation(() => adapters.invoke(scope, fn, target, verificationInput));
+          invocation = warmed.value; row.warmup = warmed.warmup;
+        } else invocation = await adapters.invoke(scope, fn, target, verificationInput);
+      }
+      catch (error) { row.warmup = error.warmup; invocation = { activationId: null, ok: false }; }
       row.activationId = invocation.activationId;
       row.result = invocation.ok ? 'verified' : 'invocation-failed';
       if (!invocation.ok) {

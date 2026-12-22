@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { requiredSteps, workloadNames, writeEvidence } from '../support/python-alpha-evidence.mjs';
 import { runPythonAlphaJourney } from '../support/python-alpha-journey.mjs';
+import { runPythonAlphaProof as runAlphaProof } from '../../scripts/lib/python-alpha-proof.mjs';
 import { runStaging, readOwnerWorkloads, verifySmokeOutput, stagingApiFailure } from '../support/python-alpha-staging.mjs';
 
 const hash = `sha256:${'a'.repeat(64)}`;
@@ -178,4 +179,99 @@ test('native mismatch stays primary when moving back also fails and emits no evi
   });
   assert.equal(calls.at(-1), 'move-back');
   await assert.rejects(access(path), { code: 'ENOENT' });
+});
+
+test('installation without Knative records owner comparison and selection-only rollback', async t => {
+  const path = await directory(t); const calls = []; const data = report();
+  const adapter = driver(data, calls);
+  adapter.workloads = readOwnerWorkloads;
+  const [workload] = await readOwnerWorkloads();
+  adapter.invoke = async (fn, input) => {
+    assert.ok(calls.includes('move'), 'No legacy invocation is allowed');
+    assert.deepEqual(input, workload.input);
+    return { ...data.functions[0].after, result: workload.expected };
+  };
+  adapter.moveBack = async () => [{ functionId: 'fn-0', backend: 'knative', verification: 'selection-only' }];
+  await runPythonAlphaJourney({ commit: data.commit, evidencePath: path, knativeAvailable: false }, adapter);
+  const saved = JSON.parse(await readFile(path));
+  assert.equal(saved.legacyBaseline, 'absent: installation declares no Knative');
+  assert.equal(saved.comparison, 'owner-expected');
+  assert.equal(saved.functions[0].before, null);
+  assert.equal(saved.functions[0].comparison, 'owner-expected');
+  assert.equal(saved.functions[0].resultsMatch, undefined);
+  assert.equal(saved.functions[0].warmup.attempts, 1);
+  assert.equal(saved.rollbackVerification, 'selection-only');
+  assert.equal(saved.steps.knative, undefined);
+});
+
+test('staging runner stores the real no-Knative journey without a legacy comparison', async () => {
+  const data = report(); const calls = []; const adapter = driver(data, calls);
+  adapter.workloads = readOwnerWorkloads;
+  const [workload] = await readOwnerWorkloads();
+  adapter.invoke = async (_fn, input) => {
+    assert.ok(calls.includes('move'), 'No legacy invocation is allowed');
+    assert.deepEqual(input, workload.input);
+    return { ...data.functions[0].after, result: workload.expected };
+  };
+  adapter.moveBack = async () => [{ functionId: 'fn-0', backend: 'knative', verification: 'selection-only' }];
+  const failures = []; const evidence = [];
+  const text = await runAlphaProof({ scope: 'falcone-staging', journey: 'python-functions',
+    commit: data.commit, imageDigest: hash, runId: 'no-knative', evidenceConfigMap: 'evidence' }, {
+    journey: (onStep, onFailure) => runPythonAlphaJourney({ commit: data.commit, tenantId: 'tenant',
+      workspaceId: 'functions', namedWorkspaceId: 'dry-run', knativeAvailable: false }, adapter,
+    { inMemory: true, onStep, onFailure }),
+    kube: { getConfigMap: async () => null, createConfigMap: async (...args) => evidence.push(args) },
+    failure: message => failures.push(message),
+  });
+  assert.deepEqual(failures, []);
+  assert.equal(evidence.length, 1);
+  const saved = JSON.parse(text);
+  assert.equal(saved.steps.knative, undefined);
+  assert.equal(saved.steps['no-legacy-baseline'], 'passed');
+  assert.equal(saved.legacyBaseline, 'absent: installation declares no Knative');
+  assert.equal(saved.comparison, 'owner-expected');
+  assert.equal(saved.functions[0].before, null);
+  assert.equal(saved.functions[0].resultsMatch, undefined);
+  assert.equal(saved.functions[0].ownerExpectedMatch, true);
+  assert.equal(saved.functions[0].warmup.attempts, 1);
+  assert.ok(saved.functions[0].warmup.durationMs >= 0);
+  assert.equal(saved.rollbackVerification, 'selection-only');
+  assert.equal(saved.rollback[0].verification, 'selection-only');
+});
+
+test('installation declaring Knative present fails its unavailable baseline without native fallback', async () => {
+  const calls = []; const adapter = driver(report(), calls);
+  adapter.invoke = async () => { throw stagingApiFailure(404, 'GW_REVISION_UNAVAILABLE', '/invocations'); };
+  await assert.rejects(runPythonAlphaJourney({ knativeAvailable: true }, adapter, { inMemory: true }), /GW_REVISION_UNAVAILABLE/);
+  assert.equal(calls.includes('move'), false);
+});
+
+test('native cold call retries are recorded', async () => {
+  const calls = []; const adapter = driver(report(), calls); const invoke = adapter.invoke;
+  let attempts = 0;
+  adapter.invoke = async (...args) => {
+    if (calls.includes('move') && ++attempts < 3) throw new Error('COLD');
+    return invoke(...args);
+  };
+  const result = await runPythonAlphaJourney({}, adapter, { inMemory: true });
+  assert.equal(result.functions[0].warmup.attempts, 3);
+  assert.ok(result.functions[0].warmup.durationMs >= 0);
+});
+
+test('without a legacy baseline owner result mismatch still fails and restores selection', async () => {
+  const calls = []; const adapter = driver(report(), calls, { result: { wrong: true } });
+  let rollbacks = 0;
+  adapter.moveBack = async () => { rollbacks++; return []; };
+  await assert.rejects(runPythonAlphaJourney({ knativeAvailable: false }, adapter, { inMemory: true }), /OWNER_EXPECTED_RESULT_MISMATCH/);
+  assert.equal(rollbacks, 2);
+});
+
+test('no-baseline evidence rejects a claimed Knative comparison or invocation rollback', async t => {
+  const path = await directory(t);
+  for (const patch of [{ comparison: 'knative-and-owner-expected' }, { rollbackVerification: 'invocation' }, { steps: { ...report().steps, 'no-legacy-baseline': 'passed' } }]) {
+    const data = { ...report(), legacyBaseline: 'absent: installation declares no Knative', comparison: 'owner-expected',
+      rollbackVerification: 'selection-only', rollback: [], ...patch };
+    await assert.rejects(writeEvidence(path, data));
+    await assert.rejects(access(path), { code: 'ENOENT' });
+  }
 });

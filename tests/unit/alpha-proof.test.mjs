@@ -1,3 +1,4 @@
+import { runPythonAlphaProof } from '../../scripts/lib/python-alpha-proof.mjs';
 import { recordedComponent } from '../support/alpha-proof-oci.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -164,6 +165,43 @@ test('evidence log and ConfigMap bytes match and exclude outputs and credentials
   assert.equal(text.includes(h.secrets[0]), false);
   assert.deepEqual(evidence.namedFunctions[0].codes, ['UNREPORTED_DIAGNOSTIC', 'CURRENT_SOURCE_COMPONENT_MISSING']);
   await assert.rejects(runAlphaProof(runConfig, { ...h, journey: async () => data }), /ALREADY_EXISTS/);
+});
+
+test('runner serializes absent legacy baseline and selection-only rollback', async () => {
+  const h = harness(), data = report();
+  delete data.steps.knative;
+  data.steps['no-legacy-baseline'] = 'passed';
+  data.legacyBaseline = 'absent: installation declares no Knative';
+  data.comparison = 'owner-expected';
+  data.rollbackVerification = 'selection-only';
+  data.rollback = [{ functionId: 'function-id', backend: 'knative', verification: 'selection-only' }];
+  Object.assign(data.functions[0], { functionId: 'function-id', before: null,
+    warmup: { attempts: 2, durationMs: 1200 } });
+  const saved = JSON.parse(await runPythonAlphaProof(runConfig, { ...h, journey: async () => data }));
+  assert.equal(saved.steps.knative, undefined);
+  assert.equal(saved.steps['no-legacy-baseline'], 'passed');
+  assert.equal(saved.functions[0].before, null);
+  assert.equal(saved.functions[0].resultsMatch, undefined);
+  assert.equal(saved.functions[0].ownerExpectedMatch, true);
+  assert.deepEqual(saved.functions[0].warmup, { attempts: 2, durationMs: 1200 });
+  assert.equal(saved.rollbackVerification, 'selection-only');
+  const mixed = structuredClone(data); mixed.steps.knative = 'passed';
+  const refused = harness();
+  await assert.rejects(runPythonAlphaProof(runConfig, { ...refused, journey: async () => mixed }), /ALPHA_PROOF_FAILED/);
+  assert.equal(refused.maps.size, 0);
+});
+
+test('runner refuses mixed legacy and no-baseline reports without storing evidence', async () => {
+  for (const change of [
+    data => { data.steps['no-legacy-baseline'] = 'passed'; },
+    data => { data.comparison = 'owner-expected'; },
+    data => { data.legacyBaseline = 'absent: installation declares no Knative'; },
+    data => { data.rollbackVerification = 'selection-only'; },
+  ]) {
+    const h = harness(), data = report(); change(data);
+    await assert.rejects(runPythonAlphaProof(runConfig, { ...h, journey: async () => data }), /ALPHA_PROOF_FAILED/);
+    assert.equal(h.maps.size, 0);
+  }
 });
 
 test('failed or skipped steps never store evidence and first failure survives cleanup', async () => {

@@ -39,3 +39,15 @@ test('operator command refuses production before credentials or services are req
   assert.deepEqual(JSON.parse(result.stdout).diagnostics, ['INSTALLATION_SCOPE_REJECTED']);
   assert.equal((result.stdout + result.stderr).includes('test-only-sensitive-value'), false);
 });
+
+test('operator command accepts workload verification JSON without reporting the input', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const input = { items: [{ name: 'verification-input-only', qty: 2 }] };
+  const result = spawnSync(process.execPath, ['scripts/migrate-python-workspace.mjs', '--tenant', 'tenant',
+    '--workspace', 'workspace', '--idle-workspace', '--verification-input', JSON.stringify(input)], {
+    encoding: 'utf8', env: { ...process.env, FUNCTIONS_INSTALLATION_SCOPE: 'production', FUNCTIONS_NATIVE_ALPHA: 'true' },
+  });
+  assert.equal(result.status, 1);
+  assert.deepEqual(JSON.parse(result.stdout).diagnostics, ['INSTALLATION_SCOPE_REJECTED']);
+  assert.equal((result.stdout + result.stderr).includes('verification-input-only'), false);
+});

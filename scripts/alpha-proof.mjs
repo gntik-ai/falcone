@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { createKubernetesApi } from '../apps/control-plane/kubernetes-api.mjs';
 import { seedAlphaProof, runAlphaProof, requireProofScope } from './lib/alpha-proof.mjs';
+import { runPythonAlphaProof } from './lib/python-alpha-proof.mjs';
 import { runStaging } from '../tests/support/python-alpha-staging.mjs';
 
 const required = (env, name) => {
@@ -153,7 +154,7 @@ async function execute(argv, env, services) {
     evidenceConfigMap: required(env, 'ALPHA_PROOF_EVIDENCE_CONFIGMAP') });
   sensitive.push(runEnv.DATABASE_URL, decodeURIComponent(new URL(runEnv.DATABASE_URL).password));
   config.secrets = sensitive;
-  return runAlphaProof(config, { kube, log, failure: services.failure ?? (text => process.stderr.write(text)),
+  return (flows ? runAlphaProof : runPythonAlphaProof)(config, { kube, log, failure: services.failure ?? (text => process.stderr.write(text)),
     journey: (onStep, onFailure) => flows
       ? (services.runFlowStaging ?? runFlowStaging)({ ...flowSettings, tenantId: ids.tenantId,
         workspaceId: ids.flowsWorkspaceId, commit: config.commit }, runEnv, { inMemory: true, onStep, onFailure })

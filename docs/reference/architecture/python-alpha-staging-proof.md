@@ -89,13 +89,35 @@ scaffolds are not staging smoke certification.
 
 ## Recorded proof and rollback
 
-The journey deploys source to Knative, retains each synchronous result, deploys
-its component, calls `scripts/migrate-python-workspace.mjs`, then invokes the
-invocation endpoint derived from the same function ID with the same input.
-It checks persisted activation backend, status and result, public activation-history membership, stable function ID,
-selection generations and equality with the owner's expected result. The move
-command may produce an additional verification activation between the measured
-Knative and native invocations; both measured activation IDs are recorded.
+Acceptance for #2169 uses only `json-transform` in `alpha-functions`, shared
+with the wave-7 flows proof; Python functions run in wave 8. falcone-staging has
+no Knative and must not install it for this proof. The proof reads the control
+plane's `GET /v1/platform/runtime/knative` status: `mode: disabled` declares
+absence; `managed` and `external` require the legacy comparison even when
+unhealthy. `FUNCTIONS_KNATIVE_AVAILABLE=true|false` can explicitly override this
+source. Invalid statements and failed status reads refuse the proof; HTTP
+errors and timeouts never imply absence. The resolved statement is passed to
+the migration subprocess for selection-only move-back verification. Before any move, the starting selection must be
+`knative` (the selection restored by the flows proof), otherwise the journey
+fails with `PYTHON_STARTING_SELECTION_MISMATCH`.
+
+With Knative present the journey retains the legacy synchronous activation and
+compares the native result with both that result and the owner's expected result.
+A declared-present Knative returning 404 still fails. Without Knative, it makes
+no legacy invocation, records `legacyBaseline` as
+`absent: installation declares no Knative`, and compares the native result only
+with the owner's expected result for the pinned `items` input. Evidence labels
+this `owner-expected`, never a Knative comparison.
+
+The journey deploys or reuses the component and calls the migration command with
+`--verification-input` containing the workload input. Move and move-back use
+that input. Without Knative, move-back verifies backend selection and generation
+only and records `selection-only`; it makes no invocation. Native calls allow
+at most three warm-up attempts within a 180-second ceiling, including hung calls.
+Both migration verification and the measured native call record attempt count
+and duration in milliseconds. Exhaustion fails without successful evidence;
+result comparison failures are not retried. Persisted activation backend, status,
+result, public activation-history membership and stable function ID are checked.
 The Functions API reports no public URL in its detail or invocation response.
 The recorded `derivedInvocationUrl` is constructed from the function ID, so public
 URL comparison is explicitly listed under `notTested`, not counted as a check.
@@ -103,14 +125,15 @@ URL comparison is explicitly listed under `notTested`, not counted as a check.
 It runs the migration command in dry-run mode over the separate named workspace
 and records each selected function as pass or refused with diagnostic codes.
 It runs both smoke journeys and finally moves its test functions back to Knative,
-including after an invocation or smoke failure. A rollback failure fails the
+including after an invocation or smoke failure. On staging this restores selection only. A rollback failure fails the
 journey and requires operator inspection; it never creates successful evidence.
 If a step and the move back both fail, an AggregateError retains the step failure
 first and as its cause, followed by the move-back failure.
 
 Only after all steps pass does the run create `evidencePath`, refusing overwrite.
 The generated JSON records commit, UTC time, owner fixture pins, source/artifact
-digests, revision IDs, selection/revision generations and both activation IDs.
+digests, revision IDs, selection/revision generations, warm-up, comparison kind and measured activation IDs.
+No legacy activation is claimed when Knative is absent.
 It omits raw source, inputs, outputs and credentials. It explicitly excludes
 production readiness, security, load, isolation, egress, async invocation and
 migration of the named real functions. No evidence file is hand-authored here.
@@ -230,7 +253,7 @@ Set `ALPHA_PROOF_COMMIT` to the image's full source commit,
 Job's unique run id. `ALPHA_PROOF_EVIDENCE_CONFIGMAP` must be a new name for each
 run. Existing evidence is never overwritten, and a failed retry cannot present
 an earlier pass as its own proof. Only after every required step passes and the
-functions return to Knative does the runner create an immutable ConfigMap with
+functions restore their Knative selection does the runner create an immutable ConfigMap with
 `evidence.json`, then write those exact bytes to stdout. Inputs, results, source,
 authorization and raw exceptions are excluded. Failures report the first failed
 step to stderr and create no evidence. Rollback failure cannot replace an earlier
@@ -502,3 +525,26 @@ The required-setting suffix permits these variable names:
 - `ALPHA_PROOF_SETTINGS_FILE`
 - `ALPHA_PROOF_WORKFLOW_INVOKE_SECRET_FILE`
 - `FUNCTIONS_MIGRATION_API_URL`
+
+## Window and post-deployment checks for #2237
+
+The image pin updates automatically after merge. The administrator syncs
+falcone-staging with prune false. No additional chart setting is required:
+the existing control-plane runtime status supplies the installation statement.
+
+The wave-8 runner accepts the no-baseline report and writes installation-specific
+steps, the owner-expected match, warm-up attempts and duration, and selection-only
+rollback verification to its immutable evidence ConfigMap. It omits the legacy
+comparison claim. Regression tests run a real no-Knative journey through the runner
+and refuse reports mixing legacy and no-baseline evidence.
+
+The Python window remains closed until 2026-12-28. Component upload and fetch
+must refuse before then; no proof can pass. The seed log must show both flows
+created and `alpha-proof-ids` written, then stop at `PYTHON_ALPHA_REFUSED`.
+Any earlier error fails the deployment check. After the window opens, wave 8
+must show no `GW_REVISION_UNAVAILABLE` or `PUBLIC_INVOCATION_FAILED`, record no
+legacy baseline, confirm the owner-expected result match and warm-up, and verify
+move and move-back (the latter by selection). After merge, the image updater moves the chart pin;
+the administrator syncs falcone-staging with prune false.
+Revert the merge to roll back, then sync the updated pin; no stored data undo is
+needed.

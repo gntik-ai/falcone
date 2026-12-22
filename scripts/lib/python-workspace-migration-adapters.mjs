@@ -47,6 +47,7 @@ export function createMigrationAdapters({ pool, token, env = process.env, fetchI
   const selectionPath = fn => `/v1/platform/functions/${encodeURIComponent(fn.resource_id)}/backend-selection`;
   const active = (db, scope, fn) => createActiveRevisionBinding(db).read(revisionScope(scope, fn));
   return {
+    runtimeStatus: () => request('/v1/platform/runtime/knative'),
     list: scope => scoped(scope, async db => (await db.query(`SELECT resource_id,runtime,source_code,entrypoint FROM fn_actions
       WHERE tenant_id=$1 AND workspace_id=$2 ORDER BY resource_id`, [scope.tenantId, scope.workspaceId])).rows),
     selection: async (scope, fn) => {
@@ -119,8 +120,8 @@ export function createMigrationAdapters({ pool, token, env = process.env, fetchI
       }
       return request(selectionPath(fn), 'PUT', { backend, targetMode: 'wasm', generation: before.generation });
     }),
-    invoke: async (scope, fn, backend) => {
-      const response = await request(`/v1/functions/actions/${encodeURIComponent(fn.resource_id)}/invocations`, 'POST', {});
+    invoke: async (scope, fn, backend, verificationInput = {}) => {
+      const response = await request(`/v1/functions/actions/${encodeURIComponent(fn.resource_id)}/invocations`, 'POST', verificationInput);
       const activation = await scoped(scope, async db => (await db.query(`SELECT activation_id,status,backend FROM fn_activations
         WHERE tenant_id=$1 AND workspace_id=$2 AND resource_id=$3 AND activation_id=$4`,
       [...args(scope, fn), response.invocationId])).rows[0]);

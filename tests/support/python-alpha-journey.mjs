@@ -1,3 +1,4 @@
+import { warmNativeInvocation } from '../../scripts/lib/python-invocation-warmup.mjs';
 import assert from 'node:assert/strict';
 import { workloadNames, writeEvidence } from './python-alpha-evidence.mjs';
 
@@ -14,27 +15,32 @@ export async function runPythonAlphaJourney(config, driver, options = {}) {
   await step('preflight', () => driver.preflight());
   const workloads = await step('owner-workloads', () => driver.workloads());
   assert.deepEqual(workloads.map(w => w.name).sort(), [...workloadNames].sort(), 'OWNER_WORKLOAD_EVIDENCE_MISSING');
+  const knativeAvailable = config.knativeAvailable !== false;
+  report.legacyBaseline = knativeAvailable ? 'knative' : 'absent: installation declares no Knative';
+  report.comparison = knativeAvailable ? 'knative-and-owner-expected' : 'owner-expected';
   let mutated = false;
   let primaryFailure;
   try {
     mutated = true;
-    await step('knative', async () => {
+    await step(knativeAvailable ? 'knative' : 'no-legacy-baseline', async () => {
       await driver.moveBack();
       for (const workload of workloads) {
         const fn = await driver.deploySource(workload);
         report.functions.push({ workload: workload.name, ...fn, expected: workload.expected,
-          before: await driver.invoke(fn, workload.input) });
+          before: knativeAvailable ? await driver.invoke(fn, workload.input) : null });
       }
     });
     await step('deploy-components', async () => {
       for (const fn of report.functions) Object.assign(fn, await driver.deployComponent(fn));
     });
-    await step('move', () => driver.move());
+    report.move = await step('move', () => driver.move());
     await step('native', async () => {
       for (const fn of report.functions) {
-        fn.after = await driver.invoke(fn, workloads.find(w => w.name === fn.workload).input);
+        const warmed = await warmNativeInvocation(() => driver.invoke(fn, workloads.find(w => w.name === fn.workload).input));
+        fn.after = warmed.value; fn.warmup = warmed.warmup;
         assert.equal(fn.after.backend, 'native', 'NATIVE_ACTIVATION_REQUIRED');
-        assert.deepEqual(fn.after.result, fn.before.result, 'NATIVE_RESULT_MISMATCH');
+        assert.equal(fn.after.status, 'success', 'NATIVE_ACTIVATION_FAILED');
+        if (knativeAvailable) assert.deepEqual(fn.after.result, fn.before.result, 'NATIVE_RESULT_MISMATCH');
         assert.deepEqual(fn.after.result, fn.expected, 'OWNER_EXPECTED_RESULT_MISMATCH');
       }
     });
@@ -49,6 +55,7 @@ export async function runPythonAlphaJourney(config, driver, options = {}) {
     if (mutated) {
       try {
         report.rollback = await step('move-back', () => driver.moveBack());
+        report.rollbackVerification = knativeAvailable ? 'invocation' : 'selection-only';
       } catch (rollbackFailure) {
         if (primaryFailure) {
           throw new AggregateError([primaryFailure, rollbackFailure],

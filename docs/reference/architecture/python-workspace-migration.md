@@ -40,6 +40,19 @@ activation records. Legacy synchronous invocations are persisted on completion,
 so that database check alone cannot establish quiescence. Keep callers paused
 until the command and its verification calls have finished.
 
+The installation setting `FUNCTIONS_KNATIVE_AVAILABLE=false` declares that
+Knative is absent. In this mode move-back verifies selection and generation only,
+records `verification: selection-only`, and never invokes Knative. An absent
+setting preserves legacy invocation verification; an HTTP error never implies
+absence. When the setting is absent, migration reads `GET /v1/platform/runtime/knative`: only `mode: disabled` declares absence. Missing or unreadable status refuses move-back with `KNATIVE_AVAILABILITY_STATEMENT_REQUIRED` before mutation. The staging proof uses the same source and passes the resolved statement to migration.
+
+Pass `--verification-input '{"items":[{"name":"a","qty":2}]}'` to verify
+move and move-back with a workload's real input. The default remains `{}` for
+compatibility; json-transform requires `items`. Inputs and outputs are excluded
+from the migration report. Native verification retries at most three times within
+180 seconds and records `warmup.attempts` and `warmup.durationMs`; exhaustion
+fails verification and restores the previous Knative selection using CAS.
+
 ## Run and inspect
 
 Start with a dry run, then move, preserving stdout as the JSON report:

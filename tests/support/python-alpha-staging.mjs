@@ -1,3 +1,4 @@
+import { readKnativeAvailability } from '../../scripts/lib/python-knative-availability.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
@@ -53,6 +54,7 @@ export async function runStaging(config, env = process.env, options = {}) {
     try { await readFile(fn.componentPath); await json(fn.payloadPath); }
     catch { throw new Error(`MISSING_PREREQUISITE:COMPONENT_OR_PAYLOAD:${fn.workload}`); }
   }
+  const workloads = await readOwnerWorkloads();
   const api = migrationEndpoint(env.FUNCTIONS_MIGRATION_API_URL);
   const pool = new pg.Pool({ connectionString: env.DATABASE_URL });
   const request = async (path, method = 'GET', body) => {
@@ -80,13 +82,14 @@ export async function runStaging(config, env = process.env, options = {}) {
   };
   const path = id => `/v1/functions/actions/${encodeURIComponent(id)}`;
   const selection = id => request(`/v1/platform/functions/${encodeURIComponent(id)}/backend-selection`);
+  // json-transform is the sole workload; workspace verification uses its input.
   const command = async (workspace, flags = []) => {
     let result;
     try {
       const token = options.operatorToken ? await options.operatorToken(workspace === config.namedWorkspaceId ? 'dry-run' : 'functions')
         : workspace === config.namedWorkspaceId ? env.FUNCTIONS_MIGRATION_NAMED_OPERATOR_TOKEN : env.FUNCTIONS_MIGRATION_OPERATOR_TOKEN;
       result = await exec(process.execPath, ['scripts/migrate-python-workspace.mjs', '--tenant', config.tenantId,
-        '--workspace', workspace, '--idle-workspace', ...flags], {
+        '--workspace', workspace, '--idle-workspace', '--verification-input', JSON.stringify(workloads[0].input), ...flags], {
         env: { ...env, FUNCTIONS_MIGRATION_OPERATOR_TOKEN: token }, timeout: 900000, maxBuffer: 8 * 1024 * 1024 });
     } catch (error) {
       // Refusals exit one and still carry a structured report. Never print child output.
@@ -105,7 +108,9 @@ export async function runStaging(config, env = process.env, options = {}) {
   };
   const commit = options.inMemory ? config.commit : (await exec('git', ['rev-parse', 'HEAD'])).stdout;
   try {
-    return await runPythonAlphaJourney({ ...config, commit: commit.trim() }, {
+    const knativeAvailable = await readKnativeAvailability(env, () => request('/v1/platform/runtime/knative'));
+    env = { ...env, FUNCTIONS_KNATIVE_AVAILABLE: String(knativeAvailable) };
+    return await runPythonAlphaJourney({ ...config, knativeAvailable, commit: commit.trim() }, {
       preflight: async () => {
         const rows = await scoped(async db => (await db.query('SELECT resource_id FROM fn_actions WHERE tenant_id=$1 AND workspace_id=$2', [config.tenantId, config.workspaceId])).rows);
         assert.deepEqual(rows.map(row => row.resource_id).sort(), config.functions.map(fn => fn.functionId).sort(), 'DEDICATED_TEST_WORKSPACE_REQUIRED');
@@ -116,7 +121,7 @@ export async function runStaging(config, env = process.env, options = {}) {
           fn.actionName = detail.actionName;
           assert.match(detail.execution?.runtime ?? '', /^python(?:[:-]|$)/, 'FUNCTION_NOT_PYTHON');
           fn.runtime = detail.execution.runtime;
-          await selection(fn.functionId);
+          assert.equal((await selection(fn.functionId)).backend, 'knative', 'PYTHON_STARTING_SELECTION_MISMATCH');
         }
         // This exercises the deployed installation gates without changing selection.
         const report = await command(config.workspaceId, ['--dry-run']);
@@ -130,7 +135,7 @@ export async function runStaging(config, env = process.env, options = {}) {
         verifyMove(report);
         for (const fn of config.functions) assert.equal((await selection(fn.functionId)).backend, 'knative');
         return report.functions.map(fn => ({ functionId: fn.functionId, backend: fn.afterBackend,
-          generation: fn.generation, activationId: fn.activationId }));
+          generation: fn.generation, activationId: fn.activationId, verification: fn.verification ?? (knativeAvailable ? 'invocation' : 'selection-only') }));
       },
       deploySource: async workload => {
         const fn = config.functions.find(item => item.workload === workload.name);
@@ -163,7 +168,13 @@ export async function runStaging(config, env = process.env, options = {}) {
         });
         return { artifactDigest: payload.artifactDigest, revisionId: binding.revision_id, revisionGeneration: binding.generation };
       },
-      move: async () => verifyMove(await command(config.workspaceId)),
+      move: async () => {
+        const report = await command(config.workspaceId);
+        verifyMove(report);
+        return report.functions.map(fn => ({ functionId: fn.functionId, backend: fn.afterBackend,
+          generation: fn.generation, activationId: fn.activationId, verification: fn.verification,
+          warmup: fn.warmup, result: fn.result }));
+      },
       invoke: async (fn, input) => {
         // The current Functions API reports no public URL in detail or invocation responses.
         const derivedInvocationUrl = new URL(`${path(fn.functionId)}/invocations`, api).href;
