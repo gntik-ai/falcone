@@ -1,3 +1,4 @@
+import { translateNativeDefinition } from './native-flow-definition.mjs';
 import { httpIdempotencyContext } from '../../../../packages/internal-contracts/src/http-idempotency.mjs';
 import { sign, randomUUID, createPrivateKey } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -96,7 +97,7 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
   }
   const backend = {
     owns,
-    acceptDefinition(identity, body) { return request('POST', '/definitions', identity, body, true); },
+    async acceptDefinition(identity, body) { return request('POST', '/definitions', identity, translateNativeDefinition(body), true); },
     async execute(params, _temporalDispatch, services) {
       const { identity, flowId, operation } = params;
       if (operation === 'start_execution') {

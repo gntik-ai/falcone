@@ -333,6 +333,7 @@ test('flows runner uses mounted workspace credentials and records only complete 
     ALPHA_PROOF_COMMIT: runConfig.commit, ALPHA_PROOF_IMAGE_DIGEST: digest, ALPHA_PROOF_RUN_ID: 'run-1', ALPHA_PROOF_EVIDENCE_CONFIGMAP: 'evidence' };
   const { requiredSteps: flowSteps } = await import('../support/flow-alpha-evidence.mjs');
   const data = { commit: runConfig.commit, time: new Date().toISOString(), tenantId: 'tenant', workspaceId: 'flows', cohortVersion: 1,
+    functionSelection: { previous: 'knative', selected: 'native', restored: 'knative' },
     steps: Object.fromEntries(flowSteps.map(step => [step, 'passed'])), activationId: 'activation',
     native: { executionId: 'native', runId: 'engine', backend: 'native', status: 'Completed' },
     temporal: { executionId: 'control', runId: 'temporal', backend: 'temporal', status: 'Completed' } };

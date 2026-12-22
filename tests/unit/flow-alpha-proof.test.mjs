@@ -9,7 +9,7 @@ import { runFlowStaging } from '../support/flow-alpha-staging.mjs';
 
 const identity = { tenantId: 'tenant', workspaceId: 'workspace', actorId: 'operator', platformCaller: true };
 test('Workspace publication reports refusals and admits only accepted definitions', async () => {
-  const cohort = createNativeCohort({ definitions: { getVersion: async () => ({ definition: {} }) },
+  const cohort = createNativeCohort({ definitions: { getVersion: async () => ({ definition: { apiVersion: 'v1.0', nodes: [{ id: 'invoke', type: 'task', taskType: 'functions.invoke', input: { actionId: 'json-transform', params: {} } }] } }) },
     acceptDefinition: async (_, flow) => {
       if (flow.flowId === 'unsupported') throw Object.assign(new Error('Unsupported node: approval'), { code: 'NATIVE_DEFINITION_REJECTED' });
       return { compiledPlanHash: `sha256:${'a'.repeat(64)}` };
@@ -26,7 +26,7 @@ test('Workspace publication reports refusals and admits only accepted definition
   assert.equal(await cohort.resolve(identity, 'supported'), undefined);
 });
 test('Workspace publication preserves the active cohort when the definition API is unavailable', async () => {
-  const cohort = createNativeCohort({ definitions: { getVersion: async () => ({ definition: {} }) },
+  const cohort = createNativeCohort({ definitions: { getVersion: async () => ({ definition: { apiVersion: 'v1.0', nodes: [{ id: 'invoke', type: 'task', taskType: 'functions.invoke', input: { actionId: 'json-transform', params: {} } }] } }) },
     acceptDefinition: async (_, flow) => {
       if (flow.flowId === 'unavailable') throw new Error('Definition API unavailable');
       return { compiledPlanHash: `sha256:${'a'.repeat(64)}` };
@@ -44,6 +44,7 @@ test('Evidence refuses every skipped step before creating a file and strips secr
     const path = join(directory, 'evidence.json');
     const report = { commit: 'a'.repeat(40), time: new Date().toISOString(), workspaceId: 'workspace', cohortVersion: 1,
       steps: Object.fromEntries(requiredSteps.map(step => [step, 'passed'])),
+      functionSelection: { previous: 'knative', selected: 'native', restored: 'knative' },
       native: { status: 'Completed', backend: 'native', executionId: 'native', runId: 'engine' },
       temporal: { status: 'Completed', backend: 'temporal', executionId: 'temporal', runId: 'temporal-run' }, activationId: 'activation', token: 'secret' };
     for (const step of [...requiredSteps, 'extra']) {
@@ -65,8 +66,8 @@ test('Workspace command enumerates current published versions and reports drafts
   const { createFlowStore } = await import('../../apps/control-plane-executor/src/runtime/flow-executor.mjs');
   const store = createFlowStore();
   for (const flowId of ['supported', 'unsupported', 'draft']) await store.createDefinition({ ...identity, flowId, name: flowId });
-  for (const flowId of ['supported', 'unsupported']) await store.insertVersion({ ...identity, flowId, definition: {} });
-  await store.insertVersion({ ...identity, flowId: 'supported', definition: {} });
+  for (const flowId of ['supported', 'unsupported']) await store.insertVersion({ ...identity, flowId, definition: { apiVersion: 'v1.0', nodes: [{ id: 'invoke', type: 'task', taskType: 'functions.invoke', input: { actionId: 'json-transform', params: {} } }] } });
+  await store.insertVersion({ ...identity, flowId: 'supported', definition: { apiVersion: 'v1.0', nodes: [{ id: 'invoke', type: 'task', taskType: 'functions.invoke', input: { actionId: 'json-transform', params: {} } }] } });
   const calls = [];
   const cohort = createNativeCohort({ definitions: store, acceptDefinition: async (_, flow) => {
     calls.push([flow.flowId, flow.version]);
@@ -119,7 +120,14 @@ function stagingHarness(overrides = {}) {
       ] };
     },
     fetch: async (url, options) => {
-      requests.push([url.pathname, options.method]);
+      requests.push([url.pathname, options.method, options.body ? JSON.parse(options.body) : undefined]);
+      if (url.pathname.endsWith('/backend-selection')) {
+        if (options.method === 'GET') return { ok: true, json: async () => ({ backend: overrides.previousBackend ?? 'knative', generation: 4 }) };
+        const body = JSON.parse(options.body);
+        if (body.generation === 5 && overrides.restoreFails) throw new Error('restore unavailable');
+        return { ok: true, json: async () => ({ backend: body.backend, generation: body.generation + 1 }) };
+      }
+      if (overrides.throws) throw new Error('run unavailable');
       const native = url.pathname.includes('/supported/');
       return { ok: true, json: async () => options.method === 'POST'
         ? { executionId: native ? 'native-execution' : 'temporal-execution', runId: 'temporal-run' }
@@ -139,6 +147,10 @@ test('Staging journey accepts pg bigint strings, proves activation and keeps the
   assert.equal(report.temporal.backend, 'temporal');
   assert.equal(report.temporal.executionId, 'temporal-execution');
   assert.equal(report.activationId, 'new-activation');
+  assert.deepEqual(report.functionSelection, { previous: 'knative', selected: 'native', restored: 'knative' });
+  const methods = harness.requests.map(([, method]) => method);
+  assert.ok(methods.indexOf('PUT') < methods.indexOf('POST'));
+  assert.equal(methods.at(-1), 'PUT');
   assert.deepEqual(harness.activationQueries[1].values[3], ['old-activation']);
   assert.match(harness.activationQueries[1].sql, /status='success'/);
   assert.equal(harness.requests.filter(([, method]) => method === 'POST').length, 2);
@@ -152,6 +164,8 @@ test('Staging journey accepts pg bigint strings, proves activation and keeps the
 test('Staging journey rolls back and emits no evidence after a failed published step', async t => {
   for (const [name, overrides, error] of [
     ['terminal failure', { status: 'Failed' }, /FLOW_NOT_SUCCESSFUL/],
+    ['run throws', { throws: true }, /STAGING_API_UNAVAILABLE/],
+    ['run and restore fail', { status: 'Failed', restoreFails: true }, /FLOW_NOT_SUCCESSFUL[\s\S]*Cleanup failed/],
     ['wrong locator', { backend: 'temporal' }, /LOCATOR_BACKEND_MISMATCH/],
     ['refused flow routed natively', { temporalBackend: 'native' }, /LOCATOR_BACKEND_MISMATCH/],
     ['wrong cohort version', { cohortVersion: '4' }, /strictly equal/],
@@ -161,10 +175,23 @@ test('Staging journey rolls back and emits no evidence after a failed published 
     ['missing refusal reason', { publication: [{ flowId: 'supported', result: 'accepted' }, { flowId: 'unsupported', result: 'refused' }] }, /assert/],
   ]) await t.test(name, async () => {
     const harness = stagingHarness(overrides);
-    await assert.rejects(harness.run(), error);
+    await assert.rejects(harness.run(), failure => {
+      assert.match(failure.message, error);
+      if (failure.report.functionSelection) {
+        assert.equal(failure.report.functionSelection.selected, 'native');
+        if (!overrides.restoreFails) assert.equal(failure.report.functionSelection.restored, 'knative');
+        else {
+          assert.equal(failure.report.steps['restore-selection'], 'failed');
+          assert.match(failure.cause.message, /FLOW_NOT_SUCCESSFUL/);
+        }
+        assert.deepEqual(harness.requests.at(-1)[2], { backend: 'knative', targetMode: 'wasm', generation: 5 });
+      }
+      return true;
+    });
     assert.equal(harness.commands.length, 2);
     assert.deepEqual(harness.commands[1], ['workspace', '5', 'Staging flow alpha proof']);
     assert.equal(harness.evidence.length, 0);
+    if (harness.requests.some(([, method]) => method === 'POST')) assert.equal(harness.requests.at(-1)[1], 'PUT');
     assert.equal(harness.ended(), true);
   });
 });
@@ -176,4 +203,25 @@ test('Staging preflight rejects an unsupported native shape before publishing or
   assert.equal(harness.requests.length, 0);
   assert.equal(harness.evidence.length, 0);
   assert.equal(harness.ended(), true);
+});
+
+test('Staging journey restores an existing native Function selection', async () => {
+  const harness = stagingHarness({ previousBackend: 'native' });
+  const report = await harness.run();
+  assert.deepEqual(report.functionSelection, { previous: 'native', selected: 'native', restored: 'native' });
+  assert.deepEqual(harness.requests.at(-1)[2], { backend: 'native', targetMode: 'wasm', generation: 5 });
+});
+
+test('Staging journey reports a failed restore after a successful run and still removes the cohort', async () => {
+  const harness = stagingHarness({ restoreFails: true });
+  await assert.rejects(harness.run(), error => {
+    assert.match(error.message, /Cleanup failed: STAGING_API_UNAVAILABLE/);
+    assert.equal(error.report.steps.native, 'passed');
+    assert.equal(error.report.steps['restore-selection'], 'failed');
+    assert.equal(error.report.steps['move-back'], 'passed');
+    return true;
+  });
+  assert.equal(harness.commands.length, 2);
+  assert.equal(harness.ended(), true);
+  assert.equal(harness.evidence.length, 0);
 });

@@ -40,7 +40,7 @@ test('WorkflowBackend public server switch off calls the Temporal gateway with l
   assert.equal(args.taskQueue, 'flows-main');
   assert.deepEqual(args.searchAttributes, { tenantId: ['tenant-a'], workspaceId: ['workspace-a'], flowId: ['order'], flowVersion: ['1'], triggerType: ['manual'] });
   assert.deepEqual(args.args[0].state, { amount: 42 });
-  assert.deepEqual(args.args[0].definition, { apiVersion: 'v1.0' });
+  assert.deepEqual(args.args[0].definition, (await h.store.getVersion({ ...identity, flowId, version: 1, includeDefinition: true })).definition);
   assert.equal(args.args[0].tenant.tenantId, identity.tenantId);
   assert.equal(args.args[0].tenant.workspaceId, identity.workspaceId);
   assert.ok(args.args[0].tenant.executionTokenRef);

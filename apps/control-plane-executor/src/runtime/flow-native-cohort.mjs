@@ -1,3 +1,4 @@
+import { translateNativeDefinition } from './native-flow-definition.mjs';
 import { readFileSync } from 'node:fs';
 
 const fail = (statusCode, code, message) => Object.assign(new Error(message), { statusCode, code });
@@ -31,7 +32,10 @@ export function createNativeCohort({ pool, definitions, acceptDefinition } = {})
         if (!published) throw fail(404, 'VERSION_NOT_FOUND', 'Published flow version not found');
         let plan;
         try {
-          plan = await acceptDefinition(identity, { ...scope, version: entry.version, definition: published.definition });
+          const body = { ...scope, version: entry.version, definition: published.definition };
+          // Reject unsupported semantics before calling any publication adapter.
+          translateNativeDefinition(body);
+          plan = await acceptDefinition(identity, body);
         } catch (error) {
           if (!reportRefusals || error.code !== 'NATIVE_DEFINITION_REJECTED') throw error;
           report.push({ flowId: entry.flowId, version: entry.version, result: 'refused', reason: error.message });
