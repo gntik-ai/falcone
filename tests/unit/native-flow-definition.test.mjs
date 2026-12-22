@@ -1,14 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { stripTypeScriptTypes } from 'node:module';
+import { createRequire } from 'node:module';
 import { translateNativeDefinition } from '../../apps/control-plane-executor/src/runtime/native-flow-definition.mjs';
 import { createNativeCohort } from '../../apps/control-plane-executor/src/runtime/flow-native-cohort.mjs';
 import { harness, identity, flowId } from '../support/workflow-backend.mjs';
 
+const require = createRequire(new URL('../../apps/workflow-worker/package.json', import.meta.url));
+const { transpileModule, ModuleKind, ScriptTarget } = require('typescript');
 const source = readFileSync(new URL('../fixtures/workflow-definitions/index.ts.txt', import.meta.url), 'utf8')
   .split('type Result =')[0].replace(/^import type pg.*\n/m, '').replace(/^import \{ transaction.*\n/m, '');
-const { compileDefinition } = await import(`data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: 'transform' })).toString('base64')}`);
+const { compileDefinition } = await import(`data:text/javascript;base64,${Buffer.from(transpileModule(source, { compilerOptions: { module: ModuleKind.ESNext, target: ScriptTarget.ES2022 } }).outputText).toString('base64')}`);
 const scope = { tenantId: 'tenant', workspaceId: 'workspace', actorSubject: 'operator' };
 const task = id => ({ id, type: 'task', taskType: 'functions.invoke', input: { actionId: 'json-transform', params: { value: id } } });
 const definition = () => ({ apiVersion: 'v1.0', name: 'literal flow', nodes: [{ id: 'root', type: 'sequence', steps: ['b', 'a'] }, task('a'), task('b')] });
