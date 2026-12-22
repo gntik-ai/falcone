@@ -23,13 +23,13 @@ const id = value => {
 
 // Only fixed labels and validated ids reach the log or ConfigMap. API objects and
 // exception messages may contain credentials, so they are never emitted.
-export async function seedAlphaProof(config, { api, bao, kube, log = () => {}, wait = sleep, now = Date.now }) {
+export async function seedAlphaProof(config, { api, workspaceApi, bao, kube, log = () => {}, wait = sleep, now = Date.now }) {
   requireProofScope(config.scope);
   if (!/^[a-f0-9]{64}(?![\s\S])/.test(config.invokerSecret ?? '')) throw new Error('ALPHA_PROOF_INVOKER_SECRET_REQUIRED');
   if (!/^[a-f0-9]{64}(?![\s\S])/.test(config.fetcherSecret ?? '')) throw new Error('ALPHA_PROOF_FETCHER_SECRET_REQUIRED');
   const secrets = [...config.secrets ?? [], config.invokerSecret, config.fetcherSecret];
-  const ensure = async (path, field, name, body, resultId) => {
-    const response = await api(path);
+  const ensure = async (path, field, name, body, resultId, call = api) => {
+    const response = await call(path);
     if (!Array.isArray(response?.items)) throw new Error('ALPHA_SEED_INVALID_COLLECTION');
     const items = [...response.items];
     if (path === '/v1/tenants') {
@@ -41,7 +41,7 @@ export async function seedAlphaProof(config, { api, bao, kube, log = () => {}, w
     }
     const matches = items.filter(item => item[field] === name);
     if (matches.length > 1) throw new Error('ALPHA_SEED_AMBIGUOUS_OBJECT');
-    const value = matches[0] ?? await api(path, 'POST', body);
+    const value = matches[0] ?? await call(path, 'POST', body);
     log(`${matches.length ? 'reused' : 'created'} ${name}\n`);
     return id(value[resultId]);
   };
@@ -52,11 +52,15 @@ export async function seedAlphaProof(config, { api, bao, kube, log = () => {}, w
     workspaces[name] = await ensure(`/v1/tenants/${tenantId}/workspaces`, 'slug', `alpha-${name}`,
       { slug: `alpha-${name}`, displayName: `Alpha ${name}`, environment: 'staging' }, 'workspaceId');
   }
+  const workspaceClients = {};
   for (const name of ['functions', 'flows', 'dry-run']) {
     for (const kind of ['operator', 'test']) {
       const displayName = kind === 'operator' ? 'alpha-proof-operator' : 'alpha-test';
       const sa = await ensure(`/v1/workspaces/${workspaces[name]}/service-accounts`, 'displayName', displayName,
         { displayName, ...(kind === 'operator' ? { alphaProofOperator: true } : {}) }, 'serviceAccountId');
+      // Reconcile roles for operators created by an earlier seed before using their credentials.
+      if (kind === 'operator') await api(`/v1/workspaces/${workspaces[name]}/service-accounts`, 'POST',
+        { displayName, alphaProofOperator: true });
       const path = `${config.baoPath}/${name}/${kind}`;
       let credential = await bao.get(path);
       const credentialExists = Boolean(credential);
@@ -65,6 +69,7 @@ export async function seedAlphaProof(config, { api, bao, kube, log = () => {}, w
         await bao.create(path, { clientId: credential.clientId, clientSecret: credential.clientSecret, tokenEndpoint: credential.tokenEndpoint });
       }
       secrets.push(credential.clientSecret);
+      if (kind === 'operator') workspaceClients[workspaces[name]] = workspaceApi(credential);
       log(`${credentialExists ? 'reused' : 'created'} alpha-${name}-${kind}-credential\n`);
     }
   }
@@ -81,18 +86,20 @@ export async function seedAlphaProof(config, { api, bao, kube, log = () => {}, w
   const [workload] = await readOwnerWorkloads();
   const functions = [];
   for (const [name, workspaceId] of [['json-transform', workspaces.functions], ['python-dry-run', workspaces['dry-run']], ['flow-json-transform', workspaces.flows]]) {
-    const items = (await api(`/v1/functions/workspaces/${workspaceId}/actions`)).items;
+    const call = workspaceClients[workspaceId];
+    const items = (await call(`/v1/functions/workspaces/${workspaceId}/actions`)).items;
     if (!Array.isArray(items)) throw new Error('ALPHA_SEED_INVALID_COLLECTION');
     const matches = items.filter(fn => fn.actionName === name);
     if (matches.length > 1) throw new Error('ALPHA_SEED_AMBIGUOUS_OBJECT');
     const existing = matches[0];
-    const fn = existing ?? await api('/v1/functions/actions', 'POST', {
+    const fn = existing ?? await call('/v1/functions/actions', 'POST', {
       workspaceId, actionName: name, source: { inlineCode: workload.source },
       execution: { runtime: 'python:3.12', entrypoint: 'handle' },
     });
     functions.push(id(fn.resourceId));
     log(`${existing ? 'reused' : 'created'} ${name}\n`);
   }
+  const flowsApi = workspaceClients[workspaces.flows];
   const flowBase = `/v1/flows/workspaces/${workspaces.flows}/flows`;
   const task = nodeId => ({ id: nodeId, type: 'task', taskType: 'functions.invoke',
     input: { actionId: functions[2], params: workload.input } });
@@ -101,10 +108,10 @@ export async function seedAlphaProof(config, { api, bao, kube, log = () => {}, w
     ['alpha-native-candidate', [{ id: 'root', type: 'sequence', steps: ['invoke'] }, task('invoke')]],
     ['alpha-temporal-control', [{ id: 'root', type: 'parallel', branches: ['left', 'right'] }, task('left'), task('right')]],
   ]) {
-    const flowId = await ensure(flowBase, 'name', name, { name, definition: { apiVersion: 'v1.0', name, nodes } }, 'flowId');
-    const versions = await api(`${flowBase}/${flowId}/versions`);
+    const flowId = await ensure(flowBase, 'name', name, { name, definition: { apiVersion: 'v1.0', name, nodes } }, 'flowId', flowsApi);
+    const versions = await flowsApi(`${flowBase}/${flowId}/versions`);
     if (!Array.isArray(versions?.items)) throw new Error('ALPHA_SEED_INVALID_COLLECTION');
-    if (!versions.items.length) await api(`${flowBase}/${flowId}/versions`, 'POST', {});
+    if (!versions.items.length) await flowsApi(`${flowBase}/${flowId}/versions`, 'POST', {});
     flowIds.push(flowId);
   }
   const pulled = await pullAlphaProofComponent(config.componentDigest, config.componentRequest);
@@ -126,7 +133,7 @@ export async function seedAlphaProof(config, { api, bao, kube, log = () => {}, w
   const deadline = now() + 180000;
   for (;;) {
     try {
-      await api(`/v1/functions/actions/${functions[0]}`, 'PATCH', { actionName: 'json-transform', prebuiltComponent: payload });
+      await workspaceClients[workspaces.functions](`/v1/functions/actions/${functions[0]}`, 'PATCH', { actionName: 'json-transform', prebuiltComponent: payload });
       break;
     } catch (error) {
       if (error?.code !== 'FUNCTION_NOT_ALLOWLISTED') throw error;
