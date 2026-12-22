@@ -210,3 +210,40 @@ test('seed OCI payload deploys once with a stable revision and signature', { ski
   await assert.rejects(readSeededAlphaComponent(db, scope, payload.sourceDigest, hash('other')), /ACTIVE_REVISION_ARTIFACT_MISMATCH/);
   assert.deepEqual(objects.writes, writes);
 }));
+
+test('native Python registration supports a following prebuilt PATCH without Knative', { skip: !process.env.DATABASE_URL && 'PostgreSQL unavailable' }, () => database(async db => {
+  await db.query('DELETE FROM fn_actions');
+  let row;
+  const ctx = {
+    pool: db, params: {}, body: { workspaceId: scope.workspace_id, actionName: 'json-transform',
+      source: { inlineCode: source }, execution: { runtime: 'python:3.12', entrypoint: 'handle' } },
+    identity: { sub: 'developer', tenantId: scope.tenant_id, workspaceId: scope.workspace_id,
+      workspaceIds: [scope.workspace_id], roles: ['workspace_owner'] },
+    env: { ...env }, pythonAlphaClock: clock, pythonComponentObjects: memoryObjects(),
+    pythonSigningKeyReader: readSigningKey, functionSecretLockHeld: true,
+    knativeRuntime: { functionsEnabled: true, status() { assert.fail('Knative status read'); },
+      canServeWorkloads() { assert.fail('Knative availability read'); } },
+    deployKnativeService() { assert.fail('Knative deploy called'); },
+    store: {
+      getWorkspace: async () => ({ id: scope.workspace_id, tenant_id: scope.tenant_id }),
+      countTenantFunctions: async () => 0,
+      getFnAction: async () => row,
+      upsertFnAction: async (_db, input) => {
+        row = { tenant_id: input.tenantId, workspace_id: input.workspaceId, resource_id: input.resourceId,
+          action_name: input.actionName, runtime: input.runtime, entrypoint: input.entrypoint,
+          source_code: input.sourceCode, ksvc_name: input.ksvcName };
+        await db.query('INSERT INTO fn_actions VALUES ($1,$2,$3,$4,$5,$6)',
+          [row.tenant_id, row.workspace_id, row.resource_id, row.source_code, row.runtime, row.entrypoint]);
+        return row;
+      },
+    },
+  };
+  assert.equal((await FN_HANDLERS.fnDeploy(ctx)).statusCode, 202);
+  assert.equal(row.ksvc_name, null);
+  ctx.env.FUNCTIONS_NATIVE_ALPHA_ALLOWLIST = row.resource_id;
+  ctx.params.actionId = row.resource_id;
+  ctx.body = { actionName: 'json-transform', prebuiltComponent: fixture() };
+  const deployed = await FN_HANDLERS.fnDeploy(ctx);
+  assert.equal(deployed.statusCode, 200, JSON.stringify(deployed.body));
+  assert.equal(deployed.body.revision.function_id, row.resource_id);
+}));
