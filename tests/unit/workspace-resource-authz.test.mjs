@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { REALTIME_HANDLERS } from '../../apps/control-plane/realtime-handlers.mjs';
-import { FN_HANDLERS } from '../../apps/control-plane/fn-handlers.mjs';
+import { selectionHandler } from '../../apps/control-plane/functions-api/backend-selection/index.mjs';
+import { canAccessFunctionWorkspace, FN_HANDLERS } from '../../apps/control-plane/fn-handlers.mjs';
 import { STORAGE_HANDLERS } from '../../apps/control-plane/storage-handlers.mjs';
 
 const ws = { id: 'ws2', tenant_id: 'tenant-t', environment: 'production' };
@@ -97,17 +99,80 @@ test('foreign and unmapped realtime workspaces are hidden even with matching bin
   }
 });
 
-test('workspace service account roles gain no new Function read or invoke permissions', async () => {
-  const ctx = context(caller('workspace_service_account', ['ws2']));
-  ctx.params.actionId = 'fn_prod';
-  ctx.store.getFnAction = async () => ({ resource_id: 'fn_prod', workspace_id: 'ws2', tenant_id: 'tenant-t', ksvc_name: 'fn-prod' });
-  ctx.store.latestFnActivation = async () => null;
-  ctx.store.getFnActionVersionSummary = async () => ({});
-  ctx.knativeRuntime = { status: () => ({ state: 'ready' }), canServeWorkloads: () => true };
-  for (const handler of ['fnActionDetail', 'fnInvoke']) {
-    assert.deepEqual(await FN_HANDLERS[handler](ctx), {
-      statusCode: 404, body: { code: 'ACTION_NOT_FOUND', message: 'action fn_prod not found' },
-    });
+function serviceAccountContext(workspace = ws) {
+  const ctx = context({ ...caller('workspace_service_account', [ws.id]), sub: 'service-account', workspaceId: ws.id, trustKind: 'tenant' });
+  const action = { resource_id: 'fn_prod', workspace_id: workspace.id, tenant_id: workspace.tenant_id, ksvc_name: 'fn-prod' };
+  const activation = { activation_id: 'act_test', resource_id: action.resource_id, result: { value: 7 }, logs: [], status: 'success' };
+  ctx.params = { workspaceId: workspace.id, actionId: action.resource_id, activationId: activation.activation_id };
+  ctx.env = { FUNCTIONS_NATIVE_ALPHA: 'false' };
+  ctx.store = {
+    getWorkspace: async () => workspace,
+    getFnAction: async () => action,
+    listFnActions: async () => [action],
+    latestFnActivation: async () => activation,
+    getFnActionVersionSummary: async () => ({}),
+    getFnActivation: async () => activation,
+    listFnActivations: async () => [activation],
+    countFnActivations: async () => 1,
+  };
+  ctx.knativeRuntime = { functionsEnabled: true, status: () => ({ state: 'ready' }), canServeWorkloads: () => true };
+  return ctx;
+}
+
+test('workspace service account reads, lists, invokes and retrieves activation results and history in its workspace', async () => {
+  const ctx = serviceAccountContext();
+  assert.equal((await FN_HANDLERS.fnActionDetail(ctx)).body.resourceId, 'fn_prod');
+  assert.equal((await FN_HANDLERS.fnInventory(ctx)).body.actions[0].resourceId, 'fn_prod');
+  assert.equal((await FN_HANDLERS.fnListActions(ctx)).body.items[0].resourceId, 'fn_prod');
+  let invocations = 0, activations = 0;
+  ctx.waitKsvcReady = async () => true;
+  ctx.invokeKnative = async () => {
+    invocations++;
+    return { status: 'success', statusCode: 200, result: { value: 7 }, logs: [], durationMs: 1 };
+  };
+  ctx.store.insertFnActivation = async () => { activations++; };
+  assert.equal((await FN_HANDLERS.fnInvoke(ctx)).statusCode, 202);
+  assert.deepEqual([invocations, activations], [1, 1]);
+  assert.equal((await FN_HANDLERS.fnActivation(ctx)).body.activationId, 'act_test');
+  assert.deepEqual((await FN_HANDLERS.fnActivationResult(ctx)).body.result, { value: 7 });
+  const history = await FN_HANDLERS.fnActivations(ctx);
+  assert.equal(history.statusCode, 200);
+  assert.equal(history.body.items[0].activationId, 'act_test');
+  assert.equal(history.body.page.total, 1);
+});
+
+test('workspace service account cannot access another workspace or tenant Function', async () => {
+  for (const workspace of [{ id: 'ws-b', tenant_id: ws.tenant_id }, { id: 'ws-c', tenant_id: 'other-tenant' }]) {
+    const ctx = serviceAccountContext(workspace);
+    ctx.knativeRuntime.status = () => { throw new Error('runtime read after denial'); };
+    for (const handler of ['fnActionDetail', 'fnInvoke', 'fnActivations', 'fnActivation', 'fnActivationResult']) {
+      assert.equal((await FN_HANDLERS[handler](ctx)).statusCode, 404, handler);
+    }
+    for (const handler of ['fnInventory', 'fnListActions']) {
+      assert.equal((await FN_HANDLERS[handler](ctx)).statusCode, 403, handler);
+    }
+  }
+});
+
+test('workspace service account cannot create, update, delete or select a Function backend', async () => {
+  const ctx = serviceAccountContext();
+  ctx.pool.query = async () => { throw new Error('database mutation after denial'); };
+  ctx.knativeRuntime.status = () => { throw new Error('runtime read after denial'); };
+  ctx.body = { workspaceId: ws.id, actionName: 'hello', source: { inlineCode: 'function main() {}' } };
+  assert.equal((await FN_HANDLERS.fnDeploy({ ...ctx, params: {} })).statusCode, 403, 'create');
+  assert.equal((await FN_HANDLERS.fnDeploy(ctx)).statusCode, 403, 'update');
+  assert.equal((await FN_HANDLERS.fnDelete(ctx)).statusCode, 403, 'delete');
+  assert.equal((await selectionHandler({ ...ctx, env: { FUNCTIONS_NATIVE_ALPHA: 'true' },
+    req: { method: 'PUT' }, body: { backend: 'native', targetMode: 'wasm', generation: 0 } })).statusCode, 403);
+});
+
+test('Function read and invoke role gates agree with the authorization model for workspace service accounts', () => {
+  const model = JSON.parse(readFileSync(new URL('../../packages/internal-contracts/src/authorization-model.json', import.meta.url), 'utf8'));
+  const role = model.permission_matrix.workspace.find(entry => entry.role === 'workspace_service_account');
+  assert.ok(role);
+  for (const [mode, action] of [['read', 'function.read'], ['invoke', 'function.invoke']]) {
+    assert.ok(role.allowed_actions.includes(action));
+    assert.equal(canAccessFunctionWorkspace(caller(role.role, [ws.id]), ws, mode), role.allowed_actions.includes(action), action);
   }
 });
 
