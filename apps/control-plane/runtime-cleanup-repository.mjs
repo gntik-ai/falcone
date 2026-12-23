@@ -120,34 +120,37 @@ export function createRuntimeCleanupRepository(pool) {
     },
 
     async completeFunctionDeletion({ obligationId, tenantId, resourceId }) {
-      const { rows } = await pool.query(
-        `WITH target AS (
-           SELECT obligation_id, tenant_id, workspace_id, resource_id
-             FROM runtime_cleanup_obligations
-            WHERE obligation_id=$1 AND tenant_id=$2 AND resource_id=$3
-              AND resource_type='function' AND operation='delete'
-         ), deleted_activations AS (
-           DELETE FROM fn_activations
-            WHERE resource_id IN (SELECT resource_id FROM target)
-              AND workspace_id IN (SELECT workspace_id FROM target)
-         ), deleted_versions AS (
-           DELETE FROM fn_action_versions
-            WHERE resource_id IN (SELECT resource_id FROM target)
-              AND tenant_id IN (SELECT tenant_id FROM target)
-         ), deleted_action AS (
-           DELETE FROM fn_actions
-            WHERE resource_id IN (SELECT resource_id FROM target)
-              AND tenant_id IN (SELECT tenant_id FROM target)
-         )
-         UPDATE runtime_cleanup_obligations AS obligation
-            SET status='completed', completed_at=COALESCE(completed_at, NOW()),
-                last_error_code=NULL, updated_at=NOW()
-           FROM target
-          WHERE obligation.obligation_id=target.obligation_id
-         RETURNING obligation.*`,
-        [obligationId, tenantId, resourceId],
-      );
-      return rowOut(rows[0]);
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const { rows: [target] } = await client.query(`SELECT * FROM runtime_cleanup_obligations
+          WHERE obligation_id=$1 AND tenant_id=$2 AND resource_id=$3
+            AND resource_type='function' AND operation='delete' FOR UPDATE`,
+        [obligationId, tenantId, resourceId]);
+        let completed;
+        if (target) {
+          await client.query("SELECT set_config('app.tenant_id', $1, true), set_config('app.workspace_id', $2, true)",
+            [target.tenant_id, target.workspace_id]);
+          for (const table of ['activation_dedup', 'activation_outbox']) {
+            await client.query(`DELETE FROM ${table} WHERE workspace_id=$1 AND activation_id IN
+              (SELECT activation_id FROM fn_activations WHERE resource_id=$2 AND workspace_id=$1)`,
+            [target.workspace_id, resourceId]);
+          }
+          await client.query('DELETE FROM fn_activations WHERE workspace_id=$1 AND resource_id=$2', [target.workspace_id, resourceId]);
+          for (const table of ['fn_action_versions', 'fn_actions']) {
+            await client.query(`DELETE FROM ${table} WHERE tenant_id=$1 AND resource_id=$2`, [tenantId, resourceId]);
+          }
+          const { rows } = await client.query(`UPDATE runtime_cleanup_obligations SET status='completed',
+            completed_at=COALESCE(completed_at, NOW()), last_error_code=NULL, updated_at=NOW()
+            WHERE obligation_id=$1 RETURNING *`, [obligationId]);
+          completed = rows[0];
+        }
+        await client.query('COMMIT');
+        return rowOut(completed);
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally { client.release(); }
     },
 
     async releaseForRetry({ obligationId, tenantId, errorCode = 'CLEANUP_RETRY_REQUIRED' }) {
