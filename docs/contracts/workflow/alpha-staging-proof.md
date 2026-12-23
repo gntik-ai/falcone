@@ -72,7 +72,30 @@ Retrieve those actual bytes after the Job succeeds and commit them under
 Missing mounted settings in the local test suite skips registration and records
 no proof. No journey step may skip.
 
-The journey publishes the workspace, verifies acceptance and refusal, starts
+The flows proof publishes the workspace, verifies acceptance and refusal, and
+selects the native Function backend. Its `warm-function` step then calls
+`POST /v1/functions/actions/{functionId}/invocations` directly with the owner's
+json-transform sample input. Warm-up uses `FLOW_ALPHA_OPERATOR_TOKEN`: the
+Job's existing `flows` credential, mapped to `functions/operator`, whose
+workspace-admin role permits Function invocation in the owning workspace.
+No additional falcone-charts credential is required; charts must pin the new
+Falcone image. The `flows-test` credential continues to start and poll flows.
+
+The derived json-transform component has a 120000 ms execution budget to include
+cold compilation; other Functions retain their defaults. The dispatcher's HTTP
+wait follows the attempt deadline plus 1000 ms, with a 60000 ms minimum and the
+configured `NATIVE_EXECUTION_MAX_LIFETIME_SECONDS` maximum. A maximum below 60
+seconds is refused because it cannot satisfy both bounds.
+
+Warm-up allows at most 180 seconds including retries, retries only timeout or
+unavailable answers, and requires a successful activation on the native backend.
+Other failures end the proof. Evidence records warm-up attempts and duration in
+milliseconds. The activation baseline is taken after warm-up, so warm-up
+activations cannot satisfy the flow activation check. On failure the journey
+still restores the Function selection and removes the cohort. The rehearsal
+never warms the Function; the Python proof and its window are unchanged.
+
+The journey then starts
 through the public route, polls for terminal success, checks the native locator
 and cohort version, and requires exactly one new successful activation of the
 dedicated function. It then completes the refused flow through the public route

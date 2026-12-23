@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 
-export const requiredSteps = ['preflight', 'publish', 'select-native', 'native', 'activation', 'temporal', 'restore-selection', 'move-back'];
+export const requiredSteps = ['preflight', 'publish', 'select-native', 'warm-function', 'native', 'activation', 'temporal', 'restore-selection', 'move-back'];
 export const deferred = ['timers', 'approvals', 'schedules', 'SSE history', 'in-flight migration', 'parity', 'production readiness'];
 
 export const nativeRefusedCodes = new Set([
@@ -32,6 +32,9 @@ export function flowEvidence(report) {
   assert.equal(report.functionSelection?.selected, 'native', 'FUNCTION_NATIVE_SELECTION_REQUIRED');
   assert.ok(['native', 'knative'].includes(report.functionSelection?.previous), 'FUNCTION_PREVIOUS_SELECTION_REQUIRED');
   assert.equal(report.functionSelection.restored, report.functionSelection.previous, 'FUNCTION_SELECTION_RESTORE_REQUIRED');
+  assert.ok(Number.isInteger(report.warmup?.attempts) && report.warmup.attempts > 0, 'WARMUP_ATTEMPTS_REQUIRED');
+  assert.ok(Number.isFinite(report.warmup.durationMs) && report.warmup.durationMs >= 0
+    && report.warmup.durationMs <= 180000, 'WARMUP_DURATION_INVALID');
   assert.equal(report.native.status, 'Completed');
   assert.equal(report.native.backend, 'native');
   assert.equal(report.temporal.status, 'Completed');
@@ -42,6 +45,7 @@ export function flowEvidence(report) {
   return { commit: report.commit, time: report.time,
     workspaceId: report.workspaceId, cohortVersion: report.cohortVersion, steps: Object.fromEntries(requiredSteps.map(step => [step, report.steps[step]])), native: run(report.native), temporal: run(report.temporal),
     functionSelection: report.functionSelection && { previous: report.functionSelection.previous, selected: report.functionSelection.selected, restored: report.functionSelection.restored },
+    warmup: { attempts: report.warmup.attempts, durationMs: report.warmup.durationMs },
     activationId: report.activationId, notTested: deferred };
 }
 

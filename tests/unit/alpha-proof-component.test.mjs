@@ -17,7 +17,7 @@ test('recorded OCI build config derives deterministic build evidence and the app
   });
   const payload = deriveAlphaProofComponent(pulled.record, pulled.bytes, pulled);
   assert.deepEqual(payload, deriveAlphaProofComponent(pulled.record, pulled.bytes, pulled));
-  assert.deepEqual(payload.manifest.budgets, { fuel: 100000000, timeoutMs: 30000, memoryBytes: 268435456, maxHostCalls: 1 });
+  assert.deepEqual(payload.manifest.budgets, { fuel: 100000000, timeoutMs: 120000, memoryBytes: 268435456, maxHostCalls: 1 });
   assert.deepEqual(payload.manifest.effectiveConfiguration, {});
   assert.deepEqual(payload.manifest.grants, [
     { family: 'storage', interface: 'falcone:host/storage@0.2.0', scope: { prefixes: ['alpha-proofs/json-transform'] } },

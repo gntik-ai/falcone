@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { resolve, relative, isAbsolute } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import pg from 'pg';
+import { readOwnerWorkloads } from './python-alpha-staging.mjs';
 import { withPostgresSsl } from '../../packages/internal-contracts/src/transport-security.mjs';
 import { createFlowStore } from '../../apps/control-plane-executor/src/runtime/flow-executor.mjs';
 import { publishNativeCohort } from '../../apps/control-plane-executor/src/runtime/flow-native-cohort-cli.mjs';
@@ -150,8 +151,6 @@ export async function runFlowStaging(config, env = process.env, options = {}) {
       assert.ok(fixture?.action_name === 'json-transform' && fixture.runtime === 'python:3.12'
         && !fixture.ksvc_name && fixture.has_revision === false, 'REHEARSAL_FUNCTION_MUST_HAVE_NO_RUNTIME');
     }
-    const baseline = rehearsal ? [] : (await scopedQuery('SELECT activation_id FROM fn_activations WHERE tenant_id=$1 AND workspace_id=$2 AND resource_id=$3',
-      [config.tenantId, config.workspaceId, config.functionId])).rows.map(row => row.activation_id);
     steps.preflight = 'passed';
     step('publish');
     const publication = await command(active?.version ?? 0, ['--workspace']);
@@ -169,6 +168,47 @@ export async function runFlowStaging(config, env = process.env, options = {}) {
       report.functionSelection = { previous: previousSelection.backend, selected: selected.backend };
       assert.equal(selected.backend, 'native', 'FUNCTION_NATIVE_SELECTION_REQUIRED');
       steps['select-native'] = 'passed';
+      step('warm-function');
+      const now = dependencies.now ?? Date.now;
+      const started = now();
+      const deadline = started + 180000;
+      const input = (await readOwnerWorkloads())[0].input;
+      const warmup = report.warmup = { attempts: 0, durationMs: 0 };
+      try {
+        while (true) {
+          assert.ok(now() < deadline, 'FUNCTION_WARMUP_EXHAUSTED');
+          warmup.attempts++;
+          let response, body, timedOut = false;
+          try {
+            response = await (dependencies.fetch ?? fetch)(new URL(`/v1/functions/actions/${encodeURIComponent(config.functionId)}/invocations`, origin), {
+              method: 'POST', redirect: 'error', signal: AbortSignal.timeout(Math.max(1, deadline - now())),
+              headers: { authorization: `Bearer ${env.FLOW_ALPHA_OPERATOR_TOKEN}`, 'content-type': 'application/json' },
+              body: JSON.stringify(input),
+            });
+            if (response.ok) body = await response.json();
+          } catch (error) {
+            if (!['TimeoutError', 'AbortError'].includes(error.name)) throw new Error('FUNCTION_WARMUP_FAILED');
+            timedOut = true;
+          }
+          assert.ok(now() <= deadline, 'FUNCTION_WARMUP_EXHAUSTED');
+          let retryable = timedOut || [408, 503, 504].includes(response.status);
+          if (response?.ok && ['completed', 'failed'].includes(body?.status)) {
+            assert.ok(body.invocationId, 'FUNCTION_WARMUP_ACTIVATION_REQUIRED');
+            const activation = (await scopedQuery('SELECT backend,status,status_code,result FROM fn_activations WHERE tenant_id=$1 AND workspace_id=$2 AND resource_id=$3 AND activation_id=$4',
+              [config.tenantId, config.workspaceId, config.functionId, body.invocationId])).rows[0];
+            assert.ok(now() <= deadline, 'FUNCTION_WARMUP_EXHAUSTED');
+            assert.equal(activation?.backend, 'native', 'FUNCTION_WARMUP_BACKEND_MISMATCH');
+            if (body.status === 'completed' && activation.status === 'success') break;
+            retryable = activation.status === 'failure' && ([408, 503, 504].includes(activation.status_code)
+              || activation.result?.code === 'timeout' || [503, 504].includes(activation.result?.status));
+          }
+          assert.ok(retryable, 'FUNCTION_WARMUP_FAILED');
+          await (dependencies.delay ?? delay)(Math.min(1000, Math.max(0, deadline - now())));
+        }
+      } finally { warmup.durationMs = now() - started; }
+      steps['warm-function'] = 'passed';
+      const baseline = (await scopedQuery('SELECT activation_id FROM fn_activations WHERE tenant_id=$1 AND workspace_id=$2 AND resource_id=$3',
+        [config.tenantId, config.workspaceId, config.functionId])).rows.map(row => row.activation_id);
       step('native');
       report.native = await run(config.nativeFlowId, 'native');
       steps.native = 'passed';
@@ -192,7 +232,7 @@ export async function runFlowStaging(config, env = process.env, options = {}) {
     const code = currentStep === 'native-refused'
       ? (nativeRefusedCodes.has(error?.nativeRefusedCode) ? error.nativeRefusedCode : 'CHECK_FAILED') : 'STEP_FAILED';
     primaryError = rehearsal ? new Error(`FLOW_REHEARSAL_FAILED:${currentStep}:${code}`) : error;
-    if (rehearsal) steps[currentStep] = 'failed';
+    steps[currentStep] = 'failed';
   } finally {
     const cleanupErrors = [];
     if (selected) {

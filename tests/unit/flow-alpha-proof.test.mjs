@@ -44,7 +44,7 @@ test('Evidence refuses every skipped step before creating a file and strips secr
     const path = join(directory, 'evidence.json');
     const report = { commit: 'a'.repeat(40), time: new Date().toISOString(), workspaceId: 'workspace', cohortVersion: 1,
       steps: Object.fromEntries(requiredSteps.map(step => [step, 'passed'])),
-      functionSelection: { previous: 'knative', selected: 'native', restored: 'knative' },
+      functionSelection: { previous: 'knative', selected: 'native', restored: 'knative' }, warmup: { attempts: 1, durationMs: 100 },
       native: { status: 'Completed', backend: 'native', executionId: 'native', runId: 'engine' },
       temporal: { status: 'Completed', backend: 'temporal', executionId: 'temporal', runId: 'temporal-run' }, activationId: 'activation', token: 'secret' };
     for (const step of [...requiredSteps, 'extra']) {
@@ -59,7 +59,7 @@ test('Evidence refuses every skipped step before creating a file and strips secr
       workspaceId: 'workspace', cohortVersion: 1, steps: report.steps,
       native: { executionId: 'native', runId: 'engine', status: 'Completed', backend: 'native' },
       temporal: { executionId: 'temporal', runId: 'temporal-run', status: 'Completed', backend: 'temporal' },
-      functionSelection: report.functionSelection, activationId: 'activation',
+      functionSelection: report.functionSelection, warmup: report.warmup, activationId: 'activation',
       notTested: ['timers', 'approvals', 'schedules', 'SSE history', 'in-flight migration', 'parity', 'production readiness'],
     }, null, 2) + '\n');
   } finally { await rm(directory, { recursive: true, force: true }); }
@@ -98,7 +98,7 @@ function stagingHarness(overrides = {}) {
     DATABASE_URL: 'postgresql://localhost/unit', FLOW_ALPHA_API_URL: 'https://staging.invalid' };
   const commands = [], requests = [], evidence = [], activationQueries = [];
   let rehearsal = false;
-  let ended = false, auditReads = 0, clock = 0;
+  let ended = false, auditReads = 0, clock = 0, warmCalls = 0;
   const audit = { id: 'new-audit', actor_id: 'invoker-sub', new_state: { workspaceId: config.workspaceId,
     serviceAccountClientId: `sa-alpha-proof-invoker-${config.workspaceId}`, status: 404, code: 'GW_REVISION_UNAVAILABLE' } };
   const definition = { nodes: [{ type: 'sequence' }, { type: 'task', taskType: 'functions.invoke', input: { actionId: config.functionId } }] };
@@ -127,8 +127,9 @@ function stagingHarness(overrides = {}) {
             [{ ...audit, id: 'old-audit' }, ...(overrides.audits ?? [audit])] };
         }
         if (sql.includes('fn_activations')) {
+          if (sql.includes('SELECT backend,status')) return { rows: [overrides.warmActivations?.[warmCalls - 1] ?? { backend: 'native', status: 'success' }] };
           activationQueries.push({ sql, values });
-          return { rows: sql.includes('NOT') ? (overrides.activations ?? [{ activation_id: 'new-activation' }]) : [{ activation_id: 'old-activation' }] };
+          return { rows: sql.includes('NOT') ? (overrides.activations ?? [{ activation_id: 'new-activation' }]) : [{ activation_id: 'old-activation' }, { activation_id: 'warm-activation' }] };
         }
         assert.ok(sql === 'BEGIN' || sql === 'ROLLBACK' || sql.includes('set_config'));
         return { rows: [] };
@@ -150,6 +151,14 @@ function stagingHarness(overrides = {}) {
         const body = JSON.parse(options.body);
         if (body.generation === 5 && overrides.restoreFails) throw new Error('restore unavailable');
         return { ok: true, json: async () => ({ backend: body.backend, generation: body.generation + 1 }) };
+      }
+      if (url.pathname.endsWith('/invocations')) {
+        warmCalls++;
+        if (overrides.warmTimeout && warmCalls === 1) throw new DOMException('Timed out', 'TimeoutError');
+        assert.equal(options.headers.authorization, `Bearer ${env.FLOW_ALPHA_OPERATOR_TOKEN}`);
+        assert.equal(activationQueries.length, 0, 'Activation baseline must follow warm-up');
+        const status = overrides.warmStatuses?.[warmCalls - 1] ?? 200;
+        return { ok: status === 200, status, json: async () => ({ status: status === 200 && overrides.warmActivations?.[warmCalls - 1]?.status !== 'failure' ? 'completed' : 'failed', invocationId: 'warm-activation' }) };
       }
       if (overrides.pollThrows && url.pathname.includes('/supported/') && options.method === 'GET') throw new Error('sensitive-value');
       if (overrides.throws) throw new Error('run unavailable');
@@ -177,9 +186,9 @@ test('Staging journey accepts pg bigint strings, proves activation and keeps the
   const methods = harness.requests.map(([, method]) => method);
   assert.ok(methods.indexOf('PUT') < methods.indexOf('POST'));
   assert.equal(methods.at(-1), 'PUT');
-  assert.deepEqual(harness.activationQueries[1].values[3], ['old-activation']);
+  assert.deepEqual(harness.activationQueries[1].values[3], ['old-activation', 'warm-activation']);
   assert.match(harness.activationQueries[1].sql, /status='success'/);
-  assert.equal(harness.requests.filter(([, method]) => method === 'POST').length, 2);
+  assert.equal(harness.requests.filter(([, method]) => method === 'POST').length, 3);
   assert.deepEqual(harness.commands.map(args => args.slice(1)), [
     ['0', 'Staging flow alpha proof', '--workspace'], ['5', 'Staging flow alpha proof'],
   ]);
@@ -348,4 +357,69 @@ test('Native refusal waits for the audit write within its own deadline', async (
   const report = await harness.run({ rehearsal: true, inMemory: true });
   assert.equal(report.steps['native-refused'], 'passed');
   assert.equal(report.nativeRefused.auditId, 'new-audit');
+});
+
+
+test('Flow warm-up retries timeout and unavailable before starting the flow', async () => {
+  const harness = stagingHarness({ warmStatuses: [504, 503, 200], clockIncrement: 1000 });
+  const report = await harness.run();
+  assert.deepEqual(report.warmup, { attempts: 3, durationMs: 2000 });
+  const calls = harness.requests.filter(([, method]) => method === 'POST');
+  assert.ok(calls.slice(0, 3).every(([path]) => path.endsWith('/invocations')));
+  assert.match(calls[3][0], /supported\/executions$/);
+});
+
+test('Flow warm-up stops on other failures and restores selection and cohort', async () => {
+  for (const warmStatuses of [[403], [500], [503, 200]]) {
+    const harness = stagingHarness({ warmStatuses });
+    await assert.rejects(harness.run(), error => {
+      assert.equal(error.report.steps['warm-function'], 'failed');
+      assert.equal(error.report.steps['restore-selection'], 'passed');
+      assert.equal(error.report.steps['move-back'], 'passed');
+      assert.equal(error.report.warmup.attempts, 1);
+      assert.equal(error.report.steps.native, undefined);
+      return true;
+    });
+    assert.equal(harness.requests.filter(([path]) => path.endsWith('/invocations')).length, 1);
+    assert.equal(harness.activationQueries.length, 0);
+  }
+});
+
+test('Flow proof rejects multiple new successful activations after warm-up', async () => {
+  const harness = stagingHarness({ activations: [{ activation_id: 'one' }, { activation_id: 'two' }] });
+  await assert.rejects(harness.run(), /NEW_FUNCTION_ACTIVATION_REQUIRED/);
+});
+
+
+test('Flow warm-up retries timeout activations returned by the synchronous API', async () => {
+  const harness = stagingHarness({ clockIncrement: 1000, warmActivations: [
+    { backend: 'native', status: 'failure', status_code: 502, result: { code: 'timeout', detail: { reason: 'deadline_exceeded' } } },
+  ] });
+  // The API returns 202 for both success and failure; the persisted activation decides.
+  const report = await harness.run();
+  assert.equal(report.warmup.attempts, 2);
+});
+
+
+test('Flow warm-up rejects completed handler failures and non-native activations without retrying', async () => {
+  for (const activation of [
+    { backend: 'native', status: 'failure', status_code: 502, result: { code: 'execution_failed' } },
+    { backend: 'knative', status: 'success' },
+  ]) {
+    const harness = stagingHarness({ warmActivations: [activation] });
+    await assert.rejects(harness.run(), error => {
+      assert.equal(error.report.warmup.attempts, 1);
+      assert.equal(error.report.steps['restore-selection'], 'passed');
+      assert.equal(error.report.steps['move-back'], 'passed');
+      return true;
+    });
+    assert.equal(harness.requests.filter(([path]) => path.endsWith('/invocations')).length, 1);
+  }
+});
+
+
+test('Flow warm-up retries a transport timeout within the same total deadline', async () => {
+  const harness = stagingHarness({ warmTimeout: true, clockIncrement: 1000 });
+  const report = await harness.run();
+  assert.deepEqual(report.warmup, { attempts: 2, durationMs: 1000 });
 });

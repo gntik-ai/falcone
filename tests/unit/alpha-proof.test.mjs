@@ -373,6 +373,7 @@ test('flows runner uses mounted workspace credentials and records only complete 
   const data = { commit: runConfig.commit, time: new Date().toISOString(), tenantId: 'tenant', workspaceId: 'flows', cohortVersion: 1,
     functionSelection: { previous: 'knative', selected: 'native', restored: 'knative' },
     steps: Object.fromEntries(flowSteps.map(step => [step, 'passed'])), activationId: 'activation',
+    warmup: { attempts: 1, durationMs: 100 },
     native: { executionId: 'native', runId: 'engine', backend: 'native', status: 'Completed' },
     temporal: { executionId: 'control', runId: 'temporal', backend: 'temporal', status: 'Completed' } };
   const services = { log: h.log, failure: h.failure, createKubernetesApi: async () => h.kube,

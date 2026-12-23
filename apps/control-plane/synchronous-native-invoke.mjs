@@ -91,7 +91,7 @@ export async function dispatchPinnedNative(ctx, row, pinned, activationId) {
     const keySource = ctx.nativeExecutionKeySource ?? createMountedKeySource({ kid, path });
     const signingKey = await keySource.getSigningKey();
     const keySet = new Map([[signingKey.kid, createPublicKey(signingKey.key)]]);
-    const deadline = new Date(Date.now() + pinned.snapshot.projection.budgets.timeout_ms).toISOString();
+    const deadline = new Date(Date.now() + Math.min(pinned.snapshot.projection.budgets.timeout_ms, maxLifetimeSeconds * 1000)).toISOString();
     const issued = await createNativeAttemptContext({ snapshot: pinned.snapshot, scope: pinned.scope, pool_profile,
       activation_id: activationId, attempt_id: randomUUID(), deadline,
       invocation: { invocation_key: activationId } }, {

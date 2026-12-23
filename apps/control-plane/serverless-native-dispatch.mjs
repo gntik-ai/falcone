@@ -143,7 +143,8 @@ export function createDispatcherTokenSource(identity, fetchImpl = fetch, now = D
   };
 }
 
-export function createNativeDispatcher({ workerUrl, identity, timeoutMs = 60000, fetchImpl = fetch }) {
+export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetimeMs = 300000, fetchImpl = fetch, now = Date.now }) {
+  if (!Number.isSafeInteger(maxAttemptLifetimeMs) || maxAttemptLifetimeMs < 60000) fail('INVALID_DISPATCHER_CONFIGURATION');
   const url = new URL(workerUrl);
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) fail('INVALID_WORKER_ADDRESS');
   const dispatcherToken = createDispatcherTokenSource(identity, fetchImpl);
@@ -153,8 +154,10 @@ export function createNativeDispatcher({ workerUrl, identity, timeoutMs = 60000,
     const envelope = buildNativeDispatch(snapshot, input, context);
     try {
       const token = await dispatcherToken();
+      // Allow the worker one second to report a deadline result, within the configured lifetime bound.
       const response = await fetchImpl(url, {
-        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(Math.min(maxAttemptLifetimeMs,
+          Math.max(60000, Date.parse(context.deadline) - now() + 1000))),
         headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
         body: JSON.stringify(envelope.execute),
       });
@@ -189,5 +192,6 @@ export function createNativeDispatcher({ workerUrl, identity, timeoutMs = 60000,
 // Returns null (nothing read, nothing created) while the alpha switch is off.
 export function createNativeDispatcherFromEnv(env = process.env, options = {}) {
   const config = readNativeDispatcherConfig(env);
-  return config && createNativeDispatcher({ ...config, ...options });
+  return config && createNativeDispatcher({ ...config, ...(env.NATIVE_EXECUTION_MAX_LIFETIME_SECONDS !== undefined
+    ? { maxAttemptLifetimeMs: Number(env.NATIVE_EXECUTION_MAX_LIFETIME_SECONDS) * 1000 } : {}), ...options });
 }
