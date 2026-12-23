@@ -76,6 +76,7 @@ const FN_A = {
  */
 function fakePool({ rows = [FN_A] } = {}) {
   return {
+    async connect() { return { query: this.query.bind(this), release() {} }; },
     async query(sql, params) {
       if (sql.includes('workspaces') && sql.includes('id')) {
         return { rows: params[0] === WS_A.id ? [WS_A] : [] };

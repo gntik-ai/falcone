@@ -609,7 +609,7 @@ async function fnInventory(ctx) {
   for (const r of rows) {
     actions.push(actionOut(
       r,
-      await st.latestFnActivation(ctx.pool, r.resource_id),
+      await st.latestFnActivation(ctx.pool, r.resource_id, r),
       await st.getFnActionVersionSummary(ctx.pool, r),
       functionRuntimeStatus(ctx, r)
     ));
@@ -633,7 +633,7 @@ async function fnActionDetail(ctx) {
   if (!functionVisible(ctx, r, 'read')) return err(404, 'ACTION_NOT_FOUND', `action ${ctx.params.actionId} not found`);
   return ok(200, actionOut(
     r,
-    await st.latestFnActivation(ctx.pool, r.resource_id),
+    await st.latestFnActivation(ctx.pool, r.resource_id, r),
     await st.getFnActionVersionSummary(ctx.pool, r),
     functionRuntimeStatus(ctx, r)
   ));
@@ -767,7 +767,7 @@ async function fnInvoke(ctx) {
     status: run.status, statusCode: run.statusCode, result: run.result, logs: run.logs,
     durationMs: run.durationMs, startedAt, finishedAt: new Date().toISOString(),
     ...(pinned.alphaEnabled ? { backend: pinned.backend } : {})
-  });
+  }, r);
   return auditedFunctionOk(202, {
     invocationId: activationId, resourceId: r.resource_id,
     status: run.status === 'success' ? 'completed' : 'failed', acceptedAt: startedAt
@@ -775,8 +775,9 @@ async function fnInvoke(ctx) {
 }
 // GET /v1/functions/actions/{actionId}/activations
 async function fnActivations(ctx) {
+  const st = ctx.store ?? store;
   // Verify the action exists and belongs to the caller's tenant before listing its activations.
-  const action = await store.getFnAction(ctx.pool, ctx.params.actionId, callerTenantId(ctx.identity));
+  const action = await st.getFnAction(ctx.pool, ctx.params.actionId, callerTenantId(ctx.identity));
   if (!functionVisible(ctx, action, 'read')) return err(404, 'ACTION_NOT_FOUND', `action ${ctx.params.actionId} not found`);
   const rawSize = ctx.query?.['page[size]'] === undefined ? '50' : ctx.query['page[size]'];
   const size = Number(rawSize);
@@ -807,8 +808,8 @@ async function fnActivations(ctx) {
       }
     } catch { return err(400, 'VALIDATION_ERROR', 'invalid page[after]'); }
   }
-  const rows = await store.listFnActivations(ctx.pool, ctx.params.actionId, { size, after });
-  const total = await store.countFnActivations(ctx.pool, ctx.params.actionId);
+  const rows = await st.listFnActivations(ctx.pool, ctx.params.actionId, { size, after }, action);
+  const total = await st.countFnActivations(ctx.pool, ctx.params.actionId, action);
   const items = rows.slice(0, size);
   const page = { size, total };
   if (rows.length > size) {
@@ -823,37 +824,36 @@ async function fnActivations(ctx) {
 // GET /v1/functions/actions/{actionId}/activations/{activationId}
 async function fnActivation(ctx) {
   const st = ctx.store ?? store;
-  const r = await st.getFnActivation(ctx.pool, ctx.params.activationId);
-  if (!r || r.resource_id !== ctx.params.actionId) return err(404, 'ACTIVATION_NOT_FOUND', 'activation not found');
-  // Verify the parent function belongs to the caller's tenant (fail-closed, no existence leak).
-  const action = await store.getFnAction(ctx.pool, r.resource_id, callerTenantId(ctx.identity));
+  const action = await st.getFnAction(ctx.pool, ctx.params.actionId, callerTenantId(ctx.identity));
   if (!functionVisible(ctx, action, 'read')) return err(404, 'ACTIVATION_NOT_FOUND', 'activation not found');
+  const r = await st.getFnActivation(ctx.pool, ctx.params.activationId, action);
+  if (!r || r.resource_id !== action.resource_id) return err(404, 'ACTIVATION_NOT_FOUND', 'activation not found');
   return ok(200, activationOut(r));
 }
 // GET .../activations/{activationId}/logs
 async function fnActivationLogs(ctx) {
   const st = ctx.store ?? store;
-  const r = await st.getFnActivation(ctx.pool, ctx.params.activationId);
-  if (!r || r.resource_id !== ctx.params.actionId) return err(404, 'ACTIVATION_NOT_FOUND', 'activation not found');
-  const action = await store.getFnAction(ctx.pool, r.resource_id, callerTenantId(ctx.identity));
+  const action = await st.getFnAction(ctx.pool, ctx.params.actionId, callerTenantId(ctx.identity));
   if (!functionVisible(ctx, action, 'read')) return err(404, 'ACTIVATION_NOT_FOUND', 'activation not found');
+  const r = await st.getFnActivation(ctx.pool, ctx.params.activationId, action);
+  if (!r || r.resource_id !== action.resource_id) return err(404, 'ACTIVATION_NOT_FOUND', 'activation not found');
   return ok(200, { activationId: r.activation_id, lines: Array.isArray(r.logs) ? r.logs : [], truncated: false, policy: activationPolicyOut() });
 }
 // GET .../activations/{activationId}/result
 async function fnActivationResult(ctx) {
   const st = ctx.store ?? store;
-  const r = await st.getFnActivation(ctx.pool, ctx.params.activationId);
-  if (!r || r.resource_id !== ctx.params.actionId) return err(404, 'ACTIVATION_NOT_FOUND', 'activation not found');
-  const action = await store.getFnAction(ctx.pool, r.resource_id, callerTenantId(ctx.identity));
+  const action = await st.getFnAction(ctx.pool, ctx.params.actionId, callerTenantId(ctx.identity));
   if (!functionVisible(ctx, action, 'read')) return err(404, 'ACTIVATION_NOT_FOUND', 'activation not found');
+  const r = await st.getFnActivation(ctx.pool, ctx.params.activationId, action);
+  if (!r || r.resource_id !== action.resource_id) return err(404, 'ACTIVATION_NOT_FOUND', 'activation not found');
   return ok(200, { activationId: r.activation_id, status: 'available', result: r.result ?? {}, contentType: 'application/json', policy: activationPolicyOut() });
 }
 async function fnActivationRerun(ctx) {
   const st = ctx.store ?? store;
-  const source = await st.getFnActivation(ctx.pool, ctx.params.activationId);
-  if (!source || source.resource_id !== ctx.params.actionId) return err(404, 'ACTIVATION_NOT_FOUND', 'activation not found');
   const action = await st.getFnAction(ctx.pool, ctx.params.actionId, callerTenantId(ctx.identity));
   if (!functionVisible(ctx, action, 'invoke')) return err(404, 'ACTIVATION_NOT_FOUND', 'activation not found');
+  const source = await st.getFnActivation(ctx.pool, ctx.params.activationId, action);
+  if (!source || source.resource_id !== action.resource_id) return err(404, 'ACTIVATION_NOT_FOUND', 'activation not found');
   const invoked = await fnInvoke({ ...ctx, store: st, params: { ...ctx.params, actionId: ctx.params.actionId }, body: ctx.body ?? {} });
   if (!invoked || invoked.statusCode !== 202) return invoked;
   const body = invoked.body ?? {};
