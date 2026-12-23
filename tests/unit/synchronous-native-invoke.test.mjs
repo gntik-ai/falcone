@@ -375,3 +375,15 @@ test('Revision refusal records trusted scope and a closed audit code without cha
   }
   assert.equal(auditEventForRoute(route, f.ctx, { ...result, auditRefusalCode: 'UNTRUSTED_BODY' }).newState.code, undefined);
 });
+
+for (const maximumSeconds of [60, 180]) {
+  test(`native attempt uses the component budget bounded by ${maximumSeconds} seconds`, async t => {
+    const f = fixture(t);
+    f.manifest.budgets.timeoutMs = 120000;
+    f.ctx.env.NATIVE_EXECUTION_MAX_LIFETIME_SECONDS = String(maximumSeconds);
+    const started = Date.now();
+    t.mock.method(Date, 'now', () => started);
+    assert.equal((await FN_HANDLERS.fnInvoke(f.ctx)).body.status, 'completed');
+    assert.equal(Date.parse(f.calls.worker[0].deadline), started + Math.min(120000, maximumSeconds * 1000));
+  });
+}

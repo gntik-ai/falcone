@@ -53,7 +53,7 @@ export function deriveAlphaProofBuild(record, bytes) {
 // worker/tests/profile_python_runtime.rs, worker/qualification/python/README.md
 // (revision 5), and docs/contracts/worker-execution-api/execution-api-v1.md.
 const jsonTransformPolicy = {
-  budgets: { fuel: 100000000, timeoutMs: 30000, memoryBytes: 268435456, maxHostCalls: 1 },
+  budgets: { fuel: 100000000, timeoutMs: 120000, memoryBytes: 268435456, maxHostCalls: 1 },
   grants: [
     { family: 'storage', interface: 'falcone:host/storage@0.2.0', scope: { prefixes: ['alpha-proofs/json-transform'] } },
     { family: 'http', interface: 'falcone:host/http@0.2.0', scope: { hosts: ['json-transform.invalid'] } },

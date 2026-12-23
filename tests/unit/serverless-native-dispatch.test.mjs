@@ -339,3 +339,53 @@ test('whitespace-only values for every required setting are refused with zero is
     assert.equal(calls, 0);
   }
 });
+
+for (const answerMs of [65000, 122000]) {
+  test(`dispatcher bounds a worker answer at ${answerMs} ms by its attempt deadline plus margin`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const waits = [];
+    t.mock.method(AbortSignal, 'timeout', milliseconds => {
+      waits.push(milliseconds);
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new DOMException('Timed out', 'TimeoutError')), milliseconds);
+      return controller.signal;
+    });
+    const { snapshot, input, context } = nativeFixture();
+    const now = Date.parse(context.deadline) - 120000;
+    let ready;
+    const workerStarted = new Promise(resolve => { ready = resolve; });
+    const invoke = createNativeDispatcher({ workerUrl: 'http://worker/execute', identity, now: () => now,
+      maxAttemptLifetimeMs: 180000, fetchImpl: async (url, options) => {
+        if (String(url) === identity.tokenUrl) return tokenResponse();
+        ready();
+        return new Promise((resolve, reject) => {
+          options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true });
+          setTimeout(() => resolve(Response.json(workerResult(JSON.parse(options.body)))), answerMs);
+        });
+      } });
+    const pending = invoke(snapshot, input, context);
+    await workerStarted;
+    t.mock.timers.tick(answerMs);
+    assert.equal((await pending).statusCode, answerMs === 65000 ? 200 : 504);
+    assert.equal(waits.at(-1), 121000);
+  });
+}
+
+test('dispatcher wait has a 60 second floor and the configured maximum lifetime ceiling', async t => {
+  const waits = [];
+  t.mock.method(AbortSignal, 'timeout', milliseconds => {
+    waits.push(milliseconds);
+    return new AbortController().signal;
+  });
+  for (const [remainingMs, maximumMs, expected] of [[1000, 180000, 60000], [240000, 180000, 180000]]) {
+    const { snapshot, input, context } = nativeFixture();
+    const invoke = createNativeDispatcher({ workerUrl: 'http://worker/execute', identity,
+      now: () => Date.parse(context.deadline) - remainingMs, maxAttemptLifetimeMs: maximumMs,
+      fetchImpl: async (url, options) => String(url) === identity.tokenUrl ? tokenResponse()
+        : Response.json(workerResult(JSON.parse(options.body))) });
+    assert.equal((await invoke(snapshot, input, context)).statusCode, 200);
+    assert.equal(waits.at(-1), expected);
+  }
+  assert.throws(() => createNativeDispatcher({ workerUrl: 'http://worker/execute', identity, maxAttemptLifetimeMs: 59999 }),
+    { code: 'INVALID_DISPATCHER_CONFIGURATION' });
+});
