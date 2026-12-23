@@ -80,7 +80,10 @@ function fixture(t, changes = {}) {
     knativeRuntime: { functionsEnabled: true, status: () => ({}), canServeWorkloads: () => true },
     waitKsvcReady: async () => { calls.readiness++; return true; },
     invokeKnative: async (...args) => { calls.knative.push(args); return { status: 'success', result: { answer: 42 }, logs: [], statusCode: 200, durationMs: 1 }; },
-    store: { getFnAction: async () => row, insertFnActivation: async (_pool, activation) => calls.activations.push(activation) } };
+    store: { getFnAction: async () => row, insertFnActivation: async (_pool, activation, action) => {
+      assert.equal(action, row);
+      calls.activations.push(activation);
+    } } };
   return { ctx, row, calls, state, record, manifest };
 }
 

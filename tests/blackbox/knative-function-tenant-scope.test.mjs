@@ -71,6 +71,7 @@ const ACT_A = {
  */
 function fakePool({ fnRow = FN_A, actRow = ACT_A } = {}) {
   return {
+    async connect() { return { query: this.query.bind(this), release() {} }; },
     async query(sql, params) {
       // fn_actions lookup: return the row regardless of tenant filter
       if (sql.includes('fn_actions') && sql.includes('resource_id')) {

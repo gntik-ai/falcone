@@ -89,9 +89,9 @@ test('synchronous acceptance pins selection and immutable revision in one Postgr
       result JSONB, logs JSONB, duration_ms INTEGER, started_at TIMESTAMPTZ, finished_at TIMESTAMPTZ,
       backend TEXT CHECK (backend IN ('native','knative')))`);
     for (const backend of ['native', 'knative', undefined]) {
-      const saved = await insertFnActivation(writer, { activationId: randomUUID(), resourceId: scope.function_id,
+      const saved = await insertFnActivation({ connect: async () => ({ query: writer.query.bind(writer), release() {} }) }, { activationId: randomUUID(), resourceId: scope.function_id,
         workspaceId: scope.workspace_id, status: 'success', statusCode: 200, result: { ok: true }, logs: [],
-        durationMs: 1, startedAt: new Date().toISOString(), finishedAt: new Date().toISOString(), backend });
+        durationMs: 1, startedAt: new Date().toISOString(), finishedAt: new Date().toISOString(), backend }, { ...scope, resource_id: scope.function_id });
       assert.equal(saved.backend, backend ?? null);
       assert.deepEqual(saved.result, { ok: true });
     }

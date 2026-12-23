@@ -719,47 +719,81 @@ export async function activateFnActionVersion(pool, action, version) {
     ]);
   return rows[0] ?? null;
 }
-export async function insertFnActivation(pool, a) {
-  const backend = a.backend === undefined ? [] : [a.backend];
-  const { rows } = await pool.query(
-    `INSERT INTO fn_activations (activation_id, resource_id, workspace_id, status, status_code, result, logs, duration_ms, started_at, finished_at${backend.length ? ', backend' : ''})
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10${backend.length ? ', $11' : ''})
-     RETURNING *`,
-    [a.activationId, a.resourceId, a.workspaceId, a.status, a.statusCode,
-     a.result != null ? JSON.stringify(a.result) : null, a.logs != null ? JSON.stringify(a.logs) : null,
-     a.durationMs, a.startedAt, a.finishedAt, ...backend]);
-  return rows[0];
-}
-export async function listFnActivations(pool, resourceId, options = 50) {
-  // Preserve the existing numeric-limit interface for callers requesting a window.
-  if (typeof options === 'number') {
-    const { rows } = await pool.query('SELECT * FROM fn_activations WHERE resource_id=$1 ORDER BY started_at DESC LIMIT $2', [resourceId, options]);
-    return rows;
+// Scope comes from the authorized action, never from invocation parameters.
+async function withFnActivationScope(pool, action, run) {
+  if (!action?.tenant_id || !action?.workspace_id || !action?.resource_id) {
+    throw new TypeError('activation requires an authorized action scope');
   }
-  const { size = 50, after } = options;
-  const params = after
-    ? [resourceId, after.startedAt, after.activationId, size + 1]
-    : [resourceId, size + 1];
-  // pg converts timestamptz to Date (milliseconds). Keep a separate UTC text
-  // value for the cursor so PostgreSQL's microseconds survive the round trip.
-  const { rows } = await pool.query(
-    `SELECT *, to_char(started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_started_at
-     FROM fn_activations WHERE resource_id=$1
-     ${after ? 'AND (started_at, activation_id) < ($2::timestamptz, $3)' : ''}
-     ORDER BY started_at DESC, activation_id DESC LIMIT $${params.length}`, params);
-  return rows;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query("SELECT set_config('app.tenant_id', $1, true), set_config('app.workspace_id', $2, true)",
+      [action.tenant_id, action.workspace_id]);
+    const result = await run(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
 }
-export async function countFnActivations(pool, resourceId) {
-  const { rows } = await pool.query('SELECT COUNT(*) AS total FROM fn_activations WHERE resource_id=$1', [resourceId]);
-  return Number(rows[0].total);
+
+export async function insertFnActivation(pool, a, action) {
+  return withFnActivationScope(pool, action, async (db) => {
+    const backend = a.backend === undefined ? [] : [a.backend];
+    const { rows } = await db.query(
+      `INSERT INTO fn_activations (activation_id, resource_id, workspace_id, status, status_code, result, logs, duration_ms, started_at, finished_at${backend.length ? ', backend' : ''})
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10${backend.length ? ', $11' : ''})
+       RETURNING *`,
+      [a.activationId, action.resource_id, action.workspace_id, a.status, a.statusCode,
+       a.result != null ? JSON.stringify(a.result) : null, a.logs != null ? JSON.stringify(a.logs) : null,
+       a.durationMs, a.startedAt, a.finishedAt, ...backend]);
+    return rows[0];
+  });
 }
-export async function getFnActivation(pool, activationId) {
-  const { rows } = await pool.query('SELECT * FROM fn_activations WHERE activation_id=$1 LIMIT 1', [activationId]);
-  return rows[0] ?? null;
+export async function listFnActivations(pool, resourceId, options = 50, action) {
+  if (resourceId !== action?.resource_id) throw new TypeError('activation action scope mismatch');
+  return withFnActivationScope(pool, action, async (db) => {
+    // Preserve the existing numeric-limit interface for callers requesting a window.
+    if (typeof options === 'number') {
+      const { rows } = await db.query('SELECT * FROM fn_activations WHERE resource_id=$1 ORDER BY started_at DESC LIMIT $2', [resourceId, options]);
+      return rows;
+    }
+    const { size = 50, after } = options;
+    const params = after
+      ? [resourceId, after.startedAt, after.activationId, size + 1]
+      : [resourceId, size + 1];
+    // pg converts timestamptz to Date (milliseconds). Keep a separate UTC text
+    // value for the cursor so PostgreSQL's microseconds survive the round trip.
+    const { rows } = await db.query(
+      `SELECT *, to_char(started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_started_at
+       FROM fn_activations WHERE resource_id=$1
+       ${after ? 'AND (started_at, activation_id) < ($2::timestamptz, $3)' : ''}
+       ORDER BY started_at DESC, activation_id DESC LIMIT $${params.length}`, params);
+    return rows;
+  });
 }
-export async function latestFnActivation(pool, resourceId) {
-  const { rows } = await pool.query('SELECT * FROM fn_activations WHERE resource_id=$1 ORDER BY started_at DESC LIMIT 1', [resourceId]);
-  return rows[0] ?? null;
+export async function countFnActivations(pool, resourceId, action) {
+  if (resourceId !== action?.resource_id) throw new TypeError('activation action scope mismatch');
+  return withFnActivationScope(pool, action, async (db) => {
+    const { rows } = await db.query('SELECT COUNT(*) AS total FROM fn_activations WHERE resource_id=$1', [resourceId]);
+    return Number(rows[0].total);
+  });
+}
+export async function getFnActivation(pool, activationId, action) {
+  return withFnActivationScope(pool, action, async (db) => {
+    const { rows } = await db.query('SELECT * FROM fn_activations WHERE activation_id=$1 AND resource_id=$2 LIMIT 1', [activationId, action.resource_id]);
+    return rows[0] ?? null;
+  });
+}
+export async function latestFnActivation(pool, resourceId, action) {
+  if (resourceId !== action?.resource_id) throw new TypeError('activation action scope mismatch');
+  return withFnActivationScope(pool, action, async (db) => {
+    const { rows } = await db.query('SELECT * FROM fn_activations WHERE resource_id=$1 ORDER BY started_at DESC LIMIT 1', [resourceId]);
+    return rows[0] ?? null;
+  });
 }
 
 // ---- workspace databases ---------------------------------------------------

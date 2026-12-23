@@ -66,7 +66,7 @@ for (const upgrade of [false, true]) {
       assert.deepEqual(old.logs, ['legacy log']);
       assert.equal(old.duration_ms, 42);
       assert.deepEqual(old.payload, {});
-      await insertFnActivation(client, { activationId: 'legacy-new', resourceId: 'resource', workspaceId: 'wa', status: 'success', startedAt: new Date() });
+      await insertFnActivation({ connect: async () => ({ query: client.query.bind(client), release() {} }) }, { activationId: 'legacy-new', resourceId: 'resource', workspaceId: 'wa', status: 'success', startedAt: new Date() }, { tenant_id: 'ta', workspace_id: 'wa', resource_id: 'resource' });
     } else {
       await ensureSchema(client);
       await ensureSchema(client);
@@ -179,7 +179,7 @@ postgresTest('atomic acceptance, concurrent deduplication, scoped foreign keys a
   await client.query('RESET ROLE');
   await client.query(`GRANT SELECT ON workspaces TO ${role}`);
   await client.query(`SET ROLE ${role}`);
-  const legacy = await insertFnActivation(client, { activationId: 'legacy-app', resourceId: 'resource', workspaceId: 'wa', status: 'success', startedAt: new Date() });
+  const legacy = await insertFnActivation({ connect: async () => ({ query: client.query.bind(client), release() {} }) }, { activationId: 'legacy-app', resourceId: 'resource', workspaceId: 'wa', status: 'success', startedAt: new Date() }, { tenant_id: 'ta', workspace_id: 'wa', resource_id: 'resource' });
   assert.equal(legacy.tenant_id, 'ta');
   assert.equal(legacy.resource_id, 'resource');
   await assert.rejects(insert(client, 'cross-scope', 'tb', 'wb'), { code: '42501' });

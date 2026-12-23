@@ -130,6 +130,7 @@ function makePool() {
       activations.set(row.activation_id, row);
       return row;
     },
+    async connect() { return { query: this.query.bind(this), release() {} }; },
     async query(sql, params = []) {
       const s = sql.replace(/\s+/g, ' ').trim().toLowerCase();
 

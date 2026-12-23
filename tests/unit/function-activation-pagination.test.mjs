@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import Ajv from 'ajv';
 import { FN_HANDLERS } from '../../apps/control-plane/fn-handlers.mjs';
-import { listFnActivations } from '../../apps/control-plane/tenant-store.mjs';
+import { insertFnActivation, listFnActivations, countFnActivations, getFnActivation, latestFnActivation } from '../../apps/control-plane/tenant-store.mjs';
 
 const actionId = 'fn_aaaaaaaa-aaa';
 const identity = { tenantId: 'tenant-a', roles: ['tenant_owner'] };
@@ -42,7 +42,9 @@ function poolFor(count = 120) {
   });
   // Deliberately not in the requested order: ordering must come from SQL.
   return {
+    async connect() { return { query: this.query.bind(this), release() {} }; },
     async query(sql, params) {
+      if (['BEGIN', 'COMMIT', 'ROLLBACK'].includes(sql) || sql.includes('set_config')) return { rows: [] };
       if (sql.includes('FROM fn_actions')) {
         return { rows: actions.filter((a) => a.resource_id === params[0]
           && (!sql.includes('tenant_id=$2') || a.tenant_id === params[1])) };
@@ -184,8 +186,8 @@ test('rejects malformed, noncanonical, tampered, wrong-version and foreign-actio
 
 test('legacy store callers still receive their numeric limit without a paging lookahead', async () => {
   const pool = poolFor();
-  assert.equal((await listFnActivations(pool, actionId)).length, 50);
-  assert.equal((await listFnActivations(pool, actionId, 7)).length, 7);
+  assert.equal((await listFnActivations(pool, actionId, undefined, { resource_id: actionId, tenant_id: 'tenant-a', workspace_id: 'ws-a' })).length, 50);
+  assert.equal((await listFnActivations(pool, actionId, 7, { resource_id: actionId, tenant_id: 'tenant-a', workspace_id: 'ws-a' })).length, 7);
 });
 
 test('size boundary values are accepted and exact-size lists have no next cursor', async () => {
@@ -197,3 +199,72 @@ test('size boundary values are accepted and exact-size lists have no next cursor
     assert.deepEqual(result.body.page, { size, total: size });
   }
 });
+
+const actionScope = { resource_id: actionId, tenant_id: 'tenant-a', workspace_id: 'ws-a' };
+
+for (const [name, run] of [
+  ['insert', pool => insertFnActivation(pool, { activationId: 'act_test', resourceId: 'foreign-action', workspaceId: 'foreign-workspace', status: 'success' }, actionScope)],
+  ['list', pool => listFnActivations(pool, actionId, 50, actionScope)],
+  ['count', pool => countFnActivations(pool, actionId, actionScope)],
+  ['get', pool => getFnActivation(pool, 'act_test', actionScope)],
+  ['latest', pool => latestFnActivation(pool, actionId, actionScope)],
+]) {
+  test(`activation ${name} uses one scoped client and releases it after commit or rollback`, async () => {
+    for (const fail of [false, true]) {
+      const calls = [];
+      const failure = new Error('activation query failed');
+      const pool = {
+        query() { assert.fail('activation query must use the transaction client'); },
+        async connect() {
+          calls.push('connect');
+          return {
+            async query(sql, params) {
+              calls.push(sql);
+              if (sql.includes('set_config')) assert.deepEqual(params, ['tenant-a', 'ws-a']);
+              if (sql.includes('fn_activations')) {
+                if (name === 'insert') assert.deepEqual(params.slice(1, 3), [actionId, 'ws-a']);
+                if (fail) throw failure;
+                return { rows: [{ total: '1' }] };
+              }
+              return { rows: [] };
+            },
+            release() { calls.push('release'); },
+          };
+        },
+      };
+      if (fail) await assert.rejects(run(pool), error => error === failure);
+      else await run(pool);
+      assert.deepEqual(calls.slice(0, 2), ['connect', 'BEGIN']);
+      assert.match(calls[2], /set_config\('app.tenant_id', \$1, true\), set_config\('app.workspace_id', \$2, true\)/);
+      assert.deepEqual(calls.slice(-2), [fail ? 'ROLLBACK' : 'COMMIT', 'release']);
+      assert.equal(calls.length, 6);
+    }
+  });
+}
+
+for (const name of ['fnActivation', 'fnActivationLogs', 'fnActivationResult', 'fnActivationRerun']) {
+  test(`${name} authorizes the action before reading its scoped activation`, async () => {
+    const calls = [];
+    const ctx = { params: { actionId, activationId: 'act_test' },
+      identity: { tenantId: 'tenant-a', roles: ['workspace_owner'], workspaceIds: ['ws-a'] },
+      store: {
+        async getFnAction(_pool, id, tenant) {
+          calls.push('action');
+          assert.equal(id, actionId);
+          assert.equal(tenant, 'tenant-a');
+          return actionScope;
+        },
+        async getFnActivation(_pool, id, action) {
+          calls.push('activation');
+          assert.equal(id, 'act_test');
+          assert.equal(action, actionScope);
+          return null;
+        },
+      } };
+    assert.equal((await FN_HANDLERS[name](ctx)).statusCode, 404);
+    assert.deepEqual(calls, ['action', 'activation']);
+    calls.length = 0;
+    assert.equal((await FN_HANDLERS[name]({ ...ctx, identity: { ...ctx.identity, workspaceIds: ['foreign'] } })).statusCode, 404);
+    assert.deepEqual(calls, ['action']);
+  });
+}
