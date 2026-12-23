@@ -53,3 +53,33 @@ export async function writeFlowEvidence(path, report) {
   const evidence = flowEvidence(report);
   await writeFile(path, JSON.stringify(evidence, null, 2) + '\n', { flag: 'wx' });
 }
+
+export const nativeSteps = ['preflight', 'select-native', 'warm-function', 'native', 'activation', 'refused', 'list', 'restore-selection'];
+export function flowNativeEvidence(report) {
+  for (const step of nativeSteps) assert.equal(report.steps?.[step], 'passed', `EVIDENCE_STEP_NOT_PASSED:${step}`);
+  assert.ok(Object.values(report.steps).every(value => value === 'passed'), 'EVIDENCE_STEP_SKIPPED');
+  assert.match(report.commit, /^[a-f0-9]{40}$/);
+  assert.ok(Number.isFinite(Date.parse(report.time)));
+  assert.ok(Number.isInteger(report.warmup?.attempts) && report.warmup.attempts > 0);
+  assert.ok(Number.isFinite(report.warmup.durationMs) && report.warmup.durationMs >= 0 && report.warmup.durationMs <= 180000);
+  assert.equal(report.native?.backend, 'native');
+  assert.equal(report.native.status, 'Completed');
+  assert.equal(report.native.cohortVersion, null);
+  assert.ok(report.native.executionId && report.native.runId && report.activationId);
+  assert.equal(report.refused?.status, 422);
+  assert.equal(report.refused.code, 'NATIVE_DEFINITION_REJECTED');
+  assert.ok(report.refused.nodeId);
+  assert.equal(report.refused.executionCreated, false);
+  assert.equal(report.listed, true);
+  assert.equal(report.functionSelection?.selected, 'native');
+  assert.ok(['native', 'knative'].includes(report.functionSelection.previous));
+  if (report.functionSelection.retainedReason) assert.equal(report.functionSelection.restored, 'native');
+  else assert.equal(report.functionSelection.restored, report.functionSelection.previous);
+  return { commit: report.commit, time: report.time, tenantId: report.tenantId, workspaceId: report.workspaceId,
+    steps: Object.fromEntries(nativeSteps.map(step => [step, report.steps[step]])),
+    native: { executionId: report.native.executionId, runId: report.native.runId, backend: 'native', status: 'Completed', cohortVersion: null },
+    activationId: report.activationId, refused: { status: 422, code: report.refused.code, nodeId: report.refused.nodeId, executionCreated: false },
+    listed: true, functionSelection: { previous: report.functionSelection.previous, selected: 'native', restored: report.functionSelection.restored,
+      ...(report.functionSelection.retainedReason ? { retainedReason: report.functionSelection.retainedReason } : {}) },
+    warmup: { attempts: report.warmup.attempts, durationMs: report.warmup.durationMs }, notTested: [...deferred, 'Temporal', 'cancel', 'retry', 'signals', 'triggers'] };
+}

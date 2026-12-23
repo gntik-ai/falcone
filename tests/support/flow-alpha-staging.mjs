@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readKnativeAvailability } from '../../scripts/lib/python-knative-availability.mjs';
 import { writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { resolve, relative, isAbsolute } from 'node:path';
@@ -9,7 +10,7 @@ import { withPostgresSsl } from '../../packages/internal-contracts/src/transport
 import { createFlowStore } from '../../apps/control-plane-executor/src/runtime/flow-executor.mjs';
 import { publishNativeCohort } from '../../apps/control-plane-executor/src/runtime/flow-native-cohort-cli.mjs';
 import { createJwtVerifier, jwtVerifierOptionsFromEnv } from '../../apps/control-plane-executor/src/runtime/jwt-verify.mjs';
-import { flowRehearsalEvidence, writeFlowEvidence, nativeRefusedCodes } from './flow-alpha-evidence.mjs';
+import { flowNativeEvidence, flowRehearsalEvidence, writeFlowEvidence, nativeRefusedCodes } from './flow-alpha-evidence.mjs';
 
 export { nativeRefusedCodes } from './flow-alpha-evidence.mjs';
 
@@ -37,6 +38,8 @@ export async function runFlowStaging(config, env = process.env, options = {}) {
     } finally { await client.query('ROLLBACK'); client.release(); }
   };
   const rehearsal = options.rehearsal === true;
+  const nativeOnly = options.nativeOnly === true;
+  let knativeAvailable = true;
   const steps = {};
   const report = { commit: config.commit ?? execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
     time: new Date().toISOString(), tenantId: config.tenantId, workspaceId: config.workspaceId, steps };
@@ -70,8 +73,14 @@ export async function runFlowStaging(config, env = process.env, options = {}) {
     assert.equal(locator?.backend, backend, 'LOCATOR_BACKEND_MISMATCH');
     const native = (await pool.query('SELECT run_id FROM flow_native_runs WHERE tenant_id=$1 AND workspace_id=$2 AND execution_id=$3',
       [config.tenantId, config.workspaceId, receipt.executionId])).rows[0];
-    if (backend === 'native') assert.equal(Number(locator.cohort_version), report.cohortVersion);
-    return { executionId: receipt.executionId, runId: native?.run_id ?? receipt.runId, backend, status: status.status };
+    if (backend === 'native') {
+      if (nativeOnly) {
+        assert.equal(locator.cohort_version, null, 'NATIVE_COHORT_MUST_BE_NULL');
+        assert.ok(native?.run_id, 'NATIVE_ENGINE_RUN_REQUIRED');
+      }
+      else assert.equal(Number(locator.cohort_version), report.cohortVersion);
+    }
+    return { executionId: receipt.executionId, runId: native?.run_id ?? receipt.runId, backend, status: status.status, ...(nativeOnly ? { cohortVersion: locator.cohort_version } : {}) };
   };
   const nativeRefused = async () => {
     const fail = code => { throw Object.assign(new Error(code), { nativeRefusedCode: code }); };
@@ -129,6 +138,7 @@ export async function runFlowStaging(config, env = process.env, options = {}) {
   const select = body => request(selectionPath, 'PUT', body, true);
   try {
     step('preflight');
+    if (nativeOnly) assert.ok(!env.TEMPORAL_ADDRESS, 'TEMPORAL_MUST_BE_ABSENT');
     const active = (await pool.query('SELECT record FROM flow_native_cohort_versions ORDER BY version DESC LIMIT 1')).rows[0]?.record;
     assert.ok(!(active?.entries ?? []).some(row => row.tenantId === config.tenantId && row.workspaceId === config.workspaceId), 'TEST_WORKSPACE_MUST_START_OUTSIDE_COHORT');
     const store = dependencies.store ?? createFlowStore({ pool });
@@ -151,16 +161,19 @@ export async function runFlowStaging(config, env = process.env, options = {}) {
       assert.ok(fixture?.action_name === 'json-transform' && fixture.runtime === 'python:3.12'
         && !fixture.ksvc_name && fixture.has_revision === false, 'REHEARSAL_FUNCTION_MUST_HAVE_NO_RUNTIME');
     }
+    if (nativeOnly) knativeAvailable = await readKnativeAvailability(env, () => request('/v1/platform/runtime/knative', 'GET', undefined, true));
     steps.preflight = 'passed';
-    step('publish');
-    const publication = await command(active?.version ?? 0, ['--workspace']);
-    cohortVersion = publication.version;
-    report.cohortVersion = cohortVersion;
-    assert.equal(publication.report.find(row => row.flowId === config.nativeFlowId)?.result, 'accepted');
-    const refused = publication.report.find(row => row.flowId === config.refusedFlowId);
-    assert.equal(refused?.result, 'refused');
-    assert.ok(refused.reason);
-    steps.publish = 'passed';
+    if (!nativeOnly) {
+      step('publish');
+      const publication = await command(active?.version ?? 0, ['--workspace']);
+      cohortVersion = publication.version;
+      report.cohortVersion = cohortVersion;
+      assert.equal(publication.report.find(row => row.flowId === config.nativeFlowId)?.result, 'accepted');
+      const refused = publication.report.find(row => row.flowId === config.refusedFlowId);
+      assert.equal(refused?.result, 'refused');
+      assert.ok(refused.reason);
+      steps.publish = 'passed';
+    }
     if (!rehearsal) {
       step('select-native');
       previousSelection = await request(selectionPath, 'GET', undefined, true);
@@ -224,9 +237,34 @@ export async function runFlowStaging(config, env = process.env, options = {}) {
       report.nativeRefused = await nativeRefused();
       steps['native-refused'] = 'passed';
     }
-    step('temporal');
-    report.temporal = await run(config.refusedFlowId, 'temporal');
-    steps.temporal = 'passed';
+    if (nativeOnly) {
+      step('refused');
+      const path = `/v1/flows/workspaces/${encodeURIComponent(config.workspaceId)}/flows/${encodeURIComponent(config.refusedFlowId)}/executions`;
+      const executionRows = async () => (await pool.query(`SELECT execution_id FROM flow_backend_locators WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3
+        UNION SELECT execution_id FROM flow_native_runs WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3 ORDER BY execution_id`, [config.tenantId, config.workspaceId, config.refusedFlowId])).rows;
+      const before = await executionRows();
+      const response = await (dependencies.fetch ?? fetch)(new URL(path, origin), { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30000), headers: { authorization: `Bearer ${env.FLOW_ALPHA_API_TOKEN}`, 'content-type': 'application/json' }, body: '{}' });
+      assert.equal(response.status, 422, 'UNSUPPORTED_FLOW_MUST_BE_REFUSED');
+      const body = await response.json();
+      assert.equal(body.code, 'NATIVE_DEFINITION_REJECTED');
+      const control = await store.getLatestVersion({ ...config, flowId: config.refusedFlowId, includeDefinition: true });
+      const node = control.definition.nodes.find(node => node.type === 'parallel');
+      assert.ok(node && (body.message ?? body.reason ?? body.error ?? '').includes(node.id), 'REFUSAL_NODE_REQUIRED');
+      assert.deepEqual(await executionRows(), before, 'REFUSED_FLOW_STARTED');
+      report.refused = { status: 422, code: body.code, nodeId: node.id, executionCreated: false };
+      steps.refused = 'passed';
+      step('list');
+      const listed = await request(`/v1/flows/workspaces/${encodeURIComponent(config.workspaceId)}/flows/${encodeURIComponent(config.nativeFlowId)}/executions`);
+      assert.ok((listed.items ?? listed).some(row => row.executionId === report.native.executionId), 'NATIVE_EXECUTION_NOT_LISTED');
+      report.listed = true;
+      const after = (await pool.query('SELECT record FROM flow_native_cohort_versions ORDER BY version DESC LIMIT 1')).rows[0]?.record;
+      assert.deepEqual(after, active, 'COHORT_CHANGED');
+      steps.list = 'passed';
+    } else {
+      step('temporal');
+      report.temporal = await run(config.refusedFlowId, 'temporal');
+      steps.temporal = 'passed';
+    }
   } catch (error) {
     options.onFailure?.();
     const code = currentStep === 'native-refused'
@@ -235,7 +273,12 @@ export async function runFlowStaging(config, env = process.env, options = {}) {
     steps[currentStep] = 'failed';
   } finally {
     const cleanupErrors = [];
-    if (selected) {
+    if (selected && nativeOnly && !knativeAvailable) {
+      step('restore-selection');
+      report.functionSelection.retainedReason = 'Knative is disabled; native is the only available backend';
+      report.functionSelection.restored = 'native';
+      steps['restore-selection'] = 'passed';
+    } else if (selected) {
       step('restore-selection');
       try {
         const restored = await select({ backend: previousSelection.backend, targetMode: 'wasm', generation: Number(selected.generation) });
@@ -274,6 +317,11 @@ export async function runFlowStaging(config, env = process.env, options = {}) {
     if (!options.inMemory) {
       await writeFile(config.evidencePath, JSON.stringify(evidence, null, 2) + '\n', { flag: 'wx' });
     }
+    return evidence;
+  }
+  if (nativeOnly) {
+    const evidence = flowNativeEvidence(report);
+    if (!options.inMemory) await writeFile(config.evidencePath, JSON.stringify(evidence, null, 2) + '\n', { flag: 'wx' });
     return evidence;
   }
   if (!options.inMemory) await (dependencies.writeFlowEvidence ?? writeFlowEvidence)(config.evidencePath, report);

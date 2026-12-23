@@ -97,7 +97,7 @@ function stagingHarness(overrides = {}) {
   const env = { FLOWS_NATIVE_ALPHA: 'true', FLOW_ALPHA_OPERATOR_TOKEN: 'unit-placeholder', FLOW_ALPHA_API_TOKEN: 'unit-placeholder',
     DATABASE_URL: 'postgresql://localhost/unit', FLOW_ALPHA_API_URL: 'https://staging.invalid' };
   const commands = [], requests = [], evidence = [], activationQueries = [];
-  let rehearsal = false;
+  let rehearsal = false, nativeOnly = false;
   let ended = false, auditReads = 0, clock = 0, warmCalls = 0;
   const audit = { id: 'new-audit', actor_id: 'invoker-sub', new_state: { workspaceId: config.workspaceId,
     serviceAccountClientId: `sa-alpha-proof-invoker-${config.workspaceId}`, status: 404, code: 'GW_REVISION_UNAVAILABLE' } };
@@ -109,7 +109,9 @@ function stagingHarness(overrides = {}) {
         ? (overrides.controlDefinition ?? { nodes: [{ type: 'parallel' }, { type: 'wait' }] }) : overrides.definition ?? definition }) },
     pool: {
       query: async (sql, values) => {
-        if (sql.includes('flow_native_cohort_versions')) return { rows: [] };
+        if (sql.includes('flow_native_cohort_versions')) return { rows: overrides.activeCohort ? [{ record: overrides.activeCohort }] : [] };
+        if (nativeOnly && sql.includes('flow_backend_locators') && values[2] === config.refusedFlowId) return { rows: [] };
+        if (nativeOnly && sql.includes('flow_backend_locators')) return { rows: [{ backend: 'native', cohort_version: null }] };
         if (sql.includes('flow_backend_locators')) return { rows: [{ backend: values[2] === 'native-execution' ? (overrides.backend ?? 'native') : (overrides.temporalBackend ?? 'temporal'), cohort_version: overrides.cohortVersion ?? '5' }] };
         if (sql.includes('flow_native_runs')) return { rows: values[2] === 'native-execution' && !overrides.noEngineRun ? [{ run_id: 'engine-run' }] : [] };
         throw new Error(`Unexpected query: ${sql}`);
@@ -146,6 +148,8 @@ function stagingHarness(overrides = {}) {
     },
     fetch: async (url, options) => {
       requests.push([url.pathname, options.method, options.body ? JSON.parse(options.body) : undefined]);
+      if (nativeOnly && url.pathname.includes('/unsupported/') && options.method === 'POST') return { ok: false, status: 422, json: async () => ({ code: 'NATIVE_DEFINITION_REJECTED', message: 'Unsupported node: root' }) };
+      if (nativeOnly && url.pathname.endsWith('/executions') && options.method === 'GET') return { ok: true, json: async () => ({ items: [{ executionId: 'native-execution' }] }) };
       if (url.pathname.endsWith('/backend-selection')) {
         if (options.method === 'GET') return { ok: true, json: async () => ({ backend: overrides.previousBackend ?? 'knative', generation: 4 }) };
         const body = JSON.parse(options.body);
@@ -171,7 +175,7 @@ function stagingHarness(overrides = {}) {
     writeFlowEvidence: async (_, report) => { evidence.push(report); },
   };
   return { config, env, commands, requests, evidence, activationQueries, ended: () => ended,
-    run: (options = {}) => { rehearsal = options.rehearsal === true; return runFlowStaging(config, env, { dependencies, ...options }); } };
+    run: (options = {}) => { rehearsal = options.rehearsal === true; nativeOnly = options.nativeOnly === true; return runFlowStaging(config, env, { dependencies, ...options }); } };
 }
 
 test('Staging journey accepts pg bigint strings, proves activation and keeps the refused flow on Temporal', async () => {
@@ -422,4 +426,36 @@ test('Flow warm-up retries a transport timeout within the same total deadline', 
   const harness = stagingHarness({ warmTimeout: true, clockIncrement: 1000 });
   const report = await harness.run();
   assert.deepEqual(report.warmup, { attempts: 2, durationMs: 1000 });
+});
+
+test('Native-only proof executes its ordered steps without publishing a cohort', async () => {
+  const { nativeSteps, flowNativeEvidence } = await import('../support/flow-alpha-evidence.mjs');
+  for (const available of [true, false]) {
+    const h = stagingHarness({ controlDefinition: { nodes: [{ id: 'root', type: 'parallel' }] } });
+    h.env.FUNCTIONS_KNATIVE_AVAILABLE = String(available);
+    const order = [];
+    const report = await h.run({ nativeOnly: true, inMemory: true, onStep: name => order.push(name) });
+    assert.deepEqual(order, nativeSteps);
+    assert.deepEqual(h.commands, []);
+    assert.equal(report.tenantId, h.config.tenantId);
+    assert.equal(report.native.cohortVersion, null);
+    assert.equal(report.listed, true);
+    assert.equal(report.functionSelection.restored, available ? 'knative' : 'native');
+    assert.equal(Boolean(report.functionSelection.retainedReason), !available);
+    assert.ok(flowNativeEvidence(report).notTested.includes('Temporal'));
+  }
+});
+test('Native-only proof refuses Temporal before any publication or API request', async () => {
+  const h = stagingHarness();
+  h.env.TEMPORAL_ADDRESS = 'temporal:7233';
+  await assert.rejects(h.run({ nativeOnly: true, inMemory: true }), /TEMPORAL_MUST_BE_ABSENT/);
+  assert.deepEqual(h.commands, []);
+  assert.deepEqual(h.requests, []);
+});
+
+test('Native-only proof refuses a workspace cohort entry before any mutation', async () => {
+  const h = stagingHarness({ activeCohort: { version: 1, entries: [{ tenantId: 'tenant', workspaceId: 'workspace', flowId: 'supported', version: 1 }] } });
+  await assert.rejects(h.run({ nativeOnly: true, inMemory: true }), /TEST_WORKSPACE_MUST_START_OUTSIDE_COHORT/);
+  assert.deepEqual(h.commands, []);
+  assert.deepEqual(h.requests, []);
 });
