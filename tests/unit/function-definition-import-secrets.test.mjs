@@ -13,6 +13,7 @@ const refs = [{ name: 'api-key', env: 'CUSTOM_API_KEY' }];
 function database() {
   const actions = new Map();
   return { async query(sql, params = []) {
+    if (['BEGIN', 'COMMIT', 'ROLLBACK'].includes(sql) || sql.includes('set_config')) return { rows: [] };
     if (sql.includes('FROM workspaces')) return { rows: params[0] === ws.id ? [ws] : [] };
     if (sql.startsWith('SELECT * FROM fn_actions')) {
       let rows = [...actions.values()];

@@ -665,16 +665,20 @@ export async function getFnActionVersionSummary(pool, action) {
 }
 export async function deleteFnAction(pool, action) {
   if (!action?.resource_id || !action?.tenant_id || !action?.workspace_id) return null;
-  await pool.query(
-    'DELETE FROM fn_activations WHERE resource_id=$1 AND workspace_id=$2',
-    [action.resource_id, action.workspace_id]);
-  await pool.query(
-    'DELETE FROM fn_action_versions WHERE resource_id=$1 AND tenant_id=$2',
-    [action.resource_id, action.tenant_id]);
-  const { rows } = await pool.query(
-    'DELETE FROM fn_actions WHERE resource_id=$1 AND tenant_id=$2 RETURNING *',
-    [action.resource_id, action.tenant_id]);
-  return rows[0] ?? null;
+  return withFnActivationScope(pool, action, async client => {
+    for (const table of ['activation_dedup', 'activation_outbox']) {
+      await client.query(`DELETE FROM ${table} WHERE workspace_id=$1 AND activation_id IN
+        (SELECT activation_id FROM fn_activations WHERE resource_id=$2 AND workspace_id=$1)`,
+      [action.workspace_id, action.resource_id]);
+    }
+    await client.query('DELETE FROM fn_activations WHERE resource_id=$1 AND workspace_id=$2',
+      [action.resource_id, action.workspace_id]);
+    await client.query('DELETE FROM fn_action_versions WHERE resource_id=$1 AND tenant_id=$2',
+      [action.resource_id, action.tenant_id]);
+    const { rows } = await client.query('DELETE FROM fn_actions WHERE resource_id=$1 AND tenant_id=$2 RETURNING *',
+      [action.resource_id, action.tenant_id]);
+    return rows[0] ?? null;
+  });
 }
 export async function activateFnActionVersion(pool, action, version) {
   if (!action || !version || action.resource_id !== version.resource_id || action.tenant_id !== version.tenant_id) {
@@ -724,7 +728,8 @@ async function withFnActivationScope(pool, action, run) {
   if (!action?.tenant_id || !action?.workspace_id || !action?.resource_id) {
     throw new TypeError('activation requires an authorized action scope');
   }
-  const client = await pool.connect();
+  const borrowed = typeof pool.connect === 'function' && typeof pool.release !== 'function';
+  const client = borrowed ? await pool.connect() : pool;
   try {
     await client.query('BEGIN');
     await client.query("SELECT set_config('app.tenant_id', $1, true), set_config('app.workspace_id', $2, true)",
@@ -736,7 +741,7 @@ async function withFnActivationScope(pool, action, run) {
     await client.query('ROLLBACK');
     throw error;
   } finally {
-    client.release();
+    if (borrowed) client.release();
   }
 }
 
@@ -1412,14 +1417,38 @@ export async function purgeWorkspace(pool, workspaceId) {
   const topics = (await collect('SELECT physical_topic_name FROM workspace_topics WHERE workspace_id=$1')).map((r) => r.physical_topic_name);
   const ksvcs = (await collect("SELECT ksvc_name FROM fn_actions WHERE workspace_id=$1 AND ksvc_name IS NOT NULL")).map((r) => r.ksvc_name);
 
-  const del = async (sql, params) => { try { await pool.query(sql, params); } catch (e) { if (e.code !== '42P01') throw e; } }; // ignore undefined_table
-  // Child rows first (every workspace-owned table is keyed by workspace_id), then the workspace.
-  for (const t of ['activation_dedup', 'activation_outbox', 'fn_activations', 'function_backend_selections', 'fn_action_versions', 'fn_actions', 'workspace_functions', 'workspace_topics',
-                   'workspace_buckets', 'workspace_databases', 'workspace_mongo_databases',
-                   'workspace_api_keys', 'service_accounts', 'external_applications', 'tenant_invitations']) {
-    await del(`DELETE FROM ${t} WHERE workspace_id = $1`, [workspaceId]);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: [workspace] } = await client.query('SELECT tenant_id FROM workspaces WHERE id=$1', [workspaceId]);
+    await client.query("SELECT set_config('app.tenant_id', $1, true), set_config('app.workspace_id', $2, true)",
+      [workspace?.tenant_id ?? '', workspaceId]);
+    const del = async (sql, params) => {
+      await client.query('SAVEPOINT workspace_purge_optional');
+      try {
+        await client.query(sql, params);
+        await client.query('RELEASE SAVEPOINT workspace_purge_optional');
+      } catch (error) {
+        await client.query('ROLLBACK TO SAVEPOINT workspace_purge_optional');
+        if (error.code !== '42P01') throw error;
+        await client.query('RELEASE SAVEPOINT workspace_purge_optional');
+      }
+    };
+    // Child rows first (every workspace-owned table is keyed by workspace_id), then the workspace.
+    for (const t of ['activation_dedup', 'activation_outbox', 'fn_activations', 'function_backend_selections', 'fn_action_versions', 'fn_actions', 'workspace_functions', 'workspace_topics',
+                     'workspace_buckets', 'workspace_databases', 'workspace_mongo_databases',
+                     'workspace_api_keys', 'service_accounts', 'external_applications', 'tenant_invitations']) {
+      await del(`DELETE FROM ${t} WHERE workspace_id = $1`, [workspaceId]);
+    }
+    await del('DELETE FROM workspaces WHERE id = $1', [workspaceId]);
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
   }
-  await del('DELETE FROM workspaces WHERE id = $1', [workspaceId]);
+
   return { databases, mongoDatabases, buckets, topics, ksvcs, workspaceId };
 }
 
@@ -1499,10 +1528,7 @@ export async function purgeTenant(pool, tenantId) {
   const tableCounts = new Map();
   try {
     await db.query('BEGIN');
-    // This does NOT bypass RLS or grant DELETE. Use it to verify complete visibility:
-    // an RLS-filtered table raises 42501 and is disclosed, never counted as empty.
-    await db.query('SET LOCAL row_security = off');
-    const optionalQuery = async (sql, params) => {
+    const unscopedOptionalQuery = async (sql, params) => {
       await db.query('SAVEPOINT tenant_purge_optional');
       try {
         const result = await db.query(sql, params);
@@ -1517,6 +1543,26 @@ export async function purgeTenant(pool, tenantId) {
         return { rows: [] };
       }
     };
+    let workspaceIds = [];
+    // Activation policies require both tenant and workspace even for the database owner.
+    // Keep the visibility checks for all other purge tables unchanged.
+    const optionalQuery = async (sql, params, table) => {
+      if (!['activation_dedup', 'activation_outbox', 'fn_activations'].includes(table)) {
+        // Preserve the existing visibility guard: filtered tables raise 42501,
+        // rather than being silently counted as empty. This grants no RLS bypass.
+        await db.query('SET LOCAL row_security = off');
+        return unscopedOptionalQuery(sql, params);
+      }
+      let count = 0;
+      await db.query('SET LOCAL row_security = on');
+      for (const workspaceId of workspaceIds) {
+        await db.query("SELECT set_config('app.tenant_id', $1, true), set_config('app.workspace_id', $2, true)",
+          [tenantId, workspaceId]);
+        const result = await unscopedOptionalQuery(`${sql} AND workspace_id = $2`, [tenantId, workspaceId]);
+        count += Number(result.rows[0]?.count ?? 0);
+      }
+      return { rows: [{ count }] };
+    };
     const collect = async (table, sql) => {
       activeTable = table;
       return (await optionalQuery(sql, [tenantId])).rows;
@@ -1526,14 +1572,14 @@ export async function purgeTenant(pool, tenantId) {
     const buckets = (await collect('workspace_buckets', 'SELECT bucket_name FROM workspace_buckets WHERE tenant_id=$1')).map((r) => r.bucket_name);
     const topics = (await collect('workspace_topics', 'SELECT physical_topic_name FROM workspace_topics WHERE tenant_id=$1')).map((r) => r.physical_topic_name);
     const ksvcs = (await collect('fn_actions', "SELECT ksvc_name FROM fn_actions WHERE tenant_id=$1 AND ksvc_name IS NOT NULL")).map((r) => r.ksvc_name);
-    const workspaceIds = (await collect('workspaces', 'SELECT id FROM workspaces WHERE tenant_id=$1')).map((r) => r.id);
+    workspaceIds = (await collect('workspaces', 'SELECT id FROM workspaces WHERE tenant_id=$1')).map((r) => r.id);
 
     const protectedTables = new Set();
     const emptyDeniedTables = new Set();
     for (const table of TENANT_PURGE_TABLES) {
       activeTable = table;
       try {
-        const { rows } = await optionalQuery(`SELECT count(*) AS count FROM ${table} WHERE ${TENANT_PURGE_SCOPES[table] ?? 'tenant_id = $1'}`, [tenantId]);
+        const { rows } = await optionalQuery(`SELECT count(*) AS count FROM ${table} WHERE ${TENANT_PURGE_SCOPES[table] ?? 'tenant_id = $1'}`, [tenantId], table);
         if (!rows.length) continue; // 42P01: no table to delete or retain.
         const count = Number(rows[0].count);
         tableCounts.set(table, count);
@@ -1579,8 +1625,8 @@ export async function purgeTenant(pool, tenantId) {
       .map((table) => ({ table, count: tableCounts.get(table) ?? null }));
     const del = async (table, where, params) => {
       activeTable = table;
-      await optionalQuery(`DELETE FROM ${table} WHERE ${where}`, params);
-      const { rows } = await optionalQuery(`SELECT count(*) AS count FROM ${table} WHERE ${where}`, params);
+      await optionalQuery(`DELETE FROM ${table} WHERE ${where}`, params, table);
+      const { rows } = await optionalQuery(`SELECT count(*) AS count FROM ${table} WHERE ${where}`, params, table);
       const count = Number(rows[0]?.count ?? 0);
       if (count > 0) throw Object.assign(new Error('tenant purge left database rows'), {
         code: 'TENANT_PURGE_INCOMPLETE', table, count,

@@ -197,11 +197,11 @@ postgresTest('explicit administrative purges remove activation children first an
   await insert(client, 'purge-workspace');
   await insert(client, 'purge-tenant', 'ta', 'wa2');
   await insert(client, 'keep-tenant', 'tb', 'wb');
-  await purgeWorkspace(client, 'wa');
+  const pool = { query: (...args) => client.query(...args), connect: async () => ({ query: (...args) => client.query(...args), release() {} }) };
+  await purgeWorkspace(pool, 'wa');
   for (const table of tables) {
     assert.equal((await client.query(`SELECT count(*) FROM ${table}`)).rows[0].count, '2');
   }
-  const pool = { connect: async () => ({ query: (...args) => client.query(...args), release() {} }) };
   await purgeTenant(pool, 'ta');
   for (const table of tables) {
     const { rows } = await client.query(`SELECT tenant_id,workspace_id,activation_id FROM ${table}`);
