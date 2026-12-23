@@ -229,14 +229,14 @@ export function canMutateFunctionWorkspace(identity, workspace) {
 
 const FUNCTION_READ_ROLES = new Set([
   'workspace_owner', 'workspace_admin', 'workspace_developer', 'workspace_operator',
-  'workspace_viewer', 'workspace_auditor', 'service_account', 'developer_external',
+  'workspace_viewer', 'workspace_auditor', 'service_account', 'workspace_service_account', 'developer_external',
 ]);
 const FUNCTION_PLATFORM_READ_ROLES = new Set([
   'platform_operator', 'platform_auditor', 'platform_admin', 'superadmin',
 ]);
 const FUNCTION_INVOKE_ROLES = new Set([
   'workspace_owner', 'workspace_admin', 'workspace_developer', 'workspace_operator',
-  'service_account', 'developer_external',
+  'service_account', 'workspace_service_account', 'developer_external',
 ]);
 export function canAccessFunctionWorkspace(identity, workspace, mode = 'read') {
   if (!identity || !workspace?.id || !workspace?.tenant_id) return false;
