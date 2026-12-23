@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:falcone:contracts:language-profile-matrix:6",
-  "title": "ctr-language-profile-matrix v6",
+  "$id": "urn:falcone:contracts:language-profile-matrix:7",
+  "title": "ctr-language-profile-matrix v7",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -681,7 +681,7 @@
           "const": "non-production"
         },
         "windowStart": {
-          "const": "2026-12-28"
+          "const": "2026-12-23"
         },
         "windowEndExclusive": {
           "const": "2027-02-01"

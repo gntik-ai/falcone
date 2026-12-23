@@ -16,13 +16,13 @@ function fixture() {
       imports: [...a.imports], entryPoint: a.entryPoint } };
 }
 
-test('frozen revision 6 owner bytes and provenance are authentic', () => {
+test('frozen revision 7 owner bytes and provenance are authentic', () => {
   const owner = readPythonOwnerImport();
   assert.equal(owner.provenance.commit, ownerCommit);
-  assert.equal(sha256(readFileSync('docs/contracts/python-wasm/provenance.json')), 'aaccebfffa08079babbaf7eb9146fb7d2e3caec73e1fb9fd7250c1bf68cad9ad');
-  assert.equal(owner.matrix.matrixVersion, '6');
+  assert.equal(sha256(readFileSync('docs/contracts/python-wasm/provenance.json')), '1d9a6e4f9fe84599b3c81dd17226696a5f13a894de8a0c4ad7b39f0085c1303a');
+  assert.equal(owner.matrix.matrixVersion, '7');
   assert.equal(owner.provenance.files.length, 4);
-  assert.equal(owner.provenance.files.find(f => f.path.endsWith('matrix.json')).gitBlob, '19ddf8a5245dbbe3dbba0cf2ad1b2fa28c16ba4f');
+  assert.equal(owner.provenance.files.find(f => f.path.endsWith('matrix.json')).gitBlob, '05acc0b2d8120f61656c3b2af232adce435c5443');
   assert.equal(owner.matrix.profiles.python.status, 'disabled');
   assert.equal(owner.allowance.readiness, 'pinned');
 });
@@ -36,24 +36,24 @@ test('real imported allowance inside window permits eligibility with all eight i
   assert.equal(result.compilerReference, inputs.request.compilerImage);
   assert.equal(result.componentDigest, inputs.request.componentDigest);
   assert.equal(result.componentSize, 18361759);
-  assert.equal(result.windowStart, '2026-12-28');
+  assert.equal(result.windowStart, '2026-12-23');
   assert.equal(result.windowEndExclusive, '2027-02-01');
 });
-for (const date of ['2026-12-28T00:00:00Z', '2026-12-31T23:59:59Z', '2027-01-31T23:59:59Z']) test(`window accepts ${date}`, () => {
+for (const date of ['2026-12-23T00:00:00Z', '2026-12-27T00:00:00Z', '2026-12-28T00:00:00Z', '2027-01-31T23:59:59Z']) test(`window accepts ${date}`, () => {
   assert.equal(preflightPythonAlpha({ ...fixture(), clock: () => new Date(date) }).alphaEligible, true);
 });
-for (const date of ['2026-12-27T00:00:00Z', '2027-02-01T00:00:00Z']) test(`real imported window rejects ${date}`, () => {
+for (const date of ['2026-12-22T00:00:00Z', '2027-02-01T00:00:00Z']) test(`real imported window rejects ${date}`, () => {
   const result = preflightPythonAlpha({ ...fixture(), clock: () => new Date(date) });
   assert.equal(result.alphaEligible, false);
   assert.deepEqual(result.diagnostics, ['OUTSIDE_ALPHA_WINDOW', 'COMPONENT_BYTES_MISSING']);
 });
 for (const [name, mutate, code] of [
   ['missing allowance and disabled without allowance', f => { f.matrix.profiles.python.evidence = {}; }, 'OWNER_ALLOWANCE_NOT_PUBLISHED'],
-  ['previous matrix revision', f => { f.matrix.matrixVersion = '5'; }, 'INVALID_OWNER_MATRIX'],
+  ['previous matrix revision', f => { f.matrix.matrixVersion = '6'; }, 'INVALID_OWNER_MATRIX'],
   ['production', f => { f.installationScope = 'production'; }, 'INSTALLATION_SCOPE_REJECTED'],
   ['unknown scope', f => { delete f.installationScope; }, 'INSTALLATION_SCOPE_REJECTED'],
   ['alpha off', f => { f.alphaEnabled = false; }, 'ALPHA_SWITCH_OFF'],
-  ['before window', f => { f.clock = () => new Date('2026-12-27T23:59:59Z'); }, 'OUTSIDE_ALPHA_WINDOW'],
+  ['before window', f => { f.clock = () => new Date('2026-12-22T23:59:59Z'); }, 'OUTSIDE_ALPHA_WINDOW'],
   ['at exclusive end', f => { f.clock = () => new Date('2027-02-01T00:00:00Z'); }, 'OUTSIDE_ALPHA_WINDOW'],
   ['wrong profile', f => { f.request.profile = 'javascript-wasi-v1'; }, 'WRONG_PROFILE'],
   ['wrong profile version', f => { f.request.version = '0.25.2'; }, 'WRONG_PROFILE_VERSION'],
@@ -102,4 +102,17 @@ test('runtime manifest and worker mapping accept all eight interfaces', () => {
   projection.budgets.fuel = 1;
   f.worker.engineVersion = '1.0.0';
   assert.equal(evaluatePythonAlpha(f).alphaEligible, false);
+});
+
+test('seed preflight accepts the pinned json-transform component on December 23', async () => {
+  const { requirePythonAlpha } = await import('../../apps/control-plane/functions-api/revisions/python-component.mjs');
+  const { deriveAlphaProofBuild } = await import('../../scripts/lib/alpha-proof-component.mjs');
+  const { recordedComponent } = await import('../support/alpha-proof-oci.mjs');
+  const component = recordedComponent();
+  assert.equal(component.record.ownerInputs.commit, 'd7ced5210902eea6ceb76faa2b6eebbceda5c248');
+  assert.equal(component.record.fixture.commit, '7b911fb8d266e23cbbf8f07df9298196a74a61f4');
+  assert.equal(deriveAlphaProofBuild(component.record, component.bytes).ownerCommit, ownerCommit);
+  assert.doesNotThrow(() => requirePythonAlpha({
+    FUNCTIONS_INSTALLATION_SCOPE: 'non-production', FUNCTIONS_NATIVE_ALPHA: 'true',
+  }, () => new Date('2026-12-23T00:00:00Z')));
 });

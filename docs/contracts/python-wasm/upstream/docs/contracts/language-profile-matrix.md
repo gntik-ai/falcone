@@ -189,12 +189,12 @@ The catalogue version is `2026.11.19`; no other NuGet package is qualified.
 See [the .NET qualification procedure](../qualification/profiles/dotnet.md).
 
 
-### January Python non-production allowance (revision 6)
+### January Python non-production allowance (revision 7)
 
 `januaryAlphaAllowance` under Python `evidence` records `decision`
 `administrator-2026-12-18-issue-503`. It is not any of the four qualification
 records and cannot satisfy general enablement. `scope` is `non-production`,
-`windowStart` is 2026-12-28 and `windowEndExclusive` is 2027-02-01.
+`windowStart` is 2026-12-23 and `windowEndExclusive` is 2027-02-01.
 The administrator decision of 20 December 2026 (#519) advances only the start
 to permit the 28–30 December staging rehearsal. The schema-fixed `decision`
 remains the original 18 December decision; all pins and readiness are unchanged.
@@ -310,3 +310,48 @@ on main after approval. Falcone must separately refresh its immutable owner copy
 and use its trusted clock against that copy's start before the December rehearsal.
 Until then its preflight is expected to refuse before January 1. Window eligibility
 and pin readiness are independent. No Falcone or chart files are changed here.
+
+
+### Revision 7 review record (#521, R3)
+
+The administrator's 23 December 2026 decision opens the Python non-production
+alpha window immediately, at 2026-12-23T00:00:00Z instead of 2026-12-28T00:00:00Z.
+The exclusive end remains 2027-02-01T00:00:00Z. Against revision 6 at
+`d7ced5210902eea6ceb76faa2b6eebbceda5c248`, only `matrixVersion` and
+`profiles.python.evidence.januaryAlphaAllowance.windowStart` change in the owner
+record. The original decision field and key name remain unchanged. Python stays
+disabled in general; all gates, readiness, compiler pins, digest, size and imports
+are unchanged. The schema advances its `$id`, title and fixed window start.
+
+Owner and byte-identical mirror SHA-256:
+`3a622e359be6587199ade28738c67b5aa62ee930073513f24b743348fb536ed6`.
+Schema SHA-256:
+`b73c4dfae682d1d520b3670b3151eee438ccd855212b87b6d0e892fc6145e569`.
+
+Window readers and related consumers:
+
+- `docs/contracts/language-profile-matrix.schema.json` fixes both boundaries.
+- `worker/tests/language_profile_matrix.rs`: `allowance_window_contains` reads
+  both boundaries for `scoped_alpha_eligible` and boundary tests.
+- `worker/qualification/python/test_sample.py` checks the recorded boundaries
+  and reconstructs revision 6 to verify that only the two allowed fields changed.
+- `deploy/alpha/render.py` checks revision, owner hash and allowance gates;
+  date enforcement remains Falcone's responsibility, using its trusted clock.
+- `worker/qualification/python/check_sample.py`,
+  `worker/tests/profile_python_runtime.rs` and `deploy/alpha/install_test.py`
+  read other allowance fields, without reading or enforcing its window.
+- No code in `worker/src` reads the Python window. `adapters/mod.rs` reads
+  only the JavaScript profile from the embedded mirror and is unchanged.
+- The owner JSON and mirror store the window; this document, the Python README
+  and the alpha README describe it.
+
+The changed-file inventory for revision 7 is the same sixteen paths listed in
+revision 6's publication review above. This record supplies the decision,
+window-reader inventory and artifact hashes for the platform-published pull
+request. The R3 second review and merge remain with the platform/operator.
+No cluster test, image, rebuild, worker release, Falcone or chart write is needed.
+After merge, the publication review must record the actual merge commit and
+verify these three hashes on main before the administrator requests the separate
+Falcone revision 7 import. This checkout does not claim post-merge verification.
+Rollback publishes revision 8 with the administrator's chosen start, or disables
+the alpha switch; no revision number is reused.

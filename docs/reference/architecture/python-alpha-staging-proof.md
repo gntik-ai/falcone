@@ -538,10 +538,11 @@ rollback verification to its immutable evidence ConfigMap. It omits the legacy
 comparison claim. Regression tests run a real no-Knative journey through the runner
 and refuse reports mixing legacy and no-baseline evidence.
 
-The Python window remains closed until 2026-12-28. Component upload and fetch
-must refuse before then; no proof can pass. The seed log must show both flows
-created and `alpha-proof-ids` written, then stop at `PYTHON_ALPHA_REFUSED`.
-Any earlier error fails the deployment check. After the window opens, wave 8
+The Python non-production window opens on 2026-12-23 under owner matrix revision 7.
+Before that date component upload and fetch must refuse. From that date the
+seed preflight accepts the pinned json-transform component and proceeds through
+component upload and fetch; any later failure must report its own code rather
+than the window's `PYTHON_ALPHA_REFUSED`. Wave 8
 must show no `GW_REVISION_UNAVAILABLE` or `PUBLIC_INVOCATION_FAILED`, record no
 legacy baseline, confirm the owner-expected result match and warm-up, and verify
 move and move-back (the latter by selection). After merge, the image updater moves the chart pin;
