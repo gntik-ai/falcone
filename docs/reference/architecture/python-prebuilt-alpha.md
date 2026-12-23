@@ -1,7 +1,7 @@
 # Prebuilt Python components for the January alpha
 
 This path is exclusively for explicitly non-production installations during
-2026-12-28 through 2027-01-31 UTC. General `python-wasi-v1` remains disabled.
+2026-12-23 through 2027-01-31 UTC. General `python-wasi-v1` remains disabled.
 The immutable imported owner matrix, compiler digest and toolchain pins are in
 [the owner evidence](../../contracts/python-wasm/README.md).
 This implements artifact intake and retrieval, with no production or security

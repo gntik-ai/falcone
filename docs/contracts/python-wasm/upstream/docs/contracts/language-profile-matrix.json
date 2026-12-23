@@ -1,5 +1,5 @@
 {
-  "matrixVersion": "6",
+  "matrixVersion": "7",
   "profiles": {
     "javascript": {
       "id": "javascript-wasi-v1",
@@ -68,7 +68,7 @@
         "januaryAlphaAllowance": {
           "decision": "administrator-2026-12-18-issue-503",
           "scope": "non-production",
-          "windowStart": "2026-12-28",
+          "windowStart": "2026-12-23",
           "windowEndExclusive": "2027-02-01",
           "securityQualified": false,
           "sourceBuilds": false,

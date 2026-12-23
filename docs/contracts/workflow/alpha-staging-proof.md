@@ -175,7 +175,8 @@ return a version, cleanup reads the current cohort version before removing
 workspace membership.
 
 This journey never selects a Function backend, deploys a revision, runs Python,
-or reaches `requirePythonAlpha`. It leaves the 2026-12-28 Python window untouched.
+or reaches `requirePythonAlpha`. The Python non-production window opens on
+2026-12-23 under owner matrix revision 7.
 The seed remains unchanged and can still stop at `PYTHON_ALPHA_REFUSED` before
 that date; rehearsal requires the already seeded and published flows.
 
