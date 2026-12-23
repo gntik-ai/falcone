@@ -152,3 +152,36 @@ test('WorkflowBackend explicit native lists apply tenant and workspace scope ind
   assert.deepEqual(await backend.execute({ ...params, backend: 'native' }, () => assert.fail('Temporal must not be called')), ['own']);
   assert.deepEqual(calls, ['own']);
 });
+
+test('WorkflowBackend environment enables direct admission only for alpha with an absent or empty Temporal address', async t => {
+  const fs = await import('node:fs');
+  const { syncBuiltinESMExports } = await import('node:module');
+  const { generateKeyPairSync, randomUUID } = await import('node:crypto');
+  const privateKey = generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' });
+  const read = fs.default.readFileSync;
+  const mockedRead = t.mock.method(fs.default, 'readFileSync', (path, ...args) => path === 'unit-native-signing-key' ? privateKey : read(path, ...args));
+  syncBuiltinESMExports();
+  t.after(() => { mockedRead.mock.restore(); syncBuiltinESMExports(); });
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push(url.pathname);
+    if (options.method === 'GET') return { status: 200, json: async () => ({ runId, acceptance: 'accepted', executionStatus: 'terminal', terminalOutcome: 'succeeded', output: {} }) };
+    return { status: 201, json: async () => url.pathname === '/definitions'
+      ? { compiledPlanHash: `sha256:${'a'.repeat(64)}` } : { runId, acceptance: 'accepted' } };
+  });
+  for (const [alpha, address, expected] of [['true', undefined, 'native'], ['true', '', 'native'], ['true', 'temporal:7233', 'temporal'], ['false', undefined, 'temporal']]) {
+    const backend = workflowBackendFromEnv({ FLOWS_NATIVE_ALPHA: alpha, TEMPORAL_ADDRESS: address,
+      FLOWS_NATIVE_URL: 'http://127.0.0.1:1', FLOWS_NATIVE_ISSUER: 'facade', FLOWS_NATIVE_AUDIENCE: 'engine',
+      FLOWS_NATIVE_CALLER: 'falcone', FLOWS_NATIVE_KEY_ID: 'alpha', FLOWS_NATIVE_PRIVATE_KEY_FILE: 'unit-native-signing-key' });
+    const start = calls.length;
+    await backend.start({ operation: 'start_execution', identity, flowId }, () => ({ executionId: randomUUID() }), {
+      prepareNativeStart: async () => ({ version: 1, workflowId: randomUUID(), definition: { apiVersion: 'v1.0', nodes: [
+        { id: 'invoke', type: 'task', taskType: 'functions.invoke', input: { actionId: 'function', params: {} } },
+      ] } }), acceptNativeStart: async () => {},
+    });
+    assert.deepEqual(calls.slice(start), expected === 'native' ? ['/definitions', '/runs'] : []);
+    const listed = await backend.execute({ operation: 'list_executions', identity, flowId }, () => 'temporal-list');
+    if (address) assert.equal(listed, 'temporal-list');
+    else assert.equal(listed.length, expected === 'native' ? 1 : 0);
+  }
+});

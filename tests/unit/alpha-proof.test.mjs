@@ -389,6 +389,19 @@ test('flows runner uses mounted workspace credentials and records only complete 
   assert.equal(h.output.join(''), h.maps.get('evidence').data['evidence.json']);
   assert.equal(h.output.join('').includes(h.secrets[0]), false);
   h.maps.delete('evidence');
+  const { nativeSteps } = await import('../support/flow-alpha-evidence.mjs');
+  await main(['run', 'flows-native'], env, { ...services, runFlowStaging: async (config, runEnv, options) => {
+    assert.equal(options.nativeOnly, true);
+    await services.runFlowStaging(config, runEnv, options);
+    return { ...data, native: { ...data.native, cohortVersion: null },
+      refused: { status: 422, code: 'NATIVE_DEFINITION_REJECTED', nodeId: 'root', executionCreated: false }, listed: true,
+      steps: Object.fromEntries(nativeSteps.map(name => [name, 'passed'])) };
+  } });
+  const nativeEvidence = JSON.parse(h.maps.get('evidence').data['evidence.json']);
+  assert.equal(nativeEvidence.journey, 'flows-native');
+  assert.equal(nativeEvidence.native.cohortVersion, null);
+  assert.equal(nativeEvidence.cohortVersion, undefined);
+  h.maps.delete('evidence');
   await main(['run', 'flows-rehearsal'], env, { ...services, runFlowStaging: async (config, runEnv, options) => {
     assert.equal(options.rehearsal, true);
     await services.runFlowStaging(config, runEnv, options);

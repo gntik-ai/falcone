@@ -1471,7 +1471,7 @@ export function createFlowExecutor({
         await enforceStartQuotas(identity);
         const workflowId = buildWorkflowId(identity.tenantId, identity.workspaceId, flowId, `native-${randomUUID()}`);
         const credential = await prepareCredential(identity, workflowId, null);
-        return { identity, flowId, version: pinned.version, workflowId, credential };
+        return { identity, flowId, version: pinned.version, definition: pinned.definition, workflowId, credential };
       },
       async acceptNativeStart(prepared, runId) {
         await store.executionCredentials.claim(prepared.credential.row.ref_hash, runId);

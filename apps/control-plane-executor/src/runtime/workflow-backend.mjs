@@ -34,7 +34,7 @@ export function createTemporalWorkflowBackend() {
   return { execute, start: execute, get: execute };
 }
 
-/** Native alpha start/status adapter. Plan entries are administrator-owned immutable publications. */
+/** Native alpha start/status adapter for accepted immutable published definitions. */
 export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller, keyId, privateKey, plans = [], fetchImpl = fetch, now = Date.now, runStore = new Map() } = {}) {
   const endpoint = new URL(baseUrl);
   if (endpoint.username || endpoint.password || !['http:', 'https:'].includes(endpoint.protocol)) throw new Error('Invalid native workflow URL');
@@ -102,7 +102,15 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
       const { identity, flowId, operation } = params;
       if (operation === 'start_execution') {
         const prepared = await services.prepareNativeStart(params);
-        const plan = services.nativePlan ?? plans.find(p => p.tenantId === identity.tenantId && p.workspaceId === identity.workspaceId && p.flowId === flowId && String(p.version) === String(prepared.version));
+        let plan = services.nativePlan ?? plans.find(p => p.tenantId === identity.tenantId && p.workspaceId === identity.workspaceId && p.flowId === flowId && String(p.version) === String(prepared.version));
+        // Direct admission belongs to this start and never publishes cohort membership.
+        if (services.admitPublishedVersion && (!services.nativePlan || String(plan.version) !== String(prepared.version))) {
+          const accepted = await backend.acceptDefinition(identity, { tenantId: identity.tenantId,
+            workspaceId: identity.workspaceId, flowId, version: prepared.version, definition: prepared.definition });
+          plan = { version: prepared.version, flowRef: accepted?.flowRef ?? flowId, compiledPlanHash: accepted?.compiledPlanHash };
+          if (!/^sha256:[a-f0-9]{64}$/.test(plan.compiledPlanHash ?? '')) throw failure(502, 'INVALID_NATIVE_PLAN', 'Definition API returned an invalid compiled plan');
+          services.nativeAdmission = true;
+        }
         if (plan && String(plan.version) !== String(prepared.version)) throw failure(422, 'WORKFLOW_START_REJECTED', `Flow version ${prepared.version} has not been accepted into the native cohort; re-admit this published version with the cohort operator command before starting`);
         if (!plan) throw failure(422, 'WORKFLOW_START_REJECTED', 'No native plan published for this flow version');
         const body = { idempotencyKey: randomUUID(), flowRef: plan.flowRef ?? flowId, definitionVersion: String(prepared.version), compiledPlanHash: plan.compiledPlanHash };
@@ -128,7 +136,7 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
   return backend;
 }
 
-export function createWorkflowBackend({ nativeAlpha = false, native, cohort = () => false, locator = createBackendLocator() } = {}) {
+export function createWorkflowBackend({ nativeAlpha = false, temporalAvailable = true, native, cohort = () => false, locator = createBackendLocator() } = {}) {
   const temporal = createTemporalWorkflowBackend();
   const backend = {
     async execute(params, dispatch, services) {
@@ -136,23 +144,25 @@ export function createWorkflowBackend({ nativeAlpha = false, native, cohort = ()
       const starting = params.operation === 'start_execution';
       const recorded = params.executionId ? await locator.get(params.identity, params.executionId) : null;
       const membership = starting && nativeAlpha ? await cohort(params.identity, params.flowId) : false;
-      const selected = starting ? Boolean(membership)
-        : params.operation === 'list_executions' ? params.backend === 'native' : recorded?.backend === 'native';
+      const automaticAdmission = nativeAlpha && !temporalAvailable;
+      const selected = starting ? Boolean(membership) || automaticAdmission
+        : params.operation === 'list_executions' ? (params.backend === 'native' || (!params.backend && !temporalAvailable)) : recorded?.backend === 'native';
       if (selected && !native) throw unavailable();
       if (params.operation === 'list_executions' && selected) {
         const rows = await locator.list(params.identity, params.flowId);
         return Promise.all(rows.map(row => native.get({ ...params, operation: 'get_execution', executionId: row.executionId }, dispatch, services)));
       }
       const method = starting ? 'start' : params.operation === 'get_execution' ? 'get' : 'execute';
+      const startServices = starting ? { ...services, ...(typeof membership === 'object' && membership ? { nativePlan: membership } : {}), admitPublishedVersion: automaticAdmission } : services;
       let result;
       try {
-        result = await (selected ? native : temporal)[method](params, dispatch, starting && membership && typeof membership === 'object' ? { ...services, nativePlan: membership } : services);
+        result = await (selected ? native : temporal)[method](params, dispatch, startServices);
       } catch (error) {
         if (error.statusCode === 503 || error.code === 'TEMPORAL_UNAVAILABLE') throw unavailable();
         throw error;
       }
       if (starting) await locator.record(params.identity, result.executionId, {
-        backend: selected ? 'native' : 'temporal', flowId: params.flowId, result, cohortVersion: membership?.cohortVersion ?? null,
+        backend: selected ? 'native' : 'temporal', flowId: params.flowId, result, cohortVersion: startServices?.nativeAdmission ? null : membership?.cohortVersion ?? null,
       });
       return result;
     }
@@ -178,7 +188,7 @@ export function workflowBackendFromEnv(env = process.env, { pool } = {}) {
     privateKey: readFileSync(env.FLOWS_NATIVE_PRIVATE_KEY_FILE), plans,
   });
   const cohort = createNativeCohort({ pool, definitions: createFlowStore({ pool }), acceptDefinition: native.acceptDefinition });
-  const backend = createWorkflowBackend({ locator, nativeAlpha: env.FLOWS_NATIVE_ALPHA === 'true', native, cohort: (identity, flowId) => cohort.resolve(identity, flowId) });
+  const backend = createWorkflowBackend({ locator, nativeAlpha: env.FLOWS_NATIVE_ALPHA === 'true', temporalAvailable: Boolean(env.TEMPORAL_ADDRESS), native, cohort: (identity, flowId) => cohort.resolve(identity, flowId) });
   backend.cohort = cohort;
   backend.ensureSchema = async () => { await locator.ensureSchema(); await runStore.ensureSchema?.(); await cohort.ensureSchema(); };
   return backend;

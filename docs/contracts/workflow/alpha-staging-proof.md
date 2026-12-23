@@ -197,3 +197,44 @@ bring the image to falcone-staging, then have the administrator sync
 falcone-staging. After deployment verify all five steps passed, including the
 native failed run and its single 404 revision-refusal audit. Roll back by
 reverting this merge; there is no chart change to undo.
+
+## Native-only installation journey
+
+After the image is built and pinned, keep `TEMPORAL_ADDRESS` set while running
+`run flows` and `run python-functions`: their behavior is unchanged. Removal of
+Temporal and the charts Job for the following journey are separate charts work.
+No cluster proof is claimed by this repository change.
+
+Run `node scripts/alpha-proof.mjs run flows-native` after Temporal is removed.
+It uses the same mounts, credentials, seeded fixture IDs, `falcone-staging` scope,
+`alpha-functions` workspace and immutable evidence ConfigMap as `run flows`.
+The runner accepts this journey without a charts change. Reserve the workspace
+for the proof, with no concurrent invocations or cohort administration.
+
+The journey runs these steps in order:
+
+1. `preflight`: refuse if `TEMPORAL_ADDRESS` is set or any entry in the active
+   cohort belongs to the proof workspace. Validate the seeded candidate and
+   resolve Knative availability from installation configuration, never health.
+2. `select-native`: select native for the seeded `json-transform` Function.
+3. `warm-function`: invoke it until a successful native activation is recorded,
+   before taking the activation baseline.
+4. `native`: start the seeded candidate through the public execution route,
+   without publishing a cohort. Require `Completed`, a native locator and
+   `cohort_version = NULL`.
+5. `activation`: require exactly one new successful Function activation.
+6. `refused`: start the seeded parallel control through the public route. Require
+   `422 NATIVE_DEFINITION_REJECTED` naming its parallel node and no new execution.
+7. `list`: list without a backend selector and require the native execution.
+   Verify the cohort record is unchanged.
+8. `restore-selection`: restore the prior Function selection when Knative is
+   available. If the installation declares Knative disabled, keep native selected
+   and record that it is the only available backend in the evidence.
+
+Evidence includes the completed engine run, null cohort version, activation ID,
+control refusal node, listing result and Function selection disposition. It
+explicitly excludes Temporal, cancel, retry, signals, triggers and the same
+unqualified capabilities listed by `run flows`. It contains no credentials,
+definitions, Function inputs or outputs. A failed step stores no success evidence.
+`run flows`, `run flows-rehearsal` and `run python-functions` remain separate,
+unchanged journeys. Roll back by reverting the implementation commit.

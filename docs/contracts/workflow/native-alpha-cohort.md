@@ -4,8 +4,34 @@ Use this alpha only on a non-production installation such as falcone-staging.
 Deploy with `FLOWS_NATIVE_ALPHA=false` and an empty cohort. Install the native
 engine and configure the existing `FLOWS_NATIVE_*` identity settings before
 turning the switch on. Static `FLOWS_NATIVE_PLANS` no longer admits flows;
-only the active database cohort does. Keep native connection settings when
+the active database cohort controls routing while `TEMPORAL_ADDRESS` is set. Keep native connection settings when
 turning the switch off so previously accepted runs remain readable.
+
+## Installations without Temporal
+
+With `FLOWS_NATIVE_ALPHA=true` and `TEMPORAL_ADDRESS` unset or empty, a public
+manual start outside the cohort admits the immutable published version being
+started directly through the native definition API. The same applies when the
+cohort names another version. Translation preserves only supported semantics;
+unsupported definitions return `422 NATIVE_DEFINITION_REJECTED` naming the node,
+and no execution starts. Engine unavailability returns
+`503 WORKFLOW_BACKEND_UNAVAILABLE`; there is no fallback.
+
+Scope and actor identity come from the verified caller. Request-body scope and
+plan hashes do not authorize admission. The returned compiled plan hash pins the
+start. Direct admission writes no cohort entry: its native execution locator has
+`cohort_version = NULL`. An entry matching the requested version continues to use
+its published cohort plan and cohort version. Concurrent starts can independently
+accept the same published version.
+
+Without Temporal, execution listing without a backend selector lists native
+executions in the caller's tenant and workspace, including when alpha starts are
+switched off and native connection settings are retained. An explicit selector retains its
+existing behavior. With `TEMPORAL_ADDRESS` set, the cohort routing rules and
+responses are unchanged. Cancel, retry, signals, schedules, triggers and the live
+stream retain their existing behavior; this change adds no support for them.
+
+## Operator-managed cohort
 
 The executor's operator command reads a bearer assertion from standard input,
 verifies it with the executor's configured JWT trust policy, and requires a

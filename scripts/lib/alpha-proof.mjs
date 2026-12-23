@@ -1,5 +1,5 @@
 import { pullAlphaProofComponent, deriveAlphaProofComponent } from './alpha-proof-component.mjs';
-import { flowEvidence, flowRehearsalEvidence, rehearsalSteps, nativeRefusedCodes, requiredSteps as flowSteps } from '../../tests/support/flow-alpha-evidence.mjs';
+import { flowNativeEvidence, nativeSteps, flowEvidence, flowRehearsalEvidence, rehearsalSteps, nativeRefusedCodes, requiredSteps as flowSteps } from '../../tests/support/flow-alpha-evidence.mjs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
@@ -177,8 +177,9 @@ export async function seedAlphaProof(config, { api, workspaceApi, bao, kube, log
 export async function runAlphaProof(config, { journey, kube, log = () => {}, failure = () => {} }) {
   requireProofScope(config.scope);
   const rehearsal = config.journey === 'flows-rehearsal';
-  const flows = config.journey === 'flows' || rehearsal;
-  const steps = rehearsal ? rehearsalSteps : flows ? flowSteps : requiredSteps;
+  const nativeOnly = config.journey === 'flows-native';
+  const flows = config.journey === 'flows' || rehearsal || nativeOnly;
+  const steps = nativeOnly ? nativeSteps : rehearsal ? rehearsalSteps : flows ? flowSteps : requiredSteps;
   if (!flows && config.journey !== 'python-functions') throw new Error('ALPHA_PROOF_UNKNOWN_JOURNEY');
   if (!/^[a-f0-9]{40}$/.test(config.commit ?? '') || !/^sha256:[a-f0-9]{64}$/.test(config.imageDigest ?? '')) {
     throw new Error('ALPHA_PROOF_BUILD_IDENTITY_REQUIRED');
@@ -195,7 +196,7 @@ export async function runAlphaProof(config, { journey, kube, log = () => {}, fai
     if (!flows) validateEvidence(report);
     const activation = value => ({ functionId: id(value.functionId), activationId: id(value.activationId),
       backend: value.backend, generation: value.generation, status: value.status });
-    const evidence = flows ? { ...(rehearsal ? flowRehearsalEvidence(report) : flowEvidence(report)), journey: config.journey, commit: config.commit,
+    const evidence = flows ? { ...(nativeOnly ? flowNativeEvidence(report) : rehearsal ? flowRehearsalEvidence(report) : flowEvidence(report)), journey: config.journey, commit: config.commit,
       imageDigest: config.imageDigest, runId: config.runId, tenantId: id(report.tenantId) } : { journey: config.journey, commit: config.commit, imageDigest: config.imageDigest,
       time: report.time, runId: config.runId, tenantId: id(report.tenantId), workspaceId: id(report.workspaceId),
       namedWorkspaceId: id(report.namedWorkspaceId), steps: Object.fromEntries(requiredSteps.map(name => [name, 'passed'])),
