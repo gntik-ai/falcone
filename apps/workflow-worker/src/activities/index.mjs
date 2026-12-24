@@ -5,7 +5,7 @@
 //   - #358 DSL validation: import { taskTypeNames } and pass it as the validator's
 //     `taskTypeCatalog` so FLW-E006 rejects unknown task types. For a Temporal-FREE
 //     import (control-plane process) use ./catalog-names.mjs (TASK_TYPE_NAMES) instead —
-//     importing THIS module loads the activity bindings (and @temporalio/activity).
+//     importing THIS module loads the activity bindings.
 //   - #363 console palette: import { listTaskTypes } for the name + input/output schemas.
 //   - the Temporal interpreter worker: import { dispatchTask } / { resolveActivity }.
 //
@@ -31,7 +31,8 @@ export { functionsInvoke, functionsInvokeInputSchema, functionsInvokeOutputSchem
 export { eventsPublish, eventsPublishInputSchema, eventsPublishOutputSchema } from './events-publish.mjs';
 export { httpRequest, httpRequestInputSchema, httpRequestOutputSchema } from './http-request.mjs';
 export { emailSend, emailSendInputSchema, emailSendOutputSchema } from './email-send.mjs';
-export { llmBatch, llmBatchInputSchema, llmBatchOutputSchema } from './llm-batch.mjs';
+export { llmBatchInputSchema, llmBatchOutputSchema } from './llm-batch-schema.mjs';
+export const llmBatch = async (...args) => (await import('./llm-batch.mjs')).llmBatch(...args);
 export { llmComplete, llmCompleteInputSchema, llmCompleteOutputSchema } from './llm-complete.mjs';
 
 export { resolveActivityWorkspaceId } from './workspace-binding.mjs';
@@ -44,3 +45,6 @@ export {
   EXECUTION_TOKEN_TENANT_MISMATCH,
   EXECUTION_TOKEN_INVALID,
 } from './execution-token.mjs';
+
+export { runTask } from './run-task.mjs';
+export { TaskError } from './task-context.mjs';

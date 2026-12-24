@@ -1,3 +1,4 @@
+import { TaskError } from './task-context.mjs';
 // db.query activity (change: add-flows-activity-catalog / #360).
 //
 // Executes a Postgres or Mongo data-API operation through the EXISTING executor surface
@@ -104,7 +105,7 @@ export async function dbQuery(input, deps = {}) {
     }
   } catch (err) {
     // Already-classified activity failures (ApplicationFailure) pass through untouched.
-    if (err?.name === 'ApplicationFailure') throw err;
+    if (err instanceof TaskError || err?.name === 'ApplicationFailure') throw err;
     const overrides = engine === 'mongo' ? MONGO_CODE_OVERRIDES : PG_CODE_OVERRIDES;
     throw classifyExecutorError(err, overrides);
   }

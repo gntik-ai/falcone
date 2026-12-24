@@ -178,3 +178,23 @@ node dist/worker.js                                # run the worker
 The container image (`Dockerfile`, `node:22-slim`, `USER 1000`) is built **from the
 repo root** so the worker's workspace deps resolve, consistent with
 `apps/control-plane-executor/Dockerfile`.
+
+### Engine-neutral task execution
+
+Native workers can import `runTask` from `src/activities/run-task.mjs` and call
+`runTask({ taskType, params, tenant, credential, context }, deps)`. It returns the
+step output and throws `TaskError` with `code`, `message` and `retryable` on
+classified failures. Unknown task types fail with `UNKNOWN_TASK_TYPE`.
+The tenant execution credential is validated before a registered step runs.
+
+The caller supplies context fields `runId`, `rootRunId`, `nodeId`, `attempt`,
+`signal` (an AbortSignal), and `heartbeat(details)`. Temporal invocation identity
+also uses `executionId` and `activityId`; credential-reference ancestry resolution
+uses `executionId` with `runId` and the injected ancestry/store dependencies.
+Context is engine metadata and does not count toward the step payload budget.
+
+The catalog and `wireActivityDeps` load without Temporal. `llm.batch` and
+`largeTask.run` load their Temporal implementations only when called; they remain
+outside the native beta surface. The Temporal `executeTask` entry point supplies
+context and converts classified task errors to the existing SDK failure types
+and retry settings.

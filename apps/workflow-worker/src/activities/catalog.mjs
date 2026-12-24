@@ -1,19 +1,11 @@
-// First-party task-type catalog wiring (change: add-flows-activity-catalog / #360).
-//
-// Registers every shipped activity into the task-type registry (D3) and exposes the
-// catalog dispatch the interpreter's `executeTask` seam delegates to. Importing this module
-// is the single side effect that POPULATES the registry; it pulls in @temporalio/activity
-// (via the activity modules) and so must only be loaded inside the worker process — the
-// control-plane consumes ./catalog-names.mjs instead (Temporal-free).
-import { Context } from '@temporalio/activity';
-import { registerActivity, resolveActivity, taskTypeNames, listTaskTypes, hasTaskType, _registry } from './registry.mjs';
+import { registerActivity, resolveActivity, taskTypeNames, listTaskTypes, hasTaskType } from './registry.mjs';
 import { TASK_TYPE_NAMES } from './catalog-names.mjs';
 import { toNonRetryable } from './errors.mjs';
 import { assertPayloadSize } from './limits.mjs';
 import { assertExecutionToken } from './execution-token.mjs';
 import { resolveExecutionTokenRef } from './execution-token-ref.mjs';
 
-import { largeTaskRun, largeTaskRunInputSchema, largeTaskRunOutputSchema } from './large-task-run.mjs';
+import { largeTaskRunInputSchema, largeTaskRunOutputSchema } from './large-task-schema.mjs';
 
 import { dbQuery, dbQueryInputSchema, dbQueryOutputSchema } from './db-query.mjs';
 import { storagePut, storagePutInputSchema, storagePutOutputSchema } from './storage-put.mjs';
@@ -22,8 +14,12 @@ import { functionsInvoke, functionsInvokeInputSchema, functionsInvokeOutputSchem
 import { eventsPublish, eventsPublishInputSchema, eventsPublishOutputSchema } from './events-publish.mjs';
 import { httpRequest, httpRequestInputSchema, httpRequestOutputSchema } from './http-request.mjs';
 import { emailSend, emailSendInputSchema, emailSendOutputSchema } from './email-send.mjs';
-import { llmBatch, llmBatchInputSchema, llmBatchOutputSchema } from './llm-batch.mjs';
+import { llmBatchInputSchema, llmBatchOutputSchema } from './llm-batch-schema.mjs';
 import { llmComplete, llmCompleteInputSchema, llmCompleteOutputSchema } from './llm-complete.mjs';
+
+// Keep Temporal-only implementations out of the native catalog import graph.
+const largeTaskRun = async (...args) => (await import('./large-task-run.mjs')).largeTaskRun(...args);
+const llmBatch = async (...args) => (await import('./llm-batch.mjs')).llmBatch(...args);
 
 // Register once at module load. Each entry carries the activity plus its input/output
 // JSON Schemas (the palette/docs contract). Names MUST equal catalog-names.mjs.
@@ -64,29 +60,19 @@ registerActivity('llm.batch', { activity: llmBatch, inputSchema: llmBatchInputSc
  * Payload-size + tenant guards run for EVERY task type (including unregistered ones) so the
  * limits are enforced before any work.
  *
- * Authoritative-registry vs interpreter-seam reconciliation (deviation, see design.md
- * "Open Questions"): the registry is the AUTHORITATIVE source for DSL validation (FLW-E006
- * rejects unknown taskTypes at the API boundary with UNKNOWN_TASK_TYPE) and the public
- * `resolveActivity` fails closed on an unknown name. At DISPATCH time, however, the
- * upstream interpreter harness (add-flows-dsl-interpreter-worker) drives graph-walk
- * fixtures with PLACEHOLDER task types (e.g. `fetch-record`, `noop-a`) that are not — and
- * should not be — first-party catalog entries. Throwing UNKNOWN_TASK_TYPE there would break
- * the interpreter's graph-execution contract. So an UNREGISTERED taskType that reaches the
- * worker (already past FLW-E006 in production) falls back to the interpreter's echo seam
- * rather than failing the run; registered task types always take the real activity path.
  */
-export async function dispatchTask(input, deps = {}) {
+export async function dispatchTask(input, deps = {}, context = {}) {
   if (!input?.tenant?.tenantId) {
     throw toNonRetryable('UNAUTHENTICATED', 'activity dispatch requires a tenant context');
   }
   // Enforce the input payload cap for every task type before any dispatch decision.
   assertPayloadSize(input, 'input');
 
-  const entry = _registry().get(input.taskType);
+  const entry = hasTaskType(input.taskType) ? resolveActivity(input.taskType) : undefined;
   if (!entry || (input.taskType === 'llm.batch' && input.batchPhase === undefined)) {
-    // Unregistered types and pre-patch, phase-less llm.batch histories retain the echo. Production
-    // definitions cannot reach here with an unknown type: FLW-E006 rejects them first. No
-    // tenant data store is touched, so the per-execution token is not validated here.
+    // Preserve the Temporal echo for unregistered tasks and pre-patch, phase-less llm.batch histories.
+    // Native runTask rejects unknown types before dispatch.
+    // No tenant data store is touched on this compatibility path.
     return {
       nodeId: input.nodeId,
       taskType: input.taskType,
@@ -100,23 +86,21 @@ export async function dispatchTask(input, deps = {}) {
   // tenant data is accessed. New envelopes carry a ref resolved using server ancestry; legacy
   // histories still carry an inline token. Missing credentials fail closed, including cron runs.
   const token = input.tenant?.executionTokenRef !== undefined
-    ? await resolveExecutionTokenRef(input.tenant, deps)
+    ? await resolveExecutionTokenRef(input.tenant, deps, context)
     : input.tenant?.executionToken;
   const credentialPayload = assertExecutionToken(token, input.tenant?.tenantId, input.tenant?.workspaceId);
-  let invocation;
-  if (input.taskType === 'llm.complete') {
-    // Programmatic catalog callers may run outside Temporal; they get a fresh request ID.
-    let info;
-    try { info = Context.current().info; } catch {}
-    if (info) invocation = { executionId: info.workflowExecution.workflowId, runId: info.workflowExecution.runId,
-      nodeId: input.nodeId, activityId: info.activityId, attempt: info.attempt };
-  }
-  const output = await entry.activity(
-    { params: input.params ?? {}, tenant: input.tenant, credential: deps.credential, invocation,
-      ...(input.taskType === 'llm.batch' ? { batchPhase: input.batchPhase, credentialExpiresAt: credentialPayload.expiresAt } : {}),
-    },
-    deps,
-  );
+  const executionId = context.executionId ?? context.rootRunId ?? context.runId;
+  const invocation = input.taskType === 'llm.complete' && executionId ? {
+    executionId, runId: context.runId, nodeId: context.nodeId ?? input.nodeId,
+    activityId: context.activityId ?? context.nodeId, attempt: context.attempt,
+  } : undefined;
+  const taskInput = {
+    params: input.params ?? {}, tenant: input.tenant, credential: deps.credential, invocation,
+    ...(input.taskType === 'llm.batch' ? { batchPhase: input.batchPhase, credentialExpiresAt: credentialPayload.expiresAt } : {}),
+  };
+  // Engine metadata is available to steps but is not part of their payload-size budget.
+  Object.defineProperty(taskInput, 'context', { value: context });
+  const output = await entry.activity(taskInput, deps);
   return { nodeId: input.nodeId, taskType: input.taskType, output };
 }
 

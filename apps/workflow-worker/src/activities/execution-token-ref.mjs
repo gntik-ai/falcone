@@ -1,4 +1,3 @@
-import { Context } from '@temporalio/activity';
 import { setTimeout as delay } from 'node:timers/promises';
 import { hashExecutionTokenRef, matchesCredentialAttempt, originalCredentialRun } from '../../../../packages/internal-contracts/src/flow-execution-credentials.mjs';
 import { toNonRetryable, toRetryable } from './errors.mjs';
@@ -12,7 +11,7 @@ async function serverCall(fn) {
 }
 
 /** Resolve only after server-recorded ancestry authorizes the root execution. */
-export async function resolveExecutionTokenRef(tenant, { executionCredentials: store, describeWorkflow, listWorkflowExecutions, sleep = delay } = {}) {
+export async function resolveExecutionTokenRef(tenant, { executionCredentials: store, describeWorkflow, listWorkflowExecutions, sleep = delay } = {}, context = {}) {
   const ref = tenant.executionTokenRef;
   if (typeof ref !== 'string' || !/^fxr_[A-Za-z0-9_-]{43}$/.test(ref)) throw invalid();
   const row = await storeCall(() => store.get(hashExecutionTokenRef(ref)));
@@ -21,7 +20,7 @@ export async function resolveExecutionTokenRef(tenant, { executionCredentials: s
     throw toNonRetryable('EXECUTION_TOKEN_TENANT_MISMATCH', 'execution credential tenant/workspace mismatch');
   }
   if (Date.now() >= +new Date(row.expires_at)) throw toNonRetryable('EXECUTION_TOKEN_EXPIRED', 'execution credential expired');
-  let root = Context.current().info.workflowExecution;
+  let root = { workflowId: context.executionId, runId: context.runId };
   let description;
   const seen = new Set();
   for (let hops = 0; ; hops++) {
