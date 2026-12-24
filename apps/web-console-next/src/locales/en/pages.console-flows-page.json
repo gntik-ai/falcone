@@ -40,7 +40,7 @@
   "runDisabled": "Run now unavailable for {name}: Publish this flow before running it.",
   "disabledReason": "Publish this flow before running it.",
   "confirmTitle": "Run flow now",
-  "confirmDescription": "An immediate run of \"{name}\" will be requested. The API acknowledges the trigger; you will then see the history to open the details when the execution appears.",
+  "confirmDescription": "Start the latest published version of \"{name}\".",
   "cancel": "Cancel",
   "triggerError": "Could not start the flow.",
   "createError": "Could not create the flow draft",
@@ -91,5 +91,11 @@
     "published": "Published"
   },
   "notifications": "Notifications",
-  "closeToast": "Dismiss notification"
+  "closeToast": "Dismiss notification",
+  "engineUnavailable": "The workflow engine is not available.",
+  "unsupportedStep": "Unsupported step: {step}.",
+  "nativeRejected": "The published flow is not supported by the workflow engine.",
+  "viewRun": "View run",
+  "publishedVersion": "Published v{version}",
+  "unpublished": "No published version"
 }

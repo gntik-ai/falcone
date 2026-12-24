@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import ConsoleFlowDesignerPage from '../src/pages/consoleFlowDesigner'
-import { getFlow, listTaskTypes, updateFlowDraft, publishFlow, triggerFlowSchedule } from '../src/pages/consoleFlowDesigner/api'
+import { getFlow, listTaskTypes, updateFlowDraft, publishFlow, startFlowExecution } from '../src/pages/consoleFlowDesigner/api'
 import { flowRecord, flowPath, taskTypesPath, taskTypes, versionPath, triggerPath, serverErrors } from './parity/pages/console-flow-designer-page.manifest'
 import { FLOW_PALETTE_DRAG_MIME } from '../src/pages/consoleFlowDesigner/chrome'
 import { nodesToDefinition, definitionToNodes, definitionToEdges } from '../src/pages/consoleFlowDesigner/flowGraphModel'
@@ -48,7 +48,7 @@ vi.mock('@xyflow/react', async (original) => {
 let requests: ReturnType<typeof strictFetch>
 const calls = () => requests.mock.mock.calls.map(([url, init]) => ({ path: String(url), method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined }))
 function setup(routes: Record<string, unknown> = {}) {
-  requests = strictFetch({ [`GET ${flowPath}`]: flowRecord, [`GET ${taskTypesPath}`]: { items: taskTypes }, [`PATCH ${flowPath}`]: flowRecord, [`POST ${versionPath}`]: { flowId: 'f1', version: 2 }, [`POST ${triggerPath}`]: { status: 'triggered', scheduleId: 'synthetic-schedule' }, ...routes })
+  requests = strictFetch({ [`GET ${flowPath}`]: flowRecord, [`GET ${taskTypesPath}`]: { items: taskTypes }, [`PATCH ${flowPath}`]: flowRecord, [`POST ${versionPath}`]: { flowId: 'f1', version: 2 }, [`POST ${triggerPath}`]: { executionId: 'synthetic-execution' }, ...routes })
 }
 function Probe() { const location = useLocation(); return <output data-testid="location">{location.pathname}{JSON.stringify(location.state)}</output> }
 function open(path = '/console/flows/f1') { return render(<StrictMode><MemoryRouter initialEntries={[path]}><Routes><Route path="/console/flows/:flowId" element={<ConsoleFlowDesignerPage />} /><Route path="/missing" element={<ConsoleFlowDesignerPage />} /><Route path="/console/flows/:flowId/runs" element={<Probe />} /></Routes></MemoryRouter></StrictMode>) }
@@ -100,14 +100,14 @@ test('keeps graph projection, every edge kind and YAML round trips identical to 
 
 test('five API operations preserve encoded paths, methods, payloads and raw PATCH versus normalized publish 422', async () => {
   const encoded = '/v1/flows/workspaces/synthetic%2Fworkspace/flows/f%2F1'
-  setup({ [`GET ${encoded}`]: flowRecord, 'GET /v1/flows/workspaces/synthetic%2Fworkspace/task-types': { items: taskTypes }, [`PATCH ${encoded}`]: () => Response.json({ errors: serverErrors }, { status: 422 }), [`POST ${encoded}/versions`]: () => Response.json({ errors: serverErrors }, { status: 422 }), [`POST ${encoded}/schedule/trigger`]: { status: 'triggered', scheduleId: 'synthetic-schedule' } })
+  setup({ [`GET ${encoded}`]: flowRecord, 'GET /v1/flows/workspaces/synthetic%2Fworkspace/task-types': { items: taskTypes }, [`PATCH ${encoded}`]: () => Response.json({ errors: serverErrors }, { status: 422 }), [`POST ${encoded}/versions`]: () => Response.json({ errors: serverErrors }, { status: 422 }), [`POST ${encoded}/executions`]: { executionId: 'synthetic-execution' } })
   await getFlow('synthetic/workspace', 'f/1'); await listTaskTypes('synthetic/workspace')
   await expect(updateFlowDraft('synthetic/workspace', 'f/1', { definition: flowRecord.definition! })).rejects.toMatchObject({ status: 422, errors: serverErrors })
   await expect(publishFlow('synthetic/workspace', 'f/1')).rejects.toMatchObject({ status: 422, body: { errors: serverErrors } })
-  await triggerFlowSchedule('synthetic/workspace', 'f/1')
+  await startFlowExecution('synthetic/workspace', 'f/1')
   expect(calls().map(({ method }) => method)).toEqual(['GET', 'GET', 'PATCH', 'POST', 'POST'])
   expect(calls()[2].body).toEqual({ definition: flowRecord.definition })
-  expect(calls()[3].body).toBeUndefined(); expect(calls()[4].body).toBeUndefined()
+  expect(calls()[3].body).toBeUndefined(); expect(calls()[4].body).toEqual({})
 })
 
 test('keyboard palette insertion is focused and persisted in the next PATCH, then save is announced', async () => {
@@ -361,15 +361,15 @@ test.each(['/console/flows/f1', '/missing'])('no workspace or missing flowId mak
   expect(calls()).toEqual([])
 })
 
-test('run-now requires confirmation, cancel restores focus, and trigger navigates with the notice', async () => {
-  setup({ [`GET ${flowPath}`]: { ...flowRecord, status: 'published' } }); open(); await ready()
+test('run-now requires confirmation, cancel restores focus, and success offers the execution link', async () => {
+  setup({ [`GET ${flowPath}`]: { ...flowRecord, status: 'draft', publishedVersion: 1 } }); open(); await ready()
   const trigger = screen.getByRole('button', { name: 'Ejecutar ahora Synthetic flow' }); trigger.focus(); fireEvent.click(trigger)
   fireEvent.click(within(await screen.findByRole('alertdialog')).getByTestId('confirm-action-cancel'))
   await waitFor(() => expect(trigger).toHaveFocus()); expect(calls().some(({ path }) => path === triggerPath)).toBe(false)
   fireEvent.click(trigger); fireEvent.click(within(await screen.findByRole('alertdialog')).getByTestId('confirm-action-confirm'))
-  expect(await screen.findByTestId('location')).toHaveTextContent('/console/flows/f1/runs')
-  expect(screen.getByTestId('location')).toHaveTextContent('synthetic-schedule')
-  expect(calls().at(-1)).toEqual({ method: 'POST', path: triggerPath, body: undefined })
+  expect(await screen.findByRole('link', { name: es.viewRun })).toHaveAttribute('href', '/console/flows/f1/runs/synthetic-execution')
+  expect(calls().filter(({ method }) => method === 'POST')).toEqual([{ method: 'POST', path: triggerPath, body: {} }])
+  expect(calls().some(({ path }) => path.includes('/schedule/trigger'))).toBe(false)
 })
 
 test('post-blueprint formatter keeps interaction details and safely localizes unknown or incomplete diagnostics', () => {
@@ -430,3 +430,31 @@ test('workspace loading and errors keep the legacy retry action without page tra
   open(); await screen.findByRole('heading', { name: es.workspaceError })
   fireEvent.click(screen.getByRole('button', { name: es.retry })); expect(context.value.reloadWorkspaces).toHaveBeenCalledOnce(); expect(calls()).toEqual([])
 })
+
+test.each([422, 503])('run-now handles %s without exposing raw diagnostics or calling schedules', async (status) => {
+  setup({ [`GET ${flowPath}`]: { ...flowRecord, publishedVersion: 1 }, [`POST ${triggerPath}`]: () => Response.json({ code: 'NATIVE_DEFINITION_REJECTED', reason: 'Unsupported node: parallel-control', message: 'raw secret diagnostics' }, { status }) });
+  open(); await ready(); fireEvent.click(screen.getByTestId('flow-run-now-button'));
+  fireEvent.click(within(await screen.findByRole('alertdialog')).getByTestId('confirm-action-confirm'));
+  expect(await screen.findByTestId('flow-run-now-error')).toHaveTextContent(status === 422 ? 'parallel-control' : es.engineUnavailable);
+  expect(screen.queryByText('raw secret diagnostics')).toBeNull();
+  expect(calls().filter(({ method }) => method === 'POST')).toEqual([{ method: 'POST', path: triggerPath, body: {} }]);
+  expect(calls().some(({ path }) => path.includes('/schedule/trigger'))).toBe(false);
+});
+
+test('no published version prevents starting and explains publication is required', async () => {
+  setup(); open(); await ready();
+  expect(screen.getByTestId('flow-run-now-button')).toBeDisabled();
+  expect(screen.getByText(es.runBlocked)).toBeVisible(); fireEvent.click(screen.getByTestId('flow-run-now-button'));
+  expect(calls().filter(({ method }) => method === 'POST')).toEqual([]);
+  expect(calls().some(({ path }) => path.includes('/schedule/trigger'))).toBe(false);
+});
+
+test('saving a draft preserves the published version loaded from the API', async () => {
+  setup({ [`GET ${flowPath}`]: { ...flowRecord, publishedVersion: 3 } }); open(); await ready();
+  expect(screen.getByTestId('published-version-badge')).toHaveTextContent('3');
+  expect(screen.getByTestId('flow-run-now-button')).toBeEnabled();
+  fireEvent.click(screen.getByTestId('save-draft-button'));
+  await screen.findByTestId('saved-indicator');
+  expect(screen.getByTestId('flow-run-now-button')).toBeEnabled();
+  expect(screen.getByTestId('published-version-badge')).toHaveTextContent('3');
+});

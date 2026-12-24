@@ -78,7 +78,7 @@
   "runDisabled": "Run now unavailable for {name}: {reason}",
   "runBlocked": "Publish this flow before running it.",
   "runTitle": "Run flow now",
-  "runDescription": "An immediate execution of \"{name}\" will be requested. The API returns a trigger acknowledgement; then you will see the history to open the details when the execution appears.",
+  "runDescription": "Start the latest published version of \"{name}\".",
   "runStarted": "Flow execution requested.",
   "runError": "Could not start the flow.",
   "cancel": "Cancel",
@@ -192,5 +192,9 @@
   "workspaceLoading": "Loading workspaces",
   "workspaceLoadingDescription": "Loading the active organization’s accessible workspaces.",
   "workspaceError": "Could not load workspaces",
-  "workspaceErrorDescription": "Could not load workspaces."
+  "workspaceErrorDescription": "Could not load workspaces.",
+  "engineUnavailable": "The workflow engine is not available.",
+  "unsupportedStep": "Unsupported step: {step}.",
+  "nativeRejected": "The published flow is not supported by the workflow engine.",
+  "viewRun": "View run"
 }

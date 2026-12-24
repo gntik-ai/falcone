@@ -181,3 +181,43 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
     });
   });
 }
+
+test.describe('published flow execution survives reload and draft save', () => {
+  test.use({ role: 'superadmin', locale: 'en', pageEndpoints: manifest.endpoints });
+  test('publish, reload, save draft, run, and run from the list', async ({ parity }) => {
+    let publishedVersion = null;
+    await parity.page.route(url => url.pathname === flowPath, async route => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      await route.fulfill({ json: { ...flowRecord, publishedVersion } });
+    });
+    await parity.page.route(url => url.pathname === versionPath, async route => {
+      publishedVersion = 2;
+      await route.fulfill({ status: 201, json: { flowId: 'f1', version: 2 } });
+    });
+    await parity.open(manifest.route); await ready(parity);
+    await expect(parity.page.getByTestId('flow-run-now-button')).toBeDisabled();
+    await parity.page.getByTestId('publish-button').click();
+    await expect(parity.page.getByTestId('published-version-badge')).toContainText('2');
+    await parity.page.reload(); await ready(parity);
+    const run = parity.page.getByTestId('flow-run-now-button');
+    await expect(run).toBeEnabled();
+    await parity.page.getByTestId('save-draft-button').click();
+    await expect(parity.page.getByTestId('saved-indicator')).toBeVisible();
+    await expect(run).toBeEnabled();
+    await run.click(); await parity.page.getByTestId('confirm-action-confirm').click();
+    await expect(parity.page.getByRole('link', { name: 'View run', exact: true })).toHaveAttribute('href', '/console/flows/f1/runs/synthetic-execution');
+    await parity.page.route(url => url.pathname === flowPath.replace(/\/f1$/, ''), async route => {
+      await route.fulfill({ json: { items: [{ ...flowRecord, publishedVersion }] } });
+    });
+    await parity.page.goto(new URL('/console/flows', parity.page.url()).href);
+    await expect(parity.page.getByText('Published v2', { exact: true })).toBeVisible();
+    const listRun = parity.page.getByRole('button', { name: 'Run now Synthetic flow', exact: true });
+    await expect(listRun).toBeEnabled(); await listRun.click();
+    await parity.page.getByRole('alertdialog').getByRole('button', { name: 'Run now', exact: true }).click();
+    await expect(parity.page.getByRole('link', { name: 'View run', exact: true })).toHaveAttribute('href', '/console/flows/f1/runs/synthetic-execution');
+    expect(parity.network.requests.filter(({ method, path }) => method === 'POST' && path === triggerPath)).toEqual([
+      { method: 'POST', path: triggerPath, body: {} }, { method: 'POST', path: triggerPath, body: {} },
+    ]);
+    expect(parity.network.requests.some(({ path }) => path.includes('/schedule/trigger'))).toBe(false);
+  });
+});

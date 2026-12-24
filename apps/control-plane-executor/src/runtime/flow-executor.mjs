@@ -258,6 +258,7 @@ function defRowToResource(row) {
     flowId: row.flow_id,
     name: row.name,
     status: row.status,
+    ...(Object.hasOwn(row, 'published_version') ? { publishedVersion: row.published_version == null ? null : Number(row.published_version) } : {}),
     dslApiVersion: row.dsl_api_version,
     definitionYaml: row.definition_yaml ?? null,
     definition: row.definition_json ?? {},
@@ -309,13 +310,14 @@ function createInMemoryFlowStore() {
     async listDefinitions({ tenantId, workspaceId }) {
       const out = [];
       for (const row of defs.values()) {
-        if (row.tenant_id === tenantId && row.workspace_id === workspaceId) out.push(defRowToResource(row));
+        if (row.tenant_id === tenantId && row.workspace_id === workspaceId) out.push({ ...defRowToResource(row), publishedVersion: (versions.get(key(tenantId, workspaceId, row.flow_id)) ?? []).at(-1)?.version ?? null });
       }
       return out.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
     },
 
     async getDefinition({ tenantId, workspaceId, flowId }) {
-      return defRowToResource(defs.get(key(tenantId, workspaceId, flowId)));
+      const row = defs.get(key(tenantId, workspaceId, flowId));
+      return row ? { ...defRowToResource(row), publishedVersion: (versions.get(key(tenantId, workspaceId, flowId)) ?? []).at(-1)?.version ?? null } : null;
     },
 
     async updateDefinition({ tenantId, workspaceId, flowId, changes }) {
@@ -464,7 +466,9 @@ function createPostgresFlowStore(pool) {
 
     async listDefinitions({ tenantId, workspaceId }) {
       const res = await pool.query(
-        `SELECT * FROM flow_definitions WHERE tenant_id = $1 AND workspace_id = $2 ORDER BY created_at ASC`,
+        `SELECT d.*, (SELECT MAX(v.version) FROM flow_versions v
+          WHERE v.tenant_id = d.tenant_id AND v.workspace_id = d.workspace_id AND v.flow_id = d.flow_id) AS published_version
+          FROM flow_definitions d WHERE tenant_id = $1 AND workspace_id = $2 ORDER BY created_at ASC`,
         [tenantId, workspaceId],
       );
       return res.rows.map(defRowToResource);
@@ -472,7 +476,9 @@ function createPostgresFlowStore(pool) {
 
     async getDefinition({ tenantId, workspaceId, flowId }) {
       const res = await pool.query(
-        `SELECT * FROM flow_definitions WHERE tenant_id = $1 AND workspace_id = $2 AND flow_id = $3`,
+        `SELECT d.*, (SELECT MAX(v.version) FROM flow_versions v
+          WHERE v.tenant_id = d.tenant_id AND v.workspace_id = d.workspace_id AND v.flow_id = d.flow_id) AS published_version
+          FROM flow_definitions d WHERE tenant_id = $1 AND workspace_id = $2 AND flow_id = $3`,
         [tenantId, workspaceId, flowId],
       );
       return defRowToResource(res.rows[0]);

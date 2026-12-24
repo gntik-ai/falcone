@@ -104420,6 +104420,14 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "publishedVersion": {
+            "description": "Latest published version, or null when no version has been published. Included in definition get and list responses.",
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         }
       },

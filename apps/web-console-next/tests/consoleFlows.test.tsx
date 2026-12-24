@@ -5,7 +5,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { getConsolePermissions } from '@in-falcone/console-api/permissions'
 import ConsoleFlowsPage from '../src/pages/consoleFlows'
-import { createFlowDraft, designerNavigation, flowsPath as pathFor, listFlows, triggerFlowSchedule } from '../src/pages/consoleFlows/api'
+import { createFlowDraft, designerNavigation, flowsPath as pathFor, listFlows, startFlowExecution } from '../src/pages/consoleFlows/api'
 import { flowRows, flowsPath, triggerPath, flowsEndpoints } from './parity/pages/console-flows-page.manifest'
 import { login, strictFetch } from './shell-support'
 import i18n from '../src/i18n'
@@ -37,7 +37,7 @@ test.each(['es', 'en'] as const)('renders all unpaged flows and localized contro
     expect(header).toHaveTextContent(flowRows.items[index].name)
     expect(header.querySelector('[role="rowheader"]')).toBeNull()
   }
-  expect(screen.getByRole('table')).toHaveTextContent(copy.status.published)
+  expect(screen.getByRole('table')).toHaveTextContent(copy.publishedVersion.replace('{version}', '1'))
   expect(screen.getByRole('table')).toHaveTextContent(copy.status.draft)
   expect(screen.getAllByRole('group', { name: /Synthetic/ })).toHaveLength(2)
   expect(screen.getByLabelText(copy.newName)).toBeVisible()
@@ -123,18 +123,17 @@ test('loading uses a labelled skeleton and one request even under StrictMode', a
   await waitFor(() => expect(calls()).toHaveLength(1))
 })
 
-test('run-now describes draft disablement, confirms once and navigates with trigger state', async () => {
-  setup({ [`POST ${triggerPath}`]: { status: 'triggered', scheduleId: 'synthetic-schedule' } }); open(); await ready()
+test('run-now describes draft disablement, confirms once and offers the execution link', async () => {
+  setup({ [`POST ${triggerPath}`]: { executionId: 'synthetic-execution' } }); open(); await ready()
   const draft = screen.getByRole('button', { name: /Ejecutar ahora no disponible/ })
   expect(draft).toBeDisabled(); expect(draft).toHaveAttribute('title', es.disabledReason)
   expect(document.getElementById(draft.getAttribute('aria-describedby')!)).toHaveTextContent(es.disabledReason)
   fireEvent.click(screen.getByRole('button', { name: 'Ejecutar ahora Synthetic published flow' }))
   expect(calls()).toHaveLength(1)
   const dialog = await screen.findByRole('alertdialog'); fireEvent.click(within(dialog).getByRole('button', { name: es.run })); fireEvent.click(within(dialog).getByRole('button', { name: es.run }))
-  await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('synthetic-schedule'))
-  const location = JSON.parse(screen.getByTestId('location').textContent!)
-  expect(location.pathname).toBe('/console/flows/f1/runs'); expect(location.state.flowTrigger).toEqual({ flowId: 'f1', scheduleId: 'synthetic-schedule', triggeredAt: expect.any(String) })
-  expect(calls()[1]).toEqual({ method: 'POST', path: triggerPath, body: undefined }); expect(calls()).toHaveLength(2)
+  expect(await screen.findByRole('link', { name: es.viewRun })).toHaveAttribute('href', '/console/flows/f1/runs/synthetic-execution')
+  expect(calls()[1]).toEqual({ method: 'POST', path: triggerPath, body: {} }); expect(calls()).toHaveLength(2)
+  expect(calls().some(({ path }) => path.includes('/schedule/trigger'))).toBe(false)
 })
 
 test('cancel restores focus to the run button without triggering', async () => {
@@ -146,7 +145,7 @@ test('cancel restores focus to the run button without triggering', async () => {
 
 test.each(['server', 'fallback', 'network'])('trigger %s failure stays inline and is announced', async (variant) => {
   setup({ [`POST ${triggerPath}`]: () => { if (variant === 'network') throw new TypeError('Raw network'); return Response.json(variant === 'server' ? { message: 'Server trigger reason' } : {}, { status: 500 }) } }); open(); await ready(); await confirm()
-  const expected = variant === 'server' ? 'Server trigger reason' : variant === 'network' ? es.triggerError : es.errors.server
+  const expected = variant === 'network' ? es.triggerError : es.errors.server
   expect(await screen.findByTestId('flow-run-now-error')).toHaveTextContent(expected)
   await waitFor(() => expect([...document.querySelectorAll('[aria-live="assertive"], [role="alert"]')].filter((region) => region.textContent?.includes(expected))).toHaveLength(1))
   expect(screen.getByTestId('location')).toHaveTextContent('/console/flows"')
@@ -164,13 +163,13 @@ test.each(['loading', 'error', 'picker', 'create', 'denied'])('workspace %s send
   expect(screen.queryByRole('heading', { name: es.notFound })).toBeNull(); expect(calls()).toEqual([])
 })
 
-test('the extracted legacy client and migrated client send identical methods, encoded paths and bodies', async () => {
-  const path = pathFor('ws/1'), trigger = `${path}/f%2F1/schedule/trigger`
-  setup({ [`GET ${path}`]: flowRows, [`POST ${path}`]: { flowId: 'f1' }, [`POST ${trigger}`]: { status: 'triggered', scheduleId: 'schedule' } })
+test('the client preserves encoded paths and starts executions with an empty body', async () => {
+  const path = pathFor('ws/1'), trigger = `${path}/f%2F1/executions`
+  setup({ [`GET ${path}`]: flowRows, [`POST ${path}`]: { flowId: 'f1' }, [`POST ${trigger}`]: { executionId: 'synthetic-execution' } })
   await listFlows('ws/1')
   await createFlowDraft('ws/1', 'Trimmed')
-  await triggerFlowSchedule('ws/1', 'f/1')
-  expect(calls()).toEqual(frozenRequests.map(({ url, method, body }) => ({ path: url, method, body: body ? JSON.parse(body) : undefined })))
+  await startFlowExecution('ws/1', 'f/1')
+  expect(calls()).toEqual([...frozenRequests.slice(0, 2).map(({ url, method, body }) => ({ path: url, method, body: body ? JSON.parse(body) : undefined })), { path: trigger, method: 'POST', body: {} }])
 })
 
 test('missing names and statuses use legacy fallbacks while unknown statuses and invalid dates remain data', async () => {
@@ -178,8 +177,27 @@ test('missing names and statuses use legacy fallbacks while unknown statuses and
     { flowId: 'synthetic-unnamed', name: '', createdAt: 'invalid-date' },
     { flowId: 'synthetic-unknown', name: 'Unknown status', status: 'NewBackendStatus' },
   ] } }); open()
-  expect(await screen.findByRole('rowheader', { name: 'synthetic-unnamed' })).toBeVisible()
+  const rowHeader = await screen.findByRole('rowheader', { name: /synthetic-unnamed/ })
+  expect(rowHeader).toBeVisible()
+  expect(rowHeader).toHaveTextContent(es.unpublished)
   expect(screen.getByRole('table')).toHaveTextContent(es.status.draft)
   expect(screen.getByRole('table')).toHaveTextContent('NewBackendStatus')
   expect(screen.getByRole('table')).toHaveTextContent('invalid-date')
 })
+
+test.each([422, 503])('run-now handles %s without exposing raw diagnostics or calling schedules', async (status) => {
+  setup({ [`POST ${triggerPath}`]: () => Response.json({ code: 'NATIVE_DEFINITION_REJECTED', reason: 'Unsupported node: parallel-control', message: 'raw secret diagnostics' }, { status }) });
+  open(); await ready(); await confirm();
+  expect(await screen.findByTestId('flow-run-now-error')).toHaveTextContent(status === 422 ? 'parallel-control' : es.engineUnavailable);
+  expect(screen.queryByText('raw secret diagnostics')).toBeNull();
+  expect(calls().filter(({ method }) => method === 'POST')).toEqual([{ method: 'POST', path: triggerPath, body: {} }]);
+  expect(calls().some(({ path }) => path.includes('/schedule/trigger'))).toBe(false);
+});
+
+test('a flow without a published version cannot start even with a legacy published status', async () => {
+  setup({ [`GET ${flowsPath}`]: { items: [{ flowId: 'f1', name: 'Unpublished', status: 'published', publishedVersion: null }] } }); open();
+  const button = await screen.findByRole('button', { name: /Ejecutar ahora no disponible/ });
+  expect(button).toBeDisabled(); expect(button).toHaveAttribute('title', es.disabledReason); fireEvent.click(button);
+  expect(calls().filter(({ method }) => method === 'POST')).toEqual([]);
+  expect(calls().some(({ path }) => path.includes('/schedule/trigger'))).toBe(false);
+});

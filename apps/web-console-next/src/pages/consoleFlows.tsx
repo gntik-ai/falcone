@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link as RouterLink, useNavigate } from 'react-router-dom'
+import { Link as RouterLink } from 'react-router-dom'
 import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, Badge, Button, EmptyState, Field, FieldLabel, I18nProvider, Input, Link, LiveAnnouncer, Page, SimpleSelect, SimpleTooltip, StatusTag, Text, Timestamp, ToastProvider, Toaster, useAnnounce, useToast } from '@gntik-ai/ui'
 import { DataTable, ErrorPanel, InlineCallout, NoAccessEmpty, NotFoundEmpty, PageHeader, PageToolbar, TableSkeleton, type DataTableColumn } from '@gntik-ai/blocks'
 import type { ApiError } from '@in-falcone/console-api/http'
@@ -9,8 +9,9 @@ import { usePermissions } from '../shell/permissions'
 import i18n from '../i18n'
 import es from '../locales/es/pages.console-flows-page.json'
 import en from '../locales/en/pages.console-flows-page.json'
-import { createFlowDraft, designerNavigation, listFlows, triggerFlowSchedule, type FlowSummary } from './consoleFlows/api'
+import { createFlowDraft, designerNavigation, listFlows, startFlowExecution, type FlowSummary } from './consoleFlows/api'
 import './consoleFlows/page.css'
+import { executionPath, executionError } from './flowExecution'
 
 i18n.addResourceBundle('es', 'pages.console-flows-page', es)
 i18n.addResourceBundle('en', 'pages.console-flows-page', en)
@@ -64,7 +65,6 @@ function useErrorMessage() {
 }
 function RunNow({ workspaceId, flow }: { workspaceId: string; flow: FlowSummary }) {
   const { t } = useCopy()
-  const navigate = useNavigate()
   const message = useErrorMessage()
   const toast = useToast()
   const reasonId = useId()
@@ -73,17 +73,19 @@ function RunNow({ workspaceId, flow }: { workspaceId: string; flow: FlowSummary 
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
-  const published = (flow.status?.trim() || 'draft').toLowerCase() === 'published'
+  const published = flow.publishedVersion != null
+  const [executionId, setExecutionId] = useState('')
   const name = flow.name?.trim() || flow.flowId
   async function confirm() {
     if (inFlight.current || !published) return
-    inFlight.current = true; setPending(true); setError('')
+    inFlight.current = true; setPending(true); setError(''); setExecutionId('')
     try {
-      const ack = await triggerFlowSchedule(workspaceId, flow.flowId)
+      const ack = await startFlowExecution(workspaceId, flow.flowId)
       setOpen(false)
-      navigate(`/console/flows/${encodeURIComponent(flow.flowId)}/runs`, { state: { flowTrigger: { flowId: flow.flowId, scheduleId: ack.scheduleId, triggeredAt: new Date().toISOString() } } })
+      setExecutionId(ack.executionId)
     } catch (cause) {
-      const text = message(cause, 'triggerError', true)
+      const failure = executionError(cause)
+      const text = failure ? t(failure.key, { step: failure.step }) : message(cause, 'triggerError')
       setOpen(false); setError(text); toast.add({ title: text, tone: 'destructive', priority: 'high' })
     } finally { inFlight.current = false; setPending(false) }
   }
@@ -92,6 +94,7 @@ function RunNow({ workspaceId, flow }: { workspaceId: string; flow: FlowSummary 
       title={!published ? t('disabledReason') : undefined} aria-describedby={!published ? reasonId : undefined}
       aria-label={t(published ? 'runNamed' : 'runDisabled', { name })} onClick={() => setOpen(true)}>{t(pending ? 'running' : 'run')}</Button>
     {!published && <span id={reasonId} className="sr-only">{t('disabledReason')}</span>}
+    {executionId && <Link render={<RouterLink to={executionPath(flow.flowId, executionId)} />} tone="primary" underline="always" external={false} externalLabel="" className={focus}>{t('viewRun')}</Link>}
     {error && <Text as="span" variant="supporting" tone="destructive" data-testid="flow-run-now-error">{error}</Text>}
     <AlertDialog open={open} onOpenChange={(value) => { if (!pending) setOpen(value) }}>
       <AlertDialogContent size="sm" container={undefined} finalFocus={trigger} className="min-w-0 wrap-anywhere">
@@ -151,7 +154,7 @@ function Flows({ workspaceId }: { workspaceId: string }) {
   }
   const hidden = 'hidden sm:table-cell'
   const columns: DataTableColumn<FlowSummary>[] = [
-    { id: 'name', header: t('name'), sortable: false, cell: (flow) => <span className="block min-w-0 max-w-32 truncate sm:max-w-64" title={flow.name || flow.flowId}>{flow.name || flow.flowId}</span> },
+    { id: 'name', header: t('name'), sortable: false, cell: (flow) => <div><span className="block min-w-0 max-w-32 truncate sm:max-w-64" title={flow.name || flow.flowId}>{flow.name || flow.flowId}</span><Text variant="supporting" tone="muted">{flow.publishedVersion != null ? t('publishedVersion', { version: flow.publishedVersion }) : t('unpublished')}</Text></div> },
     { id: 'status', header: t('statusLabel'), sortable: false, className: hidden, headClassName: hidden, cell: (flow) => {
       const status = flow.status?.trim() || 'draft'
       const known = Object.hasOwn(statusTones, status)

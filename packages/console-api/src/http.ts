@@ -9,6 +9,7 @@ export interface ApiError {
   status: number
   code: string
   message: string
+  reason?: string
   retryable?: boolean
   correlationId?: string
   requestId?: string
@@ -106,6 +107,7 @@ function normalizeApiError(payload: unknown, fallbackError: ApiError): ApiError 
     status: typeof maybeError.status === 'number' ? maybeError.status : fallbackError.status,
     code: typeof maybeError.code === 'string' ? maybeError.code : fallbackError.code,
     message: typeof maybeError.message === 'string' ? maybeError.message : fallbackError.message,
+    reason: typeof maybeError.reason === 'string' ? maybeError.reason : undefined,
     retryable: typeof maybeError.retryable === 'boolean' ? maybeError.retryable : undefined,
     correlationId: typeof maybeError.correlationId === 'string' ? maybeError.correlationId : undefined,
     requestId: typeof maybeError.requestId === 'string' ? maybeError.requestId : undefined,
