@@ -153,6 +153,23 @@
         "type": "function_action",
         "id": "res_abc123"
       }
+    },
+    "revision_starting": {
+      "status": 503,
+      "code": "REVISION_STARTING",
+      "message": "The selected function revision is starting.",
+      "detail": {
+        "reason": "artifact_unavailable"
+      },
+      "retryable": true,
+      "requestId": "req-fixture-0001",
+      "correlationId": "corr-fixture-0001",
+      "timestamp": "2026-11-03T00:00:00Z",
+      "resource": {
+        "path": "/v1/functions/actions/res_abc123/invocations",
+        "type": "function_action",
+        "id": "res_abc123"
+      }
     }
   }
 }

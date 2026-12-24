@@ -1,3 +1,4 @@
+import { listPythonComponents } from './functions-api/revisions/component-list.mjs';
 import { nativeAlphaFetchIdentity } from './native-alpha-fetch-identity.mjs';
 // Console Functions page (/console/functions) handlers — REAL execution.
 //
@@ -738,6 +739,9 @@ async function fnInvoke(ctx) {
     const native = await dispatchPinnedNative(ctx, r, pinned, activationId);
     if (native.refusal) return native.refusal;
     run = await native.invoke(params);
+    if (run.revisionStarting) return {
+      ...invokeRefusal(ctx, r, 'starting'), headers: { 'Retry-After': '2' },
+    };
   } else if (!r.ksvc_name) {
     run = { status: 'failure', result: { error: 'function has no Knative service (redeploy it)' }, logs: [], durationMs: 0, statusCode: 502 };
   } else {
@@ -1236,7 +1240,27 @@ async function fnPythonComponent(ctx, res) {
   }
 }
 
+async function fnPythonComponents(ctx, res) {
+  try {
+    const answer = await listPythonComponents(ctx.pool, ctx.identity, {
+      env: ctx.env ?? process.env, clock: ctx.pythonAlphaClock, objects: ctx.pythonComponentObjects,
+    });
+    const etag = `"${answer.generation}"`;
+    const headers = { etag, 'cache-control': 'no-cache', 'content-type': 'application/json' };
+    const condition = ctx.req?.headers?.['if-none-match'];
+    if (condition?.split(',').some(value => value.trim().replace(/^W\//, '') === etag || value.trim() === '*')) {
+      res.writeHead(304, headers); res.end(); return;
+    }
+    res.writeHead(200, headers); res.end(JSON.stringify(answer));
+  } catch (error) {
+    const denied = ['ARTIFACT_NOT_FOUND', 'PYTHON_ALPHA_REFUSED'].includes(error.code);
+    res.writeHead(denied ? 404 : 502, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ code: denied ? 'ARTIFACT_NOT_FOUND' : 'ARTIFACT_FETCH_FAILED' }));
+  }
+}
+
 export const FN_HANDLERS = {
+  fnPythonComponents,
   fnPythonComponent, fnDeploy, fnInventory, fnListActions, fnActionDetail, fnDelete, fnInvoke,
   fnActivations, fnActivation, fnActivationLogs, fnActivationResult, fnActivationRerun, fnVersions, fnRollback,
   secretSet, secretReplace, secretList, secretGet, secretDelete,

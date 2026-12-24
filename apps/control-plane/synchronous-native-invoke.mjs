@@ -10,17 +10,17 @@ import { createMountedKeySource } from './serverless/credentials/key-source.mjs'
 
 export function invokeRefusal(ctx, row, kind) {
   const errors = {
+    starting: [503, 'REVISION_STARTING', 'The selected function revision is starting.', 'artifact_unavailable'],
     revision: [404, 'GW_REVISION_UNAVAILABLE', 'The selected function revision is unavailable.', 'revision_unavailable'],
     mode: [403, 'GW_OCI_NOT_AUTHORIZED', 'OCI execution is not authorized for this workspace.', 'oci_not_authorized'],
-    // The synchronous route reserves HTTP 503 for KnativeUnavailableError.
-    // Admission failures use its default ErrorResponse and an existing code.
+    // Admission failures retain the existing default ErrorResponse.
     admission: [500, 'GW_ADMISSION_UNAVAILABLE', 'Activation admission is unavailable.', null],
   };
   const [status, code, message, reason] = errors[kind];
   const requestId = randomUUID();
   return { auditScope: { tenantId: row.tenant_id, workspaceId: row.workspace_id, resourceId: row.resource_id },
     auditRefusalCode: code, statusCode: status, body: { status, code, message, detail: reason ? { reason } : {},
-    retryable: kind === 'admission', requestId,
+    retryable: ['admission', 'starting'].includes(kind), requestId,
     correlationId: ctx.callerContext?.correlationId ?? requestId, timestamp: new Date().toISOString(),
     resource: { type: 'function_action', id: row.resource_id,
       path: `/v1/functions/actions/${row.resource_id}/invocations` } } };

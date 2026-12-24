@@ -390,6 +390,8 @@ export const routes = [ // Every mutation declares dispatch, self-recorded or ex
   { method: 'GET', path: '/v1/tenants/{tenantId}/oci-authorization', localHandler: 'getOciAuthorization', auth: 'superadmin' },
   { method: 'PUT', path: '/v1/tenants/{tenantId}/oci-authorization', localHandler: 'putOciAuthorization', auth: 'superadmin', audit: 'tenant.oci-authorization.update' },
   { method: 'GET', path: '/v1/tenant/serverless/oci-authorization', localHandler: 'getEffectiveOciAuthorization', auth: 'authenticated' },
+  { method: 'GET', path: '/v1/platform/functions/components',
+    localHandler: 'fnPythonComponents', auth: 'authenticated', stream: true },
   { method: 'GET', path: '/v1/platform/functions/{actionId}/components/{digest}',
     localHandler: 'fnPythonComponent', auth: 'authenticated', stream: true },
   ...['GET', 'PUT'].map(method => ({ method, path: '/v1/platform/functions/{actionId}/backend-selection',
