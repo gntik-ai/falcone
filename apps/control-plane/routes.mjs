@@ -395,4 +395,9 @@ export const routes = [ // Every mutation declares dispatch, self-recorded or ex
   ...['GET', 'PUT'].map(method => ({ method, path: '/v1/platform/functions/{actionId}/backend-selection',
     localHandler: 'functionBackendSelection', auth: 'authenticated',
     ...(method === 'PUT' ? { audit: 'workspace.function.backend.select' } : {}) })),
+  { method: 'GET',  path: '/v1/functions/actions/{actionId}/builds', localHandler: 'fnBuilds', auth: 'authenticated' },
+  { method: 'GET',  path: '/v1/functions/actions/{actionId}/builds/{buildId}', localHandler: 'fnBuilds', auth: 'authenticated' },
+  // The builder Job's only door: no bearer JWT, the build's one-time upload token is the credential.
+  { method: 'POST', path: '/v1/internal/function-builds/{buildId}/result', localHandler: 'fnBuildUpload', auth: 'public', stream: true, bodyLimit: 'python-component',
+    audit: { exempt: 'Authenticated by a one-time build token; the build row records the outcome' } },
 ];

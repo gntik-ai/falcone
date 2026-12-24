@@ -1,5 +1,6 @@
 import { nativeAlphaFetchIdentity } from '../../native-alpha-fetch-identity.mjs';
 import { nativeAlphaAllowList } from '../../native-alpha-allowlist.mjs';
+import { sourceBuildEnabled } from '../../function-builds/mode.mjs';
 import { createHash, createPrivateKey, sign } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
@@ -83,10 +84,12 @@ export function requirePythonAlpha(env = process.env, clock = () => new Date()) 
 
 // db must be a transaction-bound client. The caller owns commit/rollback.
 // Scope comes from function authorization, never from component metadata.
-export async function deployPythonComponent(db, scope, input, { env = process.env, clock, objects, readSigningKey = readFile } = {}) {
+export async function deployPythonComponent(db, scope, input, { env = process.env, clock, objects, readSigningKey = readFile, allowSourceBuild = false } = {}) {
   requirePythonAlpha(env, clock);
   const args = scopeArgs(scope);
-  if (!(await nativeAlphaAllowList(env)).includes(scope.function_id)) refuse('FUNCTION_NOT_ALLOWLISTED');
+  // A source build is the one caller that needs no allow-list entry: the control plane produced the
+  // component from the Function's own source. Every other check below stays the same.
+  if (!(allowSourceBuild && sourceBuildEnabled(env)) && !(await nativeAlphaAllowList(env)).includes(scope.function_id)) refuse('FUNCTION_NOT_ALLOWLISTED');
   if (!input || typeof input !== 'object' || Array.isArray(input)) refuse('INVALID_COMPONENT_REQUEST');
   const payload = structuredClone(input);
   const { build, manifest } = payload;

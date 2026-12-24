@@ -9,6 +9,9 @@ import { nativeAlphaFetchIdentity } from './native-alpha-fetch-identity.mjs';
 import { randomUUID } from 'node:crypto';
 import { pinSynchronousInvoke, dispatchPinnedNative, invokeRefusal } from './synchronous-native-invoke.mjs';
 import { deployPythonComponent, fetchPythonComponent } from './functions-api/revisions/python-component.mjs';
+import { activeBuildRunner } from './function-builds/runner.mjs';
+import { isSourceBuildTester, sourceBuildEnabled } from './function-builds/mode.mjs';
+import { buildOut, createBuild, getBuild, listBuilds, servingRevisionId, sourceDigestOf } from './function-builds/store.mjs';
 import { withFunctionSecretLock } from './function-secret-lock.mjs';
 import { normalizeFunctionSecretRefs, functionSecretRefs } from './function-secret-refs.mjs';
 import * as store from './tenant-store.mjs';
@@ -540,6 +543,12 @@ async function fnDeploy(ctx) {
     const denial = await quotaDenial(ctx, ws, decision, 'function.create');
     if (denial) return denial;
   }
+  // Source builds: workspace, write role and quota are already decided above. Only the named testers
+  // may build, and a refusal here saves nothing and creates no build.
+  const buildSource = registerNativePython && sourceBuildEnabled(ctx.env ?? process.env);
+  if (buildSource && !isSourceBuildTester(ctx.identity, ctx.env ?? process.env)) {
+    return err(403, 'SOURCE_BUILD_NOT_ALLOWED', 'Building a Python Function from source is limited to the testers named for this installation. Ask the administrator to add your user name.');
+  }
   const resourceId = existing?.resource_id ?? `fn_${randomUUID().slice(0, 12)}`;
   const limits = b.execution?.limits ?? {};
   const memoryMb = Number(limits.memoryMb) || 256;
@@ -589,10 +598,23 @@ async function fnDeploy(ctx) {
     return err(e.statusCode && e.statusCode < 500 ? e.statusCode : 502, 'FN_DEPLOY_FAILED', 'Function runtime deployment could not be completed.');
   }
   const rec = await saveAction();
+  // The saved row is the last good source; the build publishes a new revision only if it succeeds,
+  // and an unfinished earlier build of this Function is superseded.
+  let buildId;
+  if (buildSource) {
+    const { build, superseded } = await createBuild(ctx.pool, { tenantId: ws.tenant_id, workspaceId: ws.id, functionId: rec.resource_id }, {
+      sourceDigest: sourceDigestOf(code), entrypoint: rec.entrypoint ?? b.execution?.entrypoint ?? 'main', requestedBy: ctx.identity?.sub ?? null,
+    });
+    buildId = build.build_id;
+    // Fire and forget: the secret lock is held here, and the runner's own tick retries on any failure.
+    const runner = ctx.functionBuildRunner ?? activeBuildRunner();
+    void Promise.resolve(runner?.cancel(superseded)).then(() => runner?.kick()).catch(() => {});
+  }
   return auditedFunctionOk(202, {
     requestId: randomUUID(), correlationId: ctx.callerContext?.correlationId ?? randomUUID(),
     family: 'functions', resourceType: 'function_action',
-    resourceId: rec.resource_id, status: 'accepted', acceptedAt: new Date().toISOString()
+    resourceId: rec.resource_id, status: 'accepted', acceptedAt: new Date().toISOString(),
+    ...(buildId ? { buildId } : {})
   }, rec);
 }
 
@@ -1236,8 +1258,25 @@ async function fnPythonComponent(ctx, res) {
   }
 }
 
+// GET /v1/functions/actions/{actionId}/builds (last 20) and /builds/{buildId}
+async function fnBuilds(ctx) {
+  const st = ctx.store ?? store;
+  const r = await st.getFnAction(ctx.pool, ctx.params.actionId, callerTenantId(ctx.identity));
+  if (!functionVisible(ctx, r, 'read')) return err(404, 'ACTION_NOT_FOUND', `action ${ctx.params.actionId} not found`);
+  // Authorization first, so the switch is never an oracle for another tenant's Function.
+  if (!sourceBuildEnabled(ctx.env ?? process.env)) return err(404, 'NO_ROUTE', 'not found');
+  const scope = { tenantId: r.tenant_id, workspaceId: r.workspace_id, functionId: r.resource_id };
+  const serving = await servingRevisionId(ctx.pool, scope);
+  if (ctx.params.buildId) {
+    const row = await getBuild(ctx.pool, scope, ctx.params.buildId);
+    return row ? ok(200, buildOut(row, serving)) : err(404, 'BUILD_NOT_FOUND', `build ${ctx.params.buildId} not found`);
+  }
+  const rows = await listBuilds(ctx.pool, scope, 20);
+  return ok(200, { items: rows.map(row => buildOut(row, serving)), servingRevisionId: serving });
+}
+
 export const FN_HANDLERS = {
-  fnPythonComponent, fnDeploy, fnInventory, fnListActions, fnActionDetail, fnDelete, fnInvoke,
+  fnBuilds, fnPythonComponent, fnDeploy, fnInventory, fnListActions, fnActionDetail, fnDelete, fnInvoke,
   fnActivations, fnActivation, fnActivationLogs, fnActivationResult, fnActivationRerun, fnVersions, fnRollback,
   secretSet, secretReplace, secretList, secretGet, secretDelete,
   fnDefinitionExport, fnPackageDefinitionExport, fnDefinitionImport, fnPackageDefinitionImport

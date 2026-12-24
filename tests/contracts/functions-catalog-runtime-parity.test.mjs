@@ -11,12 +11,16 @@ const routesFromFamily = (document) => Object.entries(document.paths).flatMap(([
   .filter(([, operation]) => operation['x-family'] === 'functions')
   .map(([method, operation]) => ({ family: 'functions', path, method: method.toUpperCase(), operationId: operation.operationId })));
 const familyRoutes = routesFromFamily(family);
+// Source builds are a non-production beta (FUNCTIONS_SOURCE_BUILD): served, answered 404 when the switch is off,
+// and deliberately not part of the published, frozen functions contract.
+const UNPUBLISHED_BETA = new Set(['/v1/functions/actions/{actionId}/builds', '/v1/functions/actions/{actionId}/builds/{buildId}']);
 
 test('every published functions operation resolves in the shipped merged runtime table', () => {
   const runtime = loadFunctionRuntimeRoutes();
   assertFunctionsServed(catalog, runtime);
   const functions = catalog.filter((route) => route.family === 'functions');
-  assert.equal(functions.length, runtime.filter((route) => route.path.startsWith('/v1/functions/')).length);
+  assert.equal(functions.length, runtime.filter((route) => route.path.startsWith('/v1/functions/') && !UNPUBLISHED_BETA.has(route.path)).length);
+  assert.deepEqual(runtime.filter((route) => UNPUBLISHED_BETA.has(route.path)).map((route) => route.method), ['GET', 'GET']);
   assertFunctionsServed(familyRoutes);
   assert.deepEqual(functions.map((route) => route.operationId).sort(), familyRoutes.map((route) => route.operationId).sort());
 });
