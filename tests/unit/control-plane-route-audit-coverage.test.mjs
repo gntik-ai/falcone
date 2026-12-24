@@ -97,11 +97,11 @@ test('#971: every string type has an explicit schema category, including seven l
   }
 });
 
-test('#971: exemptions are exactly the 13 D1 routes', () => {
+test('#971: exemptions are exactly the 13 D1 routes plus the builder upload, which a one-time build token authenticates', () => {
   assert.deepEqual(routes.filter((route) => route.audit?.exempt).map((route) => route.localHandler).sort(), [
     'storagePutObject', 'storageDeleteObject', 'storagePresignObject', 'storageMultipartInitiate',
     'storageMultipartUploadPart', 'storageMultipartComplete', 'storageMultipartAbort',
-    'eventsWorkspaceTopicPublish', 'eventsTopicPublish', 'login', 'signup', 'refresh', 'logout'
+    'eventsWorkspaceTopicPublish', 'eventsTopicPublish', 'login', 'signup', 'refresh', 'logout', 'fnBuildUpload'
   ].sort());
 });
 

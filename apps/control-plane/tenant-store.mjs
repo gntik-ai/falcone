@@ -249,6 +249,8 @@ export async function ensureSchema(pool) {
       UNIQUE (workspace_id, action_name)
     )`);
   await pool.query(readFileSync(new URL('./migrations/003-function-backend-selection.sql', import.meta.url), 'utf8'));
+  await pool.query(readFileSync(new URL('./migrations/004-function-builds.sql', import.meta.url), 'utf8'));
+  await pool.query(readFileSync(new URL('./migrations/005-function-builds-cleanup.sql', import.meta.url), 'utf8'));
   // Knative-backed functions: the ksvc name (added after the Job-era table).
   await pool.query('ALTER TABLE fn_actions ADD COLUMN IF NOT EXISTS ksvc_name TEXT');
   await pool.query("ALTER TABLE fn_actions ADD COLUMN IF NOT EXISTS secret_refs JSONB NOT NULL DEFAULT '[]'::jsonb");
@@ -1435,7 +1437,7 @@ export async function purgeWorkspace(pool, workspaceId) {
       }
     };
     // Child rows first (every workspace-owned table is keyed by workspace_id), then the workspace.
-    for (const t of ['activation_dedup', 'activation_outbox', 'fn_activations', 'function_backend_selections', 'fn_action_versions', 'fn_actions', 'workspace_functions', 'workspace_topics',
+    for (const t of ['activation_dedup', 'activation_outbox', 'fn_activations', 'function_builds', 'function_backend_selections', 'fn_action_versions', 'fn_actions', 'workspace_functions', 'workspace_topics',
                      'workspace_buckets', 'workspace_databases', 'workspace_mongo_databases',
                      'workspace_api_keys', 'service_accounts', 'external_applications', 'tenant_invitations']) {
       await del(`DELETE FROM ${t} WHERE workspace_id = $1`, [workspaceId]);
@@ -1475,7 +1477,7 @@ export const TENANT_PURGE_TABLES = Object.freeze([
   'service_account_rotation_history', 'service_account_rotation_states', 'tenant_rotation_policies',
   'function_privilege_assignments', 'privilege_domain_assignments', 'runtime_cleanup_obligations',
   'tenant_config_reprovision_locks', 'saga_compensation_log', 'saga_steps', 'saga_instances',
-  'function_backend_selections', 'fn_action_versions', 'fn_actions', 'workspace_functions', 'workspace_topics', 'workspace_buckets',
+  'function_builds', 'function_backend_selections', 'fn_action_versions', 'fn_actions', 'workspace_functions', 'workspace_topics', 'workspace_buckets',
   'workspace_databases', 'workspace_mongo_databases', 'workspace_api_keys', 'service_accounts',
   'external_applications', 'tenant_invitations',
   'retry_overrides', 'manual_intervention_flags', 'retry_attempts', 'idempotency_key_records',

@@ -383,5 +383,21 @@
     "oci_not_authorized": "La ejecución OCI no está autorizada.",
     "base_disabled": "La base seleccionada está deshabilitada.",
     "base_mismatch": "La base seleccionada no coincide con el entorno de ejecución."
+  },
+  "builds": {
+    "title": "Compilación del código",
+    "noMessage": "La compilación no devolvió ningún mensaje.",
+    "line": "Línea {line}",
+    "previousServes": "La versión anterior sigue sirviendo.",
+    "nothingServes": "Todavía no hay ninguna versión sirviendo.",
+    "failedTitle": "La compilación falló ({code})",
+    "active": "Compilada desde su código. La revisión {revision} está activa.",
+    "recent": "Compilaciones anteriores",
+    "state": {
+      "queued": "Compilación en cola. Empieza cuando un compilador quede libre.",
+      "building": "Compilando su código…",
+      "succeeded": "Compilación correcta",
+      "failed": "La compilación falló"
+    }
   }
 }

@@ -341,6 +341,29 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
       await expect.poll(() => keys.length).toBe(3); expect(keys[2].key).not.toBe(keys[1].key);
     });
 
+    test('source build: a broken Python source shows its error and line, the fixed one shows the new version active', { tag: '@migration-behavior' }, async ({ parity }) => {
+      const c = copy(parity);
+      await parity.open(manifest.route, { 'functions-detail': 'python-detail', 'functions-builds': ['build-failed', 'build-succeeded'], 'functions-update': 'update-accepted-build' });
+      await select(parity);
+      const panel = surface(parity).getByTestId('functions-builds');
+      await expect(panel).toHaveAttribute('data-build-status', 'failed');
+      await expect(panel.getByTestId('functions-build-message')).toHaveText('synthetic syntax error');
+      await expect(panel.getByTestId('functions-build-line')).toHaveText(c.builds.line.replace('{line}', '2'));
+      await expect(panel.getByTestId('functions-build-serving')).toHaveText(c.builds.previousServes);
+      await expect(panel).toContainText(c.builds.failedTitle.replace('{code}', 'SYNTAX_ERROR'));
+      await openTab(parity, 'deploy');
+      const fixed = 'def handle(params):\n    return params\n';
+      await surface(parity).getByLabel(c.form.inlineCode, { exact: true }).fill(fixed);
+      await button(parity, c.form.update).click();
+      await expect(surface(parity).getByTestId('functions-deploy-result')).toBeVisible();
+      await expect(panel).toHaveAttribute('data-build-status', 'succeeded');
+      await expect(panel).toContainText(c.builds.active.replace('{revision}', 'python-synthetic-3'));
+      const patch = calls(parity).find(({ method, path }) => method === 'PATCH' && path === detailPath);
+      expect(patch.body).toMatchObject({ execution: { runtime: 'python:3.12', entrypoint: 'handle' }, source: { inlineCode: fixed } });
+      expect(calls(parity).filter(({ method, path }) => method === 'GET' && path === `${detailPath}/builds`)).toHaveLength(2);
+      await check.assertAccessibility(parity);
+    });
+
     test('no definition export or import request is ever sent', { tag: '@migration-behavior' }, async ({ parity }) => {
       await parity.open(manifest.route); await select(parity); for (const key of ['versions', 'activations', 'triggers', 'invoke', 'deploy']) await openTab(parity, key);
       expect(functionCalls(parity).filter(({ path }) => /definition-(export|import)/.test(path))).toEqual([]);

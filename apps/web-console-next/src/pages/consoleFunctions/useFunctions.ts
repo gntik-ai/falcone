@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  scopedAction, scopedInventory, buildIdempotencyKey, deleteFunction, deployFunction, failureOf, getAction, getActivation, getActivationLogs, getActivationResult, invokeFunction, listActivations, listVersions, loadInventory,
+  scopedAction, scopedInventory, buildIdempotencyKey, buildInProgress, deleteFunction, deployFunction, failureOf, getAction, getActivation, getActivationLogs, getActivationResult, invokeFunction, isPythonRuntime, listActivations, listBuilds, listVersions, loadInventory,
   rollbackFunction, ROLLBACK_REASON, InventoryError,
-  type ActivationCollection, type ActivationLog, type ActivationResult, type DeployDraft, type Failure, type FunctionAction, type FunctionActivation, type FunctionInventory, type InvocationAccepted,
+  type ActivationCollection, type ActivationLog, type BuildCollection, type ActivationResult, type DeployDraft, type Failure, type FunctionAction, type FunctionActivation, type FunctionInventory, type InvocationAccepted,
   type MutationAccepted, type ResponseMode, type RollbackAccepted, type VersionCollection,
 } from './api'
 import { isMappedStatus, writeDisabledKey } from './copy'
@@ -20,7 +20,7 @@ const idle = <T,>(): Sect<T> => ({ phase: 'idle', data: null, failure: null, ret
 function useSect<T>() {
   const [state, setState] = useState<Sect<T>>(idle<T>())
   const token = useRef(0)
-  const run = useCallback(async (load: () => Promise<T>, options: { retry?: boolean; failure?: (cause: unknown) => Failure } = {}): Promise<T | null> => {
+  const run = useCallback(async (load: () => Promise<T>, options: { retry?: boolean; keepOnError?: boolean; failure?: (cause: unknown) => Failure } = {}): Promise<T | null> => {
     const mine = ++token.current
     setState((current) => ({ phase: 'loading', data: options.retry ? current.data : null, failure: options.retry ? current.failure : null, retrying: Boolean(options.retry) }))
     try {
@@ -31,7 +31,8 @@ function useSect<T>() {
     } catch (cause) {
       // A superseded request never overwrites the section that replaced it.
       if (token.current !== mine) return null
-      setState({ phase: 'error', data: null, failure: (options.failure ?? failureOf)(cause), retrying: false })
+      // keepOnError: a failed refresh keeps the last known data so the caller can retry.
+      setState((current) => ({ phase: 'error', data: options.keepOnError && options.retry ? current.data : null, failure: (options.failure ?? failureOf)(cause), retrying: false }))
       return null
     }
   }, [])
@@ -96,6 +97,7 @@ export function useFunctions({ tenantId, workspaceId, notify }: Options) {
   const [detail, runDetail, resetDetail] = useSect<FunctionAction>()
   const [versions, runVersions, resetVersions] = useSect<VersionCollection>()
   const [activations, runActivations, resetActivations] = useSect<ActivationCollection>()
+  const [builds, runBuilds, resetBuilds] = useSect<BuildCollection>()
   const [activation, runActivation, resetActivation] = useSect<FunctionActivation>()
   const [logs, runLogs, resetLogs] = useSect<ActivationLog>()
   const [result, runResult, resetResult] = useSect<ActivationResult>()
@@ -144,11 +146,11 @@ export function useFunctions({ tenantId, workspaceId, notify }: Options) {
   useEffect(() => { if (mode === 'edit' && detail.data) setDraft(draftFrom(detail.data)) }, [detail.data, mode])
 
   const resetSelection = useCallback(() => {
-    resetDetail(); resetVersions(); resetActivations(); setActivationId(null); resetActivation(); resetLogs(); resetResult()
+    resetDetail(); resetBuilds(); resetVersions(); resetActivations(); setActivationId(null); resetActivation(); resetLogs(); resetResult()
     setInvokeOp({ ...idleOp<InvocationAccepted>(), validation: null })
     setDeployOp(idleOp<MutationAccepted>()); setRollbackTarget(null); setRollbackOp(idleOp<RollbackAccepted>())
     setDraft(EMPTY_DRAFT); setIssues([]); setTab('detail')
-  }, [resetDetail, resetVersions, resetActivations, resetActivation, resetLogs, resetResult])
+  }, [resetDetail, resetBuilds, resetVersions, resetActivations, resetActivation, resetLogs, resetResult])
 
   const loadDetail = useCallback((id: string, retry = false) => runDetail(async () => scopedAction(await getAction(id), tenantId, workspaceId), { retry }), [runDetail, tenantId, workspaceId])
   const loadVersions = useCallback(async (id: string, retry = false) => {
@@ -157,7 +159,29 @@ export function useFunctions({ tenantId, workspaceId, notify }: Options) {
     if (data && selected.current === id) setRollbackTarget((data.items ?? []).find((item) => item.rollbackEligible)?.versionId ?? null)
     return data
   }, [runVersions])
+  // Builds exist only for Python Functions and only while the installation enables source builds: a 404 means none.
+  const loadBuilds = useCallback((id: string, retry = false) => runBuilds(async () => {
+    try { return await listBuilds(id) } catch (cause) {
+      if (failureOf(cause).status === 404) return { items: [] }
+      throw cause
+    }
+  }, { retry, keepOnError: true }), [runBuilds])
   const loadActivations = useCallback((id: string, retry = false) => runActivations(() => listActivations(id), { retry }), [runActivations])
+
+  // The build state follows the loaded Function; a running build is polled and, once it succeeds, the detail and versions reload.
+  const latestBuild = builds.data?.items[0] ?? null
+  const latestStatus = latestBuild?.status
+  const pythonId = isPythonRuntime(detail.data) ? detail.data?.resourceId ?? null : null
+  useEffect(() => { if (pythonId && selected.current === pythonId) void loadBuilds(pythonId) }, [pythonId, loadBuilds])
+  useEffect(() => {
+    if (!pythonId || !buildInProgress(latestBuild) || builds.phase === 'loading') return
+    const timer = setTimeout(async () => {
+      const next = await loadBuilds(pythonId, true)
+      if (next?.items[0]?.status === 'succeeded' && selected.current === pythonId) { void loadDetail(pythonId, true); void loadVersions(pythonId, true) }
+    }, 3000)
+    return () => clearTimeout(timer)
+  // The poll restarts whenever the latest build or its state changes.
+  }, [pythonId, latestBuild?.buildId, latestStatus, builds.data, builds.phase, loadBuilds, loadDetail, loadVersions])
 
   const select = (id: string) => {
     setNotice(null); setMode('edit'); setSelectedId(id); resetSelection()
@@ -269,7 +293,7 @@ export function useFunctions({ tenantId, workspaceId, notify }: Options) {
   }
 
   return {
-    inventory, detail, versions, activations, activation, logs, result,
+    inventory, detail, builds, versions, activations, activation, logs, result,
     selectedId, selectedRow, effective, mode, tab, activationId, rollbackTarget, parametersJson, responseMode,
     invokeOp, deployOp, rollbackOp, deleteOp, draft, issues, submitCount, notice, writeReason, writeBlocked, dirty,
     activationIdFor: (invocation: InvocationAccepted) => resolveActivationId(invocation, activations.data),

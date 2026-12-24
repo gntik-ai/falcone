@@ -9,7 +9,7 @@ import { FIELD_IDS, type Fn } from './useFunctions'
 
 // The kit select cannot select an empty-string value, so the empty option uses this sentinel and maps to ''.
 const NO_RUNTIME = '__no-runtime__'
-const BASE_RUNTIMES = ['nodejs:20', 'nodejs:18']
+const BASE_RUNTIMES = ['nodejs:20', 'nodejs:18', 'python:3.12']
 // The leading empty item is the legacy 'Selecciona un entorno' option (:1422-1431), so a chosen runtime can be cleared again.
 // Legacy :468-471: the current runtime stays selectable even when it is not one of the defaults.
 const runtimeOptions = (value: string) => (!value || BASE_RUNTIMES.includes(value) ? BASE_RUNTIMES : [value, ...BASE_RUNTIMES])

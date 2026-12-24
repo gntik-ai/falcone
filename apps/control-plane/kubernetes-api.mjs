@@ -75,6 +75,9 @@ export async function createKubernetesApi(env = process.env) {
   const ns = encode(identity.namespace);
   return Object.freeze({
     namespace: identity.namespace,
+    // Generic call for modules that work in another namespace (source-build Jobs). Same client,
+    // same credentials; a 404 resolves with a null body, other non-2xx statuses reject.
+    request,
     patchExternalSecret: (name, namespace, patch) => patchExternalSecret(request, name, namespace, patch),
     async getConfigMap(name) {
       const result = await request('GET', `/api/v1/namespaces/${ns}/configmaps/${encode(name)}`);

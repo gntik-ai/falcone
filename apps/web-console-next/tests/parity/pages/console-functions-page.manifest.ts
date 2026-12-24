@@ -23,6 +23,12 @@ export const action = (n: number, name: string, state = 'active') => ({
   storageTriggers: [{ triggerId: 'synthetic-storage', bucketRef: 'synthetic-bucket', eventTypes: ['created', 'deleted'], status: 'active' }],
   secretReferences: [{ secretName: 'synthetic-secret' }], timestamps: { createdAt: '2026-05-01T10:00:00Z', updatedAt: '2026-05-30T10:00:00Z' },
 })
+const pythonSource = 'def handle(:\n'
+export const pythonAction = { ...action(1, 'synthetic-hello'), execution: { ...execution, runtime: 'python:3.12', entrypoint: 'handle' }, source: { kind: 'inline_code', inlineCode: pythonSource, entryFile: 'main.py' } }
+const build = (n: number, status: string, extra: Record<string, unknown> = {}) => ({ buildId: `bld_synthetic_${n}`, functionId: 'synthetic-function-1', status, code: null, message: null, line: null, revisionId: null, createdAt: `2026-06-01T12:0${n}:00Z`, finishedAt: null, previousVersionServing: status !== 'succeeded', ...extra })
+export const buildsFailed = { servingRevisionId: 'python-synthetic-1', items: [build(2, 'failed', { code: 'SYNTAX_ERROR', message: 'synthetic syntax error', line: 2 }), build(1, 'succeeded', { revisionId: 'python-synthetic-1' })] }
+export const buildsSucceeded = { servingRevisionId: 'python-synthetic-3', items: [build(3, 'succeeded', { revisionId: 'python-synthetic-3' }), ...buildsFailed.items] }
+export const buildsQueued = { servingRevisionId: 'python-synthetic-1', items: [build(3, 'queued'), ...buildsFailed.items.slice(1)] }
 export const functions3 = [action(1, 'synthetic-hello'), action(2, 'synthetic-billing'), action(3, 'synthetic-orders')]
 export const counts = { actions: 3, packages: 1, triggers: 2, httpExposures: 1 }
 export const inventory = (quotaStatus?: Record<string, number>) => ({ workspaceId: workspace, actions: functions3, counts, ...(quotaStatus ? { quotaStatus } : {}) })
@@ -60,8 +66,9 @@ export const functionsEndpoints = {
     created: ok({ workspaceId: workspace, actions: [...functions3, action(4, 'synthetic-new')], counts: { ...counts, actions: 4 } }),
   }),
   'functions-actions': endpoint('GET', actionsPath, { success: ok({ items: functions3 }), 'actions-60': ok(actions60), '500': failure(500), '403': failure(403), network: { network: true } }),
-  'functions-detail': endpoint('GET', actionPath(1), { success: ok(action(1, 'synthetic-hello')), 'action-detail': ok(action(1, 'synthetic-hello')), ...stateFixtures(1, 'synthetic-hello'), ...errors, 'network-then-ok': retry({ network: true }, action(1, 'synthetic-hello')), '500-then-ok': retry(failure(500), action(1, 'synthetic-hello')),
+  'functions-detail': endpoint('GET', actionPath(1), { success: ok(action(1, 'synthetic-hello')), 'python-detail': ok(pythonAction), 'action-detail': ok(action(1, 'synthetic-hello')), ...stateFixtures(1, 'synthetic-hello'), ...errors, 'network-then-ok': retry({ network: true }, action(1, 'synthetic-hello')), '500-then-ok': retry(failure(500), action(1, 'synthetic-hello')),
     '404-after-delete': failure(404), loaded: ok(action(1, 'synthetic-hello')) }),
+  'functions-builds': endpoint('GET', `${actionPath(1)}/builds`, { success: ok({ items: [] }), 'build-failed': ok(buildsFailed), 'build-succeeded': ok(buildsSucceeded), 'build-queued': ok(buildsQueued), '404': failure(404) }),
   'functions-detail-2': endpoint('GET', actionPath(2), { success: ok(action(2, 'synthetic-billing')) }),
   'functions-detail-4': endpoint('GET', actionPath(4), { success: ok(action(4, 'synthetic-new')) }),
   'functions-versions': endpoint('GET', `${actionPath(1)}/versions`, { success: ok(versions3), 'versions-3': ok(versions3), empty: ok({ items: [] }), 'none-eligible': ok({ items: versions3.items.map((item) => ({ ...item, rollbackEligible: false })) }), ...errors, '500-then-ok': retry(failure(500), versions3) }),
@@ -72,7 +79,7 @@ export const functionsEndpoints = {
   'functions-logs': endpoint('GET', `${activationPath()}/logs`, { success: ok(logs), empty: ok({ ...logs, lines: [] }), truncated: ok({ ...logs, truncated: true }), none: ok(null), ...errors, '500-then-ok': retry(failure(500), logs) }),
   'functions-result': endpoint('GET', `${activationPath()}/result`, { success: ok(result), none: ok(null), binary: ok({ ...result, contentType: 'application/octet-stream' }), 'no-result': ok({ ...result, result: null }), ...errors, '500-then-ok': retry(failure(500), result) }),
   'functions-create': endpoint('POST', createPath, { success: ok(accepted()), 'create-accepted': ok({ ...accepted(), resourceId: 'synthetic-function-4' }), '500': failure(500), network: { network: true }, '500-then-ok': retry(failure(500), { ...accepted(), resourceId: 'synthetic-function-4' }), 'network-then-ok': retry({ network: true }, { ...accepted(), resourceId: 'synthetic-function-4' }) }),
-  'functions-update': endpoint('PATCH', actionPath(1), { success: ok(accepted()), 'update-accepted': ok(accepted()), '500': failure(500), network: { network: true }, '500-then-ok': retry(failure(500), accepted()), 'network-then-ok': retry({ network: true }, accepted()) }),
+  'functions-update': endpoint('PATCH', actionPath(1), { success: ok(accepted()), 'update-accepted': ok(accepted()), 'update-accepted-build': ok({ ...accepted(), buildId: 'bld_synthetic_3' }), '500': failure(500), network: { network: true }, '500-then-ok': retry(failure(500), accepted()), 'network-then-ok': retry({ network: true }, accepted()) }),
   'functions-invoke': endpoint('POST', `${actionPath(1)}/invocations`, { success: ok(invocation), 'invoke-accepted': ok(invocation), 'invoke-429': failure(429), '500': failure(500), 'invoke-quota-exceeded': failure(402, { code: 'QUOTA_EXCEEDED' }), 'invoke-quota-message-400': failure(400, { message: 'synthetic quota message' }),
     network: { network: true }, '500-then-ok': retry(failure(500), invocation), 'network-then-ok': retry({ network: true }, invocation), 'inline-result': ok({ ...invocation, result: { greeting: 'synthetic-hello' }, logs: ['synthetic inline log'] }) }),
   'functions-rollback': endpoint('POST', `${actionPath(1)}/rollback`, { success: ok(rollbackAccepted), 'rollback-accepted': ok(rollbackAccepted), '500': failure(500), network: { network: true }, '500-then-ok': retry(failure(500), rollbackAccepted), 'network-then-ok': retry({ network: true }, rollbackAccepted) }),
@@ -91,7 +98,7 @@ const manifest: ParityManifest = {
     'functions:inventory-empty', 'shell:tenant-none', 'shell:workspace-none', 'functions:section-empties', 'functions:activation-running', 'functions:activation-no-logs-no-result', 'functions:action-write-states', 'functions:inventory-401',
     'functions:inventory-403', 'functions:detail-403', 'functions:activation-logs-403', 'functions:action-404', 'functions:activation-404', 'functions:inventory-500', 'functions:section-500', 'functions:inventory-network',
     'functions:section-network-after-load', 'functions:invoke-429', 'functions:write-500-retry', 'functions:write-network-retry', 'functions:inventory-401-refresh-ok', 'functions:inventory-401-refresh-rejected',
-    'functions:invoke-quota-exceeded', 'functions:invoke-quota-message-400',
+    'functions:invoke-quota-exceeded', 'functions:invoke-quota-message-400', 'functions:source-build',
   ],
   sources: ['src/pages/consoleFunctions.tsx', 'src/pages/consoleFunctions'],
   data: [{ name: 'functions-title', locator: '[data-testid="console-functions-page"] h1' }], actions: [], states: [],
