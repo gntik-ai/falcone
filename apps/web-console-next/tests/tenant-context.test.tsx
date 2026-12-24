@@ -1,7 +1,9 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { ConsoleContextProvider, useConsoleContext } from '../src/shell/context'
-import { login, renderWithSession, strictFetch, workspaceUrl } from './shell-support'
+import { SessionProvider } from '../src/shell/session'
+import { MemoryRouter } from 'react-router-dom'
+import { login, renderWithSession, strictFetch, tenantUrl, workspaceUrl } from './shell-support'
 
 const contextKey = 'in-falcone.console-active-context'
 const roles = ['tenant_owner', 'tenant_admin', 'tenant_developer', 'tenant_viewer', 'workspace_owner', 'workspace_admin', 'workspace_developer', 'workspace_operator', 'workspace_auditor', 'workspace_viewer', 'workspace_service_account']
@@ -9,7 +11,9 @@ function Probe() {
   const context = useConsoleContext()
   return <><output>{context.loading ? 'loading' : `${context.activeTenantId}:${context.activeWorkspaceId}`}</output>
     <output aria-label="Available workspaces">{context.workspaces.map((workspace) => workspace.workspaceId).join(',')}</output>
-    <button onClick={() => context.selectWorkspace('w2')}>Switch workspace</button></>
+    <button onClick={() => context.selectWorkspace('w2')}>Switch workspace</button>
+    <button onClick={() => context.selectTenant('t2')}>Switch tenant</button>
+    <button onClick={() => context.reloadWorkspaces?.()}>Reload workspaces</button></>
 }
 function mount() { return renderWithSession(<ConsoleContextProvider><Probe /></ConsoleContextProvider>) }
 let requests: ReturnType<typeof strictFetch>
@@ -60,4 +64,46 @@ test.each(['{broken', JSON.stringify({ userId: 'synthetic-user' })])('removes an
   await screen.findByText('t1:null')
   expect(remove.mock.calls).toContainEqual([contextKey])
   expect(remove.mock.contexts[remove.mock.calls.findIndex(([key]) => key === contextKey)]).toBe(localStorage)
+})
+
+
+test('the latest workspace survives reload and session replacement and is dropped when removed', async () => {
+  const session = login(['tenant_developer'], ['t1'])
+  routes()
+  const view = mount()
+  await screen.findByText('t1:null')
+  fireEvent.click(screen.getByText('Switch workspace'))
+  fireEvent.click(screen.getByText('Reload workspaces'))
+  await screen.findByText('t1:w2')
+  view.rerender(<MemoryRouter><SessionProvider value={{ ...session }}><ConsoleContextProvider><Probe /></ConsoleContextProvider></SessionProvider></MemoryRouter>)
+  await waitFor(() => expect(requests.mock.mock.calls.filter(([url]) => url === workspaceUrl('t1'))).toHaveLength(3))
+  await screen.findByText('t1:w2')
+  requests.verify()
+  requests = strictFetch({ [`GET ${workspaceUrl('t1')}`]: { items: ['w1', 'w3'].map(workspaceId => ({ workspaceId, tenantId: 't1', displayName: workspaceId })) } })
+  fireEvent.click(screen.getByText('Reload workspaces'))
+  await screen.findByText('t1:null')
+})
+
+test.each([true, false])('route precedence and stored fallback with deliberate tenant switch: %s', async (switchTenant) => {
+  const session = login(['superadmin'])
+  const snapshot = { userId: 'synthetic-user', tenantId: 't2', workspaceId: 'b2', updatedAt: '2026-01-01' }
+  sessionStorage.setItem(contextKey, JSON.stringify(snapshot))
+  requests = strictFetch({
+    [`GET ${tenantUrl}`]: { items: ['t1', 't2'].map(tenantId => ({ tenantId, displayName: tenantId })) },
+    [`GET ${workspaceUrl('t1')}`]: { items: ['a1', 'w2'].map(workspaceId => ({ workspaceId, tenantId: 't1', displayName: workspaceId })) },
+    [`GET ${workspaceUrl('t2')}`]: { items: ['b1', 'b2'].map(workspaceId => ({ workspaceId, tenantId: 't2', displayName: workspaceId })) },
+  })
+  const content = (route?: string) => <MemoryRouter><SessionProvider value={session}><ConsoleContextProvider routeWorkspaceId={route}><Probe /></ConsoleContextProvider></SessionProvider></MemoryRouter>
+  const view = renderWithSession(<ConsoleContextProvider routeWorkspaceId="a1"><Probe /></ConsoleContextProvider>)
+  await screen.findByText('t1:a1')
+  fireEvent.click(screen.getByText('Switch workspace'))
+  await screen.findByText('t1:w2')
+  fireEvent.click(screen.getByText('Reload workspaces'))
+  await screen.findByText('t1:a1')
+  if (switchTenant) {
+    fireEvent.click(screen.getByText('Switch tenant'))
+    await screen.findByText('t2:null')
+  }
+  view.rerender(content())
+  await screen.findByText(switchTenant ? 't2:null' : 't2:b2')
 })

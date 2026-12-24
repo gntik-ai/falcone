@@ -70,6 +70,7 @@ export function ConsoleContextProvider({ children, routeWorkspaceId }: { childre
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
   const [activeTenantId, setTenant] = useState<string | null>(null)
   const [activeWorkspaceId, setWorkspace] = useState<string | null>(null)
+  const pickedWorkspace = useRef<{ tenantId: string | null; workspaceId: string | null } | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<{ status?: number } | null>(null)
   const [selection, setSelection] = useState<{ tenantId: string | null; route: string | null } | null>(null)
@@ -159,12 +160,14 @@ export function ConsoleContextProvider({ children, routeWorkspaceId }: { childre
           tenantId = tenants!.some((tenant) => tenant.tenantId === preferredTenant) ? preferredTenant! : tenants!.length === 1 ? tenants![0].tenantId : null
           if (tenantId) {
             options = await load(tenantId)
-            const preferredWorkspace = !selection && stored?.tenantId === tenantId ? stored.workspaceId : null
+            const preferredWorkspace = pickedWorkspace.current?.tenantId === tenantId ? pickedWorkspace.current.workspaceId
+              : !selection && stored?.tenantId === tenantId ? stored.workspaceId : null
             workspaceId = options.some((workspace) => workspace.workspaceId === preferredWorkspace) ? preferredWorkspace
               : options.length === 1 ? options[0].workspaceId : null
           }
         }
         if (token !== workspaceToken.current) return
+        pickedWorkspace.current = { tenantId, workspaceId }
         setTenant(tenantId); setWorkspace(workspaceId); setWorkspaces(options)
         persist(userId, tenantId, workspaceId)
       } catch (cause) {
@@ -186,6 +189,7 @@ export function ConsoleContextProvider({ children, routeWorkspaceId }: { childre
     const tenantId = normalizeId(id)
     if (tenantId && !tenants?.some((tenant) => tenant.tenantId === tenantId)) return
     if (tenantId === activeTenantId) return
+    pickedWorkspace.current = { tenantId, workspaceId: null }
     setTenant(tenantId); setWorkspace(null); setWorkspaces([]); setError(null)
     persist(userId, tenantId, null)
     setSelection({ tenantId, route: routeId })
@@ -193,6 +197,7 @@ export function ConsoleContextProvider({ children, routeWorkspaceId }: { childre
   function selectWorkspace(id: string | null) {
     const workspaceId = normalizeId(id)
     if (workspaceId && !workspaces.some((workspace) => workspace.workspaceId === workspaceId)) return
+    pickedWorkspace.current = { tenantId: activeTenantId, workspaceId }
     setWorkspace(workspaceId); persist(userId, activeTenantId, workspaceId)
   }
   return <Context.Provider value={{ tenants: tenants ?? [], workspaces, activeTenantId, activeWorkspaceId, loading: loading || tenantsReloading, error, selectTenant, selectWorkspace, reloadTenants, reloadWorkspaces, tenantsPageInfo, tenantsRequestId, tenantsError }}><CapabilitiesProvider>{children}</CapabilitiesProvider></Context.Provider>

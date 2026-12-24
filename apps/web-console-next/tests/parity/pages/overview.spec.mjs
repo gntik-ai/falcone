@@ -7,6 +7,7 @@ import * as check from '../checks.mjs';
 import es from '../../../src/locales/es/pages.console-overview-page.json' with { type: 'json' };
 import en from '../../../src/locales/en/pages.console-overview-page.json' with { type: 'json' };
 
+const isTenantRole = (role) => role.startsWith('tenant_') || role.startsWith('workspace_');
 const copy = (parity) => parity.locale === 'es' ? es : en;
 const overview = (parity) => parity.page.locator('.console-overview');
 const variants = (variant) => ({ tenants: variant, tenant: variant });
@@ -60,7 +61,7 @@ async function toggle(parity, kind) {
   return trigger;
 }
 async function assertNoPageRequests(parity) {
-  const tenant = parity.role === 'tenant_owner'
+  const tenant = isTenantRole(parity.role)
     ? '/v1/tenants/synthetic-tenant' : '/v1/tenants?page%5Bsize%5D=100&sort=displayName';
   expect(parity.network.requests).toEqual([
     { method: 'GET', path: tenant, body: undefined },
@@ -157,13 +158,13 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
         await expect(parity.page).toHaveURL(target);
         await parity.page.unroute(target);
       }
-      if (role === 'tenant_owner') await parity.open(manifest.route, variants('overview-no-tenant'));
+      if (isTenantRole(role)) await parity.open(manifest.route, variants('overview-no-tenant'));
       else await openWithStoredTenant(parity, server, true);
       await overview(parity).getByRole('button', { name: copy(parity).empty.tenant.action }).click();
       const switcher = parity.page.getByRole('combobox', { name: locale === 'es' ? 'Organización activa' : 'Active tenant', exact: true });
       await expect(switcher).toBeFocused();
       await parity.page.keyboard.press('Escape');
-      if (role !== 'tenant_owner') {
+      if (!isTenantRole(role)) {
         await check.chooseTenant(parity, 'Synthetic Tenant');
         await expect(overview(parity).getByTestId('console-tenant-inventory-summary')).toBeVisible();
       }
@@ -211,7 +212,7 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
       // Stored tenant fallback is owned by the shell, never inferred by this page.
       await openWithStoredTenant(parity, server);
       await expect(overview(parity).getByTestId('console-tenant-inventory-summary')).toBeVisible();
-      if (role !== 'tenant_owner') {
+      if (!isTenantRole(role)) {
         await openWithStoredTenant(parity, server, true);
         await expect(overview(parity).getByRole('heading', { name: copy(parity).empty.tenant.title })).toBeVisible();
         await check.assertAccessibility(parity);
