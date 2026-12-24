@@ -181,6 +181,39 @@ test('the Job spec carries every confinement setting', () => {
   assert.throws(() => buildJobConfig({ ...env, FUNCTIONS_BUILDER_IMAGE: 'registry.example/builder:latest' }), { code: 'BUILD_CONFIG_INVALID' });
 });
 
+test('FUNCTIONS_BUILD_UPLOAD_HOST_IP adds exactly one host alias and keeps the upload host name', () => {
+  const build = { build_id: 'bld_0123456789abcdef01234567', language: 'python' };
+  for (const ip of ['10.0.0.7', 'fd00::1']) {
+    const spec = buildJobSpec(build, buildJobConfig({ ...env, FUNCTIONS_BUILD_UPLOAD_URL_BASE: 'https://uploads.falcone.svc:8443/', FUNCTIONS_BUILD_UPLOAD_HOST_IP: ip }, 'CA'));
+    const pod = spec.spec.template.spec;
+    assert.deepEqual(pod.hostAliases, [{ ip, hostnames: ['uploads.falcone.svc'] }]);
+    const { args } = pod.containers[0];
+    assert.equal(args[args.indexOf('--url') + 1], 'https://uploads.falcone.svc:8443/v1/internal/function-builds/bld_0123456789abcdef01234567/result');
+  }
+});
+
+test('without FUNCTIONS_BUILD_UPLOAD_HOST_IP the pod has no hostAliases field', () => {
+  const spec = buildJobSpec({ build_id: 'bld_0123456789abcdef01234567', language: 'python' }, buildJobConfig(env, 'CA'));
+  assert.equal('hostAliases' in spec.spec.template.spec, false);
+});
+
+test('an invalid FUNCTIONS_BUILD_UPLOAD_HOST_IP fails as BUILD_CONFIG_INVALID and creates no Job', () => {
+  // buildJobConfig runs before createBuildJob, so a refused value never reaches the Kubernetes API.
+  for (const bad of ['not-an-ip', '999.1.1.1', 'example.com', '10.0.0.1/24']) {
+    assert.throws(() => buildJobConfig({ ...env, FUNCTIONS_BUILD_UPLOAD_HOST_IP: bad }), { code: 'BUILD_CONFIG_INVALID' });
+  }
+});
+
+postgres('a runner tick with an invalid FUNCTIONS_BUILD_UPLOAD_HOST_IP records BUILD_CONFIG_INVALID and creates no Job', async pool => {
+  const kube = fakeKube();
+  const created = await post(pool, 'hello');
+  await newRunner(pool, kube, { env: { ...env, FUNCTIONS_BUILD_UPLOAD_HOST_IP: 'not-an-ip' } }).tick();
+  const build = (await getBuilds(pool, created.body.resourceId, created.body.buildId)).body;
+  assert.deepEqual([build.status, build.code], ['failed', 'BUILD_CONFIG_INVALID']);
+  assert.equal(kube.jobs().length, 0);
+  assert.equal(kube.calls.filter(c => c.method === 'POST').length, 0);
+});
+
 postgres('POST and PATCH create builds; a build publishes a native revision that is eligible without an allow list', async pool => {
   const kube = fakeKube();
   const upload = await uploadServer(pool);

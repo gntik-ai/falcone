@@ -101,7 +101,10 @@ export function createBuildRunner({ pool, env = process.env, request, clock = ()
       if (!open.length) return;
       log('function build configuration is incomplete', error?.code);
       for (const row of open.filter(r => r.status === 'queued')) {
-        await failBuild(pool, row.build_id, { code: 'BUILDER_UNAVAILABLE', message: 'Source builds are not configured on this installation.' });
+        const invalid = error?.code === 'BUILD_CONFIG_INVALID';
+        await failBuild(pool, row.build_id, invalid
+          ? { code: 'BUILD_CONFIG_INVALID', message: 'The source-build settings of this installation are invalid.' }
+          : { code: 'BUILDER_UNAVAILABLE', message: 'Source builds are not configured on this installation.' });
       }
       return;
     }
