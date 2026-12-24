@@ -173,6 +173,10 @@ test('the Job spec carries every confinement setting', () => {
   // only the upload container sees the token
   const tokenMounts = [build, upload].filter(c => c.volumeMounts.some(m => m.name === 'token'));
   assert.deepEqual(tokenMounts.map(c => c.name), ['upload']);
+  const mounts = c => Object.fromEntries(c.volumeMounts.map(m => [m.mountPath, m.name]));
+  for (const path of ['/work', '/tmp', '/out']) assert.ok(mounts(build)[path] && !build.volumeMounts.find(m => m.mountPath === path).readOnly, `build ${path}`);
+  assert.equal(mounts(upload)['/work'], undefined);
+  assert.notEqual(mounts(upload)['/tmp'], mounts(build)['/tmp']);
   assert.ok(pod.volumes.every(volume => volume.emptyDir?.sizeLimit || volume.configMap || volume.secret));
   assert.throws(() => buildJobConfig({ ...env, FUNCTIONS_BUILDER_IMAGE: 'registry.example/builder:latest' }), { code: 'BUILD_CONFIG_INVALID' });
 });

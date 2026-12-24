@@ -41,6 +41,7 @@ COPY docs/contracts/worker-execution-api-dependencies/ /docs/contracts/worker-ex
 COPY apps/control-plane/python-wasm-preflight.mjs ./
 COPY docs/contracts/python-wasm/ /docs/contracts/python-wasm/
 COPY apps/control-plane/functions-api/ ./functions-api/
+COPY apps/control-plane/function-builds/ ./function-builds/
 COPY apps/control-plane/oci-authorization.mjs ./
 COPY apps/control-plane/migrations/ ./migrations/
 COPY docs/contracts/serverless/oci-authorization/ /docs/contracts/serverless/oci-authorization/

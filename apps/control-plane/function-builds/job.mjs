@@ -13,8 +13,8 @@ const containerSecurity = Object.freeze({
   capabilities: { drop: ['ALL'] }, seccompProfile: { type: 'RuntimeDefault' },
 });
 const buildResources = Object.freeze({
-  requests: { cpu: '250m', memory: '512Mi', 'ephemeral-storage': '256Mi' },
-  limits: { cpu: '1', memory: '1Gi', 'ephemeral-storage': '512Mi' },
+  requests: { cpu: '500m', memory: '1Gi', 'ephemeral-storage': '1Gi' },
+  limits: { cpu: '2', memory: '4Gi', 'ephemeral-storage': '3Gi' },
 });
 const uploadResources = Object.freeze({
   requests: { cpu: '50m', memory: '64Mi', 'ephemeral-storage': '32Mi' },
@@ -60,7 +60,7 @@ export function buildJobSpec(build, config) {
             ...common, name: 'build',
             args: ['build', '--language', build.language, '--in', '/in', '--out', '/out'],
             resources: structuredClone(buildResources),
-            volumeMounts: [{ name: 'source', mountPath: '/in', readOnly: true }, { name: 'out', mountPath: '/out' }, { name: 'tmp', mountPath: '/tmp' }],
+            volumeMounts: [{ name: 'source', mountPath: '/in', readOnly: true }, { name: 'out', mountPath: '/out' }, { name: 'work', mountPath: '/work' }, { name: 'tmp', mountPath: '/tmp' }],
           }],
           containers: [{
             ...common, name: 'upload',
@@ -68,14 +68,16 @@ export function buildJobSpec(build, config) {
               '--token-file', '/upload/token', '--ca-file', '/upload/ca.crt'],
             resources: structuredClone(uploadResources),
             volumeMounts: [{ name: 'out', mountPath: '/out', readOnly: true }, { name: 'token', mountPath: '/upload/token', subPath: 'token', readOnly: true },
-              { name: 'ca', mountPath: '/upload/ca.crt', subPath: 'ca.crt', readOnly: true }, { name: 'tmp', mountPath: '/tmp' }],
+              { name: 'ca', mountPath: '/upload/ca.crt', subPath: 'ca.crt', readOnly: true }, { name: 'upload-tmp', mountPath: '/tmp' }],
           }],
           volumes: [
             { name: 'source', configMap: { name, items: [{ key: 'source.py', path: 'source.py' }, { key: 'request.json', path: 'request.json' }] } },
             { name: 'ca', configMap: { name, items: [{ key: 'ca.crt', path: 'ca.crt' }] } },
             { name: 'token', secret: { secretName: name, defaultMode: 0o400, items: [{ key: 'token', path: 'token' }] } },
             { name: 'out', emptyDir: { sizeLimit: '64Mi' } },
-            { name: 'tmp', emptyDir: { sizeLimit: '64Mi' } },
+            { name: 'work', emptyDir: { sizeLimit: '2Gi' } },
+            { name: 'tmp', emptyDir: { sizeLimit: '768Mi' } },
+            { name: 'upload-tmp', emptyDir: { sizeLimit: '64Mi' } },
           ],
         },
       },
