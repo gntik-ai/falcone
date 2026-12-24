@@ -1,0 +1,519 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:falcone:ctr-engine-definition-api:v1",
+  "definitions": {
+    "Input": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "const": "literal"
+            },
+            "value": {}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "const": "previous_output"
+            }
+          }
+        }
+      ]
+    },
+    "Task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "target",
+        "input"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "const": "functions.invoke"
+        },
+        "target": {
+          "type": "string",
+          "minLength": 1
+        },
+        "input": {
+          "$ref": "#/definitions/Input"
+        }
+      }
+    },
+    "Definition": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "apiVersion",
+            "sequence"
+          ],
+          "properties": {
+            "apiVersion": {
+              "const": "v1.0"
+            },
+            "sequence": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/definitions/Task"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "apiVersion": {
+              "const": "v1.0"
+            },
+            "graph": {
+              "$ref": "#/definitions/Graph"
+            },
+            "name": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "apiVersion",
+            "graph"
+          ]
+        }
+      ]
+    },
+    "PublishRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "flowRef",
+        "definitionVersion",
+        "definition"
+      ],
+      "properties": {
+        "flowRef": {
+          "type": "string",
+          "minLength": 1
+        },
+        "definitionVersion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "definition": {
+          "$ref": "#/definitions/Definition"
+        }
+      }
+    },
+    "Scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tenantId",
+        "workspaceId",
+        "actorSubject"
+      ],
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "actorSubject": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "Hash": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "GetRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "flowRef",
+        "compiledPlanHash"
+      ],
+      "properties": {
+        "flowRef": {
+          "type": "string",
+          "minLength": 1
+        },
+        "compiledPlanHash": {
+          "$ref": "#/definitions/Hash"
+        }
+      }
+    },
+    "PlanNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "operationId",
+        "dependencies",
+        "type",
+        "target",
+        "input"
+      ],
+      "properties": {
+        "operationId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "dependencies": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "type": {
+          "const": "functions.invoke"
+        },
+        "target": {
+          "type": "string",
+          "minLength": 1
+        },
+        "input": {
+          "$ref": "#/definitions/Input"
+        }
+      }
+    },
+    "Plan": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "interpreterVersion",
+            "nodes"
+          ],
+          "properties": {
+            "interpreterVersion": {
+              "const": "alpha-sequence-v1"
+            },
+            "nodes": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/definitions/PlanNode"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "interpreterVersion": {
+              "const": "beta-graph-v1"
+            },
+            "graph": {
+              "$ref": "#/definitions/Graph"
+            }
+          },
+          "required": [
+            "interpreterVersion",
+            "graph"
+          ]
+        }
+      ]
+    },
+    "Publication": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "flowRef",
+        "definitionVersion",
+        "definitionHash",
+        "compiledPlanHash",
+        "definition",
+        "plan"
+      ],
+      "properties": {
+        "flowRef": {
+          "type": "string",
+          "minLength": 1
+        },
+        "definitionVersion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "definitionHash": {
+          "$ref": "#/definitions/Hash"
+        },
+        "compiledPlanHash": {
+          "$ref": "#/definitions/Hash"
+        },
+        "definition": {
+          "$ref": "#/definitions/Definition"
+        },
+        "plan": {
+          "$ref": "#/definitions/Plan"
+        }
+      }
+    },
+    "Refusal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "enum": [
+            "invalid_request",
+            "unsupported_version",
+            "unsupported_node",
+            "invalid_sequence",
+            "identity_required",
+            "immutable_version_conflict",
+            "not_found"
+          ]
+        },
+        "node": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "GraphInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "string",
+            "number",
+            "boolean",
+            "object",
+            "array"
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "default": {},
+        "description": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    "GraphNode": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "name": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "type": {
+              "const": "task"
+            },
+            "taskType": {
+              "const": "functions.invoke"
+            },
+            "input": {},
+            "next": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "id",
+            "type",
+            "taskType"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "name": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "type": {
+              "const": "sequence"
+            },
+            "steps": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "next": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "id",
+            "type",
+            "steps"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "name": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "type": {
+              "const": "parallel"
+            },
+            "branches": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "maxItems": 32
+            },
+            "next": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "id",
+            "type",
+            "branches"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "name": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "type": {
+              "const": "branch"
+            },
+            "arms": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "when": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4099
+                  },
+                  "next": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "when",
+                  "next"
+                ]
+              }
+            },
+            "default": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "id",
+            "type",
+            "arms"
+          ]
+        }
+      ]
+    },
+    "Graph": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "inputs": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/GraphInput"
+          }
+        },
+        "nodes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/definitions/GraphNode"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "nodes"
+      ]
+    }
+  }
+}
