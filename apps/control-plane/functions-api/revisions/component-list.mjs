@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { nativeAlphaFetchIdentity } from '../../native-alpha-fetch-identity.mjs';
 import { nativeAlphaAllowList } from '../../native-alpha-allowlist.mjs';
+import { nativeEligibleSql } from '../../function-builds/mode.mjs';
 import { requirePythonAlpha, pythonComponentObjects } from './python-component.mjs';
 
 // One statement snapshots bindings and revisions together, including the last distinct active revision.
@@ -10,6 +11,8 @@ export async function listPythonComponents(db, identity, { env = process.env, cl
   const limit = Number(env.FUNCTIONS_NATIVE_POOL_BYTES ?? 512 * 1024 * 1024);
   if (!Number.isSafeInteger(limit) || limit < 0) throw new Error('Invalid FUNCTIONS_NATIVE_POOL_BYTES');
   const allowed = await nativeAlphaAllowList(env);
+  const eligible = nativeEligibleSql(env, { allowed: '$3', tenantId: 'r.tenant_id', workspaceId: 'r.workspace_id',
+    functionId: 'c.function_id', activeRevisionId: 'c.active_revision_id' });
   const { rows } = await db.query(`WITH latest AS (
     SELECT DISTINCT ON (function_id) * FROM function_route_generations
     WHERE tenant_id=$1 AND workspace_id=$2 ORDER BY function_id,generation DESC
@@ -21,10 +24,10 @@ export async function listPythonComponents(db, identity, { env = process.env, cl
         AND a.runtime_manifest->'languageProfile'->>'name'='python'
     )
   ), candidates AS (
-    SELECT h.function_id,h.targets->0->>'revision_id' AS revision_id,true AS active,h.created_at AS published_at
+    SELECT h.function_id,h.targets->0->>'revision_id' AS revision_id,h.targets->0->>'revision_id' AS active_revision_id,true AS active,h.created_at AS published_at
     FROM heads h WHERE jsonb_array_length(h.targets)=1 AND h.targets->0->>'weight'='100'
     UNION ALL
-    SELECT h.function_id,p.targets->0->>'revision_id',false,p.created_at FROM heads h
+    SELECT h.function_id,p.targets->0->>'revision_id',h.targets->0->>'revision_id',false,p.created_at FROM heads h
     CROSS JOIN LATERAL (SELECT g.* FROM function_route_generations g
       WHERE g.tenant_id=h.tenant_id AND g.workspace_id=h.workspace_id AND g.function_id=h.function_id
         AND g.generation<h.generation AND g.targets<>h.targets
@@ -35,7 +38,7 @@ export async function listPythonComponents(db, identity, { env = process.env, cl
     JOIN function_revisions r ON r.tenant_id=$1 AND r.workspace_id=$2
       AND r.function_id=c.function_id AND r.revision_id=c.revision_id
     JOIN fn_actions f ON f.tenant_id=r.tenant_id AND f.workspace_id=r.workspace_id AND f.resource_id=r.function_id
-    WHERE c.function_id=ANY($3::text[]) AND f.runtime ~ '^python([:-]|$)'
+    WHERE ${eligible} AND f.runtime ~ '^python([:-]|$)'
     ORDER BY c.published_at DESC,c.active DESC,c.function_id,c.revision_id`,
   [identity.tenantId, identity.workspaceId, allowed]);
   const components = [];

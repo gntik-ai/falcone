@@ -22,17 +22,30 @@ export function isSourceBuildTester(identity, env = process.env) {
   return identityUserNames(identity).some(name => testers.includes(name));
 }
 
-// A Function is eligible for the native engine when the operator listed it, or when (in this mode)
-// its active revision came from a succeeded build of this Function. db is any pg client or pool.
+// The one rule for who may run on the native engine, as SQL: the operator listed the Function, or (in
+// this mode) its active revision came from a succeeded build of this Function. nativeEligible() and the
+// worker's component list both use it. The arguments are SQL expressions of the calling statement, never
+// user input; allowed is the parameter bound to the operator's list.
+export function nativeEligibleSql(env, { allowed, tenantId, workspaceId, functionId, activeRevisionId }) {
+  const listed = `${functionId}=ANY(${allowed}::text[])`;
+  if (!sourceBuildEnabled(env)) return listed;
+  return `(${listed} OR EXISTS (SELECT 1 FROM function_builds b WHERE b.tenant_id=${tenantId}
+    AND b.workspace_id=${workspaceId} AND b.function_id=${functionId} AND b.status='succeeded'
+    AND b.revision_id=${activeRevisionId}))`;
+}
+
+// db is any pg client or pool.
 export async function nativeEligible(db, env, scope) {
-  if ((await nativeAlphaAllowList(env)).includes(scope.resourceId)) return true;
+  const allowed = await nativeAlphaAllowList(env);
+  // A listed Function needs no database; with source builds off the list is the whole rule.
+  if (allowed.includes(scope.resourceId)) return true;
   if (!sourceBuildEnabled(env)) return false;
   const revisionScope = { tenant_id: scope.tenantId, workspace_id: scope.workspaceId, function_id: scope.resourceId };
   try {
     const active = await createActiveRevisionBinding(db).read(revisionScope);
-    const { rows } = await db.query(`SELECT 1 FROM function_builds
-      WHERE tenant_id=$1 AND workspace_id=$2 AND function_id=$3 AND status='succeeded' AND revision_id=$4 LIMIT 1`,
-    [scope.tenantId, scope.workspaceId, scope.resourceId, active.revision_id]);
+    const rule = nativeEligibleSql(env, { allowed: '$1', tenantId: '$2', workspaceId: '$3', functionId: '$4', activeRevisionId: '$5' });
+    const { rows } = await db.query(`SELECT 1 WHERE ${rule}`,
+      [allowed, scope.tenantId, scope.workspaceId, scope.resourceId, active.revision_id]);
     return rows.length > 0;
   } catch { return false; }
 }

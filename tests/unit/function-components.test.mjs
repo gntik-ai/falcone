@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import pg from 'pg';
 import { listPythonComponents } from '../../apps/control-plane/functions-api/revisions/component-list.mjs';
 import { fetchPythonComponent } from '../../apps/control-plane/functions-api/revisions/python-component.mjs';
@@ -98,4 +99,84 @@ test('component list SQL isolates scopes, lists active then previous, bounds siz
     const newest = await listPythonComponents(db, worker, { ...options,
       env: { ...env, FUNCTIONS_NATIVE_ALPHA_ALLOWLIST: 'python-fn,second-function' } });
     assert.deepEqual(newest.components.map(c => c.revision_id), ['second-active', 'latest', 'tenant-workspace-new']);
+  });
+
+test('component list includes Functions built from source exactly as nativeEligible() accepts them',
+  { skip: !process.env.DATABASE_URL && 'PostgreSQL unavailable' }, async t => {
+    const { nativeEligible } = await import('../../apps/control-plane/function-builds/mode.mjs');
+    const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    await db.connect();
+    t.after(() => db.end());
+    await db.query(`CREATE TEMP TABLE function_route_generations (
+      tenant_id text,workspace_id text,function_id text,generation bigint,targets jsonb,created_at timestamptz DEFAULT now())`);
+    await db.query('CREATE TEMP TABLE function_revisions (tenant_id text,workspace_id text,function_id text,revision_id text,record jsonb,runtime_manifest jsonb)');
+    await db.query('CREATE TEMP TABLE fn_actions (tenant_id text,workspace_id text,resource_id text,runtime text)');
+    await db.query(`CREATE TEMP TABLE function_builds (tenant_id text,workspace_id text,function_id text,status text,revision_id text)`);
+    const evidence = Buffer.from(JSON.stringify({ componentSize: 8 }));
+    const manifest = { ...fixture().manifest, provenance: { ref: 'artifact://evidence', digest: hash(evidence) } };
+    const options = { env, clock, objects: { get: async () => evidence } };
+    const on = { ...options, env: { ...env, FUNCTIONS_SOURCE_BUILD: 'beta', FUNCTIONS_NATIVE_ALPHA_ALLOWLIST: 'listed,both' } };
+    const off = { ...options, env: { ...on.env, FUNCTIONS_SOURCE_BUILD: 'off' } };
+    async function add(tenant, workspace, fn, revision, generation) {
+      const record = { tenant_id: tenant, workspace_id: workspace, function_id: fn, revision_id: revision,
+        runtime_mode: 'wasm', profile: 'python', artifact_digest: hash(revision) };
+      await db.query('INSERT INTO function_revisions VALUES ($1,$2,$3,$4,$5,$6)', [tenant, workspace, fn, revision, record, manifest]);
+      await db.query('INSERT INTO function_route_generations (tenant_id,workspace_id,function_id,generation,targets) VALUES ($1,$2,$3,$4,$5)',
+        [tenant, workspace, fn, generation, JSON.stringify([{ revision_id: revision, weight: 100 }])]);
+    }
+    const build = (tenant, workspace, fn, status, revision) =>
+      db.query('INSERT INTO function_builds VALUES ($1,$2,$3,$4,$5)', [tenant, workspace, fn, status, revision]);
+    const fns = ['listed', 'both', 'built', 'failed', 'running', 'cancelled', 'other-fn', 'other-ws', 'other-tenant', 'stale', 'plain'];
+    for (const fn of fns) {
+      for (const [tenant, workspace] of [['tenant', 'workspace'], ['tenant', 'w2'], ['t2', 'workspace']]) {
+        if (tenant === 'tenant' && workspace === 'workspace') await db.query("INSERT INTO fn_actions VALUES ($1,$2,$3,'python:3.12')", [tenant, workspace, fn]);
+      }
+      await add('tenant', 'workspace', fn, `${fn}-r1`, 1);
+    }
+    await build('tenant', 'workspace', 'built', 'succeeded', 'built-r1');
+    await build('tenant', 'workspace', 'both', 'succeeded', 'both-r1');
+    await build('tenant', 'workspace', 'failed', 'failed', 'failed-r1');
+    await build('tenant', 'workspace', 'running', 'building', 'running-r1');
+    await build('tenant', 'workspace', 'cancelled', 'cancelled', 'cancelled-r1');
+    await build('tenant', 'workspace', 'other-fn', 'succeeded', 'built-r1');
+    await build('tenant', 'w2', 'other-ws', 'succeeded', 'other-ws-r1');
+    await build('t2', 'workspace', 'other-tenant', 'succeeded', 'other-tenant-r1');
+    await build('tenant', 'workspace', 'stale', 'succeeded', 'stale-r0');
+    const ids = r => [...new Set(r.components.map(c => c.action_id))].sort();
+    const count = (answer, fn) => answer.components.filter(c => c.action_id === fn).length;
+    // What the operator's list alone answers, computed here rather than by the code under test; newest first.
+    const operatorOnly = { components: ['both', 'listed'].map(fn => ({ action_id: fn, revision_id: `${fn}-r1`,
+      digest: hash(`${fn}-r1`), size: 8, active: true })), omitted: 0 };
+    const expected = { generation: createHash('sha256').update(JSON.stringify(operatorOnly)).digest('hex'), ...operatorOnly };
+    async function assertOffUnchanged() {
+      assert.equal(JSON.stringify(await listPythonComponents(db, worker, off)), JSON.stringify(expected));
+      let status, headers;
+      await FN_HANDLERS.fnPythonComponents({ pool: db, identity: worker, env: off.env, pythonAlphaClock: clock,
+        pythonComponentObjects: off.objects, req: { headers: {} } },
+      { writeHead(code, values) { status = code; headers = values; }, end() {} });
+      assert.equal(status, 200);
+      assert.equal(headers.etag, `"${expected.generation}"`);
+    }
+    await assertOffUnchanged();
+    const first = await listPythonComponents(db, worker, on);
+    assert.deepEqual(ids(first), ['both', 'built', 'listed']);
+    assert.equal(count(first, 'both'), 1);
+    assert.notEqual(first.generation, expected.generation);
+    // after an update whose build has not succeeded, the Function is not eligible
+    await add('tenant', 'workspace', 'built', 'built-r2', 2);
+    assert.deepEqual(ids(await listPythonComponents(db, worker, on)), ['both', 'listed']);
+    // once it has, both the new active and the previous revision are listed
+    await build('tenant', 'workspace', 'built', 'succeeded', 'built-r2');
+    const updated = await listPythonComponents(db, worker, on);
+    assert.deepEqual(updated.components.filter(c => c.action_id === 'built').map(c => [c.revision_id, c.active]),
+      [['built-r2', true], ['built-r1', false]]);
+    assert.equal(count(updated, 'both'), 1);
+    await assertOffUnchanged();
+    // the list and nativeEligible() agree for every case
+    for (const [name, opts] of [['on', on], ['off', off]]) {
+      const listed = ids(await listPythonComponents(db, worker, opts));
+      for (const fn of fns) {
+        assert.equal(listed.includes(fn), await nativeEligible(db, opts.env, { tenantId: 'tenant', workspaceId: 'workspace', resourceId: fn }), `${name}: ${fn}`);
+      }
+    }
   });
