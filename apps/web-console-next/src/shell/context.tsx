@@ -8,19 +8,22 @@ import { CapabilitiesProvider } from './capabilities'
 const contextKey = 'in-falcone.console-active-context'
 interface Snapshot { userId: string; tenantId: string | null; workspaceId: string | null; updatedAt: string }
 function readSelection(userId: string): Snapshot | null {
+  let storage: Storage | undefined
   try {
-    const raw = sessionStorage.getItem(contextKey) ?? localStorage.getItem(contextKey)
+    storage = sessionStorage
+    let raw = storage.getItem(contextKey)
+    if (raw === null) { storage = localStorage; raw = storage.getItem(contextKey) }
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<Snapshot>
     if (typeof parsed.userId !== 'string' || typeof parsed.updatedAt !== 'string' ||
       (parsed.tenantId !== null && typeof parsed.tenantId !== 'string') ||
       (parsed.workspaceId !== null && typeof parsed.workspaceId !== 'string')) {
-      sessionStorage.removeItem(contextKey)
+      storage.removeItem(contextKey)
       return null
     }
     return parsed.userId === userId ? parsed as Snapshot : null
   } catch {
-    try { sessionStorage.removeItem(contextKey) } catch { /* Storage disabled. */ }
+    try { storage?.removeItem(contextKey) } catch { /* Storage disabled. */ }
     return null
   }
 }

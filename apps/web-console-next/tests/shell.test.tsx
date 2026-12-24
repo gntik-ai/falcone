@@ -286,7 +286,7 @@ test('sign-out uses the latest shared session after token rotation', async () =>
   expect(new Headers(init!.headers).get('Authorization')).toBe('Bearer synthetic-rotated-access')
 })
 
-test('an expired tenant session keeps its organization in the login redirect and form', async () => {
+test('an expired tenant session keeps its organization in the form after redirecting to plain login', async () => {
   const session = login(['tenant_developer'], ['t1'])
   session.expiresAt = session.tokenSet!.expiresAt = '2020-01-01T00:00:00Z'
   session.refreshExpiresAt = session.tokenSet!.refreshExpiresAt = '2020-01-01T00:00:00Z'
@@ -295,7 +295,7 @@ test('an expired tenant session keeps its organization in the login redirect and
   requests = strictFetch({ 'GET /v1/auth/signups/policy': buildConsoleSignupPolicyFixture() })
   open('/console/flows')
   expect(await screen.findByLabelText('Organización (opcional)')).toHaveValue('alpha')
-  expect(screen.getByLabelText('Current location')).toHaveTextContent('/login?tenantId=alpha')
+  expect(screen.getByLabelText('Current location')).toHaveTextContent(/^\/login$/)
 })
 
 test.each(['tenant_developer', 'tenant_viewer'])('%s sees explicit denial on a restricted organization page', async (role) => {

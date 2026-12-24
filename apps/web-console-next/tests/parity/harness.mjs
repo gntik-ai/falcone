@@ -125,6 +125,7 @@ export const test = base.extend({
       sessionStorage.setItem('in-falcone.console-shell-session', JSON.stringify(session));
       if (!preserveLocale || !localStorage.getItem('falcone-next-locale')) localStorage.setItem('falcone-next-locale', locale);
       localStorage.setItem('falcone-next-theme', 'dark');
+      sessionStorage.removeItem('in-falcone.console-active-context');
       localStorage.removeItem('in-falcone.console-active-context');
       window.addEventListener('unhandledrejection', (event) => { void window.__parityFault(`unhandledrejection: ${event.reason}`); });
       window.addEventListener('securitypolicyviolation', (event) => { void window.__parityFault(`securitypolicyviolation: ${event.violatedDirective}`); }, true);

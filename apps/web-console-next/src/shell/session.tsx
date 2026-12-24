@@ -5,7 +5,8 @@ import {
   subscribeConsoleSessionInvalidated, type ConsoleShellSession
 } from '@in-falcone/console-api/session'
 import { terminateConsoleLoginSession } from '@in-falcone/console-api/auth'
-import { loginDestination, rememberLoginOrganization, sessionOrganization } from './organization'
+import { rememberLoginOrganization, sessionOrganization } from './organization'
+import { consoleAuthConfig } from '@in-falcone/console-api/config'
 import { StatusPage } from '../StatusPage'
 
 const SessionContext = createContext<ConsoleShellSession | null>(null)
@@ -43,7 +44,7 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
     }
   }, [loading, session, routeIntent])
   if (loading) return <StatusPage state="loading" />
-  if (!session) return <Navigate to={loginDestination(organization.current)} replace />
+  if (!session) return <Navigate to={consoleAuthConfig.loginPath} replace />
   return <SessionProvider value={session}>{children}</SessionProvider>
 }
 

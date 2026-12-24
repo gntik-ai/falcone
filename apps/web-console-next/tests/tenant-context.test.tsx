@@ -51,3 +51,13 @@ test('a reload uses the tab snapshot after another tab changes the browser defau
   mount()
   await screen.findByText('t1:w2')
 })
+
+test.each(['{broken', JSON.stringify({ userId: 'synthetic-user' })])('removes an invalid browser default: %s', async (snapshot) => {
+  login(['tenant_developer'], ['t1'])
+  localStorage.setItem(contextKey, snapshot)
+  const remove = vi.spyOn(Storage.prototype, 'removeItem')
+  routes(); mount()
+  await screen.findByText('t1:null')
+  expect(remove.mock.calls).toContainEqual([contextKey])
+  expect(remove.mock.contexts[remove.mock.calls.findIndex(([key]) => key === contextKey)]).toBe(localStorage)
+})

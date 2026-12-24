@@ -84,7 +84,7 @@ test('tenant developer signs in from login, opens workspace pages and retains or
     sessionStorage.setItem(key, JSON.stringify(value));
   }, sessionKey);
   await page.reload();
-  await expect(page).toHaveURL(/\/login\?tenantId=synthetic-org$/);
+  await expect(page).toHaveURL(server.url('login'));
   await expect(page.getByLabel('Organization (optional)', { exact: true })).toHaveValue('synthetic-org');
 });
 

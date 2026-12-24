@@ -482,3 +482,17 @@ test('organization field signs in from plain login and remembers the organizatio
   open(); await ready()
   expect(screen.getByLabelText(es.organization)).toHaveValue('alpha')
 })
+
+test.each([
+  ['/login?tenantId=explicit', 'tab', 'browser', 'explicit'],
+  ['/login?tenant=alias', 'tab', 'browser', 'alias'],
+  ['/login', 'tab', 'browser', 'tab'],
+  ['/login', '', 'browser', ''],
+  ['/login', null, 'browser', 'browser'],
+] as const)('organization preference for %s with tab value %s', async (entry, tab, browser, expected) => {
+  const key = 'in-falcone.console-login-organization'
+  if (tab !== null) sessionStorage.setItem(key, tab)
+  localStorage.setItem(key, browser)
+  install(); open(entry); await ready()
+  expect(screen.getByLabelText(es.organization)).toHaveValue(expected)
+})

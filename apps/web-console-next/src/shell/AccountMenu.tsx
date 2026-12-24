@@ -2,7 +2,7 @@ import { useState, type JSX } from 'react'
 import { UserMenu, Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody, type UserMenuEntry, type UserMenuUser } from '@gntik-ai/ui'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { loginDestination, sessionOrganization } from './organization'
+import { consoleAuthConfig } from '@in-falcone/console-api/config'
 import { useSession, signOut } from './session'
 import { LocaleMenu } from '../i18n/LocaleMenu'
 
@@ -31,7 +31,7 @@ export function useAccountMenu(mode: 'console' | 'admin' = 'console'): AccountMe
     if (signingOut) return
     setSigningOut(true)
     try { await signOut(session) } catch { /* Local sign-out still completes after a server failure. */ }
-    navigate(loginDestination(sessionOrganization(session)), { replace: true })
+    navigate(consoleAuthConfig.loginPath, { replace: true })
   }
   return {
     user: { name: session.principal?.displayName || session.principal?.username || t('shell.operator'), email: session.principal?.primaryEmail },
