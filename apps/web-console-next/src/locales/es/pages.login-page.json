@@ -14,7 +14,7 @@
   "hidePassword": "Ocultar contraseña",
   "strength": "Seguridad",
   "credentialTitle": "No hemos podido validar tus credenciales",
-  "credentialMessage": "Revisa tu usuario y contraseña e inténtalo de nuevo.",
+  "credentialMessage": "Comprueba tu organización, usuario y contraseña e inténtalo de nuevo.",
   "deniedMessage": "No tienes acceso a la consola con estas credenciales. Revisa tu usuario y contraseña e inténtalo de nuevo.",
   "loginErrorTitle": "El servicio de acceso no está disponible ahora mismo",
   "loginErrorMessage": "Ha ocurrido un error operativo. Puedes reintentar en unos instantes sin recargar la consola.",
@@ -101,5 +101,7 @@
     "unknown": "Continuar"
   },
   "expiredHintTitle": "Tu sesión ha expirado",
-  "expiredHintMessage": "Vuelve a autenticarte para continuar en la consola."
+  "expiredHintMessage": "Vuelve a autenticarte para continuar en la consola.",
+  "organization": "Organización (opcional)",
+  "organizationHelp": "Introduce el slug o id de tu organización. Déjalo vacío para acceder a la plataforma."
 }

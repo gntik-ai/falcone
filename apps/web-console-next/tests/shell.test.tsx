@@ -285,3 +285,27 @@ test('sign-out uses the latest shared session after token rotation', async () =>
   expect(JSON.parse(init!.body as string)).toEqual({ refreshToken: 'synthetic-rotated-refresh' })
   expect(new Headers(init!.headers).get('Authorization')).toBe('Bearer synthetic-rotated-access')
 })
+
+test('an expired tenant session keeps its organization in the form after redirecting to plain login', async () => {
+  const session = login(['tenant_developer'], ['t1'])
+  session.expiresAt = session.tokenSet!.expiresAt = '2020-01-01T00:00:00Z'
+  session.refreshExpiresAt = session.tokenSet!.refreshExpiresAt = '2020-01-01T00:00:00Z'
+  persistConsoleShellSession(session, 'alpha')
+  localStorage.setItem('in-falcone.console-login-organization', 'another-organization')
+  requests = strictFetch({ 'GET /v1/auth/signups/policy': buildConsoleSignupPolicyFixture() })
+  open('/console/flows')
+  expect(await screen.findByLabelText('Organización (opcional)')).toHaveValue('alpha')
+  expect(screen.getByLabelText('Current location')).toHaveTextContent(/^\/login$/)
+})
+
+test.each(['tenant_developer', 'tenant_viewer'])('%s sees explicit denial on a restricted organization page', async (role) => {
+  login([role], ['t1'])
+  requests = strictFetch({
+    'GET /v1/tenants/t1': { tenantId: 't1', displayName: 'Tenant One' },
+    [`GET ${workspaceUrl('t1')}`]: { items: [{ workspaceId: 'w1', tenantId: 't1', displayName: 'Workspace One' }] },
+  })
+  open('/console/tenants/t1/plan')
+  expect(await screen.findByRole('heading', { name: 'Acceso denegado' })).toBeVisible()
+  await waitFor(() => expect(screen.getByLabelText('Organización activa')).toHaveTextContent('Tenant One'))
+  expect(requests.mock.mock.calls.map(([url]) => url)).not.toContain(tenantUrl)
+})

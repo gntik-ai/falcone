@@ -255,7 +255,7 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
       const describedBy = await select.getAttribute('aria-describedby');
       await expect(parity.page.locator(`[id="${describedBy}"]`)).toHaveText(copy.metrics.windowReason);
       // No tenant: blocked.
-      await open(parity, { tenants: 'empty' });
+      await open(parity, { tenants: 'empty', tenant: 'empty' });
       await expect(surface(parity).getByRole('heading', { name: copy.blocked, level: 2 })).toBeVisible();
       // Audit states: empty with clear filters, 403, 404, network, next-page failures keeping loaded rows.
       await openAudit(parity, copy, { 'metrics.workspace.records': 'empty' });
@@ -443,7 +443,7 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
       await capture('export-tenant-500');
       await openAudit(parity, copy, { 'metrics.workspace.records': 'empty' }); await capture('audit-empty');
       await openAudit(parity, copy, { 'metrics.workspace.records': '500' }); await capture('audit-error');
-      await open(parity, { tenants: 'empty' }); await capture('blocked');
+      await open(parity, { tenants: 'empty', tenant: 'empty' }); await capture('blocked');
     });
     test('kit-conformance', async () => { await check.kitConformance(manifest); });
   });

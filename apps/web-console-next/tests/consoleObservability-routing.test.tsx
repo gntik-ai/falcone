@@ -17,8 +17,8 @@ const reads = { [`GET ${workspace}/overview`]: overviewMixed, [`GET ${workspace}
   [`GET ${workspace}/series?metricKey=api_requests&window=24h`]: series24h, [`GET ${workspace}/audit-records?page%5Bsize%5D=50&sort=-eventTimestamp`]: firstPage }
 const children = appRoutes.find((route) => route.path === '/console')!.children!
 function setup(role = 'tenant_viewer', extra: Parameters<typeof strictFetch>[0] = {}, withReads = true) {
-  login([role])
-  requests = strictFetch({ [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(),
+  login([role], ['synthetic-tenant'])
+  requests = strictFetch({ [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), 'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0], [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(),
     'GET /v1/auth/signups/policy': buildConsoleSignupPolicyFixture(), ...(withReads ? reads : {}), ...extra })
 }
 function open(path = '/next/console/observability') { return render(<MemoryRouter basename="/next" initialEntries={[path]}><App /></MemoryRouter>) }

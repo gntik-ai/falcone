@@ -9,6 +9,7 @@ import { getConsolePermissions } from '@in-falcone/console-api/permissions'
 import { consumeConsoleAuthStatusHint, consumeProtectedRouteIntent, ensureConsoleSession, persistConsoleShellSession, readConsoleShellSession } from '@in-falcone/console-api/session'
 import type { ApiError } from '@in-falcone/console-api/http'
 import { routerBasename } from '../router'
+import { readLoginOrganization, rememberLoginOrganization } from '../shell/organization'
 import i18n from '../i18n'
 import es from '../locales/es/pages.login-page.json'
 import en from '../locales/en/pages.login-page.json'
@@ -44,6 +45,7 @@ function Login() {
   const statusRegion = useRef<HTMLDivElement>(null)
   const loginRegion = useRef<HTMLDivElement>(null)
   const retryFocus = useRef<'policy' | 'status' | 'login' | null>(null)
+  const [organization, setOrganization] = useState(() => (params.get('tenantId') ?? params.get('tenant') ?? readLoginOrganization()).trim())
   const [form, setForm] = useState({ username: '', password: '', rememberMe: false })
   const [fieldErrors, setFieldErrors] = useState({ username: false, password: false })
   const [feedback, setFeedback] = useState<Feedback>(null)
@@ -67,7 +69,7 @@ function Login() {
   const heading = (key: 'title' | 'subtitle') => consoleAuthConfig.headings[key] === es[key] ? t(key) : consoleAuthConfig.headings[key]
   const statusKey = (id: string) => Object.hasOwn(es.statuses, id) ? id : 'unknown'
   const statusTitle = (id: string) => t(`statuses.${statusKey(id)}.title`)
-  const tenantId = (params.get('tenantId') ?? params.get('tenant') ?? '').trim() || undefined
+  const tenantId = organization.trim() || undefined
   const workspaceId = (params.get('workspaceId') ?? '').trim() || undefined
   const signupParams = new URLSearchParams()
   if (tenantId) signupParams.set('tenantId', tenantId)
@@ -159,10 +161,11 @@ function Login() {
     if (!retry) setFeedback(null)
     setHint(null); setStatus(null); setStatusError(null); setSubmitting(true)
     try {
+      rememberLoginOrganization(payload.tenantId ?? '')
       lastAttempt.current = payload
       const session = await createConsoleLoginSession(payload)
       if (!mounted.current) return
-      persistConsoleShellSession(session, tenantId)
+      persistConsoleShellSession(session, payload.tenantId)
       navigate(resolvePostLoginDestination(), { replace: true })
     } catch (cause) {
       if (!mounted.current) return
@@ -208,10 +211,15 @@ function Login() {
           <div id="login-feedback" role={feedback?.kind === 'denied' ? 'alert' : undefined} aria-live={feedback?.kind === 'denied' ? 'assertive' : undefined} aria-atomic={feedback?.kind === 'denied' ? true : undefined}>
             {feedback?.kind === 'denied' ? noAccess(t('credentialTitle'), t('deniedMessage')) : <Alert tone="destructive" title={t('credentialTitle')} description={t('credentialMessage')} actions={null} icon={undefined} onDismiss={undefined} dismissLabel="" role="alert" aria-live="assertive" aria-atomic="true" className="" />}
           </div>
-          {feedback?.error.message ? <details><summary className={focusClass}>{t('details')}</summary><Text as="p" variant="supporting" tone="muted" truncate={false} lineClamp={undefined}>{feedback.error.message}</Text></details> : null}
         </div> : feedback?.kind === 'service' ? panel(feedback.error, 'login', submitting, () => submit(true)) : null}
       </div>
       <form noValidate onSubmit={(event) => { event.preventDefault(); void submit() }} aria-describedby={invalidCredentials ? 'login-feedback' : undefined} className="space-y-5">
+        <Field className="space-y-2">
+          <FieldLabel htmlFor="organization" required={false}>{t('organization')}</FieldLabel>
+          <Input id="organization" name="organization" type="text" autoComplete="organization" value={organization}
+            onValueChange={setOrganization} aria-describedby="login-organization-help" size="md" disabled={submitting} clearable={false} leadingAddon={undefined} trailingAddon={undefined} className="w-full" />
+          <Text id="login-organization-help" as="p" variant="supporting" tone="muted" truncate={false} lineClamp={undefined}>{t('organizationHelp')}</Text>
+        </Field>
         <Field invalid={invalidCredentials || fieldErrors.username} className="space-y-2">
           <FieldLabel htmlFor="username" required={false}>{label('username')}</FieldLabel>
           <Input id="username" name="username" type="text" autoComplete="username" autoFocus ref={username} required minLength={3} maxLength={120}

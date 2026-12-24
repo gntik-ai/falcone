@@ -27,3 +27,30 @@ tenant still renders the empty workspace option, but the retry path remains avai
 This behavior is frontend-only. It uses the existing workspace list endpoint and reload path; it does
 not change OpenAPI or AsyncAPI schemas, generated clients, response shapes, status codes, auth
 claims, backend routes, route catalog artifacts, or realtime event payloads.
+
+## Next console sign-in and tab isolation
+
+In `apps/web-console-next`, `/login` accepts an optional Organization slug or id.
+The browser remembers the last submitted organization; explicit `tenantId` or
+`tenant` query parameters take precedence. An empty field uses the platform realm.
+Expired tenant sessions and sign-out preserve the organization in the login URL.
+Unknown organizations, unknown accounts and incorrect passwords return the same
+public credentials error. Credential feedback suggests checking the organization
+and does not expose identity-provider diagnostic text.
+
+Every non-platform role loads its organizations by the principal's `tenantIds`,
+including tenant developers, viewers and workspace roles. It never requests the
+platform tenant collection. Workspace choices come from the existing server list
+and are restricted by workspace ids in the session when present. Server read and
+deployment permissions are unchanged.
+
+The active context snapshot uses `sessionStorage` for each tab. The existing
+`localStorage` key supplies a default only when that tab has no snapshot, and each
+snapshot remains bound to its user id. A second tab's workspace or account cannot
+replace the first tab's selection on reload. Route workspace ids retain their
+existing precedence over stored selections.
+
+This change resolves #2239, #2242 and #2254 through issue #2282. Staging verification
+still requires tenant-admin and tenant-developer sign-in, session expiration and
+two-tab reload checks. Login parity screenshots require independent checker
+assessment and operator approval before deployment.

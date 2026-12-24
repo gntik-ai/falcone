@@ -268,7 +268,7 @@ test('encodes route and note identifiers while preserving all four legacy API sh
 for (const role of ['workspace_admin', 'workspace_viewer']) for (const locale of ['es', 'en']) test(`the docs parity context resolves its route workspace for ${role} in ${locale}`, async () => {
   await i18n.changeLanguage(locale)
   login([role], ['synthetic-tenant'], [docs.workspaceId])
-  network = strictFetch({ [`GET ${url}`]: docs, [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), [`GET ${workspaceUrl('synthetic-tenant')}`]: docsWorkspaces })
+  network = strictFetch({ [`GET ${url}`]: docs, [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), 'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0], [`GET ${workspaceUrl('synthetic-tenant')}`]: docsWorkspaces })
   render(<MemoryRouter initialEntries={['/console/workspaces/wrk-1/docs']}><App /></MemoryRouter>)
   const context = await screen.findByRole('region', { name: locale === 'es' ? 'Contexto activo' : 'Active context' })
   await waitFor(() => expect(context).toHaveAttribute('aria-busy', 'false'))
@@ -283,7 +283,7 @@ test('the next shell honors the route workspace over stored selection, renders o
   const collection = buildWorkspaceCollectionFixture()
   const workspace = collection.items[0]
   collection.items = ['wrk-1', 'wrk-2'].map((id) => ({ ...workspace, workspaceId: id, displayName: id }))
-  network = strictFetch({ [`GET ${url}`]: docs, [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), [`GET ${workspaceUrl('synthetic-tenant')}`]: collection })
+  network = strictFetch({ [`GET ${url}`]: docs, [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), 'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0], [`GET ${workspaceUrl('synthetic-tenant')}`]: collection })
   render(<MemoryRouter basename="/next" initialEntries={['/next/console/workspaces/wrk-1/docs']}><App /></MemoryRouter>)
   await ready()
   const context = screen.getByRole('region', { name: 'Contexto activo' })

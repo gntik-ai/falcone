@@ -3,6 +3,7 @@ import manifest, { listBody, reconciliationBody, operations } from './console-op
 import { test, expect } from '../harness.mjs';
 import * as check from '../checks.mjs';
 
+const isTenantRole = (role) => role.startsWith('tenant_') || role.startsWith('workspace_');
 const copy = (parity, es, en) => parity.locale === 'es' ? es : en;
 const next = (p) => p.page.getByRole('button', { name: copy(p, 'Siguiente', 'Next'), exact: true });
 const previous = (p) => p.page.getByRole('button', { name: copy(p, 'Anterior', 'Previous'), exact: true });
@@ -337,7 +338,7 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
       else await expect(message).toBeVisible();
     });
     test('no active tenant adds zero reconnect traffic after initial data', async ({ parity, server }) => {
-      const tenantFixture = role === 'tenant_owner' ? 'tenant' : 'tenants';
+      const tenantFixture = isTenantRole(role) ? 'tenant' : 'tenants';
       parity.network.setVariants({ [tenantFixture]: 'empty', 'ops.list': 'with-running' });
       // Use goto: empty context is intentional and the shell still settles.
       await parity.page.goto(server.url(manifest.route.slice(1)));
