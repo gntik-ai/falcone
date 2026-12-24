@@ -6,7 +6,9 @@ import Ajv from 'ajv';
 import { createNativeCohort } from './flow-native-cohort.mjs';
 import { createFlowStore } from './flow-executor.mjs';
 
-const schema = JSON.parse(readFileSync(new URL('../../../../docs/contracts/workflow/upstream/packages/engine-api/contracts/engine-run-v1-alpha2/schema.json', import.meta.url)));
+// Additive beta copy (run input, invalid_input) of the pinned alpha2 schema; see docs/contracts/workflow/upstream-additive/PROVENANCE.json.
+const schema = JSON.parse(readFileSync(new URL('../../../../docs/contracts/workflow/upstream-additive/packages/engine-api/contracts/engine-run-v1-alpha2/schema.json', import.meta.url)));
+const MAX_INPUT_BYTES = 256 * 1024;
 const ajv = new Ajv({ strict: false });
 ajv.addFormat('date-time', value => !Number.isNaN(Date.parse(value)));
 ajv.addSchema(schema);
@@ -71,7 +73,7 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
       data = await response.json();
     } catch { throw unavailable(); }
     if (definition) {
-      if (response.status === 422) throw failure(422, 'NATIVE_DEFINITION_REJECTED', `Unsupported node: ${data.unsupportedNode ?? data.nodeId ?? 'unknown'}`);
+      if (response.status === 422) throw failure(422, 'NATIVE_DEFINITION_REJECTED', `Unsupported node: ${data.node ?? data.unsupportedNode ?? data.nodeId ?? 'unknown'}${typeof data.reason === 'string' ? ` (${data.reason})` : ''}`);
       if (![200, 201].includes(response.status)) throw unavailable();
       return data;
     }
@@ -88,6 +90,10 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
       throw failure(409, 'WORKFLOW_START_CONFLICT', 'Workflow start conflict');
     }
     if (response.status === 422) {
+      if (data?.reason === 'invalid_input') {
+        validate('StartRejection', data);
+        throw failure(422, 'INVALID_INPUT', `Invalid run input${data.field ? `: ${data.field}` : ''}`);
+      }
       validate(data?.reason === 'attributes_limit_exceeded' ? 'AttributesLimitExceeded' : 'StartRejection', data);
       throw failure(422, 'WORKFLOW_START_REJECTED', 'Workflow start rejected');
     }
@@ -101,7 +107,17 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
     async execute(params, _temporalDispatch, services) {
       const { identity, flowId, operation } = params;
       if (operation === 'start_execution') {
-        const prepared = await services.prepareNativeStart(params);
+        let input = params.input;
+        if (input !== undefined && (input === null || typeof input !== 'object' || Array.isArray(input) || Buffer.byteLength(JSON.stringify(input)) > MAX_INPUT_BYTES)) throw failure(422, 'INVALID_INPUT', 'Invalid run input: input');
+        const prepared = await services.prepareNativeStart({ ...params, input });
+        // Alpha-sequence plans (old form) take no input: the engine answers 400 to any input, even {}.
+        // An empty input is the same as none; a non-empty one is the caller's error, not an outage.
+        let legacy = false;
+        try { legacy = !translateNativeDefinition({ flowId, version: prepared.version, definition: prepared.definition }).definition.graph; } catch { /* not translatable: leave as is */ }
+        if (legacy && input !== undefined) {
+          if (Object.keys(input).length) throw failure(422, 'INVALID_INPUT', 'Invalid run input: input');
+          input = undefined;
+        }
         let plan = services.nativePlan ?? plans.find(p => p.tenantId === identity.tenantId && p.workspaceId === identity.workspaceId && p.flowId === flowId && String(p.version) === String(prepared.version));
         // Direct admission belongs to this start and never publishes cohort membership.
         if (services.admitPublishedVersion && (!services.nativePlan || String(plan.version) !== String(prepared.version))) {
@@ -113,7 +129,7 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
         }
         if (plan && String(plan.version) !== String(prepared.version)) throw failure(422, 'WORKFLOW_START_REJECTED', `Flow version ${prepared.version} has not been accepted into the native cohort; re-admit this published version with the cohort operator command before starting`);
         if (!plan) throw failure(422, 'WORKFLOW_START_REJECTED', 'No native plan published for this flow version');
-        const body = { idempotencyKey: randomUUID(), flowRef: plan.flowRef ?? flowId, definitionVersion: String(prepared.version), compiledPlanHash: plan.compiledPlanHash };
+        const body = { idempotencyKey: randomUUID(), flowRef: plan.flowRef ?? flowId, definitionVersion: String(prepared.version), compiledPlanHash: plan.compiledPlanHash, ...(input === undefined ? {} : { input }) };
         validate('StartRunRequest', body);
         const receipt = await request('POST', '/runs', identity, body);
         const row = { tenantId: identity.tenantId, workspaceId: identity.workspaceId, flowId, version: prepared.version, runId: receipt.runId };
@@ -128,7 +144,11 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
       const view = await request('GET', `/runs/${encodeURIComponent(row.runId)}`, identity);
       if (view.runId !== row.runId) throw failure(502, 'WORKFLOW_BACKEND_INVALID_RESPONSE', 'Workflow backend returned another run');
       const status = { succeeded: 'Completed', failed: 'Failed', cancelled: 'Cancelled', terminated: 'Terminated' }[view.terminalOutcome] ?? 'Running';
-      return { executionId: params.executionId, workflowId: params.executionId, status, version: String(row.version), startedAt: null, closedAt: null, input: null, result: null, events: [] };
+      const error = view.error && typeof view.error === 'object' && typeof view.error.code === 'string'
+        ? { code: view.error.code, nodeId: typeof view.error.nodeId === 'string' ? view.error.nodeId : null } : null;
+      const time = value => typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? value : null;
+      return { executionId: params.executionId, workflowId: params.executionId, status, version: String(row.version), startedAt: time(view.startedAt), closedAt: time(view.closedAt),
+        input: view.input ?? null, result: view.terminalOutcome === 'succeeded' ? view.output ?? null : null, ...(error ? { error } : {}), events: [] };
     }
   };
   backend.start = backend.execute;

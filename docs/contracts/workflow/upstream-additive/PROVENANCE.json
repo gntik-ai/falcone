@@ -1,0 +1,32 @@
+{
+  "sourceRepository": "gntik-ai/falcone-workflow",
+  "sourceCommit": "e840698dd645eb8463df986c05adae340aee6a50",
+  "sourcePullRequest": 461,
+  "note": "Additive beta contract files (run input, invalid_input, graph definitions). The pinned copies under ../upstream are unchanged; this directory holds the engine's later versions of them. Revision e840698 (#461) makes the engine admit functions.invoke, http.request, db.query, storage.put, storage.get, events.publish, email.send and llm.complete; the contract files are byte-identical to those at 4a85c09 (#460), so schema.json still pins GraphNode.taskType to functions.invoke while the engine's own validator holds the list of eight.",
+  "files": [
+    {
+      "path": "packages/engine-api/contracts/engine-definition-v1/README.md",
+      "sha256": "e868a0619fa91b8ae31aec116bb8f6e044d9b54005bc4f18f60004a01193c78c"
+    },
+    {
+      "path": "packages/engine-api/contracts/engine-definition-v1/contract.mjs",
+      "sha256": "8238e63a3c31c464855b02ffacf79c56d8eb2de27c67b07d5ca6b663a2a9beaf"
+    },
+    {
+      "path": "packages/engine-api/contracts/engine-definition-v1/fixtures.json",
+      "sha256": "f804a4a3e75a1a18854cd1336e16a6d400ed05c1f477e612b943c67720288db2"
+    },
+    {
+      "path": "packages/engine-api/contracts/engine-definition-v1/manifest.json",
+      "sha256": "ae35e989da8b4e05e1b6f146a77c118567be382f09c6c6d59f0295abf99316df"
+    },
+    {
+      "path": "packages/engine-api/contracts/engine-definition-v1/schema.json",
+      "sha256": "806c5a4f771608866306e26b2b54fe9cc81fbe555e2cd10103e0d4a4bd821825"
+    },
+    {
+      "path": "packages/engine-api/contracts/engine-run-v1-alpha2/schema.json",
+      "sha256": "c9f8379144885398fdb7bfabd90ad74aa38a255bbd02265a35cfecef84ab819f"
+    }
+  ]
+}

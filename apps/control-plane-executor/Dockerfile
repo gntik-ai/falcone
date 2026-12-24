@@ -55,6 +55,7 @@ COPY packages/workspace-docs-service/actions /app/packages/workspace-docs-servic
 COPY packages/workspace-docs-service/src /app/packages/workspace-docs-service/src
 
 COPY docs/contracts/workflow/upstream/packages/engine-api/contracts/engine-run-v1-alpha2/schema.json /app/docs/contracts/workflow/upstream/packages/engine-api/contracts/engine-run-v1-alpha2/schema.json
+COPY docs/contracts/workflow/upstream-additive/packages/engine-api/contracts/engine-run-v1-alpha2/schema.json /app/docs/contracts/workflow/upstream-additive/packages/engine-api/contracts/engine-run-v1-alpha2/schema.json
 
 ENV NODE_ENV=production \
     PORT=8080 \

@@ -1,0 +1,370 @@
+{
+  "scope": {
+    "tenantId": "tenant-a",
+    "workspaceId": "workspace-a",
+    "actorSubject": "actor-a"
+  },
+  "request": {
+    "flowRef": "echo-flow",
+    "definitionVersion": "1",
+    "definition": {
+      "apiVersion": "v1.0",
+      "sequence": [
+        {
+          "id": "one",
+          "type": "functions.invoke",
+          "target": "echo-v1",
+          "input": {
+            "kind": "literal",
+            "value": {
+              "message": "hello",
+              "count": 1
+            }
+          }
+        },
+        {
+          "id": "two",
+          "type": "functions.invoke",
+          "target": "archive-v2",
+          "input": {
+            "kind": "previous_output"
+          }
+        }
+      ]
+    }
+  },
+  "publication": {
+    "flowRef": "echo-flow",
+    "definitionVersion": "1",
+    "definition": {
+      "apiVersion": "v1.0",
+      "sequence": [
+        {
+          "id": "one",
+          "type": "functions.invoke",
+          "target": "echo-v1",
+          "input": {
+            "kind": "literal",
+            "value": {
+              "message": "hello",
+              "count": 1
+            }
+          }
+        },
+        {
+          "id": "two",
+          "type": "functions.invoke",
+          "target": "archive-v2",
+          "input": {
+            "kind": "previous_output"
+          }
+        }
+      ]
+    },
+    "definitionHash": "sha256:8528d3a24771aa77e24ba574071c1a0ccbb639cad7f0613e6267457f0ea052b6",
+    "compiledPlanHash": "sha256:132134053514bf1a6201f12067c3ba4cba5bcae22d3f1314f477a1bfffb94129",
+    "plan": {
+      "interpreterVersion": "alpha-sequence-v1",
+      "nodes": [
+        {
+          "operationId": "one",
+          "dependencies": [],
+          "type": "functions.invoke",
+          "target": "echo-v1",
+          "input": {
+            "kind": "literal",
+            "value": {
+              "message": "hello",
+              "count": 1
+            }
+          }
+        },
+        {
+          "operationId": "two",
+          "dependencies": [
+            "one"
+          ],
+          "type": "functions.invoke",
+          "target": "archive-v2",
+          "input": {
+            "kind": "previous_output"
+          }
+        }
+      ]
+    }
+  },
+  "negative": [
+    {
+      "id": "missing-flow",
+      "request": {
+        "definitionVersion": "1",
+        "definition": {
+          "apiVersion": "v1.0",
+          "sequence": [
+            {
+              "id": "one",
+              "type": "functions.invoke",
+              "target": "echo-v1",
+              "input": {
+                "kind": "literal",
+                "value": {
+                  "message": "hello",
+                  "count": 1
+                }
+              }
+            },
+            {
+              "id": "two",
+              "type": "functions.invoke",
+              "target": "archive-v2",
+              "input": {
+                "kind": "previous_output"
+              }
+            }
+          ]
+        }
+      },
+      "reason": "invalid_request"
+    },
+    {
+      "id": "untrusted-scope",
+      "request": {
+        "flowRef": "echo-flow",
+        "definitionVersion": "1",
+        "definition": {
+          "apiVersion": "v1.0",
+          "sequence": [
+            {
+              "id": "one",
+              "type": "functions.invoke",
+              "target": "echo-v1",
+              "input": {
+                "kind": "literal",
+                "value": {
+                  "message": "hello",
+                  "count": 1
+                }
+              }
+            },
+            {
+              "id": "two",
+              "type": "functions.invoke",
+              "target": "archive-v2",
+              "input": {
+                "kind": "previous_output"
+              }
+            }
+          ]
+        },
+        "tenantId": "other"
+      },
+      "reason": "invalid_request"
+    },
+    {
+      "id": "wrong-version",
+      "request": {
+        "flowRef": "echo-flow",
+        "definitionVersion": "1",
+        "definition": {
+          "apiVersion": "v2",
+          "sequence": [
+            {
+              "id": "one",
+              "type": "functions.invoke",
+              "target": "echo-v1",
+              "input": {
+                "kind": "literal",
+                "value": {
+                  "message": "hello",
+                  "count": 1
+                }
+              }
+            },
+            {
+              "id": "two",
+              "type": "functions.invoke",
+              "target": "archive-v2",
+              "input": {
+                "kind": "previous_output"
+              }
+            }
+          ]
+        }
+      },
+      "reason": "unsupported_version"
+    },
+    {
+      "id": "unsupported-node",
+      "request": {
+        "flowRef": "echo-flow",
+        "definitionVersion": "1",
+        "definition": {
+          "apiVersion": "v1.0",
+          "sequence": [
+            {
+              "id": "one",
+              "type": "http.request",
+              "target": "echo-v1",
+              "input": {
+                "kind": "literal",
+                "value": {
+                  "message": "hello",
+                  "count": 1
+                }
+              }
+            },
+            {
+              "id": "two",
+              "type": "functions.invoke",
+              "target": "archive-v2",
+              "input": {
+                "kind": "previous_output"
+              }
+            }
+          ]
+        }
+      },
+      "reason": "unsupported_node"
+    },
+    {
+      "id": "duplicate-id",
+      "request": {
+        "flowRef": "echo-flow",
+        "definitionVersion": "1",
+        "definition": {
+          "apiVersion": "v1.0",
+          "sequence": [
+            {
+              "id": "one",
+              "type": "functions.invoke",
+              "target": "echo-v1",
+              "input": {
+                "kind": "literal",
+                "value": {
+                  "message": "hello",
+                  "count": 1
+                }
+              }
+            },
+            {
+              "id": "one",
+              "type": "functions.invoke",
+              "target": "archive-v2",
+              "input": {
+                "kind": "previous_output"
+              }
+            }
+          ]
+        }
+      },
+      "reason": "invalid_sequence"
+    },
+    {
+      "id": "first-previous",
+      "request": {
+        "flowRef": "echo-flow",
+        "definitionVersion": "1",
+        "definition": {
+          "apiVersion": "v1.0",
+          "sequence": [
+            {
+              "id": "one",
+              "type": "functions.invoke",
+              "target": "echo-v1",
+              "input": {
+                "kind": "previous_output"
+              }
+            },
+            {
+              "id": "two",
+              "type": "functions.invoke",
+              "target": "archive-v2",
+              "input": {
+                "kind": "previous_output"
+              }
+            }
+          ]
+        }
+      },
+      "reason": "invalid_sequence"
+    },
+    {
+      "id": "missing-target",
+      "request": {
+        "flowRef": "echo-flow",
+        "definitionVersion": "1",
+        "definition": {
+          "apiVersion": "v1.0",
+          "sequence": [
+            {
+              "id": "one",
+              "type": "functions.invoke",
+              "input": {
+                "kind": "literal",
+                "value": {
+                  "message": "hello",
+                  "count": 1
+                }
+              }
+            },
+            {
+              "id": "two",
+              "type": "functions.invoke",
+              "target": "archive-v2",
+              "input": {
+                "kind": "previous_output"
+              }
+            }
+          ]
+        }
+      },
+      "reason": "invalid_request"
+    },
+    {
+      "id": "empty-sequence",
+      "request": {
+        "flowRef": "echo-flow",
+        "definitionVersion": "1",
+        "definition": {
+          "apiVersion": "v1.0",
+          "sequence": []
+        }
+      },
+      "reason": "invalid_request"
+    },
+    {
+      "id": "expression",
+      "request": {
+        "flowRef": "echo-flow",
+        "definitionVersion": "1",
+        "definition": {
+          "apiVersion": "v1.0",
+          "sequence": [
+            {
+              "id": "one",
+              "type": "functions.invoke",
+              "target": "echo-v1",
+              "input": {
+                "kind": "expression",
+                "value": "code"
+              }
+            },
+            {
+              "id": "two",
+              "type": "functions.invoke",
+              "target": "archive-v2",
+              "input": {
+                "kind": "previous_output"
+              }
+            }
+          ]
+        }
+      },
+      "reason": "invalid_request"
+    }
+  ],
+  "get": {
+    "flowRef": "echo-flow",
+    "compiledPlanHash": "sha256:132134053514bf1a6201f12067c3ba4cba5bcae22d3f1314f477a1bfffb94129"
+  }
+}
