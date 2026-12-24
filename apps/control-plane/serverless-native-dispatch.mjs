@@ -170,6 +170,8 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
           logs: [], durationMs: Date.now() - started, statusCode: 502 };
       }
       const result = validateNativeResult(body, envelope.execute);
+      if (result.status === 'failure' && result.result.code === 'execution_failed'
+        && result.result.detail.reason === 'artifact_unavailable') return { revisionStarting: true };
       const output = result.status === 'success' ? (result.result.body ?? {})
         : result.result.code === 'execution_failed' && result.result.detail.reason === 'handler_failed'
           ? { error: result.result.message } : result.result;

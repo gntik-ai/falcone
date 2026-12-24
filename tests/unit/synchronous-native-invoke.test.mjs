@@ -67,7 +67,11 @@ function fixture(t, changes = {}) {
     const request = JSON.parse(options.body);
     calls.worker.push(request);
     assert.match(options.headers.authorization, /^Bearer /);
-    return Response.json(workerResult(request, { statusCode: 200, body: { answer: 42 } }));
+    const result = workerResult(request, { statusCode: 200, body: { answer: 42 } });
+    if (changes.artifactUnavailable) Object.assign(result, { status: 'failure', class: 'non_retryable',
+      result: { status: 500, code: 'execution_failed', message: 'Component not loaded',
+        detail: { reason: 'artifact_unavailable' }, retryable: false } });
+    return Response.json(result);
   });
   const ctx = { env, pool: { query, connect: async () => ({ query, release() {} }) },
     identity: { tenantId: row.tenant_id, workspaceId: row.workspace_id, workspaceIds: [row.workspace_id],
@@ -390,3 +394,19 @@ for (const maximumSeconds of [60, 180]) {
     assert.equal(Date.parse(f.calls.worker[0].deadline), started + Math.min(120000, maximumSeconds * 1000));
   });
 }
+
+
+test('artifact unavailable returns REVISION_STARTING without a failed activation or a second call', async t => {
+  const f = fixture(t, { artifactUnavailable: true });
+  const response = await FN_HANDLERS.fnInvoke(f.ctx);
+  assert.equal(response.statusCode, 503);
+  assert.equal(response.body.code, 'REVISION_STARTING');
+  assert.equal(response.body.retryable, true);
+  assert.equal(response.headers['Retry-After'], '2');
+  const audit = auditEventForRoute({ method: 'POST', path: '/v1/functions/actions/{actionId}/invocations',
+    audit: 'workspace.function.invoke' }, f.ctx, response);
+  assert.equal(audit.newState.code, 'REVISION_STARTING');
+  assert.equal(f.calls.worker.length, 1);
+  assert.equal(f.calls.activations.length, 0);
+  assert.equal(f.calls.knative.length, 0);
+});

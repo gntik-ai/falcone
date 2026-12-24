@@ -142,9 +142,31 @@ artifact files to the worker's pod-local artifact directory. These provisioning
 steps are outside this repository change. Keep the switch off by default; this
 path is not for production.
 
-Known alpha limit: signatures are fetched by artifact digest but bind a revision,
-so two revisions with identical component bytes in one worker pool cannot both
-run. A new revision with identical bytes replaces that digest's signature.
+The beta worker manifest is `GET /v1/platform/functions/components`. It uses the
+same verified, workspace-bound service identity as component fetch, and remains
+behind the non-production Python alpha gate. Scope comes exclusively from the
+verified identity. The response is `{generation, components, omitted}`; each
+component has `action_id`, `revision_id`, `digest`, `size` (bytes), and `active`.
+Only allowlisted native Python revisions of existing Functions are included.
+Each Function's active revision precedes its previous distinct active revision.
+Revisions are ordered by latest publication time, with active entries and action
+ID breaking ties.
+`FUNCTIONS_NATIVE_POOL_BYTES` bounds the sum of listed sizes (default 512 MiB).
+Revisions that do not fit are skipped and counted in `omitted`.
+
+The generation hashes the returned components and omitted count; unrelated
+changes and repeated publication of an unchanged active revision leave it stable.
+The quoted generation is the ETag. `If-None-Match` returns 304 when it matches.
+Sizes come from digest-verified immutable build evidence, without fetching Wasm
+bytes. The synchronizing container and worker changes belong to their owners.
+
+Signatures are also stored per revision. When several revisions have identical
+component bytes, the digest-based signature route returns the active revision's
+signature. Legacy digest-only signatures remain readable when their provenance
+matches the selected revision. A worker refusal with `execution_failed` and
+`artifact_unavailable` returns HTTP 503, code `REVISION_STARTING`, retryable true,
+and `Retry-After: 2`. The platform makes no second worker call and stores no
+failed user activation for this readiness refusal.
 Turning the switch off leaves signature objects inert. Removing the Secret
 refuses alpha deploys.
 

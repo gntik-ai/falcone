@@ -30,6 +30,7 @@ const objectKey = (scope, hash) => `python-alpha/${scopeArgs(scope).map(value =>
 
 const artifactKey = (scope, hash) => `${objectKey(scope, hash)}/${hash.slice(7)}.wasm`;
 const signatureKey = (scope, hash) => artifactKey(scope, hash).replace(/\.wasm$/, '.signature.json');
+const revisionSignatureKey = (scope, record) => `${objectKey(scope, record.artifact_digest)}/${record.revision_id}.signature.json`;
 
 async function operatorSigner(env, readSigningKey) {
   const path = env.FUNCTIONS_NATIVE_SIGNING_KEY_PATH;
@@ -55,8 +56,7 @@ async function operatorSigner(env, readSigningKey) {
   };
 }
 
-async function ensureSignature(objects, scope, record, signed) {
-  const key = signatureKey(scope, record.artifact_digest);
+async function ensureSignature(objects, scope, record, signed, key = signatureKey(scope, record.artifact_digest)) {
   try { await objects.get(key); return; }
   catch (error) {
     if (error.code !== 'NoSuchKey' && error.status !== 404 && error.statusCode !== 404) throw error;
@@ -160,11 +160,13 @@ export async function deployPythonComponent(db, scope, input, { env = process.en
       artifact = await verifiedObject(objects, objectKey(scope, payload.artifactDigest), payload.artifactDigest);
       await objects.put(artifactKey(scope, payload.artifactDigest), artifact);
     }
+    await ensureSignature(objects, scope, record, signed, revisionSignatureKey(scope, record));
     await ensureSignature(objects, scope, record, signed);
     return createRevisionRuntimeReader(db)(scope, record.revision_id);
   }
   await objects.put(artifactKey(scope, payload.artifactDigest), bytes);
   await objects.put(signatureKey(scope, record.artifact_digest), signed);
+  await objects.put(revisionSignatureKey(scope, record), signed);
   await objects.put(evidenceKey, evidenceBytes);
   await store.insertRevision(record, runtimeManifest);
   // The scoped function row lock serializes deploys; both writes use the caller's transaction.
@@ -197,7 +199,17 @@ export async function fetchPythonComponent(db, identity, scope, artifactDigest, 
   if (!matches.length) refuse('ARTIFACT_NOT_FOUND');
   for (const row of matches) validateRuntimeManifest(row.record, row.runtime_manifest);
   objects ??= pythonComponentObjects(env);
-  if (signature) return Buffer.from(await objects.get(signatureKey(scope, artifactDigest)));
+  if (signature) {
+    const active = matches.length > 1 ? await createActiveRevisionBinding(db).read(scope) : null;
+    const selected = matches.find(row => row.record.revision_id === active?.revision_id) ?? matches[0];
+    try { return Buffer.from(await objects.get(revisionSignatureKey(scope, selected.record))); }
+    catch (error) {
+      if (error.code !== 'NoSuchKey' && error.status !== 404 && error.statusCode !== 404) throw error;
+      const bytes = Buffer.from(await objects.get(signatureKey(scope, artifactDigest)));
+      if (JSON.parse(bytes).provenance?.revision !== selected.record.revision_id) refuse('ARTIFACT_NOT_FOUND');
+      return bytes;
+    }
+  }
   try { return await verifiedObject(objects, artifactKey(scope, artifactDigest), artifactDigest); }
   catch (error) {
     if (error.code !== 'NoSuchKey' && error.status !== 404 && error.statusCode !== 404) throw error;

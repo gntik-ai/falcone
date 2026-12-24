@@ -1072,9 +1072,21 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/KnativeUnavailableError"
-          description: The selected Knative runtime cannot serve workloads; no invocation
-            or successful activation was attempted.
+                oneOf:
+                  - $ref: "#/components/schemas/KnativeUnavailableError"
+                  - $ref: "#/components/schemas/ErrorResponse"
+          description: >-
+            The selected Knative runtime cannot serve workloads, or the native worker
+            has not loaded the selected component (REVISION_STARTING, retryable true,
+            detail.reason artifact_unavailable). REVISION_STARTING includes Retry-After
+            with value 2; no failed user invocation is recorded and the platform does
+            not retry the worker call.
+          headers:
+            Retry-After:
+              description: Present for REVISION_STARTING; retry after two seconds.
+              schema:
+                type: string
+                const: "2"
         "504":
           content:
             application/json:
@@ -2401,7 +2413,7 @@ components:
       additionalProperties: false
       properties:
         code:
-          pattern: ^GW_[A-Z0-9_]+$
+          pattern: ^(GW_[A-Z0-9_]+|REVISION_STARTING)$
           type: string
         correlationId:
           maxLength: 128
