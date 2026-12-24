@@ -1,9 +1,9 @@
 import type { EndpointResponse, PageEndpoint, ParityManifest } from '../manifest'
 import { historyEndpoints } from './console-flow-history-page.manifest'
 export const flowsPath = '/v1/flows/workspaces/synthetic-workspace/flows'
-export const triggerPath = `${flowsPath}/f1/schedule/trigger`
+export const triggerPath = `${flowsPath}/f1/executions`
 export const flowRows = { items: [
-  { flowId: 'f1', name: 'Synthetic published flow', status: 'published', updatedAt: '2026-06-30T12:00:00Z' },
+  { flowId: 'f1', name: 'Synthetic published flow', status: 'draft', publishedVersion: 1, updatedAt: '2026-06-30T12:00:00Z' },
   { flowId: 'draft/1', name: 'Synthetic draft flow', status: 'draft', createdAt: '2026-01-01T00:00:00Z' },
 ] }
 export const variants = ['success', 'empty', '401', '403', '404', '409', '429', '500', 'network', 'loading']
@@ -15,12 +15,12 @@ export function flowResponse(variant: string, success: unknown = flowRows): Endp
 export const flowsEndpoints: Record<string, PageEndpoint> = {
   'flows.list': { method: 'GET', path: flowsPath, fixtures: { ...Object.fromEntries([...variants, 'success-draft-and-published'].map((variant) => [variant, flowResponse(variant)])), '403-empty': { status: 403 } } },
   'flows.post': { method: 'POST', path: flowsPath, fixtures: Object.fromEntries(variants.map((variant) => [variant, flowResponse(variant, { flowId: 'created/1', name: 'Trimmed' })])) },
-  'flows.schedule.trigger': { method: 'POST', path: triggerPath, fixtures: Object.fromEntries(variants.map((variant) => [variant, flowResponse(variant, { status: 'triggered', scheduleId: 'synthetic-schedule' })])) },
+  'flows.schedule.trigger': { method: 'POST', path: triggerPath, fixtures: Object.fromEntries(variants.map((variant) => [variant, flowResponse(variant, { executionId: 'synthetic-execution' })])) },
   ...historyEndpoints,
 }
 export const deliberateChanges = [
-  'History and run-now use migrated in-router history; designer and post-create load the legacy document.',
-  'No success toast or announcement precedes navigation; history displays the trigger notice.',
+  'History uses the migrated router; run-now offers a link to the returned execution.',
+  'Run-now starts the latest published version through the executions route.',
   'Failures are announced; list access, not-found and diagnostic states use the approved kit variants.',
 ]
 const manifest: ParityManifest = {

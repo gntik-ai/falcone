@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { applyEdgeChanges, applyNodeChanges, Background, Controls, ReactFlow, useReactFlow, useStoreApi, type Connection, type EdgeChange, type IsValidConnection, type Edge, type Node, type NodeChange, type AriaLabelConfig, type OnConnectEnd } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { Badge, CanvasLayout, EmptyState, Link, StatusTag, Tabs, TabsList, TabsTab, Text } from '@gntik-ai/ui'
@@ -15,7 +14,7 @@ import { NodePropertyPanel } from './panels/NodePropertyPanel'
 import { groupErrorsByNode, validateFlowSemantics } from './semanticValidation'
 import { parseYamlToFlow, serializeFlowToYaml } from './yaml-serialiser'
 import type { ViewMode } from './view-sync'
-import { getFlow, isFlowApiError, publishFlow, updateFlowDraft, type FlowDefinitionRecord, type FlowScheduleTriggerAck } from './api'
+import { getFlow, isFlowApiError, publishFlow, updateFlowDraft, type FlowDefinitionRecord } from './api'
 import type { FlowDefinition, FlowNode, TaskTypeDescriptor, ValidationError } from './flows'
 import { describeFlowValidationError } from './validation-errors'
 import './page.css'
@@ -48,16 +47,6 @@ function nodeDisplayLabel(dsl: FlowNode): string {
   return dsl.type
 }
 
-function buildTriggerNavigationState(flowId: string, ack: FlowScheduleTriggerAck) {
-  return {
-    flowTrigger: {
-      flowId,
-      scheduleId: ack.scheduleId,
-      triggeredAt: new Date().toISOString()
-    }
-  }
-}
-
 // Derive the DSL edge kind for a freshly drawn connection from the source node type and
 // the source handle id (must mirror the handle ids rendered by the node components and
 // the kinds consumed by flowGraphModel.ts::rebuildNodeEdges).
@@ -79,7 +68,6 @@ function connectionKind(
 export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; flowId: string }) {
   const { t, i18n } = useCopy()
   const notify = useNotify(), errorMessage = useErrorMessage()
-  const navigate = useNavigate()
   const [loadFailure, setLoadFailure] = useState<Failure | null>(null)
   const initialRequest = useRef<Promise<FlowDefinitionRecord> | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(() => typeof matchMedia !== 'undefined' ? matchMedia('(min-width: 1024px)').matches : true)
@@ -123,6 +111,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
   const resetFromRecord = useCallback((loaded: FlowDefinitionRecord) => {
     const definition = normalizeDefinition(loaded.definition, loaded.name || loaded.flowId)
     setRecord(loaded)
+    setPublishedVersion(loaded.publishedVersion ?? null)
     setNodes(definitionToNodes(definition) as DesignerNode[])
     setEdges(definitionToEdges(definition) as Edge[])
     setServerErrors([])
@@ -459,7 +448,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
       if (!saved) return
       const result = await publishFlow(workspaceId, flowId)
       setPublishedVersion(result.version)
-      setRecord((current) => (current ? { ...current, status: 'published' } : current))
+      setRecord((current) => (current ? { ...current, publishedVersion: result.version } : current))
       notify(t('published', { version: result.version }))
       setServerErrors([])
     } catch (error) {
@@ -558,7 +547,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
         <TabsList indicator={true} fullWidth={false} aria-label={t('view')} data-testid="flow-view-switcher">{(['canvas', 'yaml', 'side-by-side'] as const).map((mode) => <TabsTab key={mode} value={mode} icon={undefined} count={undefined} className={focus} data-testid={`view-mode-${mode}`}>{t(mode)}</TabsTab>)}</TabsList>
       </Tabs>
       <div role="group" aria-label={t('actions')} className="flex min-w-0 flex-wrap items-center gap-2">
-        <FlowRunTriggerButton workspaceId={workspaceId} flowId={flowId} flowName={record?.name ?? flowId} status={record?.status} onTriggered={(ack) => navigate(`/console/flows/${encodeURIComponent(flowId)}/runs`, { state: buildTriggerNavigationState(flowId, ack) })} />
+        <FlowRunTriggerButton workspaceId={workspaceId} flowId={flowId} flowName={record?.name ?? flowId} publishedVersion={publishedVersion} />
         <Link href={`/console/flows/${encodeURIComponent(flowId)}/runs`} tone="primary" underline="always" external={false} externalLabel="" aria-label={t('historyNamed', { name: record?.name ?? flowId })} className={focus}>{t('history')}</Link>
         <Button variant="ghost" disabled={saving || publishing} onClick={() => void revert()}>{t('revert')}</Button>
         <Button variant="secondary" disabled={saving || publishing} onClick={() => void saveDraft()} data-testid="save-draft-button">{t(saving ? 'saving' : 'save')}</Button>

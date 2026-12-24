@@ -7,6 +7,7 @@ const enc = encodeURIComponent
 const flowsBase = (workspaceId: string) => `/v1/flows/workspaces/${enc(workspaceId)}/flows`
 
 export interface FlowSummary {
+  publishedVersion?: number | null
   flowId: string
   name: string
   status?: string
@@ -17,6 +18,7 @@ export interface FlowSummary {
 }
 
 export interface FlowDefinitionRecord {
+  publishedVersion?: number | null
   flowId: string
   name: string
   status?: string
@@ -119,10 +121,7 @@ export async function publishFlow(
 }
 
 
-export interface FlowScheduleTriggerAck { status: 'triggered'; scheduleId: string }
-export function triggerFlowSchedule(workspaceId: string, flowId: string): Promise<FlowScheduleTriggerAck> {
-  return requestConsoleSessionJson<FlowScheduleTriggerAck>(`${flowsBase(workspaceId)}/${enc(flowId)}/schedule/trigger`, { method: 'POST' })
-}
+export { startFlowExecution } from '../flowExecution'
 export async function listTaskTypes(workspaceId: string): Promise<TaskTypeDescriptor[]> {
   const response = await requestConsoleSessionJson<{ items: TaskTypeDescriptor[] }>(`/v1/flows/workspaces/${enc(workspaceId)}/task-types`)
   return response.items ?? []

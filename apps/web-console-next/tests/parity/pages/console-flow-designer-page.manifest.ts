@@ -5,7 +5,7 @@ import type { TaskTypeDescriptor } from '../../../src/pages/consoleFlowDesigner/
 export const flowPath = '/v1/flows/workspaces/synthetic-workspace/flows/f1'
 export const taskTypesPath = '/v1/flows/workspaces/synthetic-workspace/task-types'
 export const versionPath = `${flowPath}/versions`
-export const triggerPath = `${flowPath}/schedule/trigger`
+export const triggerPath = `${flowPath}/executions`
 export const taskTypes: TaskTypeDescriptor[] = [{ id: 'synthetic-task', label: 'Synthetic task', category: 'Synthetic catalogue', inputSchema: { type: 'object', properties: { text: { type: 'string' }, count: { type: 'integer' }, enabled: { type: 'boolean' }, mode: { enum: ['a', 'b'] }, expression: { type: 'string', 'x-falcone-expression': true } } } }]
 export const flowRecord: FlowDefinitionRecord = {
   flowId: 'f1', name: 'Synthetic flow', status: 'draft', definition: {
@@ -29,7 +29,7 @@ export function designerResponse(variant: string, success: unknown = flowRecord)
   if (variant === 'network') return { network: true }
   if (variant === '422-node-errors') return { status: 422, body: { code: 'FLOW_VALIDATION_FAILED', errors: serverErrors } }
   if (/^\d+$/.test(variant) || variant.startsWith('401-')) return { status: Number(variant.slice(0, 3)), body: { code: `HTTP_${variant}`, message: 'synthetic-backend-reason', requestId: 'req_synthetic_designer' } }
-  return { status: 200, body: variant === 'empty-draft' ? { ...flowRecord, definition: {} } : variant === 'published' ? { ...flowRecord, status: 'published' } : variant === 'empty' ? { items: [] } : success, ...(variant === 'loading' ? { delayMs: 1500 } : {}) }
+  return { status: 200, body: variant === 'empty-draft' ? { ...flowRecord, definition: {} } : variant === 'published' ? { ...flowRecord, status: 'draft', publishedVersion: 1 } : variant === 'empty' ? { items: [] } : success, ...(variant === 'loading' ? { delayMs: 1500 } : {}) }
 }
 function fixtures(success: unknown) { return Object.fromEntries(variants.map((variant) => [variant, designerResponse(variant, success)])) }
 export const designerEndpoints: Record<string, PageEndpoint> = {
@@ -37,7 +37,7 @@ export const designerEndpoints: Record<string, PageEndpoint> = {
   'flows.task-types': { method: 'GET', path: taskTypesPath, fixtures: fixtures({ items: taskTypes }) },
   'flows.patch': { method: 'PATCH', path: flowPath, fixtures: fixtures(flowRecord) },
   'flows.versions.post': { method: 'POST', path: versionPath, fixtures: fixtures({ flowId: 'f1', version: 2 }) },
-  'flows.schedule.trigger': { method: 'POST', path: triggerPath, fixtures: fixtures({ status: 'triggered', scheduleId: 'synthetic-schedule' }) },
+  'flows.schedule.trigger': { method: 'POST', path: triggerPath, fixtures: fixtures({ executionId: 'synthetic-execution' }) },
 }
 const manifest: ParityManifest = {
   route: '/console/flows/f1', roles: ['superadmin', 'tenant_owner', 'tenant_viewer', 'workspace_admin', 'workspace_viewer'], endpoints: designerEndpoints,

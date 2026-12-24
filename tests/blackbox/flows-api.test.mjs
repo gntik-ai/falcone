@@ -433,3 +433,24 @@ test('bbx-flows-api-16: signal a known approval node (202); unknown signal name 
     assert.equal((await bad.json()).code, 'UNKNOWN_SIGNAL');
   });
 });
+
+test('get and list expose the latest published version separately from the draft status', async () => {
+  await withFlowsServer(async (baseUrl) => {
+    const { body: published } = await createFlow(baseUrl);
+    const { body: draft } = await createFlow(baseUrl);
+    const path = `${baseUrl}${flowsBase()}/${published.flowId}`;
+    for (let version = 1; version <= 2; version++) {
+      const response = await fetch(`${path}/versions`, { method: 'POST', headers: authHeaders, body: '{}' });
+      assert.equal(response.status, 201);
+    }
+    await fetch(path, { method: 'PATCH', headers: authHeaders, body: JSON.stringify({ name: 'Updated draft' }) });
+    const resource = await (await fetch(path, { headers: authHeaders })).json();
+    assert.equal(resource.status, 'draft');
+    assert.equal(resource.publishedVersion, 2);
+    const unpublished = await (await fetch(`${baseUrl}${flowsBase()}/${draft.flowId}`, { headers: authHeaders })).json();
+    assert.equal(unpublished.publishedVersion, null);
+    const list = await (await fetch(`${baseUrl}${flowsBase()}`, { headers: authHeaders })).json();
+    assert.equal(list.items.find(item => item.flowId === published.flowId).publishedVersion, 2);
+    assert.equal(list.items.find(item => item.flowId === draft.flowId).publishedVersion, null);
+  });
+});

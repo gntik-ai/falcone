@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { DragEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link as RouterLink } from 'react-router-dom'
+import { executionError, executionPath } from '../flowExecution'
 import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, EmptyState, Field, FieldLabel, Link, ScrollArea, SimpleSelect, Table, TableHeader, TableHead, TableRow, TableBody, TableCell, Text, useAnnounce, useToast } from '@gntik-ai/ui'
 import { ErrorPanel, InlineCallout, NoAccessEmpty, NotFoundEmpty, PageSkeleton, TableSkeleton } from '@gntik-ai/blocks'
 import type { ApiError } from '@in-falcone/console-api/http'
 import { useConsoleContext } from '../../shell/context'
 import { usePermissions } from '../../shell/permissions'
-import { listTaskTypes, triggerFlowSchedule, type FlowScheduleTriggerAck } from './api'
+import { listTaskTypes, startFlowExecution } from './api'
 import { useCopy } from './copy'
 import { DesignerButton as Button, focus } from './controls'
 import { describeFlowValidationError } from './validation-errors'
@@ -100,19 +101,22 @@ export function FlowProblemsPanel({ problems, onSelectNode }: { problems: FlowPr
     </TableRow>)}</TableBody>
   </Table></div>
 }
-export function FlowRunTriggerButton({ workspaceId, flowId, flowName, status, onTriggered }: { workspaceId: string; flowId: string; flowName: string; status: string | undefined; onTriggered: (ack: FlowScheduleTriggerAck) => void }) {
+export function FlowRunTriggerButton({ workspaceId, flowId, flowName, publishedVersion }: { workspaceId: string; flowId: string; flowName: string; publishedVersion: number | null }) {
   const { t } = useCopy(), notify = useNotify(), message = useErrorMessage()
   const [open, setOpen] = useState(false), [pending, setPending] = useState(false), [error, setError] = useState('')
   const trigger = useRef<HTMLButtonElement>(null), inFlight = useRef(false)
-  const canRun = (status?.trim() || '').toLowerCase() === 'published'
+  const canRun = publishedVersion !== null
+  const [executionId, setExecutionId] = useState('')
   async function confirm() {
     if (inFlight.current || !canRun) return
-    inFlight.current = true; setPending(true); setError('')
-    try { const ack = await triggerFlowSchedule(workspaceId, flowId); notify(t('runStarted')); setOpen(false); onTriggered(ack) }
-    catch (cause) { const text = message(cause, 'runError'); setError(text); notify(text, true); setOpen(false) }
+    inFlight.current = true; setPending(true); setError(''); setExecutionId('')
+    try { const ack = await startFlowExecution(workspaceId, flowId); notify(t('runStarted')); setOpen(false); setExecutionId(ack.executionId) }
+    catch (cause) { const failure = executionError(cause); const text = failure ? t(failure.key, { step: failure.step }) : message(cause, 'runError'); setError(text); notify(text, true); setOpen(false) }
     finally { setPending(false); inFlight.current = false }
   }
   return <><Button ref={trigger} variant="primary" disabled={!canRun || pending} title={!canRun ? t('runBlocked') : undefined} aria-label={t(canRun ? 'runNamed' : 'runDisabled', { name: flowName, reason: t('runBlocked') })} data-testid="flow-run-now-button" onClick={() => setOpen(true)}>{t(pending ? 'running' : 'run')}</Button>
+    {!canRun && <Text variant="supporting">{t('runBlocked')}</Text>}
+    {executionId && <Link render={<RouterLink to={executionPath(flowId, executionId)} />} tone="primary" underline="always" external={false} externalLabel="" className={focus}>{t('viewRun')}</Link>}
     {error && <Text variant="supporting" tone="destructive" data-testid="flow-run-now-error">{error}</Text>}
     <AlertDialog open={open} onOpenChange={(next) => { if (!pending) setOpen(next) }}><AlertDialogContent size="sm" container={undefined} finalFocus={trigger} className="min-w-0 wrap-anywhere" data-testid="confirm-action-dialog">
       <AlertDialogHeader tone="info" icon={null}><AlertDialogTitle>{t('runTitle')}</AlertDialogTitle><AlertDialogDescription>{t('runDescription', { name: flowName })}</AlertDialogDescription></AlertDialogHeader>

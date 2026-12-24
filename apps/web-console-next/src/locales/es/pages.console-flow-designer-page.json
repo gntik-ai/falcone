@@ -78,7 +78,7 @@
   "runDisabled": "Ejecutar ahora no disponible para {name}: {reason}",
   "runBlocked": "Publica este flujo antes de ejecutarlo.",
   "runTitle": "Ejecutar flujo ahora",
-  "runDescription": "Se solicitará una ejecución inmediata de \"{name}\". La API devuelve una confirmación de disparo; después verás el historial para abrir el detalle cuando aparezca la ejecución.",
+  "runDescription": "Iniciar la última versión publicada de «{name}».",
   "runStarted": "Se solicitó la ejecución del flujo.",
   "runError": "No se pudo iniciar el flujo.",
   "cancel": "Cancelar",
@@ -192,5 +192,9 @@
   "workspaceLoading": "Cargando áreas de trabajo",
   "workspaceLoadingDescription": "Consultando las áreas de trabajo accesibles de la organización activa.",
   "workspaceError": "No se pudieron cargar las áreas de trabajo",
-  "workspaceErrorDescription": "No se pudieron cargar las áreas de trabajo."
+  "workspaceErrorDescription": "No se pudieron cargar las áreas de trabajo.",
+  "engineUnavailable": "El motor de flujos de trabajo no está disponible.",
+  "unsupportedStep": "Paso no compatible: {step}.",
+  "nativeRejected": "El motor no admite el flujo publicado.",
+  "viewRun": "Ver ejecución"
 }

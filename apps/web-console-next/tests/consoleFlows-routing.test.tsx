@@ -23,7 +23,7 @@ function setup(roles = ['superadmin'], variant = 'success', action = 'GET') {
     [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(),
     [`GET ${flowsPath}`]: () => action === 'GET' && (variant === 'repeat' || ++attempts === 1) && variant !== 'success' ? Response.json({}, { status: 401 }) : Response.json(flowRows),
     [`POST ${flowsPath}`]: () => action === 'POST' && (variant === 'repeat' || ++attempts === 1) && variant !== 'success' ? Response.json({}, { status: 401 }) : Response.json({ flowId: 'created/1' }),
-    [`POST ${triggerPath}`]: () => action === 'RUN' ? Response.json({ code: 'UNAUTHENTICATED', message: 'Missing tenant identity' }, { status: 401 }) : Response.json({ status: 'triggered', scheduleId: 'synthetic-schedule' }), [`GET ${historyPath}`]: firstPage,
+    [`POST ${triggerPath}`]: () => action === 'RUN' ? Response.json({ code: 'UNAUTHENTICATED', message: 'Missing tenant identity' }, { status: 401 }) : Response.json({ executionId: 'synthetic-execution' }), [`GET ${historyPath}`]: firstPage,
     'POST /v1/auth/login-sessions/synthetic-session/refresh': () => variant === 'rejected' ? Response.json({}, { status: 401 }) : Response.json(fresh),
     'GET /v1/auth/signups/policy': buildConsoleSignupPolicyFixture(),
   }); return { initial, fresh }
@@ -39,12 +39,11 @@ test.each(['superadmin', 'tenant_viewer', 'workspace_viewer'])('flows has no rol
   if (role !== 'superadmin') expect(screen.queryByLabelText(es.newName)).toBeNull()
 })
 
-test('run-now navigates in-router and the migrated history displays its schedule id', async () => {
+test('run-now offers an in-router execution link', async () => {
   setup(); const assign = vi.spyOn(designerNavigation, 'assign'); open('/next'); await ready()
   fireEvent.click(screen.getByRole('button', { name: 'Ejecutar ahora Synthetic published flow' }))
   fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: es.run }))
-  await waitFor(() => expect(screen.getByTestId('flow-trigger-success')).toHaveTextContent('synthetic-schedule'), routeWait)
-  await screen.findByTitle(executionId, {}, routeWait)
+  expect(await screen.findByRole('link', { name: es.viewRun })).toHaveAttribute('href', '/next/console/flows/f1/runs/synthetic-execution')
   expect(calls().filter(([url]) => url === triggerPath)).toHaveLength(1)
   expect(calls().find(([url]) => url === triggerPath)?.[1]?.method).toBe('POST')
   expect(assign).not.toHaveBeenCalled()

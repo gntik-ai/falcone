@@ -1,6 +1,21 @@
 import assert from 'node:assert/strict'
 
 export const httpCases = [
+  ['native execution refusal preserves its structured reason', async () => {
+    const { requestJson } = await import('@in-falcone/console-api/http')
+    const originalFetch = globalThis.fetch
+    try {
+      globalThis.fetch = async () => Response.json({ code: 'NATIVE_DEFINITION_REJECTED', reason: 'Unsupported node: parallel-control' }, { status: 422 })
+      await assert.rejects(requestJson('/v1/example'), error => {
+        assert.equal(error.status, 422)
+        assert.equal(error.code, 'NATIVE_DEFINITION_REJECTED')
+        assert.equal(error.reason, 'Unsupported node: parallel-control')
+        return true
+      })
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  }],
   ['default GET preserves the JSON and API headers without an idempotency key', async () => {
     const { requestJson } = await import('@in-falcone/console-api/http')
     const originalFetch = globalThis.fetch

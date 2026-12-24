@@ -9,7 +9,7 @@ const bundles = Object.fromEntries(['es', 'en'].map((locale) => [locale, JSON.pa
 const copy = (parity) => bundles[parity.locale];
 const surface = (parity) => parity.page.getByTestId('console-flows-page');
 const button = (parity, key) => surface(parity).getByRole('button', { name: copy(parity)[key], exact: true });
-const calls = (parity) => parity.network.requests.filter(({ path }) => path.startsWith(flowsPath) && !path.endsWith('/executions'));
+const calls = (parity) => parity.network.requests.filter(({ path }) => path.startsWith(flowsPath));
 const writable = (role) => ['superadmin', 'tenant_owner', 'workspace_admin'].includes(role);
 async function ready(parity) { await expect(surface(parity).getByTitle(flowRows.items[0].name, { exact: true })).toBeVisible(); }
 async function confirm(parity) {
@@ -50,7 +50,7 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
       const table = surface(parity).getByRole('table', { name: copy(parity).caption, exact: true });
       await expect(table.getByRole('rowheader')).toHaveCount(2);
       await expect(table.getByRole('row')).toHaveCount(3);
-      await expect(table.getByText(copy(parity).status.published, { exact: true })).toHaveCount(1);
+      await expect(table.getByText(copy(parity).publishedVersion.replace('{version}', '1'), { exact: true })).toHaveCount(1);
       await expect(table.locator('time').first()).toHaveAttribute('datetime', '2026-06-30T12:00:00.000Z');
       await expect(table.locator('time').nth(1)).toHaveAttribute('datetime', '2026-01-01T00:00:00.000Z');
       await expect(table.getByRole('group', { name: copy(parity).rowActions.replace('{name}', 'Synthetic published flow'), exact: true })).toBeVisible();
@@ -101,9 +101,9 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
       parity.page.on('request', (request) => { if (request.isNavigationRequest() && request.frame() === parity.page.mainFrame()) documents++; });
       await history.click(); await expect(parity.page.getByTestId('console-flow-history-page')).toBeVisible(); expect(documents).toBe(0);
       await parity.open(manifest.route); await ready(parity); const before = documents;
-      await confirm(parity); await expect(parity.page.getByTestId('flow-trigger-success')).toContainText('synthetic-schedule');
+      await confirm(parity); await expect(surface(parity).getByRole('link', { name: copy(parity).viewRun, exact: true })).toHaveAttribute('href', '/console/flows/f1/runs/synthetic-execution');
       expect(documents).toBe(before);
-      expect(calls(parity).filter(({ method, path }) => method === 'POST' && path === triggerPath)).toEqual([{ method: 'POST', path: triggerPath, body: undefined }]);
+      expect(calls(parity).filter(({ method, path }) => method === 'POST' && path === triggerPath)).toEqual([{ method: 'POST', path: triggerPath, body: {} }]);
       if (writable(role)) {
         await parity.open(manifest.route, { 'flows.list': 'empty' });
         await button(parity, 'emptyAction').click(); await expect(surface(parity).getByLabel(copy(parity).newName, { exact: true })).toBeFocused();
@@ -162,8 +162,8 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
     });
     test('runtime-health', async ({ parity }) => {
       await parity.open(manifest.route, { 'flows.schedule.trigger': '500' }); await ready(parity); await confirm(parity);
-      await expect(surface(parity).getByTestId('flow-run-now-error')).toHaveText('synthetic-backend-reason');
-      await expect(parity.page.locator('[aria-live="assertive"], [role="alert"]').filter({ hasText: 'synthetic-backend-reason' })).toContainText('synthetic-backend-reason');
+      await expect(surface(parity).getByTestId('flow-run-now-error')).toHaveText(copy(parity).errors.server);
+      await expect(parity.page.locator('[aria-live="assertive"], [role="alert"]').filter({ hasText: copy(parity).errors.server })).toContainText(copy(parity).errors.server);
       expect(new URL(parity.page.url()).pathname).toMatch(/\/console\/flows$/);
       if (writable(role)) for (const variant of ['403', '404', '409', '429', '500', 'network']) {
         await parity.open(manifest.route, { 'flows.post': variant }); await ready(parity);

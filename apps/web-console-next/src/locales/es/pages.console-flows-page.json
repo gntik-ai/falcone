@@ -40,7 +40,7 @@
   "runDisabled": "Ejecutar ahora no disponible para {name}: Publica este flujo antes de ejecutarlo.",
   "disabledReason": "Publica este flujo antes de ejecutarlo.",
   "confirmTitle": "Ejecutar flujo ahora",
-  "confirmDescription": "Se solicitará una ejecución inmediata de \"{name}\". La API devuelve una confirmación de disparo; después verás el historial para abrir el detalle cuando aparezca la ejecución.",
+  "confirmDescription": "Iniciar la última versión publicada de «{name}».",
   "cancel": "Cancelar",
   "triggerError": "No se pudo iniciar el flujo.",
   "createError": "No se pudo crear el borrador del flujo",
@@ -91,5 +91,11 @@
     "published": "Publicado"
   },
   "notifications": "Notificaciones",
-  "closeToast": "Cerrar notificación"
+  "closeToast": "Cerrar notificación",
+  "engineUnavailable": "El motor de flujos de trabajo no está disponible.",
+  "unsupportedStep": "Paso no compatible: {step}.",
+  "nativeRejected": "El motor no admite el flujo publicado.",
+  "viewRun": "Ver ejecución",
+  "publishedVersion": "Publicada v{version}",
+  "unpublished": "Sin versión publicada"
 }
