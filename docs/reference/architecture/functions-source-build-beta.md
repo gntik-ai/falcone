@@ -12,6 +12,7 @@ production or security-qualification claim.
 | `FUNCTIONS_BUILD_NAMESPACE` | Namespace of the build Jobs, ConfigMaps and Secrets. |
 | `FUNCTIONS_BUILDER_IMAGE` | Builder image, pinned by digest. |
 | `FUNCTIONS_BUILD_UPLOAD_URL_BASE` | In-cluster base URL the builder posts its result to. |
+| `FUNCTIONS_BUILD_UPLOAD_HOST_IP` | Optional IPv4/IPv6 address. When set, the build pod gets one `hostAliases` entry mapping it to the host name of `FUNCTIONS_BUILD_UPLOAD_URL_BASE` (for build namespaces without DNS); the URL keeps its host name, so TLS still checks it. Any other value is refused as `BUILD_CONFIG_INVALID`. Unset to roll back. |
 | `FUNCTIONS_BUILD_UPLOAD_CA_FILE` / `FUNCTIONS_BUILD_UPLOAD_CA_PEM` | CA the upload container trusts (optional). |
 
 ## Flow
