@@ -383,5 +383,21 @@
     "oci_not_authorized": "OCI execution is not authorized.",
     "base_disabled": "The selected base is disabled.",
     "base_mismatch": "The selected base does not match the runtime."
+  },
+  "builds": {
+    "title": "Source build",
+    "noMessage": "The build reported no message.",
+    "line": "Line {line}",
+    "previousServes": "The previous version still serves.",
+    "nothingServes": "No version is serving yet.",
+    "failedTitle": "Build failed ({code})",
+    "active": "Built from your source. Revision {revision} is active.",
+    "recent": "Earlier builds",
+    "state": {
+      "queued": "Build queued. It starts when a builder is free.",
+      "building": "Building your source…",
+      "succeeded": "Build succeeded",
+      "failed": "Build failed"
+    }
   }
 }

@@ -1,0 +1,598 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { readFileSync } from 'node:fs';
+import { randomUUID, createHash } from 'node:crypto';
+import pg from 'pg';
+import { FN_HANDLERS } from '../../fn-handlers.mjs';
+import { fnBuildUpload } from '../../function-builds/upload.mjs';
+import { createBuildRunner } from '../../function-builds/runner.mjs';
+import { buildJobSpec, buildJobConfig } from '../../function-builds/job.mjs';
+import { nativeEligible } from '../../function-builds/mode.mjs';
+import { forwardMigration } from '../../governance-schema.mjs';
+import { createActiveRevisionBinding } from '../../functions-api/revisions/active-binding.mjs';
+import { scope as baseScope, source, clock, env as baseEnv, fixture, memoryObjects, readSigningKey } from '../../../../tests/support/python-component.mjs';
+
+const TENANT = 't1';
+const IMAGE = `registry.example/falcone/builder@sha256:${'a'.repeat(64)}`;
+const env = { ...baseEnv, FUNCTIONS_NATIVE_ALPHA_ALLOWLIST: '', FUNCTIONS_SOURCE_BUILD: 'beta', FUNCTIONS_SOURCE_BUILD_TESTERS: 'tess, tom',
+  FUNCTIONS_BUILD_NAMESPACE: 'fn-builds', FUNCTIONS_BUILDER_IMAGE: IMAGE, FUNCTIONS_BUILD_UPLOAD_URL_BASE: 'http://127.0.0.1:1' };
+const identity = (overrides = {}) => ({ sub: 'u-tess', username: 'tess', tenantId: TENANT, workspaceId: 'w1', workspaceIds: ['w1'], roles: ['workspace_owner'], ...overrides });
+
+// ---- a fake Kubernetes API: Jobs, ConfigMaps and Secrets, with owner-reference cascade ------------
+function fakeKube() {
+  const objects = new Map();
+  const calls = [];
+  const request = async (method, path, body) => {
+    calls.push({ method, path });
+    const match = /^\/(?:apis\/batch\/v1|api\/v1)\/namespaces\/([^/]+)\/(jobs|configmaps|secrets)(?:\/([^/]+))?$/.exec(path);
+    assert.ok(match, `unexpected Kubernetes path ${path}`);
+    const [, namespace, kind, name] = match;
+    const key = `${kind}/${namespace}/${name ?? body?.metadata?.name}`;
+    if (method === 'POST') {
+      if (objects.has(key)) throw Object.assign(new Error('exists'), { code: 'KUBE_HTTP_409' });
+      const stored = structuredClone(body);
+      if (kind === 'jobs') stored.metadata.uid = randomUUID();
+      objects.set(key, stored);
+      return { status: 201, body: stored };
+    }
+    if (method === 'GET') return objects.has(key) ? { status: 200, body: structuredClone(objects.get(key)) } : { status: 404, body: null };
+    if (method === 'DELETE') {
+      const job = objects.get(key);
+      objects.delete(key);
+      if (kind === 'jobs' && job) for (const [k, o] of objects) if (o.metadata.ownerReferences?.some(ref => ref.uid === job.metadata.uid)) objects.delete(k);
+      return { status: job ? 200 : 404, body: null };
+    }
+    throw new Error(`unexpected ${method}`);
+  };
+  const jobs = () => [...objects.entries()].filter(([k]) => k.startsWith('jobs/')).map(([, v]) => v);
+  const end = (name, type) => { objects.get(`jobs/fn-builds/${name}`).status = { conditions: [{ type, status: 'True' }] }; };
+  return { request, calls, objects, jobs, end, vanish: name => objects.delete(`jobs/fn-builds/${name}`) };
+}
+
+// ---- the upload endpoint, wrapped the way server.mjs wraps it -------------------------------------
+async function uploadServer(pool, options = {}) {
+  const objects = memoryObjects();
+  const server = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const buildId = /\/function-builds\/([^/]+)\/result$/.exec(req.url)?.[1];
+    await fnBuildUpload({ pool, env: options.env ?? env, clock: options.clock, req, rawBody: Buffer.concat(chunks), contentType: String(req.headers['content-type'] ?? ''),
+      params: { buildId }, pythonAlphaClock: clock, pythonComponentObjects: objects, pythonSigningKeyReader: readSigningKey }, res);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  return { url: `http://127.0.0.1:${server.address().port}`, objects, close: () => new Promise(resolve => server.close(resolve)) };
+}
+
+// ---- the fake builder: does what the real one does with the Job's ConfigMap and Secret --------------
+const componentFor = n => Buffer.from([0, 97, 115, 109, 13, 0, 1, 0, n]);
+async function postResult(url, token, { result, component }) {
+  const form = new FormData();
+  form.append('result.json', new Blob([JSON.stringify(result)], { type: 'application/json' }), 'result.json');
+  if (component) form.append('component.wasm', new Blob([component]), 'component.wasm');
+  const response = await fetch(url, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: form, redirect: 'manual' });
+  return { status: response.status, body: await response.json() };
+}
+function builderOutput(kube, name, behaviour = 'ok', n = 1) {
+  const map = kube.objects.get(`configmaps/fn-builds/${name}`);
+  const request = JSON.parse(map.data['request.json']);
+  assert.equal(request.version, 1);
+  if (behaviour === 'syntax') return { result: { version: 1, status: 'failed', code: 'SYNTAX_ERROR', message: 'invalid syntax', line: 2 } };
+  const input = fixture(componentFor(n));
+  return { component: componentFor(n), result: { version: 1, status: 'succeeded', sourceDigest: request.sourceDigest, build: input.build,
+    // the real builder leaves grants empty and the configuration empty on purpose
+    manifest: { ...input.manifest, grants: [], effectiveConfiguration: {} } } };
+}
+async function runBuilder(kube, upload, name, behaviour = 'ok', n = 1) {
+  const job = kube.objects.get(`jobs/fn-builds/${name}`);
+  const token = kube.objects.get(`secrets/fn-builds/${name}`).stringData.token;
+  const buildId = `bld_${name.replace('fnbuild-', '')}`;
+  const answer = await postResult(`${upload.url}/v1/internal/function-builds/${buildId}/result`, token, builderOutput(kube, name, behaviour, n));
+  kube.end(job.metadata.name, 'Complete');
+  return answer;
+}
+
+// ---- database ---------------------------------------------------------------------------------------
+async function database(run) {
+  const admin = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  await admin.connect();
+  const schema = `source_builds_${randomUUID().replaceAll('-', '')}`;
+  let pool;
+  try {
+    await admin.query(`CREATE SCHEMA ${schema}`);
+    pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, options: `-c search_path=${schema},public` });
+    for (const name of ['126-revision-route-storage', '127-revision-runtime-manifest']) {
+      await pool.query(forwardMigration(readFileSync(`packages/provisioning-orchestrator/src/migrations/${name}.sql`, 'utf8')));
+    }
+    await pool.query(`CREATE TABLE fn_actions (resource_id text PRIMARY KEY, tenant_id text, workspace_id text, action_name text, source_code text,
+      runtime text, entrypoint text, lifecycle_status text DEFAULT 'active', ksvc_name text, version int DEFAULT 1)`);
+    for (const name of ['003-function-backend-selection', '004-function-builds', '005-function-builds-cleanup']) {
+      await pool.query(readFileSync(new URL(`../../migrations/${name}.sql`, import.meta.url), 'utf8'));
+    }
+    await run(pool);
+  } finally {
+    await pool?.end();
+    await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+    await admin.end();
+  }
+}
+const postgres = (name, run) => test(name, { skip: !process.env.DATABASE_URL && 'PostgreSQL unavailable' }, () => database(run));
+
+// A store for fnDeploy: workspaces w1 and w2 belong to t1, w3 to t2; Functions live in fn_actions.
+function fakeStore(pool) {
+  const workspaces = { w1: { id: 'w1', tenant_id: TENANT }, w2: { id: 'w2', tenant_id: TENANT }, w3: { id: 'w3', tenant_id: 't2' } };
+  return {
+    getWorkspace: async (_p, id) => workspaces[id] ?? null,
+    getFnAction: async (_p, id, tenant) => (await pool.query('SELECT * FROM fn_actions WHERE resource_id=$1 AND ($2::text IS NULL OR tenant_id=$2)', [id, tenant])).rows[0] ?? null,
+    getFnActionByName: async (_p, ws, name, tenant) => (await pool.query('SELECT * FROM fn_actions WHERE workspace_id=$1 AND action_name=$2 AND tenant_id=$3', [ws, name, tenant])).rows[0] ?? null,
+    countTenantFunctions: async () => 0,
+    upsertFnAction: async (_p, a) => (await pool.query(`INSERT INTO fn_actions (resource_id, tenant_id, workspace_id, action_name, source_code, runtime, entrypoint)
+      VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (resource_id) DO UPDATE SET source_code=EXCLUDED.source_code, runtime=EXCLUDED.runtime, entrypoint=EXCLUDED.entrypoint, version=fn_actions.version+1
+      RETURNING *`, [a.resourceId, a.tenantId, a.workspaceId, a.actionName, a.sourceCode, a.runtime, a.entrypoint])).rows[0],
+  };
+}
+function context(pool, overrides = {}) {
+  return { pool, env, store: fakeStore(pool), identity: identity(), functionSecretLockHeld: true, quotaOptions: { load: async () => { throw new Error('no governance'); } },
+    knativeRuntime: { functionsEnabled: true, status: () => ({}), canServeWorkloads: () => true },
+    deployKnativeService() { throw new Error('native Python must not touch Knative'); }, ...overrides };
+}
+const deployBody = (name, code = source, workspaceId = 'w1') => ({ workspaceId, actionName: name, source: { inlineCode: code }, execution: { runtime: 'python:3.12', entrypoint: 'handle' } });
+const post = (pool, name, code, overrides = {}) => FN_HANDLERS.fnDeploy(context(pool, { params: {}, body: deployBody(name, code, overrides.workspaceId), ...overrides }));
+const count = async (pool, table = 'function_builds') => Number((await pool.query(`SELECT count(*) FROM ${table}`)).rows[0].count);
+const statuses = async pool => (await pool.query('SELECT function_id, status FROM function_builds ORDER BY created_at, build_id')).rows;
+const getBuilds = (pool, actionId, buildId, overrides = {}) => FN_HANDLERS.fnBuilds(context(pool, { params: { actionId, buildId }, ...overrides }));
+const newRunner = (pool, kube, options = {}) => createBuildRunner({ pool, env, request: kube.request, graceMs: 0, ...options });
+
+test('the Job spec carries every confinement setting', () => {
+  const spec = buildJobSpec({ build_id: 'bld_0123456789abcdef01234567', language: 'python' }, buildJobConfig(env, 'CA'));
+  assert.equal(spec.metadata.namespace, 'fn-builds');
+  assert.equal(spec.spec.activeDeadlineSeconds, 420);
+  assert.equal(spec.spec.ttlSecondsAfterFinished, 600);
+  assert.equal(spec.spec.backoffLimit, 0);
+  const pod = spec.spec.template.spec;
+  assert.equal(pod.automountServiceAccountToken, false);
+  assert.equal(pod.restartPolicy, 'Never');
+  assert.deepEqual(pod.securityContext.seccompProfile, { type: 'RuntimeDefault' });
+  assert.equal(pod.securityContext.runAsNonRoot, true);
+  const [build] = pod.initContainers;
+  const [upload] = pod.containers;
+  assert.deepEqual(build.args, ['build', '--language', 'python', '--in', '/in', '--out', '/out']);
+  assert.deepEqual(upload.args.slice(0, 2), ['upload', '--out']);
+  assert.ok(upload.args.includes('--token-file') && upload.args.includes('--ca-file'));
+  assert.ok(upload.args.includes('http://127.0.0.1:1/v1/internal/function-builds/bld_0123456789abcdef01234567/result'));
+  for (const container of [build, upload]) {
+    assert.equal(container.image, IMAGE);
+    assert.equal(container.securityContext.readOnlyRootFilesystem, true);
+    assert.equal(container.securityContext.allowPrivilegeEscalation, false);
+    assert.equal(container.securityContext.runAsNonRoot, true);
+    assert.notEqual(container.securityContext.runAsUser, 0);
+    assert.deepEqual(container.securityContext.capabilities, { drop: ['ALL'] });
+    assert.deepEqual(container.securityContext.seccompProfile, { type: 'RuntimeDefault' });
+    for (const kind of ['limits', 'requests']) for (const resource of ['cpu', 'memory', 'ephemeral-storage']) assert.ok(container.resources[kind][resource], `${kind}.${resource}`);
+  }
+  // only the upload container sees the token
+  const tokenMounts = [build, upload].filter(c => c.volumeMounts.some(m => m.name === 'token'));
+  assert.deepEqual(tokenMounts.map(c => c.name), ['upload']);
+  const mounts = c => Object.fromEntries(c.volumeMounts.map(m => [m.mountPath, m.name]));
+  for (const path of ['/work', '/tmp', '/out']) assert.ok(mounts(build)[path] && !build.volumeMounts.find(m => m.mountPath === path).readOnly, `build ${path}`);
+  assert.equal(mounts(upload)['/work'], undefined);
+  assert.notEqual(mounts(upload)['/tmp'], mounts(build)['/tmp']);
+  assert.ok(pod.volumes.every(volume => volume.emptyDir?.sizeLimit || volume.configMap || volume.secret));
+  assert.throws(() => buildJobConfig({ ...env, FUNCTIONS_BUILDER_IMAGE: 'registry.example/builder:latest' }), { code: 'BUILD_CONFIG_INVALID' });
+});
+
+postgres('POST and PATCH create builds; a build publishes a native revision that is eligible without an allow list', async pool => {
+  const kube = fakeKube();
+  const upload = await uploadServer(pool);
+  try {
+    const created = await post(pool, 'hello');
+    assert.equal(created.statusCode, 202, JSON.stringify(created.body));
+    assert.match(created.body.buildId, /^bld_[0-9a-f]{24}$/);
+    const fn = created.body.resourceId;
+    assert.deepEqual(await statuses(pool), [{ function_id: fn, status: 'queued' }]);
+    const runner = newRunner(pool, kube);
+    await runner.tick();
+    assert.equal((await getBuilds(pool, fn, created.body.buildId)).body.status, 'building');
+    const [job] = kube.jobs();
+    assert.equal(job.spec.activeDeadlineSeconds, 420);
+    const name = job.metadata.name;
+    for (const kind of ['configmaps', 'secrets']) {
+      const owned = kube.objects.get(`${kind}/fn-builds/${name}`);
+      assert.equal(owned.metadata.ownerReferences[0].uid, job.metadata.uid, `${kind} owned by the Job`);
+    }
+    assert.equal(kube.objects.get(`configmaps/fn-builds/${name}`).data['source.py'], source);
+    assert.equal(await nativeEligible(pool, env, { tenantId: TENANT, workspaceId: 'w1', resourceId: fn }), false);
+    const answer = await runBuilder(kube, upload, name);
+    assert.equal(answer.status, 200, JSON.stringify(answer.body));
+    const build = (await getBuilds(pool, fn, created.body.buildId)).body;
+    assert.equal(build.status, 'succeeded');
+    assert.match(build.revisionId, /^python-/);
+    const scope = { tenant_id: TENANT, workspace_id: 'w1', function_id: fn };
+    assert.equal((await createActiveRevisionBinding(pool).read(scope)).revision_id, build.revisionId);
+    const selection = (await pool.query('SELECT backend, target_mode FROM function_backend_selections WHERE resource_id=$1', [fn])).rows[0];
+    assert.deepEqual(selection, { backend: 'native', target_mode: 'wasm' });
+    assert.equal(await nativeEligible(pool, env, { tenantId: TENANT, workspaceId: 'w1', resourceId: fn }), true);
+    // grants come from Falcone for this Function, never from the upload
+    const manifest = (await pool.query('SELECT runtime_manifest FROM function_revisions WHERE function_id=$1', [fn])).rows[0].runtime_manifest;
+    assert.ok(manifest.grants.length === 4 && manifest.grants[0].scope.prefixes[0].includes(`/${TENANT}/w1/${fn}`));
+    // a Function that is not built from source stays refused
+    assert.equal(await nativeEligible(pool, env, { tenantId: TENANT, workspaceId: 'w1', resourceId: 'other' }), false);
+    assert.equal(await nativeEligible(pool, { ...env, FUNCTIONS_SOURCE_BUILD: 'off' }, { tenantId: TENANT, workspaceId: 'w1', resourceId: fn }), false);
+    assert.equal(await nativeEligible(pool, { ...env, FUNCTIONS_NATIVE_ALPHA_ALLOWLIST: fn, FUNCTIONS_SOURCE_BUILD: 'off' }, { tenantId: TENANT, workspaceId: 'w1', resourceId: fn }), true);
+    // PATCH creates a build as well
+    const patched = await FN_HANDLERS.fnDeploy(context(pool, { params: { actionId: fn }, body: deployBody('hello', source + '# v2') }));
+    assert.equal(patched.statusCode, 202);
+    assert.match(patched.body.buildId, /^bld_/);
+    assert.notEqual(patched.body.buildId, created.body.buildId);
+    assert.equal(await count(pool), 2);
+    // the previous revision keeps serving while the new build is unfinished
+    assert.equal((await createActiveRevisionBinding(pool).read(scope)).revision_id, build.revisionId);
+    const list = (await getBuilds(pool, fn)).body;
+    assert.equal(list.items.length, 2);
+    assert.equal(list.items[0].previousVersionServing, true);
+    assert.equal(list.servingRevisionId, build.revisionId);
+  } finally { await upload.close(); }
+});
+
+postgres('a user error stores code, message and line and publishes nothing', async pool => {
+  const kube = fakeKube();
+  const upload = await uploadServer(pool);
+  try {
+    const { body } = await post(pool, 'broken', 'def handle(:\n');
+    await newRunner(pool, kube).tick();
+    const answer = await runBuilder(kube, upload, kube.jobs()[0].metadata.name, 'syntax');
+    assert.equal(answer.status, 200);
+    const build = (await getBuilds(pool, body.resourceId, body.buildId)).body;
+    assert.deepEqual([build.status, build.code, build.message, build.line, build.revisionId], ['failed', 'SYNTAX_ERROR', 'invalid syntax', 2, null]);
+    assert.equal(await count(pool, 'function_revisions'), 0);
+    assert.equal(await count(pool, 'function_backend_selections'), 0);
+    // the same token cannot be used again
+    const token = kube.objects.get(`secrets/fn-builds/${kube.jobs()[0].metadata.name}`).stringData.token;
+    const again = await postResult(`${upload.url}/v1/internal/function-builds/${body.buildId}/result`, token, builderOutput(kube, kube.jobs()[0].metadata.name));
+    assert.equal(again.status, 401);
+    assert.equal((await getBuilds(pool, body.resourceId, body.buildId)).body.status, 'failed');
+  } finally { await upload.close(); }
+});
+
+postgres('a Job that disappears or ends without a result fails as BUILDER_LOST, also after a control-plane restart', async pool => {
+  const kube = fakeKube();
+  const a = await post(pool, 'a');
+  const b = await post(pool, 'b');
+  await newRunner(pool, kube).tick();
+  assert.equal(kube.jobs().length, 1, 'one build per workspace at a time');
+  kube.vanish(kube.jobs()[0].metadata.name);
+  // "restart": a brand-new runner knows nothing but the database
+  await newRunner(pool, kube).tick();
+  const lost = (await getBuilds(pool, a.body.resourceId, a.body.buildId)).body;
+  assert.deepEqual([lost.status, lost.code], ['failed', 'BUILDER_LOST']);
+  // the same tick then starts the queued build; its Job ends with no upload
+  assert.equal(kube.jobs().length, 1);
+  kube.end(kube.jobs()[0].metadata.name, 'Failed');
+  await newRunner(pool, kube).tick();
+  const second = (await getBuilds(pool, b.body.resourceId, b.body.buildId)).body;
+  assert.deepEqual([second.status, second.code], ['failed', 'BUILDER_LOST']);
+  assert.match(second.message, /did not deliver a result/);
+});
+
+postgres('a restart during a build keeps a live build and still accepts its upload', async pool => {
+  const kube = fakeKube();
+  const upload = await uploadServer(pool);
+  try {
+    const { body } = await post(pool, 'steady');
+    await newRunner(pool, kube, { graceMs: 30000 }).tick();
+    await newRunner(pool, kube, { graceMs: 30000 }).tick(); // second process after the restart
+    assert.equal(kube.jobs().length, 1);
+    assert.equal((await getBuilds(pool, body.resourceId, body.buildId)).body.status, 'building');
+    assert.equal((await runBuilder(kube, upload, kube.jobs()[0].metadata.name)).status, 200);
+    assert.equal((await getBuilds(pool, body.resourceId, body.buildId)).body.status, 'succeeded');
+  } finally { await upload.close(); }
+});
+
+postgres('a newer deploy supersedes an unfinished build: Job deleted, upload refused, last good revision keeps serving', async pool => {
+  const kube = fakeKube();
+  const upload = await uploadServer(pool);
+  try {
+    const first = await post(pool, 'fn');
+    const fn = first.body.resourceId;
+    const runner = newRunner(pool, kube);
+    await runner.tick();
+    await runBuilder(kube, upload, kube.jobs()[0].metadata.name, 'ok', 1);
+    const good = (await getBuilds(pool, fn, first.body.buildId)).body.revisionId;
+    const second = await FN_HANDLERS.fnDeploy(context(pool, { params: { actionId: fn }, functionBuildRunner: runner, body: deployBody('fn', source + '# two') }));
+    await runner.tick();
+    const old = kube.jobs().find(j => j.metadata.labels['falcone.io/function-build'] === second.body.buildId);
+    const oldToken = kube.objects.get(`secrets/fn-builds/${old.metadata.name}`).stringData.token;
+    const third = await FN_HANDLERS.fnDeploy(context(pool, { params: { actionId: fn }, functionBuildRunner: runner, body: deployBody('fn', source + '# three') }));
+    await new Promise(resolve => setTimeout(resolve, 100));
+    assert.equal(kube.objects.has(`jobs/fn-builds/${old.metadata.name}`), false, 'superseded Job deleted');
+    assert.equal(kube.objects.has(`secrets/fn-builds/${old.metadata.name}`), false);
+    const superseded = (await getBuilds(pool, fn, second.body.buildId)).body;
+    assert.deepEqual([superseded.status, superseded.code], ['failed', 'SUPERSEDED']);
+    const refused = await postResult(`${upload.url}/v1/internal/function-builds/${second.body.buildId}/result`, oldToken,
+      { result: { version: 1, status: 'failed', code: 'X', message: 'x' } });
+    assert.equal(refused.status, 401);
+    assert.equal((await createActiveRevisionBinding(pool).read({ tenant_id: TENANT, workspace_id: 'w1', function_id: fn })).revision_id, good);
+    assert.notEqual(third.body.buildId, second.body.buildId);
+  } finally { await upload.close(); }
+});
+
+postgres('at most 2 builds run at once and 1 per workspace; the rest wait as queued', async pool => {
+  const kube = fakeKube();
+  const upload = await uploadServer(pool);
+  try {
+    const a1 = await post(pool, 'a1', source, { workspaceId: 'w1' });
+    const a2 = await post(pool, 'a2', source, { workspaceId: 'w1' });
+    const b1 = await post(pool, 'b1', source, { workspaceId: 'w2', identity: identity({ workspaceId: 'w2', workspaceIds: ['w2'] }) });
+    const b2 = await post(pool, 'b2', source, { workspaceId: 'w2', identity: identity({ workspaceId: 'w2', workspaceIds: ['w2'] }) });
+    assert.equal(a1.statusCode, 202); assert.equal(b2.statusCode, 202);
+    const runner = newRunner(pool, kube);
+    await runner.tick();
+    const state = async () => Object.fromEntries((await pool.query('SELECT build_id, status FROM function_builds')).rows.map(r => [r.build_id, r.status]));
+    let now = await state();
+    assert.deepEqual([now[a1.body.buildId], now[a2.body.buildId], now[b1.body.buildId], now[b2.body.buildId]], ['building', 'queued', 'building', 'queued']);
+    assert.equal(kube.jobs().length, 2);
+    await runBuilder(kube, upload, `fnbuild-${a1.body.buildId.slice(4)}`);
+    await runner.tick();
+    now = await state();
+    assert.equal(now[a1.body.buildId], 'succeeded');
+    assert.equal(now[a2.body.buildId], 'building');
+    assert.equal(now[b2.body.buildId], 'queued');
+    assert.equal(kube.jobs().filter(j => !j.status).length, 2);
+    // a third workspace cannot exceed the global limit of 2
+    const c1 = await post(pool, 'c1', source, { workspaceId: 'w3', identity: identity({ tenantId: 't2', workspaceId: 'w3', workspaceIds: ['w3'] }) });
+    await runner.tick();
+    assert.equal((await state())[c1.body.buildId], 'queued');
+  } finally { await upload.close(); }
+});
+
+postgres('a wrong, reused, expired or other build\'s token is refused; a repeat after success is refused', async pool => {
+  const kube = fakeKube();
+  const upload = await uploadServer(pool);
+  try {
+    const a = await post(pool, 'a', source, { workspaceId: 'w1' });
+    const b = await post(pool, 'b', source, { workspaceId: 'w2', identity: identity({ workspaceId: 'w2', workspaceIds: ['w2'] }) });
+    await newRunner(pool, kube).tick();
+    const nameA = `fnbuild-${a.body.buildId.slice(4)}`;
+    const nameB = `fnbuild-${b.body.buildId.slice(4)}`;
+    const tokenOf = name => kube.objects.get(`secrets/fn-builds/${name}`).stringData.token;
+    const url = id => `${upload.url}/v1/internal/function-builds/${id}/result`;
+    const output = builderOutput(kube, nameA);
+    assert.equal((await postResult(url(a.body.buildId), 'wrong-token', output)).status, 401);
+    assert.equal((await postResult(url(a.body.buildId), tokenOf(nameB), output)).status, 401, 'another build\'s token');
+    assert.equal((await postResult(url('bld_unknown'), tokenOf(nameA), output)).status, 401);
+    const noAuth = await fetch(url(a.body.buildId), { method: 'POST' });
+    assert.equal(noAuth.status, 401);
+    // expiry follows the deadline
+    await pool.query(`UPDATE function_builds SET upload_token_expires_at = NOW() - interval '1 second' WHERE build_id=$1`, [b.body.buildId]);
+    const expired = await postResult(url(b.body.buildId), tokenOf(nameB), builderOutput(kube, nameB));
+    assert.deepEqual([expired.status, expired.body.code], [401, 'UPLOAD_TOKEN_EXPIRED']);
+    assert.equal((await pool.query('SELECT status FROM function_builds WHERE build_id=$1', [b.body.buildId])).rows[0].status, 'building');
+    assert.equal(await count(pool, 'function_revisions'), 0);
+    // oversized pieces
+    const huge = await postResult(url(a.body.buildId), tokenOf(nameA), { ...output, component: Buffer.alloc(40 * 1048576) });
+    assert.equal(huge.status, 413);
+    assert.equal((await pool.query('SELECT status FROM function_builds WHERE build_id=$1', [a.body.buildId])).rows[0].status, 'failed');
+  } finally { await upload.close(); }
+  // success, then the same upload again: the one-time token is spent, so the retry is refused
+  const kube2 = fakeKube();
+  const upload2 = await uploadServer(pool);
+  try {
+    const c = await post(pool, 'c', source, { workspaceId: 'w1' });
+    await newRunner(pool, kube2).tick();
+    const name = `fnbuild-${c.body.buildId.slice(4)}`;
+    const token = kube2.objects.get(`secrets/fn-builds/${name}`).stringData.token;
+    const url = `${upload2.url}/v1/internal/function-builds/${c.body.buildId}/result`;
+    const output = builderOutput(kube2, name, 'ok', 5);
+    const first = await postResult(url, token, output);
+    assert.equal(first.status, 200);
+    assert.equal((await postResult(url, token, output)).status, 401);
+    assert.equal((await postResult(url, token, builderOutput(kube2, name, 'ok', 6))).status, 401);
+    await pool.query(`UPDATE function_builds SET upload_token_expires_at = NOW() - interval '1 second' WHERE build_id=$1`, [c.body.buildId]);
+    assert.equal((await postResult(url, token, output)).status, 401);
+    assert.equal(await count(pool, 'function_revisions'), 1);
+  } finally { await upload2.close(); }
+});
+
+postgres('an upload just after the build deadline is refused without touching the stored expiry', async pool => {
+  const kube = fakeKube();
+  let offsetMs = 0;
+  const upload = await uploadServer(pool, { clock: () => new Date(Date.now() + offsetMs) });
+  try {
+    const a = await post(pool, 'late', source, { workspaceId: 'w1' });
+    await newRunner(pool, kube).tick();
+    const row = (await pool.query('SELECT started_at, upload_token_expires_at FROM function_builds WHERE build_id=$1', [a.body.buildId])).rows[0];
+    assert.equal(new Date(row.upload_token_expires_at).getTime() - new Date(row.started_at).getTime(), 420_000);
+    const name = `fnbuild-${a.body.buildId.slice(4)}`;
+    const token = kube.objects.get(`secrets/fn-builds/${name}`).stringData.token;
+    const url = `${upload.url}/v1/internal/function-builds/${a.body.buildId}/result`;
+    offsetMs = new Date(row.started_at).getTime() - Date.now() + 421_000;
+    const late = await postResult(url, token, builderOutput(kube, name));
+    assert.deepEqual([late.status, late.body.code], [401, 'UPLOAD_TOKEN_EXPIRED']);
+    assert.equal(await count(pool, 'function_revisions'), 0);
+  } finally { await upload.close(); }
+});
+
+postgres('rebuilding a previously published revision (A, B, A) activates it again', async pool => {
+  const kube = fakeKube();
+  const upload = await uploadServer(pool);
+  try {
+    const runner = newRunner(pool, kube);
+    const first = await post(pool, 'abx', source);
+    const fn = first.body.resourceId;
+    const publish = async (code, n, buildId) => {
+      await runner.tick();
+      const job = kube.jobs().find(j => j.metadata.labels['falcone.io/function-build'] === buildId);
+      const answer = await runBuilder(kube, upload, job.metadata.name, 'ok', n);
+      assert.equal(answer.status, 200, JSON.stringify(answer.body));
+      return answer.body.revisionId;
+    };
+    const scope = { tenant_id: TENANT, workspace_id: 'w1', function_id: fn };
+    const a = await publish(source, 1, first.body.buildId);
+    const second = await FN_HANDLERS.fnDeploy(context(pool, { params: { actionId: fn }, functionBuildRunner: runner, body: deployBody('abx', source + '# b') }));
+    const b = await publish(source + '# b', 2, second.body.buildId);
+    assert.notEqual(a, b);
+    assert.equal((await createActiveRevisionBinding(pool).read(scope)).revision_id, b);
+    const third = await FN_HANDLERS.fnDeploy(context(pool, { params: { actionId: fn }, functionBuildRunner: runner, body: deployBody('abx', source) }));
+    const again = await publish(source, 1, third.body.buildId);
+    assert.equal(again, a);
+    assert.equal((await createActiveRevisionBinding(pool).read(scope)).revision_id, a);
+  } finally { await upload.close(); }
+});
+
+postgres('a superseded Job whose DELETE fails keeps its capacity and is deleted after a restart', async pool => {
+  const kube = fakeKube();
+  const first = await post(pool, 'fn');
+  const fn = first.body.resourceId;
+  await newRunner(pool, kube).tick();
+  assert.equal(kube.jobs().length, 1);
+  const realRequest = kube.request;
+  let failing = true;
+  const flaky = (method, path, body) => failing && method === 'DELETE' ? Promise.reject(new Error('apiserver down')) : realRequest(method, path, body);
+  const runner = createBuildRunner({ pool, env, request: flaky, graceMs: 0 });
+  const second = await FN_HANDLERS.fnDeploy(context(pool, { params: { actionId: fn }, functionBuildRunner: runner, body: deployBody('fn', source + '# two') }));
+  await runner.tick();
+  assert.equal(kube.jobs().length, 1, 'old Job still running');
+  assert.equal((await getBuilds(pool, fn, second.body.buildId)).body.status, 'queued', 'replacement waits: capacity is retained');
+  await runner.tick(); // the first process's background ticks must end (still failing) before the restart
+  failing = false;
+  await createBuildRunner({ pool, env, request: flaky, graceMs: 0 }).tick(); // a fresh runner, as after a restart
+  assert.equal((await getBuilds(pool, fn, second.body.buildId)).body.status, 'building');
+  assert.deepEqual(kube.jobs().map(j => j.metadata.labels['falcone.io/function-build']), [second.body.buildId]);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM function_builds WHERE cleanup_pending')).rows[0].n, 0);
+});
+
+postgres('a Job creation delayed past a supersession cannot leak: capacity is held and the late Job is deleted', async pool => {
+  const kube = fakeKube();
+  const first = await post(pool, 'fn');
+  const fn = first.body.resourceId;
+  let release;
+  let reached;
+  const paused = new Promise(resolve => { reached = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  const slow = async (method, path, body) => {
+    if (method === 'POST' && /jobs/.test(path)) { reached(); await gate; }
+    return kube.request(method, path, body);
+  };
+  const runnerA = createBuildRunner({ pool, env, request: slow, graceMs: 0 });
+  const runnerB = newRunner(pool, kube);
+  const tickA = runnerA.tick();
+  await paused;
+  const second = await FN_HANDLERS.fnDeploy(context(pool, { params: { actionId: fn }, functionBuildRunner: runnerB, body: deployBody('fn', source + '# two') }));
+  await runnerB.tick();
+  assert.equal((await getBuilds(pool, fn, second.body.buildId)).body.status, 'queued', 'capacity is held while the creation is in flight');
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM function_builds WHERE cleanup_pending')).rows[0].n, 1);
+  release();
+  await tickA;
+  await runnerB.tick();
+  assert.deepEqual(kube.jobs().map(j => j.metadata.labels['falcone.io/function-build']), [second.body.buildId]);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM function_builds WHERE cleanup_pending')).rows[0].n, 0);
+});
+
+postgres('the real server hands the upload route a boundary with its original case', async pool => {
+  // The server module builds its pool from the environment at import: point it at this test's schema.
+  process.env.PGOPTIONS = `-c search_path=${(await pool.query('SHOW search_path')).rows[0].search_path.replaceAll('"', '').replaceAll(' ', '')}`;
+  const { server, loadRoutes } = await import('../../server.mjs');
+  await loadRoutes();
+  const saved = { ...process.env };
+  Object.assign(process.env, { FUNCTIONS_SOURCE_BUILD: 'beta', FUNCTIONS_NATIVE_ALPHA: 'true', FUNCTIONS_INSTALLATION_SCOPE: 'non-production' });
+  try {
+  if (!server.listening) await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const token = 'mixed-case-boundary-token';
+    const buildId = 'bld_aaaaaaaaaaaaaaaaaaaaaaaa';
+    await pool.query(`INSERT INTO function_builds (build_id, tenant_id, workspace_id, function_id, language, source_digest, entrypoint, status,
+      upload_token_hash, upload_token_expires_at) VALUES ($1,$2,'w1','fn_x','python','sha256:x','handle','building',$3, NOW() + interval '5 minutes')`,
+    [buildId, TENANT, createHash('sha256').update(token).digest('hex')]);
+    const boundary = 'FalconeBoundaryABC';
+    const body = Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="result.json"; filename="result.json"\r\nContent-Type: application/json\r\n\r\n`
+      + `${JSON.stringify({ version: 1, status: 'failed', code: 'SYNTAX_ERROR', message: 'bad', line: 1 })}\r\n--${boundary}--\r\n`);
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/v1/internal/function-builds/${buildId}/result`, {
+      method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': `multipart/form-data; boundary=${boundary}` }, body });
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.equal((await pool.query('SELECT status, code FROM function_builds WHERE build_id=$1', [buildId])).rows[0].code, 'SYNTAX_ERROR');
+  } finally {
+    server.closeAllConnections?.();
+    await new Promise(resolve => server.close(resolve));
+    for (const key of ['FUNCTIONS_SOURCE_BUILD', 'FUNCTIONS_NATIVE_ALPHA', 'FUNCTIONS_INSTALLATION_SCOPE']) {
+      if (saved[key] === undefined) delete process.env[key]; else process.env[key] = saved[key];
+    }
+  }
+});
+
+postgres('another tenant and a sibling workspace see and change nothing; a non-tester creates nothing', async pool => {
+  const mine = await post(pool, 'mine');
+  const fn = mine.body.resourceId;
+  const rows = async () => (await pool.query('SELECT * FROM function_builds ORDER BY build_id')).rows;
+  const before = await rows();
+  const foreignTenant = identity({ tenantId: 't2', workspaceId: 'w3', workspaceIds: ['w3'], sub: 'u-x' });
+  const sibling = identity({ workspaceId: 'w2', workspaceIds: ['w2'], sub: 'u-y' });
+  for (const who of [foreignTenant, sibling]) {
+    assert.equal((await getBuilds(pool, fn, undefined, { identity: who })).statusCode, 404);
+    assert.equal((await getBuilds(pool, fn, mine.body.buildId, { identity: who })).statusCode, 404);
+    const change = await FN_HANDLERS.fnDeploy(context(pool, { identity: who, params: { actionId: fn }, body: deployBody('mine', source + '# hijack') }));
+    assert.ok([403, 404].includes(change.statusCode), String(change.statusCode));
+  }
+  assert.deepEqual(await rows(), before);
+  assert.equal((await pool.query('SELECT source_code FROM fn_actions WHERE resource_id=$1', [fn])).rows[0].source_code, source);
+  // a build id of another Function is not readable through this Function's path
+  const other = await post(pool, 'other');
+  assert.equal((await getBuilds(pool, fn, other.body.buildId)).statusCode, 404);
+  // a viewer may read builds but not deploy
+  const viewer = identity({ roles: ['workspace_viewer'], username: 'tess', sub: 'u-v' });
+  assert.equal((await getBuilds(pool, fn, undefined, { identity: viewer })).statusCode, 200);
+  assert.equal((await FN_HANDLERS.fnDeploy(context(pool, { identity: viewer, params: {}, body: deployBody('viewer-fn') }))).statusCode, 403);
+  // a non-tester is refused with the clear code and nothing is created
+  const countBuilds = await count(pool); const countFns = await count(pool, 'fn_actions');
+  const refused = await post(pool, 'nope', source, { identity: identity({ username: 'mallory', sub: 'u-m' }) });
+  assert.deepEqual([refused.statusCode, refused.body.code], [403, 'SOURCE_BUILD_NOT_ALLOWED']);
+  assert.match(refused.body.message, /testers/);
+  assert.equal(await count(pool), countBuilds);
+  assert.equal(await count(pool, 'fn_actions'), countFns);
+});
+
+postgres('with the switch off nothing changes', async pool => {
+  const off = { ...env, FUNCTIONS_SOURCE_BUILD: 'off' };
+  for (const e of [off, { ...env, FUNCTIONS_INSTALLATION_SCOPE: 'production' }, { ...env, FUNCTIONS_NATIVE_ALPHA: 'false' }, { ...env, FUNCTIONS_SOURCE_BUILD: undefined }]) {
+    const result = await post(pool, 'plain', source, { env: e, identity: identity({ username: 'mallory' }), deployKnativeService: async () => {} });
+    assert.equal(result.statusCode, 202, JSON.stringify(result.body));
+    assert.equal('buildId' in result.body, false);
+    assert.equal((await getBuilds(pool, result.body.resourceId, undefined, { env: e })).statusCode, 404);
+  }
+  assert.equal(await count(pool), 0);
+  const upload = await uploadServer(pool, { env: off });
+  try {
+    const response = await fetch(`${upload.url}/v1/internal/function-builds/bld_x/result`, { method: 'POST', headers: { authorization: 'Bearer x' } });
+    assert.equal(response.status, 404);
+  } finally { await upload.close(); }
+});
+
+postgres('an upload publishes under a restricted database role that is subject to row-level security', async pool => {
+  const schema = (await pool.query('SELECT current_schema() AS s')).rows[0].s;
+  const role = `sb_restricted_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
+  await pool.query(`CREATE ROLE ${role} NOSUPERUSER NOBYPASSRLS NOLOGIN`);
+  let restricted;
+  const kube = fakeKube();
+  let upload;
+  try {
+    await pool.query(`GRANT USAGE ON SCHEMA ${schema} TO ${role}`);
+    await pool.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA ${schema} TO ${role}`);
+    restricted = new pg.Pool({ connectionString: process.env.DATABASE_URL, options: `-c search_path=${schema},public -c role=${role}` });
+    // Without scope the restricted role cannot write a selection: proves the policy is in force here.
+    await assert.rejects(restricted.query(`INSERT INTO function_backend_selections (tenant_id, workspace_id, resource_id, backend, target_mode, generation, actor)
+      VALUES ('t','w','r','native','wasm',1,'x')`), { code: '42501' });
+    upload = await uploadServer(restricted);
+    const created = await post(pool, 'hello');
+    assert.equal(created.statusCode, 202, JSON.stringify(created.body));
+    await newRunner(pool, kube).tick();
+    const name = kube.jobs()[0].metadata.name;
+    const answer = await runBuilder(kube, upload, name);
+    assert.equal(answer.status, 200, JSON.stringify(answer.body));
+    assert.equal((await getBuilds(pool, created.body.resourceId, created.body.buildId)).body.status, 'succeeded');
+    const selection = (await pool.query('SELECT backend FROM function_backend_selections WHERE resource_id=$1', [created.body.resourceId])).rows[0];
+    assert.equal(selection.backend, 'native');
+  } finally {
+    await upload?.close();
+    await restricted?.end();
+    await pool.query(`DROP OWNED BY ${role}`);
+    await pool.query(`DROP ROLE ${role}`);
+  }
+});

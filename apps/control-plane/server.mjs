@@ -15,6 +15,9 @@
 // gateway-injected headers); here we self-validate the JWT so it works
 // regardless of APISIX plugin configuration.
 import { PYTHON_DEPLOY_BODY_LIMIT } from './functions-api/revisions/python-component.mjs';
+import { createBuildRunner, setActiveBuildRunner } from './function-builds/runner.mjs';
+import { sourceBuildEnabled } from './function-builds/mode.mjs';
+import { createKubernetesApi } from './kubernetes-api.mjs';
 import http from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { reserveHttpRequest } from '../../packages/internal-contracts/src/http-idempotency.mjs';
@@ -75,6 +78,7 @@ const knativeRuntime = createKnativeRuntimeSource({ env: process.env });
 // the executor's MCP cleanup timer). Declared at module scope because it is assigned inside
 // bootstrapControlPlane() and cleared in the SIGINT/SIGTERM handler below.
 let functionCleanupTimer = null;
+let buildRunner = null; // source builds (non-production beta): created at startup only when the switch is fully on
 
 const pool = DB_URL
   ? new Pool(withPostgresSsl({ connectionString: DB_URL, max: 12 }))
@@ -239,6 +243,8 @@ async function authenticate(headers) {
   const workspaceIds = binding.plural ?? (binding.singular === undefined ? [] : [binding.singular]);
   return {
     sub: payload.sub,
+    username: typeof payload.preferred_username === 'string' ? payload.preferred_username : null,
+    email: typeof payload.email === 'string' ? payload.email : null,
     tenantId,
     workspaceId: binding.singular ?? null,
     ...(!binding.valid ? { invalidWorkspaceBinding: true } : {}),
@@ -381,13 +387,14 @@ const server = http.createServer(async (req, res) => {
     metric.tenantId = identity?.tenantId ?? '';
 
     const query = Object.fromEntries(parsed.searchParams.entries());
-    const rawBody = await readBody(req, route.localHandler === 'fnDeploy' && process.env.FUNCTIONS_NATIVE_ALPHA === 'true' ? PYTHON_DEPLOY_BODY_LIMIT : 8e6);
+    const rawBody = await readBody(req, route.bodyLimit === 'python-component' ? PYTHON_DEPLOY_BODY_LIMIT : (route.localHandler === 'fnDeploy' && process.env.FUNCTIONS_NATIVE_ALPHA === 'true' ? PYTHON_DEPLOY_BODY_LIMIT : 8e6));
     idempotency = await reserveHttpRequest({ pool, key: headers['idempotency-key'], method, url: parsed.href, rawBody, identity, route });
     if (idempotency?.response) {
       const replay = idempotency.response;
       return sendJson(res, replay.statusCode, replay.body, replay.headers);
     }
-    const contentType = String(req.headers['content-type'] ?? '').toLowerCase();
+    const rawContentType = String(req.headers['content-type'] ?? '');
+    const contentType = rawContentType.toLowerCase();
     // A non-JSON content-type carries an opaque/binary body (e.g. object uploads): keep the exact
     // bytes for the handler instead of rejecting with INVALID_JSON. JSON (or an unspecified type,
     // for backward compatibility) is parsed as before.
@@ -422,6 +429,7 @@ const server = http.createServer(async (req, res) => {
         body,
         rawBody,
         contentType,
+        rawContentType,
         rawBodyIsBinary,
         identity,
         pool,
@@ -636,6 +644,15 @@ export async function bootstrapControlPlane() {
     },
   }).catch(() => undefined);
   void recoverCleanup();
+  if (sourceBuildEnabled(process.env)) {
+    // The first tick also judges builds left open by a previous process (lost Jobs fail as BUILDER_LOST).
+    createKubernetesApi(process.env).then((api) => {
+      buildRunner = createBuildRunner({ pool, env: process.env, request: api.request,
+        log: (...args) => console.warn('[control-plane]', ...args) });
+      setActiveBuildRunner(buildRunner);
+      buildRunner.start();
+    }).catch(() => console.warn('[control-plane] source builds are enabled but the in-cluster client is unavailable'));
+  }
   functionCleanupTimer = setInterval(recoverCleanup, 30_000);
   functionCleanupTimer.unref();
 }
@@ -652,6 +669,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       if (shutdownStarted) return;
       shutdownStarted = true;
       if (functionCleanupTimer) clearInterval(functionCleanupTimer);
+      buildRunner?.stop();
       const closeServer = server.listening
         ? new Promise((resolve) => server.close(resolve))
         : Promise.resolve();

@@ -92,7 +92,7 @@ export interface InvocationAccepted {
   durationMs?: number
   activationPolicy?: ActivationPolicy
 }
-export interface MutationAccepted { requestId?: string; resourceId?: string; status?: string; correlationId?: string; acceptedAt?: string }
+export interface MutationAccepted { buildId?: string; requestId?: string; resourceId?: string; status?: string; correlationId?: string; acceptedAt?: string }
 export interface RollbackAccepted { requestId: string; resourceId: string; requestedVersionId: string; status: string; correlationId: string; acceptedAt: string }
 export type ResponseMode = 'accepted' | 'wait_for_result'
 
@@ -134,6 +134,24 @@ export async function loadInventory(workspaceId: string, signal?: AbortSignal): 
 export class InventoryError extends Error {
   constructor(readonly inventory: unknown, readonly fallback: unknown) { super('inventory unavailable') }
 }
+
+// Source builds (non-production beta): the server answers 404 when the switch is off.
+export type BuildStatus = 'queued' | 'building' | 'succeeded' | 'failed'
+export interface FunctionBuild {
+  buildId: string
+  status: BuildStatus
+  code?: string | null
+  message?: string | null
+  line?: number | null
+  revisionId?: string | null
+  createdAt?: string
+  finishedAt?: string | null
+  previousVersionServing?: boolean
+}
+export interface BuildCollection { items: FunctionBuild[]; servingRevisionId?: string | null }
+export const isPythonRuntime = (action?: Pick<FunctionAction, 'execution'> | null) => /^python(?:[:\-]|$)/.test(action?.execution?.runtime ?? '')
+export const buildInProgress = (build?: FunctionBuild | null) => build?.status === 'queued' || build?.status === 'building'
+export const listBuilds = (resourceId: string, signal?: AbortSignal) => requestConsoleSessionJson<BuildCollection>(`${actionBase(resourceId)}/builds`, { signal })
 
 export const getAction = (resourceId: string, signal?: AbortSignal) => requestConsoleSessionJson<FunctionAction>(actionBase(resourceId), { signal })
 export const listVersions = (resourceId: string, signal?: AbortSignal) => requestConsoleSessionJson<VersionCollection>(`${actionBase(resourceId)}/versions?page[size]=50`, { signal })

@@ -5,6 +5,7 @@ import { functionState } from './api'
 import { RuntimeState } from './RuntimeState'
 import { ActivationsTab } from './ActivationsTab'
 import { DeleteConfirm } from './DeleteConfirm'
+import { BuildPanel } from './BuildPanel'
 import { DeployTab } from './DeployTab'
 import { DetailTab } from './DetailTab'
 import { INVENTORY_TITLE_ID } from './Inventory'
@@ -49,6 +50,7 @@ export function Detail({ s }: { s: Fn }) {
         aria-busy={deleting} aria-describedby={reason ? WRITE_REASON_ID : undefined} aria-label={t(deleting ? 'delete.ariaBusy' : 'delete.aria', { name: action.actionName })} className={`w-full sm:w-auto ${focusRing}`} onClick={s.openDelete}>{deleting ? t('delete.busy') : t('delete.action')}</Button>}
     </div>
     {action && <RuntimeState action={action} retry={s.retryDetail} />}
+    <BuildPanel s={s} />
     {reason && <WriteBlocked id={WRITE_REASON_ID} reason={t(`write.${reason}`)} />}
     <Tabs value={s.tab} defaultValue={undefined} variant="underline" orientation="horizontal" onValueChange={(value) => s.changeTab(value as Tab)} className="min-w-0">
       <TabsList activateOnFocus={true} indicator={false} fullWidth={false} aria-label={t('detail.tabs')} className="flex max-w-full flex-nowrap overflow-x-auto">
