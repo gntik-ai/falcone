@@ -173,7 +173,7 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
         if (state.variant === '500') await expect(surface(parity).getByText('req_synthetic_quotas_500', { exact: true })).toBeVisible();
         if (state.variant === '404') await expect(surface(parity).getByRole('link', { name: copy.consoleStart })).toHaveAttribute('href', /\/console$/);
       }
-      await open(parity, { tenants: 'empty' }); await expect(surface(parity).getByText(copy.blocked, { exact: true })).toBeVisible();
+      await open(parity, { tenants: 'empty', tenant: 'empty' }); await expect(surface(parity).getByText(copy.blocked, { exact: true })).toBeVisible();
       await open(parity, { workspaces: 'empty' }); await expect(surface(parity).getByRole('region', { name: copy.tenant }).getByRole('table')).toBeVisible(); await expect(surface(parity).getByRole('table')).toHaveCount(1);
       await open(parity, { 'quotas.workspace': 'empty' });
       const workspace = surface(parity).getByRole('region', { name: copy.workspace });
@@ -262,7 +262,7 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
       await open(parity, { 'quotas.workspace': 'empty' }); await capture('empty-workspace');
       await open(parity, { 'quotas.tenantOverview': 'healthy' }); await capture('healthy-posture');
       await open(parity, { 'quotas.tenantOverview': 'hard_limit_reached' }); await capture('hard-limit-reached-posture');
-      await open(parity, { tenants: 'empty' }); await capture('blocked');
+      await open(parity, { tenants: 'empty', tenant: 'empty' }); await capture('blocked');
       await open(parity); await capture(role);
       await withRole(parity, server, ['member']); await capture('plain-member');
       await withRole(parity, server, ['platform_operator']); await capture('platform-operator');
