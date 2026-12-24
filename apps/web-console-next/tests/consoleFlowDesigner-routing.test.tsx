@@ -13,9 +13,9 @@ let requests: ReturnType<typeof strictFetch>
 afterEach(() => requests?.verify())
 function Probe() { return <output data-testid="designer-route">{useLocation().pathname}</output> }
 function setup(variant = 'success', roles = ['superadmin']) {
-  const initial = login(roles), fresh = buildConsoleRefreshSessionFixture(); fresh.principal = initial.principal
+  const initial = login(roles, ['synthetic-tenant']), fresh = buildConsoleRefreshSessionFixture(); fresh.principal = initial.principal
   let attempts = 0
-  requests = strictFetch({ [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(), [`GET ${flowPath}`]: () => variant !== 'success' && ++attempts === 1 ? Response.json({}, { status: 401 }) : Response.json({ ...flowRecord, definition: {} }), [`GET ${taskTypesPath}`]: { items: taskTypes }, 'POST /v1/auth/login-sessions/synthetic-session/refresh': () => variant === 'rejected' ? Response.json({}, { status: 401 }) : Response.json(fresh), 'GET /v1/auth/signups/policy': buildConsoleSignupPolicyFixture() })
+  requests = strictFetch({ [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), 'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0], [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(), [`GET ${flowPath}`]: () => variant !== 'success' && ++attempts === 1 ? Response.json({}, { status: 401 }) : Response.json({ ...flowRecord, definition: {} }), [`GET ${taskTypesPath}`]: { items: taskTypes }, 'POST /v1/auth/login-sessions/synthetic-session/refresh': () => variant === 'rejected' ? Response.json({}, { status: 401 }) : Response.json(fresh), 'GET /v1/auth/signups/policy': buildConsoleSignupPolicyFixture() })
   return { initial, fresh }
 }
 function open() { return render(<MemoryRouter basename="/next" initialEntries={['/next/console/flows/f1']}><App /><Probe /></MemoryRouter>) }

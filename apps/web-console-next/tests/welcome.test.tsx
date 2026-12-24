@@ -165,7 +165,7 @@ test('leaving welcome cancels pending focus restoration', async () => {
   expect(main).not.toHaveFocus()
   await act(async () => { navigate('/login') })
   await screen.findByRole('heading', { name: 'Accede a In Falcone Console' })
-  const input = screen.getByRole('textbox')
+  const input = screen.getByRole('textbox', { name: consoleAuthConfig.labels.username })
   input.focus()
   main.focus = focus
   await act(async () => { document.body.append(main); nextFrame?.(performance.now()) })

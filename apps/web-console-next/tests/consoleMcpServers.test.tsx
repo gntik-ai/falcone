@@ -12,7 +12,7 @@ let requests: ReturnType<typeof strictFetch>
 const path = '/v1/mcp/workspaces/synthetic-workspace/servers'
 const calls = () => requests.mock.mock.calls.filter(([url]) => url === path)
 function setup(routes: Parameters<typeof strictFetch>[0]) {
-  return strictFetch({ [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(), ...routes })
+  return strictFetch({ [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), 'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0], [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(), ...routes })
 }
 function SwitchWorkspace() {
   const { selectWorkspace } = useConsoleContext()
@@ -66,7 +66,7 @@ test.each(['es', 'en'].flatMap((locale) => [500, 'network'].map((failure) => ({ 
 test.each(['es', 'en'].flatMap((locale) => ['loading', 'error', 'picker', 'create', 'denied'].map((variant) => ({ locale, variant }))))('workspace $variant in $locale sends no list request', async ({ locale, variant }) => {
   await i18n.changeLanguage(locale)
   const copy = (await import(`../src/locales/${locale}/pages.console-mcp-servers-page.json`)).default
-  if (variant === 'denied') login(['tenant_viewer'])
+  if (variant === 'denied') login(['tenant_viewer'], ['synthetic-tenant'])
   const workspaces = buildWorkspaceCollectionFixture().items
   let attempts = 0
   requests = setup({

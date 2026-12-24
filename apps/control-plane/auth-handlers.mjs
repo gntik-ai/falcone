@@ -124,7 +124,7 @@ async function resolveAuthTarget(ctx) {
   if (tenantId === undefined) return { realm: REALM, client: CLIENT };
   if (typeof tenantId !== 'string' || !tenantId) return null;
   const tenant = await store.getTenant(ctx.pool, tenantId);
-  if (!tenant || tenant.id !== tenantId || tenant.status !== 'active' || !tenant.iam_realm || !tenant.slug) return null;
+  if (!tenant || (tenant.id !== tenantId && tenant.slug !== tenantId) || tenant.status !== 'active' || !tenant.iam_realm || !tenant.slug) return null;
   return { realm: tenant.iam_realm, client: `${tenant.slug}-app` };
 }
 
@@ -157,8 +157,7 @@ async function login(ctx) {
   if (!target) return errBody(401, 'INVALID_CREDENTIALS', 'Invalid user credentials');
   const r = await kcToken({ grant_type: 'password', client_id: target.client, scope: 'openid', username: body.username, password: body.password }, target.realm, ctx._fetch ?? fetch);
   if (!r.ok) {
-    const desc = r.data.error_description || r.data.error || 'authentication failed';
-    return errBody(401, 'INVALID_CREDENTIALS', desc);
+    return errBody(401, 'INVALID_CREDENTIALS', 'Invalid user credentials');
   }
   return ok(201, sessionFromTokenResponse(r.data, randomId()));
 }

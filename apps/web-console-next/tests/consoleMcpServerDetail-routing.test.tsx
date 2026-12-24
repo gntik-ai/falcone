@@ -17,10 +17,10 @@ afterEach(() => requests?.verify())
 const route = '/console/mcp/servers/srv_1'
 const routeWait = { timeout: 5000 }
 function setup(variant = 'success', roles = ['superadmin']) {
-  const initial = login(roles), fresh = buildConsoleRefreshSessionFixture(); fresh.principal = initial.principal
+  const initial = login(roles, ['synthetic-tenant']), fresh = buildConsoleRefreshSessionFixture(); fresh.principal = initial.principal
   let attempts = 0
   requests = strictFetch({
-    [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(),
+    [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), 'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0], [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(),
     [`GET ${detailPath}`]: () => ++attempts === 1 && variant !== 'success' ? Response.json({}, { status: 401 }) : Response.json(server),
     'POST /v1/auth/login-sessions/synthetic-session/refresh': () => variant === 'rejected' ? Response.json({}, { status: 401 }) : Response.json(fresh),
     'GET /v1/auth/signups/policy': buildConsoleSignupPolicyFixture(),
@@ -51,7 +51,7 @@ test('workspace retry reloads workspaces and selecting the picker sends exactly 
   setup(); let attempts = 0
   const workspace = buildWorkspaceCollectionFixture().items[0]
   requests = strictFetch({
-    [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), [`GET ${workspaceUrl('synthetic-tenant')}`]: () => ++attempts === 1 ? Response.json({}, { status: 500 }) : Response.json({ items: [workspace, { ...workspace, workspaceId: 'other', displayName: 'Other' }] }),
+    [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), 'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0], [`GET ${workspaceUrl('synthetic-tenant')}`]: () => ++attempts === 1 ? Response.json({}, { status: 500 }) : Response.json({ items: [workspace, { ...workspace, workspaceId: 'other', displayName: 'Other' }] }),
     [`GET ${detailPath}`]: server,
   }); open()
   const error = await screen.findByRole('heading', { name: es.workspaceError }, routeWait)
@@ -79,7 +79,7 @@ test.each(workspaceLocaleCases)('workspace-required copy belongs to the MCP page
   const copy = locale === 'es' ? es : en
   setup('success', [role])
   requests = strictFetch({
-    [`GET ${tenantUrl}`]: buildTenantCollectionFixture(),
+    [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), 'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0],
     [`GET ${workspaceUrl('synthetic-tenant')}`]: { items: [] },
   })
   const geometry = vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList)

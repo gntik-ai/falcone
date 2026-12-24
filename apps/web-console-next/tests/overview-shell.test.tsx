@@ -17,8 +17,8 @@ function open() { return render(<StrictMode><MemoryRouter initialEntries={['/con
 
 test.each(['superadmin', 'tenant_owner', 'tenant_viewer'])('allows authenticated %s with exactly the shell GET method, query and no body', async (role) => {
   login([role], ['synthetic-tenant'])
-  const path = role === 'tenant_owner' ? '/v1/tenants/synthetic-tenant' : tenantUrl
-  requests = strictFetch({ [`GET ${path}`]: role === 'tenant_owner' ? overviewTenant : { items: [overviewTenant] }, [`GET ${workspaceUrl('synthetic-tenant')}`]: { items: [] } })
+  const path = role !== 'superadmin' ? '/v1/tenants/synthetic-tenant' : tenantUrl
+  requests = strictFetch({ [`GET ${path}`]: role !== 'superadmin' ? overviewTenant : { items: [overviewTenant] }, [`GET ${workspaceUrl('synthetic-tenant')}`]: { items: [] } })
   open()
   await screen.findByTestId('console-tenant-inventory-summary')
   expect(requests.mock.mock.calls.map(([path, init]) => ({ method: init?.method, path, body: init?.body }))).toEqual([

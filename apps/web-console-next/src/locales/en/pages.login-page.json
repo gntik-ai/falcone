@@ -14,7 +14,7 @@
   "hidePassword": "Hide password",
   "strength": "Strength",
   "credentialTitle": "We could not validate your credentials",
-  "credentialMessage": "Check your username and password and try again.",
+  "credentialMessage": "Check your organization, username and password and try again.",
   "deniedMessage": "These credentials do not grant access to the console. Check your username and password and try again.",
   "loginErrorTitle": "The access service is currently unavailable",
   "loginErrorMessage": "An operational error occurred. You can retry shortly without reloading the console.",
@@ -101,5 +101,7 @@
     "unknown": "Continue"
   },
   "expiredHintTitle": "Your session has expired",
-  "expiredHintMessage": "Sign in again to continue in the console."
+  "expiredHintMessage": "Sign in again to continue in the console.",
+  "organization": "Organization (optional)",
+  "organizationHelp": "Enter your organization slug or id. Leave empty for platform access."
 }
