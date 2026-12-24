@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequire, registerHooks } from 'node:module';
+import { createRequire, register } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { runTask } from '../../apps/workflow-worker/src/activities/run-task.mjs';
 import { TaskError } from '../../apps/workflow-worker/src/activities/task-context.mjs';
@@ -8,14 +8,7 @@ import { mintExecutionToken } from '../../apps/workflow-worker/src/activities/ex
 
 // Load the source entry point with the real SDK, without depending on build output.
 const workerRequire = createRequire(new URL('../../apps/workflow-worker/package.json', import.meta.url));
-const ts = workerRequire('typescript');
-registerHooks({ load(url, context, next) {
-  const result = next(url, context);
-  if (!url.endsWith('/activities/index.ts')) return result;
-  return { format: 'module', source: ts.transpileModule(String(result.source), {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-  }).outputText, shortCircuit: true };
-}});
+register('../fixtures/workflow-native-tasks-loader.mjs', import.meta.url);
 const { executeTask, setActivityDeps } = await import('../../apps/workflow-worker/src/activities/index.ts');
 const { ApplicationFailure } = workerRequire('@temporalio/activity');
 const tenant = { tenantId: 'tenant-test', workspaceId: 'workspace-test' };
@@ -54,11 +47,10 @@ test('native unknown task fails instead of returning an execution placeholder', 
 });
 test('catalog, seven task types and dependency wiring load when Temporal imports throw', () => {
   const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
-    import { registerHooks } from 'node:module';
-    registerHooks({ resolve(specifier, context, next) {
-      if (specifier.startsWith('@temporalio/')) throw new Error('Temporal forbidden');
-      return next(specifier, context);
-    }});
+    import { register } from 'node:module';
+    register('./tests/fixtures/workflow-native-tasks-loader.mjs', {
+      parentURL: import.meta.url, data: { forbidTemporal: true },
+    });
     const { resolveActivity } = await import('./apps/workflow-worker/src/activities/index.mjs');
     for (const name of ${JSON.stringify(cases.map(c => c[0]))}) resolveActivity(name);
     const { wireActivityDeps } = await import('./apps/workflow-worker/src/worker-deps.mjs');
