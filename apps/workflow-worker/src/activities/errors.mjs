@@ -1,30 +1,17 @@
-// Retryable / non-retryable error helpers for the activity catalog (change:
-// add-flows-activity-catalog / #360).
-//
-// Activities classify every failure as retryable or non-retryable and propagate the
-// classification via Temporal `ApplicationFailure.nonRetryable`. The Temporal retry policy
-// (DSL retryPolicy semantics) then skips retries on deterministic failures that cannot
-// self-heal (auth/schema/SSRF/PAYLOAD_TOO_LARGE) and retries transient ones
-// (network/timeout/503/429/broker-unavailable).
-//
-// `@temporalio/activity` is a CommonJS package; the named import works from this ESM
-// module via Node's CJS interop.
-import { ApplicationFailure } from '@temporalio/activity';
+import { TaskError } from './task-context.mjs';
 
 /**
- * Build a NON-retryable Temporal failure. `code` becomes `ApplicationFailure.type`
- * (the stable error code the workflow/interpreter and retry policy match on).
+ * Build a non-retryable task failure with a stable code.
  */
 export function toNonRetryable(code, message) {
-  return ApplicationFailure.nonRetryable(message ?? code, code);
+  return new TaskError(code, message ?? code, false);
 }
 
 /**
- * Build a RETRYABLE Temporal failure (the Temporal retry policy will re-attempt it
- * according to the workflow's configured backoff).
+ * Build a retryable task failure; the calling engine owns retry scheduling.
  */
 export function toRetryable(code, message) {
-  return ApplicationFailure.retryable(message ?? code, code);
+  return new TaskError(code, message ?? code, true);
 }
 
 /**
@@ -48,7 +35,7 @@ export function isTransientNetworkError(err) {
 
 /**
  * Map a platform-executor error (carries `.statusCode` + `.code` via control-plane
- * `clientError`) to a Temporal ApplicationFailure using the D6 classification table.
+ * `clientError`) to a task failure using the D6 classification table.
  *
  * Retryable: network/transport errors, HTTP 429, HTTP 503, 5xx with no client code.
  * Non-retryable: every other 4xx, schema errors, auth errors, and explicit codes.

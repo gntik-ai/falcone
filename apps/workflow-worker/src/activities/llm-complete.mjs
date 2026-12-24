@@ -1,3 +1,4 @@
+import { TaskError } from './task-context.mjs';
 // llm.complete activity (change: add-llm-agent-flow-task / #640).
 //
 // Runs a BYOK LLM chat completion via the injected LLM executor (`deps.executeLlmComplete`), which
@@ -56,7 +57,7 @@ export async function llmComplete(input, deps = {}) {
       promptCache: params.promptCache,
     });
   } catch (err) {
-    if (err?.name === 'ApplicationFailure') throw err;
+    if (err instanceof TaskError || err?.name === 'ApplicationFailure') throw err;
     throw classifyExecutorError(err);
   }
 

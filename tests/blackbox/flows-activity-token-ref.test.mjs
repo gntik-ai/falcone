@@ -21,7 +21,7 @@ async function fixture({ bound = true } = {}) {
     sleep: async () => {}, pgRegistry: {}, executePostgresData: async () => { accesses++; return { items: [] }; } };
   const run = (workflowId = 'root', runId = 'original') => {
     setRuntime({ activityInfo: { workflowExecution: { workflowId, runId } } });
-    return dispatchTask(input, deps);
+    return dispatchTask(input, deps, { executionId: workflowId, runId });
   };
   return { tenant, token, row, ref, store, root, input, deps, run, accesses: () => accesses };
 }

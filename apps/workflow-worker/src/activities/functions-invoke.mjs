@@ -1,3 +1,4 @@
+import { TaskError } from './task-context.mjs';
 // functions.invoke activity (change: add-flows-activity-catalog / #360).
 //
 // Invokes a named tenant function via the functions executor (operation `invoke`), which
@@ -64,7 +65,7 @@ export async function functionsInvoke(input, deps = {}) {
       identity,
     });
   } catch (err) {
-    if (err?.name === 'ApplicationFailure') throw err;
+    if (err instanceof TaskError || err?.name === 'ApplicationFailure') throw err;
     throw classifyExecutorError(err, FN_CODE_OVERRIDES);
   }
 

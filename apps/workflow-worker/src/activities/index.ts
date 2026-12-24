@@ -8,14 +8,13 @@
  * ActivityInput → ActivityResult). This change (add-flows-activity-catalog / #360) wires
  * it to the REAL first-party task-type catalog, which is authored as native ESM `.mjs`
  * modules under ./activities/ (so the unit + black-box suites can import the public
- * surface without a tsc build, and so each activity can import the CommonJS
- * @temporalio/activity package via Node's ESM↔CJS interop). Because this package compiles
+ * surface without a tsc build). Because this package compiles
  * to CommonJS (a hard Temporal SDK constraint), the catalog is loaded at runtime via a
  * genuine dynamic ESM `import()` that tsc must NOT downlevel into `require()` — see
  * `loadCatalog` below.
  */
 import { evaluate as celEvaluate } from 'cel-js';
-import { ApplicationFailure } from '@temporalio/activity';
+import { ApplicationFailure, Context } from '@temporalio/activity';
 import type {
   ActivityInput,
   ActivityResult,
@@ -64,7 +63,35 @@ export async function executeTask(input: ActivityInput): Promise<ActivityResult>
     throw ApplicationFailure.nonRetryable('executeTask invoked without a tenant context', 'UNAUTHENTICATED');
   }
   const catalog = await loadCatalog();
-  return catalog.dispatchTask(input, activityDeps) as Promise<ActivityResult>;
+  let context = {};
+  try {
+    const current = Context.current();
+    const info = current.info;
+    context = {
+      executionId: info.workflowExecution?.workflowId,
+      runId: info.workflowExecution?.runId,
+      // On the Temporal path this field uses the current workflow execution:
+      // rootRunId equals runId, including for child workflows.
+      rootRunId: info.workflowExecution?.runId,
+      nodeId: input.nodeId,
+      activityId: info.activityId,
+      attempt: info.attempt,
+      signal: current.cancellationSignal,
+      heartbeat: (details: unknown) => current.heartbeat(details),
+    };
+  } catch { /* Direct callers may run outside a Temporal activity. */ }
+  try {
+    return await catalog.dispatchTask(input, activityDeps, context) as ActivityResult;
+  } catch (error) {
+    const { TaskError } = await dynamicImport('./task-context.mjs');
+    if (error instanceof TaskError) {
+      const failure = error as Error & { code: string; retryable: boolean };
+      throw failure.retryable
+        ? ApplicationFailure.retryable(failure.message, failure.code)
+        : ApplicationFailure.nonRetryable(failure.message, failure.code);
+    }
+    throw error;
+  }
 }
 
 /** Run-scoped cron credential; the activity checks server-recorded schedule ownership. */

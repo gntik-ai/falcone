@@ -107,14 +107,14 @@ test('activity schema accepts an optional literal connectionId and rejects non-s
 });
 
 
-test('dispatch forwards Temporal run, activity and attempt identity and ignores params invocation', async () => {
+test('dispatch forwards supplied run, activity and attempt identity and ignores params invocation', async () => {
   const tenant = { ...TENANT, executionToken: await mintExecutionToken(TENANT.tenantId, TENANT.workspaceId) };
   const requests = [];
   for (const attempt of [1, 2]) {
     setRuntime({ activityInfo: { workflowExecution: { workflowId: 'workflow', runId: 'run' }, activityId: 'activity', attempt } });
     await dispatchTask({ ...base, tenant, invocation: { executionId: 'forged' }, params: { model: 'fixture', invocation: { runId: 'forged' } } }, {
       executeLlmComplete: async request => { requests.push(request); return { content: 'done' }; },
-    });
+    }, { executionId: 'workflow', runId: 'run', nodeId: 'n1', activityId: 'activity', attempt });
   }
   assert.deepEqual(requests.map(r => r.invocation), [1, 2].map(attempt => ({ executionId: 'workflow', runId: 'run', nodeId: 'n1', activityId: 'activity', attempt })));
 });

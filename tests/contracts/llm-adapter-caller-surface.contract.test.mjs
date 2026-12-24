@@ -114,7 +114,7 @@ test('activity exposes finish reason and nullable usage fields validated by its 
 test('activity preserves status-driven retry classification for 424, 429, 503 and 502', async () => {
   for (const [statusCode, code, nonRetryable] of [[424, 'LLM_PROVIDER_AUTH_FAILED', true], [424, 'LLM_PROVIDER_REQUEST_REJECTED', true], [429, 'LLM_PROVIDER_RATE_LIMITED', false], [503, 'LLM_PROVIDER_UNAVAILABLE', false], [502, 'LLM_PROVIDER_RESPONSE_INVALID', false]]) {
     await assert.rejects(() => llmComplete({ tenant, params: { model: 'fixture-model' } }, { executeLlmComplete: async () => { throw Object.assign(new Error(`LLM provider request failed (${code})`), { statusCode, code }); } }), error => {
-      assert.equal(error.name, 'ApplicationFailure');
+      assert.equal(error.name, 'TaskError');
       assert.equal(error.type, code);
       assert.equal(error.nonRetryable, nonRetryable);
       return true;

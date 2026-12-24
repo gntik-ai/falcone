@@ -51,7 +51,7 @@ test('start is side-effect free and uses validated opaque-ref expiry, including 
   setRuntime({ activityInfo: info });
   const deps = { executionCredentials, describeWorkflow: async () => ({ workflowId: 'workflow', runId: 'run' }),
     executeLlmBatch: new Proxy({}, { get() { throw new Error('start must not touch executor'); } }) };
-  const start = () => dispatchTask(envelope('start', { tenant: { ...tenant, executionTokenRef: ref } }), deps);
+  const start = () => dispatchTask(envelope('start', { tenant: { ...tenant, executionTokenRef: ref } }), deps, { executionId: 'workflow', runId: 'run' });
   assert.deepEqual((await start()).output, { credentialExpiresAt: began + 86400000, deadline: began + 82800000 });
   t.mock.timers.setTime(began + 72000000);
   assert.deepEqual((await start()).output, { credentialExpiresAt: began + 86400000, deadline: began + 85500000 });

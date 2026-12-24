@@ -1,3 +1,4 @@
+import { TaskError } from './task-context.mjs';
 // events.publish activity (change: add-flows-activity-catalog / #360).
 //
 // Publishes one or more messages to a workspace-scoped logical topic via the events
@@ -55,7 +56,7 @@ export async function eventsPublish(input, deps = {}) {
       identity,
     });
   } catch (err) {
-    if (err?.name === 'ApplicationFailure') throw err;
+    if (err instanceof TaskError || err?.name === 'ApplicationFailure') throw err;
     // Kafka broker failure → 502 KAFKA_ERROR from the executor → retryable.
     if (err?.code === 'KAFKA_ERROR' || err?.statusCode === 502) {
       throw toRetryable('BROKER_UNAVAILABLE', err?.message ?? 'kafka broker unavailable');

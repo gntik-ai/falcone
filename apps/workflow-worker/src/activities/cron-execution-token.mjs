@@ -1,7 +1,12 @@
-import { Context } from '@temporalio/activity';
-import { toNonRetryable, toRetryable } from './errors.mjs';
+import { ApplicationFailure, Context } from '@temporalio/activity';
+import { TaskError } from './task-context.mjs';
+
 import { newExecutionCredential } from '../../../../packages/internal-contracts/src/flow-execution-credentials.mjs';
 import { mintExecutionToken, DEFAULT_MAX_RUN_DURATION_MS, EXECUTION_TOKEN_INVALID, EXECUTION_TOKEN_TENANT_MISMATCH } from './execution-token.mjs';
+
+// Cron activities remain Temporal-specific. Preserve their existing failure surface.
+const toNonRetryable = (code, message = code) => ApplicationFailure.nonRetryable(message, code);
+const toRetryable = (code, message = code) => ApplicationFailure.retryable(message, code);
 
 // Must match the executor's scheduleIdFor without importing control-plane code.
 function scheduleIdFor(tenantId, workspaceId, flowId) {
@@ -28,7 +33,17 @@ export async function mintCronExecutionToken({ tenant }, { describeWorkflow } = 
   if (!Number.isFinite(firedAt) || now >= firedAt + DEFAULT_MAX_RUN_DURATION_MS) {
     throw toNonRetryable(EXECUTION_TOKEN_INVALID, 'cron firing time is invalid or expired');
   }
-  return mintExecutionToken(tenant.tenantId, tenant.workspaceId, firedAt + DEFAULT_MAX_RUN_DURATION_MS - now, { now });
+  try {
+    return mintExecutionToken(tenant.tenantId, tenant.workspaceId, firedAt + DEFAULT_MAX_RUN_DURATION_MS - now, { now });
+  } catch (error) {
+    // Both cron entry points mint here, outside executeTask's Temporal adapter.
+    if (error instanceof TaskError) {
+      throw error.retryable
+        ? toRetryable(error.code, error.message)
+        : toNonRetryable(error.code, error.message);
+    }
+    throw error;
+  }
 }
 
 /** Only the opaque reference is returned across the activity/history boundary. */

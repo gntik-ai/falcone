@@ -34,7 +34,7 @@ test('assertPayloadSize: oversized payload throws non-retryable PAYLOAD_TOO_LARG
     assertPayloadSize(big, 'input');
     assert.fail('expected throw');
   } catch (err) {
-    assert.equal(err.name, 'ApplicationFailure');
+    assert.equal(err.name, 'TaskError');
     assert.equal(err.type, 'PAYLOAD_TOO_LARGE');
     assert.equal(err.nonRetryable, true);
   }
@@ -47,9 +47,9 @@ test('serializedByteLength: undefined is zero bytes', () => {
 
 // -- toNonRetryable / toRetryable --------------------------------------------------------
 
-test('toNonRetryable: code is the ApplicationFailure type, nonRetryable=true', () => {
+test('toNonRetryable: code is the task error type, nonRetryable=true', () => {
   const e = toNonRetryable('SCHEMA_ERROR', 'no such table');
-  assert.equal(e.name, 'ApplicationFailure');
+  assert.equal(e.name, 'TaskError');
   assert.equal(e.type, 'SCHEMA_ERROR');
   assert.equal(e.nonRetryable, true);
   assert.equal(e.message, 'no such table');

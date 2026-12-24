@@ -93,7 +93,7 @@ function dispatchFor(opts, credentials, description, visible) {
     params: { engine: 'postgres', operation: 'list', databaseName: 'd', schemaName: 's', tableName: 't', workspaceId: identity.workspaceId } },
   { executionCredentials: credentials, describeWorkflow: async () => description,
     listWorkflowExecutions: async () => visible, sleep: async () => {},
-    pgRegistry: {}, executePostgresData: async () => ({ items: ['authorized'] }) });
+    pgRegistry: {}, executePostgresData: async () => ({ items: ['authorized'] }) }, { executionId: opts.workflowId, runId: description.runId });
 }
 
 for (const mode of ['start', 'retry']) {
