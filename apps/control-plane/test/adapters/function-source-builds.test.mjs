@@ -187,7 +187,8 @@ test('FUNCTIONS_BUILD_UPLOAD_HOST_IP adds exactly one host alias and keeps the u
     const spec = buildJobSpec(build, buildJobConfig({ ...env, FUNCTIONS_BUILD_UPLOAD_URL_BASE: 'https://uploads.falcone.svc:8443/', FUNCTIONS_BUILD_UPLOAD_HOST_IP: ip }, 'CA'));
     const pod = spec.spec.template.spec;
     assert.deepEqual(pod.hostAliases, [{ ip, hostnames: ['uploads.falcone.svc'] }]);
-    assert.ok(pod.containers[0].args.includes('https://uploads.falcone.svc:8443/v1/internal/function-builds/bld_0123456789abcdef01234567/result'));
+    const { args } = pod.containers[0];
+    assert.equal(args[args.indexOf('--url') + 1], 'https://uploads.falcone.svc:8443/v1/internal/function-builds/bld_0123456789abcdef01234567/result');
   }
 });
 
