@@ -95,6 +95,10 @@ export function getFlow(workspaceId: string, flowId: string): Promise<FlowDefini
   return requestConsoleSessionJson<FlowDefinitionRecord>(`${flowsBase(workspaceId)}/${enc(flowId)}`)
 }
 
+export function deleteFlow(workspaceId: string, flowId: string) {
+  return requestConsoleSessionJson(`${flowsBase(workspaceId)}/${enc(flowId)}`, { method: 'DELETE' })
+}
+
 export function updateFlowDraft(
   workspaceId: string,
   flowId: string,

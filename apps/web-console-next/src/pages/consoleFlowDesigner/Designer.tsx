@@ -17,6 +17,7 @@ import type { ViewMode } from './view-sync'
 import { getFlow, isFlowApiError, publishFlow, updateFlowDraft, type FlowDefinitionRecord } from './api'
 import type { FlowDefinition, FlowNode, TaskTypeDescriptor, ValidationError } from './flows'
 import { describeFlowValidationError } from './validation-errors'
+import { DeleteFlowAction } from './DeleteFlowAction'
 import './page.css'
 
 type DesignerNode = Node<FlowCanvasNodeData>
@@ -552,6 +553,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
         <Button variant="ghost" disabled={saving || publishing} onClick={() => void revert()}>{t('revert')}</Button>
         <Button variant="secondary" disabled={saving || publishing} onClick={() => void saveDraft()} data-testid="save-draft-button">{t(saving ? 'saving' : 'save')}</Button>
         <Button variant="primary" disabled={saving || publishing || blockingErrors > 0} title={blockingErrors > 0 ? t('publishBlocked') : undefined} onClick={() => void publish()} data-testid="publish-button">{t(publishing ? 'publishing' : 'publish')}</Button>
+        <DeleteFlowAction workspaceId={workspaceId} flowId={flowId} flowName={record?.name ?? flowId} disabled={saving || publishing} />
       </div>
       {loadError && <div data-testid="designer-error-banner"><Callout message={loadError} /></div>}
     </div>}>

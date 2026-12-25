@@ -974,7 +974,19 @@ export async function getTopicByResourceId(pool, resourceId) {
   return rows[0] ?? null;
 }
 
+export async function deleteTopicRecord(pool, { id, workspaceId, tenantId }) {
+  const { rowCount } = await pool.query(
+    'DELETE FROM workspace_topics WHERE id=$1 AND workspace_id=$2 AND tenant_id=$3', [id, workspaceId, tenantId]);
+  return rowCount > 0;
+}
+
 // ---- workspace functions (registry) ----------------------------------------
+export async function deleteFunction(pool, { id, workspaceId, tenantId }) {
+  const { rows } = await pool.query(
+    'DELETE FROM workspace_functions WHERE id=$1 AND workspace_id=$2 AND tenant_id=$3 RETURNING id, name',
+    [id, workspaceId, tenantId]);
+  return rows[0] ?? null;
+}
 export async function functionNameTaken(pool, workspaceId, name) {
   const { rows } = await pool.query('SELECT 1 FROM workspace_functions WHERE workspace_id=$1 AND name=$2 LIMIT 1', [workspaceId, name]);
   return rows.length > 0;

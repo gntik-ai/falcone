@@ -36,6 +36,11 @@ const staleMetadataPatterns = [
   /metadata.*stale/i,
   /stale.*metadata/i
 ];
+const unknownTopicPatterns = [
+  /UNKNOWN_TOPIC_OR_PARTITION/i,
+  /does not host this topic-partition/i,
+  /topic.*does not exist/i
+];
 const topicAlreadyExistsPatterns = [
   /TOPIC_ALREADY_EXISTS/i,
   /topic.*already exists/i,
@@ -116,6 +121,10 @@ export function isStaleKafkaMetadataError(e, seen = new Set()) {
     return false;
   }
   return staleMetadataPatterns.some((pattern) => pattern.test(String(e)));
+}
+
+function isUnknownTopicError(e) {
+  return matchesError(e, unknownTopicPatterns);
 }
 
 function isTopicAlreadyExistsError(e) {
@@ -303,7 +312,7 @@ async function consumeTopicMessages(t, { maxMessages = 10, timeoutMs = 3000 } = 
     const pending = new Map(offsets.filter((o) => BigInt(o.low) < BigInt(o.high))
       .map((o) => [o.partition, BigInt(o.high)]));
     if (!pending.size) { finish('empty'); return; }
-    consumer = getKafka().consumer({ groupId: `console-messages-${randomUUID().slice(0, 8)}` });
+    consumer = getKafka().consumer({ groupId: `console-messages-${randomUUID().slice(0, 8)}`, allowAutoTopicCreation: false });
     removeListeners.push(consumer.on(consumer.events.GROUP_JOIN, startRead));
     removeListeners.push(consumer.on(consumer.events.CRASH, ({ payload }) => fail(payload.error)));
     setup = (async () => {
@@ -487,6 +496,28 @@ async function eventsTopicMetadata(ctx) {
   });
 }
 
+// DELETE /v1/events/topics/{resourceId} — remove the Kafka topic, then its workspace mapping.
+// The mapping is removed last: a broker failure leaves the topic listed so the delete can be retried.
+async function eventsDeleteTopic(ctx) {
+  const r = await resolveTopic(ctx); if (r.error) return r.error;
+  const t = r.t;
+  const scoped = (result) => ({ ...result, auditScope: { tenantId: t.tenant_id, workspaceId: t.workspace_id, resourceId: t.id } });
+  if (!can(ctx.identity, 'topic.admin', { tenantId: t.tenant_id, workspaceId: t.workspace_id })) {
+    return scoped(err(403, 'FORBIDDEN', 'caller may not administer topics in this workspace'));
+  }
+  try {
+    await withStaleMetadataRecovery(admin, resetAdminClient, (a) => a.deleteTopics({ topics: [t.physical_topic_name] }));
+  } catch (e) {
+    // Already absent from the broker: removing the mapping completes an interrupted delete.
+    if (!isUnknownTopicError(e)) {
+      console.error('[control-plane] topic delete failed', { resourceId: t.id, error: String(e?.message ?? e) });
+      return scoped(err(502, 'TOPIC_DELETE_FAILED', 'the topic could not be deleted from Kafka; retry'));
+    }
+  }
+  await (ctx.store ?? getStore()).deleteTopicRecord(ctx.pool, { id: t.id, workspaceId: t.workspace_id, tenantId: t.tenant_id });
+  return scoped(ok(200, { resourceId: t.id, topicName: t.topic_name, deleted: true }));
+}
+
 // POST /v1/events/topics/{resourceId}/publish
 async function eventsTopicPublish(ctx) {
   const r = await resolveTopic(ctx); if (r.error) return r.error;
@@ -532,7 +563,7 @@ async function eventsTopicStream(ctx, res) {
   const { t } = resolved;
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', ...(ctx.cors ?? {}) });
   res.write(': connected\n\n');
-  const consumer = getKafka().consumer({ groupId: `console-stream-${randomUUID().slice(0, 8)}` });
+  const consumer = getKafka().consumer({ groupId: `console-stream-${randomUUID().slice(0, 8)}`, allowAutoTopicCreation: false });
   let closed = false;
   const heartbeat = setInterval(() => { if (!closed) res.write(': ping\n\n'); }, 15000);
   const cleanup = async () => {
@@ -564,5 +595,5 @@ async function eventsTopicStream(ctx, res) {
 
 export const KAFKA_HANDLERS = {
   eventsInventory, eventsListTopics, eventsProvisionTopic, eventsTopicDetail, eventsTopicAccess, eventsTopicMetadata,
-  eventsTopicPublish, eventsWorkspaceTopicPublish, eventsWorkspaceTopicMessages, eventsTopicStream
+  eventsDeleteTopic, eventsTopicPublish, eventsWorkspaceTopicPublish, eventsWorkspaceTopicMessages, eventsTopicStream
 };

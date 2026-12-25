@@ -97,5 +97,16 @@
   "nativeRejected": "The published flow is not supported by the workflow engine.",
   "viewRun": "View run",
   "publishedVersion": "Published v{version}",
-  "unpublished": "No published version"
+  "unpublished": "No published version",
+  "delete": "Delete",
+  "deleteNamed": "Delete flow {name}",
+  "deleteTitle": "Delete flow {name}?",
+  "deleteImpact": "The flow is permanently deleted and its triggers stop. Its run history goes with it: you will no longer be able to open this flow’s runs in the console. This cannot be undone.",
+  "deleteTypedName": "Type {name} to confirm",
+  "deleting": "Deleting…",
+  "deleteActive": "This flow still has active runs, so it was not deleted. Wait for them to finish or cancel them from its run history, then try again.",
+  "deleteForbidden": "You do not have permission to delete this flow.",
+  "deleteMissing": "This flow no longer exists.",
+  "deleteError": "The flow could not be deleted. Try again.",
+  "deleted": "Flow {name} deleted."
 }

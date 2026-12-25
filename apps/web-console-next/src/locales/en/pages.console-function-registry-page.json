@@ -45,5 +45,17 @@
   "workspaceDenied": "This organization has no workspaces yet. Ask an organization or workspace owner or administrator to create the first one.",
   "notifications": "Notifications",
   "closeToast": "Close notification",
-  "category": "Functions"
+  "category": "Functions",
+  "actions": "Actions",
+  "delete": "Delete",
+  "deleteNamed": "Delete function {name}",
+  "deleteTitle": "Delete function {name}?",
+  "deleteImpact": "The function is removed from this workspace’s registry. This cannot be undone.",
+  "deleteTypedName": "Type {name} to confirm",
+  "deleting": "Deleting…",
+  "cancel": "Cancel",
+  "deleted": "Function {name} deleted.",
+  "deleteForbidden": "You do not have permission to delete this function.",
+  "deleteMissing": "This function no longer exists.",
+  "deleteError": "The function could not be deleted. Try again."
 }

@@ -255,5 +255,16 @@
   "separator": "·",
   "colon": ":",
   "copyPath": "Copy path",
-  "copyValue": "Copy value"
+  "copyValue": "Copy value",
+  "actions": "Actions",
+  "deleteTopic": "Delete",
+  "deleteNamed": "Delete topic {name}",
+  "deleteTitle": "Delete topic {name}?",
+  "deleteImpact": "The topic is removed from Kafka together with every message it holds. Applications that publish to it or read from it are affected. This cannot be undone.",
+  "deleteTypedName": "Type {name} to confirm",
+  "deleting": "Deleting…",
+  "topicDeleted": "Topic {name} deleted.",
+  "deleteForbidden": "You do not have permission to delete this topic.",
+  "deleteMissing": "This topic no longer exists.",
+  "deleteError": "The topic could not be deleted. Try again."
 }

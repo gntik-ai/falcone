@@ -13,6 +13,9 @@ export function listFlows(workspaceId: string) {
 export function createFlowDraft(workspaceId: string, name: string) {
   return requestConsoleSessionJson<FlowSummary>(flowsPath(workspaceId), { method: 'POST', body: { name }, suppressUnauthorizedInvalidation: true })
 }
+export function deleteFlow(workspaceId: string, flowId: string) {
+  return requestConsoleSessionJson(`${flowsPath(workspaceId)}/${encodeURIComponent(flowId)}`, { method: 'DELETE', suppressUnauthorizedInvalidation: true })
+}
 export { startFlowExecution } from '../flowExecution'
 // The designer remains in the legacy document until its own migration lands.
 export const designerNavigation = { assign: (href: string) => window.location.assign(href) }

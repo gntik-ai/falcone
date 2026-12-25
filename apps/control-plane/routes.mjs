@@ -161,6 +161,7 @@ export const routes = [ // Every mutation declares dispatch, self-recorded or ex
   { method: 'POST', path: '/v1/workspaces/{workspaceId}/database/credential-rotations', localHandler: 'rotateDatabaseCredential', auth: 'authenticated', audit: 'workspace.database.credential.rotate' },
   { method: 'POST', path: '/v1/workspaces/{workspaceId}/functions', localHandler: 'registerFunction', auth: 'authenticated', audit: 'workspace.function.register' },
   { method: 'GET',  path: '/v1/workspaces/{workspaceId}/functions', localHandler: 'listFunctions', auth: 'authenticated' },
+  { method: 'DELETE', path: '/v1/workspaces/{workspaceId}/functions/{functionId}', localHandler: 'unregisterFunction', auth: 'authenticated', audit: 'workspace.function.unregister' },
 
   // ---- domain B: fine-grained IAM (platform admin; realmId in path) ---------
   // Realm CRUD (fix-iam-route-wiring #598): list is superadmin-only (every tenant realm);
@@ -339,6 +340,7 @@ export const routes = [ // Every mutation declares dispatch, self-recorded or ex
   { method: 'POST', path: '/v1/events/workspaces/{workspaceId}/topics/{topic}/publish', localHandler: 'eventsWorkspaceTopicPublish', auth: 'authenticated', audit: { exempt: 'Data-plane traffic is excluded by D1' } },
   { method: 'GET',  path: '/v1/events/workspaces/{workspaceId}/topics/{topic}/messages', localHandler: 'eventsWorkspaceTopicMessages', auth: 'authenticated' },
   { method: 'GET',  path: '/v1/events/topics/{topicId}', localHandler: 'eventsTopicDetail', auth: 'authenticated' },
+  { method: 'DELETE', path: '/v1/events/topics/{topicId}', localHandler: 'eventsDeleteTopic', auth: 'authenticated', audit: 'workspace.events.topic.delete' },
   { method: 'GET',  path: '/v1/events/topics/{topicId}/access', localHandler: 'eventsTopicAccess', auth: 'authenticated' },
   { method: 'GET',  path: '/v1/events/topics/{topicId}/metadata', localHandler: 'eventsTopicMetadata', auth: 'authenticated' },
   { method: 'POST', path: '/v1/events/topics/{topicId}/publish', localHandler: 'eventsTopicPublish', auth: 'authenticated', audit: { exempt: 'Data-plane traffic is excluded by D1' } },

@@ -108,6 +108,8 @@ export function auditEventForRoute(route, ctx, result) {
       } : {}),
       // Identifiers only: the assertion and the Function input never reach the record.
       ...(actionType === 'workspace.function.flow-invoke' && result?.flowAudit ? result.flowAudit : {}),
+      ...(['workspace.events.topic.delete', 'workspace.function.unregister'].includes(actionType) && result?.auditScope?.resourceId
+        ? { resourceId: result.auditScope.resourceId } : {}),
       ...(actionType === 'workspace.function.activation.rerun' && result?.auditScope?.resourceId
         ? { resourceId: result.auditScope.resourceId } : {}),
     }
