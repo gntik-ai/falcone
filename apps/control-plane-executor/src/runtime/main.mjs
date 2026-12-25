@@ -269,6 +269,15 @@ const flowAuditRelay = (process.env.TEMPORAL_ADDRESS || process.env.FLOWS_NATIVE
 }) : undefined;
 
 const workflowBackend = workflowBackendFromEnv(process.env, { pool: keyPool });
+// Bounded batches revisit old runs even when no caller reads their status.
+let nativeReconcilePending = false;
+const nativeReconcileTimer = setInterval(async () => {
+  if (nativeReconcilePending || !workflowBackend.reconcile) return;
+  nativeReconcilePending = true;
+  try { await workflowBackend.reconcile(); } catch { /* Retry metadata discovery next interval. */ }
+  finally { nativeReconcilePending = false; }
+}, 30000);
+nativeReconcileTimer.unref();
 const flowExecutor = (process.env.TEMPORAL_ADDRESS || process.env.FLOWS_NATIVE_ALPHA === 'true')
   ? createFlowExecutor({
       store: createFlowStore({ pool: keyPool }),

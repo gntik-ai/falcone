@@ -52,3 +52,22 @@ test('null / non-object filters pass through safely', () => {
   assert.equal(coerceDocumentIdFilter(null), null);
   assert.equal(coerceDocumentIdFilter(undefined), undefined);
 });
+
+test('Mongo executor forwards cancellation to the driver while retaining tenant filtering', async t => {
+  const { MongoClient } = await import('mongodb');
+  const { createMongoExecutor } = await import('../../apps/control-plane-executor/src/runtime/mongo-data-executor.mjs');
+  const controller = new AbortController();
+  let receivedSignal, filter;
+  const cursor = { sort() { return this; }, limit() { return this; }, async toArray() { return []; } };
+  t.mock.method(MongoClient.prototype, 'connect', async function () { return this; });
+  t.mock.method(MongoClient.prototype, 'db', () => ({ collection: () => ({
+    find(query, options) { filter = query; receivedSignal = options.signal; return cursor; },
+  }) }));
+  const executor = createMongoExecutor({ resolveUri: async () => 'mongodb://localhost/test' });
+  await executor.executeMongoData({ operation: 'list', databaseName: 'test', collectionName: 'records',
+    workspaceId: 'ws_a', identity: { tenantId: 'tenant_a', workspaceId: 'ws_a' }, signal: controller.signal });
+  assert.equal(receivedSignal, controller.signal);
+  assert.ok(JSON.stringify(filter).includes('tenant_a'));
+  controller.abort();
+  assert.equal(receivedSignal.aborted, true);
+});

@@ -19,7 +19,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync, readdirSync, statSync, mkdtempSync, mkdirSync, copyFileSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, readdirSync, statSync, mkdtempSync, mkdirSync, copyFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { resolve, dirname, posix } from 'node:path';
@@ -156,6 +156,11 @@ test('bbx-flows-worker-dockerfile-06: actual image guard rejects a missing trans
     const distDir = resolve(root, ...DIST_REL);
     mkdirSync(distDir, { recursive: true });
     copyFileSync(resolve(WORKER_DIR, 'src/worker-deps.mjs'), resolve(distDir, 'worker-deps.mjs'));
+    copyFileSync(resolve(WORKER_DIR, 'src/native-worker-runtime.mjs'), resolve(distDir, 'native-worker-runtime.mjs'));
+    mkdirSync(resolve(distDir, 'activities'), { recursive: true });
+    for (const name of readdirSync(resolve(WORKER_DIR, 'src/activities')).filter(n => n.endsWith('.mjs'))) {
+      copyFileSync(resolve(WORKER_DIR, 'src/activities', name), resolve(distDir, 'activities', name));
+    }
     for (const path of copiedModules) {
       const destination = resolve(root, path);
       mkdirSync(dirname(destination), { recursive: true });
@@ -165,6 +170,13 @@ test('bbx-flows-worker-dockerfile-06: actual image guard rejects a missing trans
     const run = () => spawnSync(process.execPath, ['--input-type=module', '-e', program], { encoding: 'utf8' });
     const complete = run();
     assert.equal(complete.status, 0, complete.stderr);
+    const nativeModule = resolve(distDir, 'activities/run-task.mjs');
+    const nativeSource = readFileSync(nativeModule);
+    rmSync(nativeModule);
+    const missingNative = run();
+    assert.equal(missingNative.status, 1, missingNative.stderr);
+    assert.match(missingNative.stderr, /run-task\.mjs/);
+    writeFileSync(nativeModule, nativeSource);
     rmSync(resolve(root, 'apps/control-plane-executor/src/runtime/llm-adapters/contract.mjs'));
     const incomplete = run();
     assert.equal(incomplete.status, 1, incomplete.stderr);

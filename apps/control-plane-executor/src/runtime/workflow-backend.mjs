@@ -102,6 +102,16 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
     return data;
   }
   const backend = {
+    async reconcile() {
+      for (const row of await runs.unfinished?.() ?? []) {
+        try {
+          const view = await request('GET', `/runs/${encodeURIComponent(row.runId)}`, {
+            tenantId: row.tenantId, workspaceId: row.workspaceId, actorId: caller,
+          });
+          if (view.runId === row.runId && view.executionStatus === 'terminal') await runs.finish(row.executionId, row);
+        } catch { /* A refused or unavailable run must not block other scopes. */ }
+      }
+    },
     owns,
     async acceptDefinition(identity, body) { return request('POST', '/definitions', identity, translateNativeDefinition(body), true); },
     async execute(params, _temporalDispatch, services) {
@@ -143,6 +153,9 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
       if (operation !== 'get_execution') throw failure(400, 'UNSUPPORTED_OPERATION', 'Native workflow operation is not supported');
       const view = await request('GET', `/runs/${encodeURIComponent(row.runId)}`, identity);
       if (view.runId !== row.runId) throw failure(502, 'WORKFLOW_BACKEND_INVALID_RESPONSE', 'Workflow backend returned another run');
+      if (view.executionStatus === 'terminal' && !row.finishedAt) {
+        try { await runs.finish?.(params.executionId, row); } catch { /* Routing cleanup must not fail a status read. */ }
+      }
       const status = { succeeded: 'Completed', failed: 'Failed', cancelled: 'Cancelled', terminated: 'Terminated' }[view.terminalOutcome] ?? 'Running';
       const error = view.error && typeof view.error === 'object' && typeof view.error.code === 'string'
         ? { code: view.error.code, nodeId: typeof view.error.nodeId === 'string' ? view.error.nodeId : null } : null;
@@ -212,6 +225,7 @@ export function workflowBackendFromEnv(env = process.env, { pool } = {}) {
   const cohort = createNativeCohort({ pool, definitions: createFlowStore({ pool }), acceptDefinition: native.acceptDefinition });
   const backend = createWorkflowBackend({ locator, nativeAlpha: env.FLOWS_NATIVE_ALPHA === 'true', temporalAvailable: Boolean(env.TEMPORAL_ADDRESS), native, cohort: (identity, flowId) => cohort.resolve(identity, flowId) });
   backend.cohort = cohort;
+  backend.reconcile = native.reconcile;
   backend.ensureSchema = async () => { await locator.ensureSchema(); await runStore.ensureSchema?.(); await cohort.ensureSchema(); };
   return backend;
 }
@@ -225,6 +239,8 @@ export function createNativeRunStore(pool) {
         execution_id text PRIMARY KEY, tenant_id text NOT NULL, workspace_id text NOT NULL,
         flow_id text NOT NULL, version integer NOT NULL, run_id text NOT NULL
       )`);
+      await pool.query(readFileSync(new URL('../migrations/004-flow-native-runs-finished.sql', import.meta.url), 'utf8'));
+      await pool.query(readFileSync(new URL('../migrations/005-flow-native-reconciliation.sql', import.meta.url), 'utf8'));
       await pool.query('REVOKE ALL ON TABLE flow_native_runs FROM PUBLIC');
       await pool.query(`DO $$ DECLARE data_role text; BEGIN
         FOREACH data_role IN ARRAY ARRAY['falcone_service', 'falcone_anon'] LOOP
@@ -237,10 +253,20 @@ export function createNativeRunStore(pool) {
         END LOOP;
       END $$`);
     },
+    async finish(executionId, row) {
+      await pool.query(`UPDATE flow_native_runs SET finished_at = COALESCE(finished_at, now())
+        WHERE execution_id=$1 AND tenant_id=$2 AND workspace_id=$3 AND run_id=$4 AND finished_at IS NULL`,
+      [executionId, row.tenantId, row.workspaceId, row.runId]);
+    },
+    async unfinished() {
+      const { rows } = await pool.query('SELECT * FROM flow_native_runs WHERE finished_at IS NULL ORDER BY reconciled_at NULLS FIRST, execution_id LIMIT 100');
+      if (rows.length) await pool.query('UPDATE flow_native_runs SET reconciled_at=now() WHERE execution_id=ANY($1::text[])', [rows.map(row => row.execution_id)]);
+      return rows.map(row => ({ executionId: row.execution_id, tenantId: row.tenant_id, workspaceId: row.workspace_id, runId: row.run_id }));
+    },
     async get(executionId) {
       const { rows } = await pool.query('SELECT * FROM flow_native_runs WHERE execution_id = $1', [executionId]);
       const row = rows[0];
-      return row && { tenantId: row.tenant_id, workspaceId: row.workspace_id, flowId: row.flow_id, version: row.version, runId: row.run_id };
+      return row && { tenantId: row.tenant_id, workspaceId: row.workspace_id, flowId: row.flow_id, version: row.version, runId: row.run_id, ...(row.finished_at ? { finishedAt: row.finished_at } : {}) };
     },
     async functionCalls({ tenantId, workspaceId, flowId, runId }) {
       const client = await pool.connect();
