@@ -198,3 +198,102 @@ The catalog and `wireActivityDeps` load without Temporal. `llm.batch` and
 outside the native beta surface. The Temporal `executeTask` entry point supplies
 context and converts classified task errors to the existing SDK failure types
 and retry settings.
+
+## Native beta worker
+
+The same image also ships `node dist/native-worker.js`. This command runs without
+Temporal; the default image command remains `dist/worker.js`. Deploy it separately
+in falcone-staging only, after the hosted worker engine API has been deployed.
+The chart must explicitly select this command; this repository does not enable it.
+
+The control-plane schema initializer applies
+`004-flow-native-runs-finished.sql` before the worker starts. The worker discovers
+scopes exclusively from unfinished `flow_native_runs`. When the control plane
+observes a terminal engine run, it records `finished_at`; older code ignores this
+column. Runs whose terminal status has not been observed remain eligible for
+polling. The worker does not use a facade credential to read engine run routes.
+Its database account needs SELECT on the native routing and execution credential
+tables, plus the existing activity routing/configuration privileges.
+
+The chart must provide the required settings below. Native-prefixed settings can
+also come from a JSON file named by `NATIVE_WORKER_CONFIG_FILE`; environment
+values take precedence and JSON keys omit `NATIVE_WORKER_`. The health and existing
+activity/database settings retain their environment configuration.
+
+| Environment variable | Purpose / default |
+| --- | --- |
+| `NATIVE_WORKER_ENGINE_URL` | Engine origin; HTTPS except loopback tests |
+| `NATIVE_WORKER_ENGINE_HEALTH_URL` | Engine health origin, defaults to engine origin; same TLS rule as engine URL |
+| `NATIVE_WORKER_ISSUER` | Worker assertion issuer |
+| `NATIVE_WORKER_AUDIENCE` | Engine worker audience |
+| `NATIVE_WORKER_CALLER` | Worker assertion subject |
+| `NATIVE_WORKER_KEY_ID` | Installation-pinned Ed25519 key id |
+| `NATIVE_WORKER_ACTOR_SUBJECT` | Worker actor subject required by engine trust |
+| `NATIVE_WORKER_SIGNING_KEY_FILE` | Mounted readable Ed25519 private key path |
+| `NATIVE_WORKER_INVOKE_URL` | Optional internal control-plane origin; HTTPS or HTTP for loopback and cluster hosts (no dot, `.svc` or `.svc.cluster.local`; IPv6 literals are not cluster hosts) |
+| `NATIVE_WORKER_INVOKE_AUDIENCE` | Separate internal invoke audience; required with URL |
+| `NATIVE_WORKER_EXCLUDE_FUNCTIONS_WORKSPACES` | Comma-separated workspace ids served by the engine's functions worker |
+| `NATIVE_WORKER_CONCURRENCY` | Total tasks, default 8 |
+| `NATIVE_WORKER_WORKSPACE_CONCURRENCY` | Tasks per tenant/workspace, default 2 |
+| `NATIVE_WORKER_GRACE_MS` | Shutdown drain deadline, default 30000 ms |
+| `NATIVE_WORKER_REQUEST_TIMEOUT_MS` | Engine request deadline, default 10000 ms |
+| `WORKER_HEALTH_PORT` | Probe port, default 8080 |
+| `WORKER_DATA_DSN` | Platform metadata database; existing DSN/component fallbacks apply |
+| `FLOW_EXECUTION_TOKEN_SECRET` | Existing platform execution-token verification secret |
+
+Mount secrets using the existing installation secret mechanism. Never put signing
+keys, database passwords or execution tokens in the JSON configuration file.
+Existing activity settings and workspace database routing also apply.
+
+Claims include http.request, db.query, storage.put, storage.get, events.publish,
+email.send and llm.complete. They additionally include functions.invoke only when
+its internal origin and audience are configured and the workspace is not excluded.
+Functions use exactly one POST per attempt to
+`/v1/internal/flow-runs/{runId}/function-invocations`, with a short-lived worker
+assertion bound to the exact body hash and run. The body is exactly
+`{operationId, attemptId, actionId, params}`. The client sends no execution-token
+header. The route was merged in #2305; deploy a control-plane image containing
+that change before setting `NATIVE_WORKER_INVOKE_URL`. Its contract is documented
+in `docs/contracts/flow-function-invocation.md` on main. The assertion uses EdDSA,
+the configured key ID and a single invoke audience, and includes the run ID,
+a unique `jti` and the lower-case SHA-256 hash of the exact request bytes.
+The client allows 55 seconds for admission and execution, including the route's
+up-to-15-second wait for a starting run. It preserves refusal codes and their
+`retryable` classification while omitting response messages from errors and logs.
+The control plane determines authority from the run, verifies its tenant and
+workspace binding, and applies the existing function invoke permission check.
+The worker supplies no caller roles. All task types still require an
+unexpired, matching credential row and a valid run token before execution.
+The process currently has no `executeEvents` or `executeMongoData` adapter in
+`wireActivityDeps`. Although events.publish and db.query are claimed,
+events.publish and db.query with engine `mongo` fail non-retryably with
+`CAPABILITY_UNAVAILABLE`. PostgreSQL db.query is wired. Do not deploy flows that
+need either unavailable adapter until its wiring is implemented.
+
+Apply `005-flow-native-reconciliation.sql` before enabling the worker.
+The metadata pool honors `PGSSLMODE` and `PGSSLROOTCERT` through the shared
+fail-closed TLS resolver. Credential failures log only a stable code and task/scope
+identifiers. The worker rechecks missing start metadata for up to one second
+while holding its lease, then fails genuine absence or mismatch non-retryably.
+The executor reconciles up to 100 unfinished routing rows every 30 seconds;
+terminal metadata updates are best-effort and do not break status reads.
+
+The worker serves workspaces in turn, polls idle queues with backoff up to two
+seconds, begins before execution, and renews at a third of the remaining lease.
+Function invocation has a 55-second HTTP deadline, allowing the route’s 15-second
+admission wait plus Function start and execution within the 60-second assertion
+lifetime. Lease loss and shutdown also abort it. An ambiguous transport failure is
+`FUNCTION_INVOKE_OUTCOME_UNKNOWN`, non-retryable, to avoid repeating side effects.
+Heartbeat transport failures retry until lease expiry.
+A refused begin, refused heartbeat or expired lease aborts the step and suppresses
+reporting. Outputs above 1 MiB fail with `OUTPUT_TOO_LARGE`. Error reports use
+stable codes as messages to avoid leaking task/provider secrets; the engine owns
+retry decisions. SIGTERM stops claims immediately and drains until the configured
+grace deadline, then aborts remaining steps. Set the pod termination grace longer
+than this deadline. `/livez` reports process liveness; `/readyz` requires database
+access, a readable signing key and a fresh engine probe. The probe uses a scope
+from `flow_native_runs`, including finished rows, and POST `/worker/begin` with
+`{}`. The engine authenticates it and answers 400 before any task mutation, without
+claiming. With no rows it uses
+GET `/readyz` on `NATIVE_WORKER_ENGINE_HEALTH_URL`. Database connection errors do
+not erase engine state; each readiness request probes both dependencies again.

@@ -43,6 +43,7 @@ export async function llmComplete(input, deps = {}) {
   let result;
   try {
     result = await deps.executeLlmComplete({
+      ...(input.context?.signal ? { signal: input.context.signal } : {}),
       workspaceId,
       tenantId: tenant.tenantId,
       invocation: input.invocation,

@@ -5,9 +5,9 @@ import { AdapterError, adapterError, assertNormalizedCompletion, assertNormalize
 export function createLlmTransport({ adapter, fetchImpl = globalThis.fetch }) {
   if (typeof fetchImpl !== 'function') throw clientError('httpLlmBackend requires a fetch implementation', 500, 'LLM_CONFIG');
 
-  async function fetchRaw({ method = 'POST', url, headers, body, redirect }) {
+  async function fetchRaw({ method = 'POST', url, headers, body, redirect, signal }) {
     let response;
-    try { response = await fetchImpl(url, { method, headers, ...(body !== undefined ? { body } : {}), ...(redirect !== undefined ? { redirect } : {}) }); }
+    try { response = await fetchImpl(url, { method, headers, ...(signal ? { signal } : {}), ...(body !== undefined ? { body } : {}), ...(redirect !== undefined ? { redirect } : {}) }); }
     catch (cause) {
       if (cause instanceof AdapterError) throw cause;
       throw Object.assign(adapter.mapError({ cause }), { phase: 'network' });
@@ -31,7 +31,7 @@ export function createLlmTransport({ adapter, fetchImpl = globalThis.fetch }) {
 
   async function send(request) {
     const { url, headers, body } = adapter.buildRequest(request, request);
-    return fetchRaw({ method: 'POST', url, headers, body: JSON.stringify(body) });
+    return fetchRaw({ ...(request.signal ? { signal: request.signal } : {}), method: 'POST', url, headers, body: JSON.stringify(body) });
   }
 
   // One decoder is retained across chunks for both SSE and JSONL.

@@ -29,7 +29,8 @@ const FN_CODE_OVERRIDES = {
 /**
  * @param {{ params: object, tenant: object, credential?: object }} input
  *   params: { actionId | name, params? | payload? }
- * @param {{ executeFunctions?: Function }} deps
+ * @param {{ executeFunctions?: Function, nativeFunctionsInvoke?: Function }} deps
+ *   nativeFunctionsInvoke is the host-bound permission route client, reached after the execution-token gate.
  */
 export async function functionsInvoke(input, deps = {}) {
   assertPayloadSize(input, 'input');
@@ -44,11 +45,11 @@ export async function functionsInvoke(input, deps = {}) {
   const name = params.actionId ?? params.name;
   if (!name) throw toNonRetryable('VALIDATION_ERROR', 'functions.invoke requires actionId');
 
-  if (typeof deps.executeFunctions !== 'function') {
+  if (typeof deps.executeFunctions !== 'function' && typeof deps.nativeFunctionsInvoke !== 'function') {
     throw toNonRetryable('CAPABILITY_UNAVAILABLE', 'functions executor not wired into functions.invoke activity');
   }
 
-  const identity = {
+  const identity = typeof deps.nativeFunctionsInvoke === 'function' ? undefined : {
     tenantId: tenant.tenantId,
     workspaceId,
     roleName: credential.roleName ?? credential.dbRole ?? 'falcone_service',
@@ -57,7 +58,9 @@ export async function functionsInvoke(input, deps = {}) {
 
   let result;
   try {
-    result = await deps.executeFunctions({
+    result = typeof deps.nativeFunctionsInvoke === 'function'
+      ? await deps.nativeFunctionsInvoke({ name, payload: params.params ?? params.payload ?? {} })
+      : await deps.executeFunctions({
       operation: 'invoke',
       workspaceId,
       name,
