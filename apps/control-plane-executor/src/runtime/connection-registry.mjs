@@ -30,6 +30,7 @@ export function createConnectionRegistry(options = {}) {
     let pool = pools.get(dsn);
     if (!pool) {
       pool = new Pool(withPostgresSsl({ connectionString: dsn, max }));
+      if (typeof options.onPoolError === 'function') pool.on('error', options.onPoolError);
       pools.set(dsn, pool);
     }
     return pool;

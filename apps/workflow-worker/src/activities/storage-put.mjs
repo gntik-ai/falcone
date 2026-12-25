@@ -42,7 +42,7 @@ export async function storagePut(input, deps = {}) {
 
   let res;
   try {
-    res = await http(url, { method: 'PUT', headers, body: Buffer.from(params.body, 'base64') });
+    res = await http(url, { ...(input.context?.signal ? { signal: input.context.signal } : {}), method: 'PUT', headers, body: Buffer.from(params.body, 'base64') });
   } catch (err) {
     if (isTransientNetworkError(err)) throw toRetryable('UPSTREAM_UNAVAILABLE', err?.message ?? 'storage upstream unavailable');
     throw toNonRetryable('UPSTREAM_ERROR', err?.message ?? 'storage upload failed');

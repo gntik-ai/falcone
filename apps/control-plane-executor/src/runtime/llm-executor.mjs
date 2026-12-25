@@ -673,12 +673,12 @@ export function createLlmExecutor(options = {}) {
       attempt: invocation?.attempt ?? 1, executionId: invocation?.executionId ?? null, nodeId: invocation?.nodeId ?? null };
   }
 
-  async function complete(workspaceId, { tenantId, connectionId, model, messages, prompt, system, maxTokens, temperature, responseFormat, promptCache, stream = false, invocation } = {}) {
+  async function complete(workspaceId, { tenantId, connectionId, model, messages, prompt, system, maxTokens, temperature, responseFormat, promptCache, stream = false, invocation, signal } = {}) {
     const { config, chosen, apiKey, backend, maxOutputTokens } = await prepare(workspaceId, { tenantId, connectionId, model, responseFormat, promptCache, stream, maxTokens });
     const built = normalizeMessages({ messages, prompt, system });
     const identity = usageIdentity(config, chosen, tenantId, 'sync', invocation);
     await usageStore.checkBudget(workspaceId, identity, [{ messages: built, maxTokens, maxOutputTokens }]);
-    const out = await backend.complete({ endpoint: config.endpoint, apiKey, model: chosen, messages: built, maxTokens, temperature, responseFormat, promptCache });
+    const out = await backend.complete({ ...(signal ? { signal } : {}), endpoint: config.endpoint, apiKey, model: chosen, messages: built, maxTokens, temperature, responseFormat, promptCache });
     const usage = normalizeUsage(out.usage);
     await usageStore.recordUsage(workspaceId, { ...identity, ...usage });
     if (responseFormat !== undefined && out.finishReason === 'stop') {

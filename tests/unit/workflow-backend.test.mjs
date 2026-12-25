@@ -74,12 +74,23 @@ test('WorkflowBackend native routing records survive adapter recreation', { skip
   t.after(async () => { await pool.end(); await admin.query(`DROP SCHEMA ${schema} CASCADE`); await admin.end(); });
   const first = createNativeRunStore(pool);
   await first.ensureSchema();
-  const row = { ...identity, flowId, runId, version: 1 };
+  const row = { ...identity, flowId, runId, version: 1, input: { amount: 42 }, flowRef: 'published-order' };
   const executionId = 'tenant-a:workspace-a:order:native-example';
   await first.set(executionId, row);
   const restored = await createNativeRunStore(pool).get(executionId);
-  assert.deepEqual(restored, { tenantId: identity.tenantId, workspaceId: identity.workspaceId, flowId, version: 1, runId });
+  assert.deepEqual(restored, { tenantId: identity.tenantId, workspaceId: identity.workspaceId, flowId, version: 1, runId, input: row.input, flowRef: row.flowRef });
+  assert.deepEqual(await first.unfinished(), [{ executionId, tenantId: identity.tenantId, workspaceId: identity.workspaceId, runId }]);
   assert.equal(await first.get("' OR true --"), undefined);
+  await first.finish(executionId, { ...row, workspaceId: 'foreign' });
+  assert.equal((await pool.query('SELECT finished_at FROM flow_native_runs')).rows[0].finished_at, null);
+  await first.finish(executionId, row);
+  const finished = (await pool.query('SELECT finished_at FROM flow_native_runs')).rows[0].finished_at;
+  assert.ok(finished instanceof Date);
+  assert.deepEqual(await first.get(executionId), { ...restored, finishedAt: finished });
+  assert.deepEqual(await first.unfinished(), []);
+  await first.finish(executionId, row);
+  await first.ensureSchema();
+  assert.deepEqual((await pool.query('SELECT finished_at FROM flow_native_runs')).rows[0].finished_at, finished);
 });
 
 test('WorkflowBackend locator ignores syntax and keeps native reads pinned with the switch off', async () => {
@@ -193,4 +204,53 @@ test('WorkflowBackend monitoring of a recorded native run without its adapter re
   await locator.record(identity, 'native-run', { backend: 'native', flowId, result: {} });
   const backend = createWorkflowBackend({ locator });
   await assert.rejects(backend.nativeMonitoring({ identity, flowId, executionId: 'native-run' }), { statusCode: 503, code: 'WORKFLOW_BACKEND_UNAVAILABLE' });
+});
+
+test('native backend records finished routing metadata only after an authoritative terminal response', async () => {
+  const { createNativeWorkflowBackend } = await import('../../apps/control-plane-executor/src/runtime/workflow-backend.mjs');
+  const { generateKeyPairSync } = await import('node:crypto');
+  const row = { ...identity, flowId, runId, version: 1 }, finished = [];
+  let terminal = false;
+  const native = createNativeWorkflowBackend({ baseUrl: 'http://127.0.0.1:1', issuer: 'facade', audience: 'engine',
+    caller: 'falcone', keyId: 'key', privateKey: generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }),
+    runStore: { get: async () => row, finish: async (...args) => finished.push(args) },
+    fetchImpl: async url => ({ status: 200, json: async () => url.pathname.endsWith('/nodes') ? { runId, nodes: [] }
+      : url.pathname.endsWith('/events') ? { events: [], nextAfter: 0, terminal } : ({ runId, acceptance: 'accepted',
+      executionStatus: terminal ? 'terminal' : 'running', terminalOutcome: terminal ? 'succeeded' : 'none', ...(terminal ? { output: {} } : {}) }) }),
+  });
+  const params = { operation: 'get_execution', identity, flowId, executionId: 'execution' };
+  assert.equal((await native.execute(params)).status, 'Running'); assert.deepEqual(finished, []);
+  terminal = true;
+  assert.equal((await native.execute(params)).status, 'Completed');
+  assert.deepEqual(finished, [['execution', row]]);
+});
+
+test('native reconciliation finishes unread terminal runs and isolates unavailable runs', async () => {
+  const { createNativeWorkflowBackend } = await import('../../apps/control-plane-executor/src/runtime/workflow-backend.mjs');
+  const { generateKeyPairSync } = await import('node:crypto');
+  const rows = ['unavailable', runId].map((id, i) => ({ ...identity, runId: id, executionId: `execution-${i}` }));
+  const finished = [];
+  const native = createNativeWorkflowBackend({ baseUrl: 'http://127.0.0.1:1', issuer: 'facade', audience: 'engine',
+    caller: 'falcone', keyId: 'key', privateKey: generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }),
+    runStore: { unfinished: async () => rows, finish: async (...args) => finished.push(args) },
+    fetchImpl: async url => {
+      if (url.pathname.endsWith('unavailable')) throw Error('unavailable');
+      return { status: 200, json: async () => ({ runId, acceptance: 'accepted', executionStatus: 'terminal', terminalOutcome: 'succeeded', output: {} }) };
+    },
+  });
+  await native.reconcile();
+  assert.deepEqual(finished, [['execution-1', rows[1]]]);
+});
+
+test('native terminal status reads tolerate a failed routing metadata update', async () => {
+  const { createNativeWorkflowBackend } = await import('../../apps/control-plane-executor/src/runtime/workflow-backend.mjs');
+  const { generateKeyPairSync } = await import('node:crypto');
+  const native = createNativeWorkflowBackend({ baseUrl: 'http://127.0.0.1:1', issuer: 'facade', audience: 'engine',
+    caller: 'falcone', keyId: 'key', privateKey: generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }),
+    runStore: { get: async () => ({ ...identity, flowId, runId, version: 1 }), finish: async () => { throw Error('database unavailable'); } },
+    fetchImpl: async url => ({ status: 200, json: async () => url.pathname.endsWith('/nodes') ? { runId, nodes: [] }
+      : url.pathname.endsWith('/events') ? { events: [], nextAfter: 0, terminal: true }
+        : ({ runId, acceptance: 'accepted', executionStatus: 'terminal', terminalOutcome: 'succeeded', output: {} }) }),
+  });
+  assert.equal((await native.get({ operation: 'get_execution', identity, flowId, executionId: 'execution' })).status, 'Completed');
 });

@@ -33,7 +33,7 @@ export async function storageGet(input, deps = {}) {
 
   let res;
   try {
-    res = await http(url, { method: 'GET', headers });
+    res = await http(url, { ...(input.context?.signal ? { signal: input.context.signal } : {}), method: 'GET', headers });
   } catch (err) {
     if (isTransientNetworkError(err)) throw toRetryable('UPSTREAM_UNAVAILABLE', err?.message ?? 'storage upstream unavailable');
     throw toNonRetryable('UPSTREAM_ERROR', err?.message ?? 'storage download failed');

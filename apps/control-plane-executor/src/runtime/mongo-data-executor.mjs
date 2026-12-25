@@ -114,6 +114,7 @@ export function createMongoExecutor(options = {}) {
     const uri = await resolve(workspaceId, identity)
     const collection = (await clientFor(uri)).db(params.databaseName).collection(params.collectionName)
     const op = plan.operation
+    const cancellation = params.signal ? { signal: params.signal } : {}
 
     try {
       if (op === 'list') {
@@ -121,7 +122,7 @@ export function createMongoExecutor(options = {}) {
         const sort = query.sort ?? { _id: 1 }
         const limit = query.limit ?? 25
         const items = await collection
-          .find(query.filter ?? {}, { projection: query.projection })
+          .find(query.filter ?? {}, { ...cancellation, projection: query.projection })
           .sort(sort)
           .limit(limit)
           .toArray()
@@ -138,23 +139,23 @@ export function createMongoExecutor(options = {}) {
         return { items, page: { size: limit, returned: items.length, after } }
       }
       if (op === 'get') {
-        const doc = await collection.findOne(coerceDocumentIdFilter(plan.query.filter), { projection: plan.query.projection })
+        const doc = await collection.findOne(coerceDocumentIdFilter(plan.query.filter), { ...cancellation, projection: plan.query.projection })
         return { found: doc != null, item: doc ?? null }
       }
       if (op === 'insert') {
-        const result = await collection.insertOne(plan.write.document)
+        const result = await collection.insertOne(plan.write.document, cancellation)
         return { item: { ...plan.write.document, _id: plan.write.document._id ?? result.insertedId }, insertedId: result.insertedId }
       }
       if (op === 'update') {
-        const result = await collection.updateOne(coerceDocumentIdFilter(plan.query.filter), plan.write.update, { upsert: plan.write.upsert === true })
+        const result = await collection.updateOne(coerceDocumentIdFilter(plan.query.filter), plan.write.update, { ...cancellation, upsert: plan.write.upsert === true })
         return { matched: result.matchedCount, modified: result.modifiedCount, upsertedId: result.upsertedId ?? null }
       }
       if (op === 'replace') {
-        const result = await collection.replaceOne(coerceDocumentIdFilter(plan.query.filter), plan.write.replacement, { upsert: plan.write.upsert === true })
+        const result = await collection.replaceOne(coerceDocumentIdFilter(plan.query.filter), plan.write.replacement, { ...cancellation, upsert: plan.write.upsert === true })
         return { matched: result.matchedCount, modified: result.modifiedCount, upsertedId: result.upsertedId ?? null }
       }
       if (op === 'delete') {
-        const result = await collection.deleteOne(coerceDocumentIdFilter(plan.query.filter))
+        const result = await collection.deleteOne(coerceDocumentIdFilter(plan.query.filter), cancellation)
         return { deleted: result.deletedCount }
       }
       throw clientError(`Operation ${op} is not yet executed by the Mongo executor`, 400, 'UNSUPPORTED_OPERATION')
