@@ -313,7 +313,7 @@ database('the dispatcher serves the route without a user token only when every s
   try {
     const module = await import('../../server.mjs');
     const { server } = module;
-    module.loadRoutes([route]);
+    module.loadRoutes([route, ...routes.filter(r => ['flowStoragePut', 'flowStorageGet', 'flowEventsPublish'].includes(r.localHandler))]);
     const post = (body = payload('fn-undeployed'), runId = 'run-a', authorization) => request(server, {
       path: `/v1/internal/flow-runs/${runId}/function-invocations`, body,
       headers: { authorization: authorization ?? `Bearer ${assertion({ body, runId })}`, 'idempotency-key': 'flow-key-1234' },
@@ -329,6 +329,17 @@ database('the dispatcher serves the route without a user token only when every s
     assert.deepEqual((await post()).body, unmapped);
 
     Object.assign(process.env, settings);
+    for (const path of ['storage-put', 'storage-get', 'events-publish']) {
+      const body = JSON.stringify({ operationId: 'op', attemptId: 'attempt', params: {} });
+      const callResource = () => request(server, { path: `/v1/internal/flow-runs/run-a/${path}`, body,
+        headers: { authorization: `Bearer ${assertion({ body })}` } });
+      delete process.env.FLOW_FUNCTIONS_AUDIENCE;
+      assert.equal((await callResource()).status, 404);
+      Object.assign(process.env, settings);
+      assert.equal((await callResource()).status, path === 'events-publish' ? 404 : 400);
+      const invalid = await request(server, { path: `/v1/internal/flow-runs/run-a/${path}`, body: '{', headers: { authorization: 'Bearer invalid' } });
+      assert.equal(invalid.status, 401);
+    }
     const rejected = await post(undefined, 'run-a', 'Bearer not-an-assertion');
     assert.deepEqual([rejected.status, rejected.body.code], [401, 'INVALID_FLOW_ASSERTION']);
     const inactive = await post(undefined, 'run-ended');
@@ -355,5 +366,91 @@ database('the dispatcher serves the route without a user token only when every s
       if (saved[name] === undefined) delete process.env[name];
       else process.env[name] = saved[name];
     }
+  }
+});
+
+database('resource steps use real PostgreSQL ownership and real storage and Events handlers', async ({ pool }) => {
+  const { flowStoragePut, flowStorageGet, flowEventsPublish } = await import('../../flow-resource-steps.mjs');
+  const { __setKafkaHandlersTestHooks, __resetKafkaHandlersTestHooks } = await import('../../kafka-handlers.mjs');
+  for (const [workspaceId, tenantId] of [['ws-a', 'tenant-a'], ['ws-a2', 'tenant-a'], ['ws-b', 'tenant-b']]) {
+    await tenantStore.insertBucket(pool, { workspaceId, tenantId, bucketName: `bucket-${workspaceId}`, region: 'us-east-1' });
+    await tenantStore.insertTopic(pool, { id: `topic-${workspaceId}`, workspaceId, tenantId, topicName: `orders-${workspaceId}`, physicalTopicName: `evt.${workspaceId}.orders`, partitions: 1 });
+  }
+  const objects = new Map(), sent = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    const path = new URL(url).pathname;
+    if (opts.method === 'PUT') { objects.set(path, Buffer.from(opts.body)); return new Response('', { status: 200 }); }
+    if (new URL(url).search) return new Response('<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>');
+    const bytes = objects.get(path);
+    return bytes ? new Response(bytes, { headers: { 'content-type': 'application/octet-stream', 'content-length': String(bytes.length) } }) : new Response('', { status: 404 });
+  };
+  await __setKafkaHandlersTestHooks({ kafka: { producer: () => ({ connect: async () => {}, disconnect: async () => {}, send: async request => { sent.push(request); return [{ partition: 0, baseOffset: '1' }]; } }) } });
+  const invoke = async (handler, params, options = {}) => {
+    const body = JSON.stringify({ operationId: 'op', attemptId: 'attempt', params });
+    return handler({ pool, env: settings, params: { runId: options.runId ?? 'run-a' }, rawBody: Buffer.from(options.changed ? `${body} ` : body),
+      req: { headers: { authorization: `Bearer ${assertion({ body, runId: options.runId ?? 'run-a', ...(options.wrongKey ? { key: generateKeyPairSync('ed25519').privateKey } : {}) })}` } }, ...options.context });
+  };
+  try {
+    const params = { bucketId: 'bucket-ws-a', objectKey: 'folder/object', body: Buffer.from([0, 255, 128, 42]).toString('base64') };
+    const put = await invoke(flowStoragePut, params);
+    assert.equal(put.statusCode, 200, JSON.stringify(put.body));
+    assert.equal(put.auditActor, 'flow:flow-run-a');
+    await recordRouteAudit(pool, routes.find(r => r.localHandler === 'flowStoragePut'), {}, put, 'resource-correlation');
+    const audit = (await pool.query("SELECT * FROM plan_audit_events WHERE correlation_id='resource-correlation'")).rows[0];
+    assert.equal(audit.actor_id, 'flow:flow-run-a');
+    assert.equal(audit.tenant_id, 'tenant-a');
+    assert.equal(audit.new_state.runId, 'run-a');
+    assert.ok(!JSON.stringify(audit).includes(params.body));
+    const denied = await invoke(flowStoragePut, { ...params, objectKey: 'denied' }, { context: {
+      quotaOptions: { load: async () => ({ resolveEffectiveLimit: async () => ({ effectiveLimit: 0 }), evaluateQuotaDecision: () => ({ allowed: false, decision: 'deny', effectiveLimit: 0 }) }) },
+    } });
+    assert.equal(denied.statusCode, 402);
+    assert.equal(denied.body.code, 'QUOTA_EXCEEDED');
+    assert.equal(denied.body.retryable, false);
+    const get = await invoke(flowStorageGet, { bucketId: params.bucketId, objectKey: params.objectKey });
+    assert.equal(get.statusCode, 200);
+    assert.equal(get.body.body, params.body);
+    for (const topic of ['orders-ws-a', 'topic-ws-a']) {
+      assert.equal((await invoke(flowEventsPublish, { topic, messages: [{ key: 'key', value: { hello: 'world' } }] })).statusCode, 200);
+    }
+    assert.equal(sent.length, 2);
+    assert.equal(sent[0].topic, 'evt.ws-a.orders');
+    assert.equal(sent[0].messages[0].value, '{"hello":"world"}');
+    for (const foreign of ['ws-a2', 'ws-b', 'missing']) {
+      for (const handler of [flowStoragePut, flowStorageGet]) assert.equal((await invoke(handler, { ...params, bucketId: `bucket-${foreign}` })).statusCode, 404);
+      assert.equal((await invoke(flowEventsPublish, { topic: `topic-${foreign}`, messages: [{ value: 'secret' }] })).statusCode, 404);
+    }
+    for (const [handler, input] of [[flowStoragePut, params], [flowStorageGet, params], [flowEventsPublish, { topic: 'topic-ws-a', messages: [{ value: 'hello' }] }]]) {
+      assert.equal((await invoke(handler, input, { runId: 'run-b' })).statusCode, 403);
+      assert.equal((await invoke(handler, input, { wrongKey: true })).statusCode, 401);
+      assert.equal((await invoke(handler, input, { changed: true })).statusCode, 401);
+    }
+    assert.equal(sent.length, 2);
+    assert.equal(objects.size, 1);
+  } finally { globalThis.fetch = originalFetch; await __resetKafkaHandlersTestHooks(); }
+});
+
+database('flow lookup and resource failures log only operation identifiers and error codes', async ({ pool }) => {
+  const { flowEventsPublish } = await import('../../flow-resource-steps.mjs');
+  const logged = [];
+  const originalError = console.error;
+  console.error = (...args) => logged.push(args);
+  const failure = () => { throw Object.assign(new Error(INPUT), { code: 'DATABASE_UNAVAILABLE' }); };
+  try {
+    assert.equal((await call({ query: failure })).statusCode, 503);
+    assert.equal((await call(pool, { store: { getFnAction: failure } })).statusCode, 503);
+    const body = JSON.stringify({ operationId: 'op-1', attemptId: 'attempt-1', params: { topic: INPUT } });
+    const answer = await flowEventsPublish({ pool, env: settings, params: { runId: 'run-a' }, rawBody: Buffer.from(body),
+      req: { headers: { authorization: `Bearer ${assertion({ body })}` } }, store: { listTopicsForWorkspace: failure } });
+    assert.equal(answer.statusCode, 502);
+    assert.equal(logged.length, 3);
+    for (const [message, identifiers] of logged) {
+      assert.match(message, /flow (function invocation: lookup failed|resource step failed)/);
+      assert.deepEqual(identifiers, { runId: 'run-a', operationId: 'op-1', attemptId: 'attempt-1', code: 'DATABASE_UNAVAILABLE' });
+    }
+    assert.ok(!JSON.stringify(logged).includes(INPUT));
+  } finally {
+    console.error = originalError;
   }
 });

@@ -104,3 +104,6 @@ The activation (`fn_activations.payload.flow`) and the audit event
 `workspace.function.flow-invoke` name the flow, run, operation and attempt. An audit event is written
 once the run is confirmed active; earlier refusals have no trusted tenant to attribute it to.
 Assertions and inputs are not written to logs or audit records.
+
+The [storage and Events step routes](flow-resource-steps.md) share this assertion,
+active-run check and settings.
