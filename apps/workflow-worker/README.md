@@ -243,13 +243,20 @@ activity/database settings retain their environment configuration.
 | `WORKER_HEALTH_PORT` | Probe port, default 8080 |
 | `WORKER_DATA_DSN` | Platform metadata database; existing DSN/component fallbacks apply |
 | `FLOW_EXECUTION_TOKEN_SECRET` | Existing platform execution-token verification secret |
+| `FLOW_SMTP_HOST` | Mail server for `email.send`; enables the step together with `FLOW_SMTP_FROM` |
+| `FLOW_SMTP_PORT` | Mail server port; default 587 (`starttls`), 465 (`tls`) or 25 (`none`) |
+| `FLOW_SMTP_SECURITY` | `starttls` (default), `tls` or `none`; `none` only for loopback and cluster hosts |
+| `FLOW_SMTP_USERNAME` | Optional sign-in name; requires `FLOW_SMTP_PASSWORD_FILE` |
+| `FLOW_SMTP_PASSWORD_FILE` | Mounted file holding the sign-in password (one trailing newline is ignored) |
+| `FLOW_SMTP_FROM` | Sender of every message: one address without a display name |
 
 Mount secrets using the existing installation secret mechanism. Never put signing
 keys, database passwords or execution tokens in the JSON configuration file.
 Existing activity settings and workspace database routing also apply.
 
-Claims include http.request, db.query, storage.put, storage.get, events.publish,
-email.send and llm.complete. They additionally include functions.invoke only when
+Claims include http.request, db.query, storage.put, storage.get, events.publish
+and llm.complete, plus email.send when a mail server is configured (see
+[Email step](#email-step)). They additionally include functions.invoke only when
 its internal origin and audience are configured and the workspace is not excluded.
 Functions use exactly one POST per attempt to
 `/v1/internal/flow-runs/{runId}/function-invocations`, with a short-lived worker
@@ -274,14 +281,37 @@ They require `NATIVE_WORKER_INVOKE_URL` and `NATIVE_WORKER_INVOKE_AUDIENCE`;
 otherwise they fail with `RESOURCE_STEP_DISABLED`. The worker holds no storage or
 Kafka credentials.
 
-The following step types are claimed but are not available yet; each fails
+The following step type is claimed but is not available yet; it fails
 non-retryably with `CAPABILITY_UNAVAILABLE`:
 
-- `email.send` (there is no platform SMTP capability)
 - `db.query` with engine `mongo` (no `executeMongoData` adapter is wired)
 
 PostgreSQL `db.query` is wired. Do not deploy flows that need an unavailable step
 until its wiring is implemented.
+
+### Email step
+
+`email.send` takes `to` (1 to 20 bare ASCII addresses), `subject` (at most 300
+characters, no line breaks) and an optional plain-text `body` (at most 256 KiB).
+Any other field, including `from`, is refused with `VALIDATION_ERROR`: the sender
+is always `FLOW_SMTP_FROM`. The result is `{status, messageId}`. Addresses,
+subject, body and server reply texts are not logged or reported.
+
+Without `FLOW_SMTP_HOST` and `FLOW_SMTP_FROM` (and no other `FLOW_SMTP_*` value)
+the step type is not claimed. A partial or invalid configuration stops the worker
+at start with a `native_worker_config_invalid` log line that names the setting and
+shows no value. `/readyz` never contacts the mail server. Certificates are always
+verified; use `NODE_EXTRA_CA_CERTS` for a private certificate authority.
+
+| Outcome | Code | Retryable |
+| --- | --- | --- |
+| Connection, TLS or greeting failure, or the exchange broke before the message data was sent | `EMAIL_UNAVAILABLE` | yes |
+| 4xx reply, including to `MAIL` or `RCPT` | `EMAIL_DEFERRED` | yes |
+| 5xx reply, including a refused sign-in | `EMAIL_REJECTED` | no |
+| Connection lost, timeout or unintelligible reply (including differing codes within one reply) after the data was sent | `EMAIL_OUTCOME_UNKNOWN` | no |
+
+One refused recipient stops the step before any data is sent. One exchange is
+limited to 60 seconds. `starttls` never continues unencrypted.
 
 Apply `005-flow-native-reconciliation.sql` before enabling the worker.
 The metadata pool honors `PGSSLMODE` and `PGSSLROOTCERT` through the shared

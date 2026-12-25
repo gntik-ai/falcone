@@ -12,7 +12,7 @@
 //   bbx-flows-act-reg-04: listTaskTypes() exposes name + input/output schema (palette)
 //   bbx-flows-act-cls-01: classification table per the design D6 mapping
 //   bbx-flows-act-size-01: oversized input → non-retryable PAYLOAD_TOO_LARGE before dispatch
-//   bbx-flows-act-email-01: email.send stub → CAPABILITY_UNAVAILABLE
+//   bbx-flows-act-email-01: email.send without SMTP → CAPABILITY_UNAVAILABLE
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -105,7 +105,7 @@ test('bbx-flows-act-disp-01: dispatch requires a tenant context', async () => {
   );
 });
 
-test('bbx-flows-act-email-01: email.send stub → non-retryable CAPABILITY_UNAVAILABLE', async () => {
+test('bbx-flows-act-email-01: email.send without SMTP → non-retryable CAPABILITY_UNAVAILABLE', async () => {
   const executionToken = await mintExecutionToken('t1', 'w1');
   try {
     await dispatchTask(
