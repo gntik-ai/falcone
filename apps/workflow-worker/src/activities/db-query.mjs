@@ -73,7 +73,7 @@ export async function dbQuery(input, deps = {}) {
       }
       result = await deps.executeMongoData({
         operation: params.operation,
-        ...(input.context?.signal ? { signal: input.context.signal } : {}),
+        ...(input.context?.stepSignal ? { signal: input.context.stepSignal } : {}),
         workspaceId,
         databaseName: params.databaseName,
         collectionName: params.collectionName,
@@ -91,7 +91,7 @@ export async function dbQuery(input, deps = {}) {
       }
       result = await deps.executePostgresData(deps.pgRegistry, {
         operation: params.operation,
-        ...(input.context?.signal ? { signal: input.context.signal } : {}),
+        ...(input.context?.stepSignal ? { signal: input.context.stepSignal } : {}),
         workspaceId,
         databaseName: params.databaseName,
         schemaName: params.schemaName,

@@ -14,6 +14,8 @@ export class TaskError extends Error {
 }
 
 // Native callers supply the root run; the Temporal adapter uses the current run.
+// `stepSignal` is set by the native worker only: steps pass it to their in-flight calls. `signal` is
+// the engine's cancellation signal; a Temporal worker shutdown must not abort a running step.
 /** @typedef {{runId?: string, rootRunId?: string, nodeId?: string,
- * attempt?: number, signal?: AbortSignal, heartbeat?: Function,
+ * attempt?: number, signal?: AbortSignal, stepSignal?: AbortSignal, heartbeat?: Function,
  * executionId?: string, activityId?: string}} TaskContext */

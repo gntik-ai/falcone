@@ -163,3 +163,38 @@ for (const name of ['mintCronExecutionToken', 'mintCronExecutionTokenRef']) {
     }
   });
 }
+
+for (const [taskType, params] of [
+  ['http.request', { url: 'https://example.com' }],
+  ['storage.put', { bucketId: 'bucket', objectKey: 'key', body: '' }],
+  ['storage.get', { bucketId: 'bucket', objectKey: 'key' }],
+]) {
+  test(`${taskType} on Temporal finishes when the worker shuts down during its call`, async () => {
+    const { MockActivityEnvironment } = workerRequire('@temporalio/testing');
+    let called, release, callSignal;
+    const inFlight = new Promise(resolve => { called = resolve; });
+    // Fetch-like: the call rejects if the signal it was given aborts.
+    const http = (url, { signal }) => new Promise((resolve, reject) => {
+      callSignal = signal;
+      const abort = () => reject(Object.assign(new Error('This operation was aborted'), { name: 'AbortError' }));
+      if (signal?.aborted) abort();
+      signal?.addEventListener('abort', abort, { once: true });
+      release = () => resolve(new Response('{"contentBase64":""}'));
+      called();
+    });
+    setActivityDeps({ http, resolver: async () => [{ address: '93.184.216.34', family: 4 }],
+      dispatcherFactory: async () => ({}) });
+    try {
+      const env = new MockActivityEnvironment();
+      const outcome = env.run(executeTask, { taskType, params, tenant, nodeId: 'node' })
+        .then(result => ({ result }), error => ({ error }));
+      await inFlight;
+      env.cancel('WORKER_SHUTDOWN');
+      release();
+      const { result, error } = await outcome;
+      assert.ifError(error);
+      assert.equal(result.output.status, 'success');
+      assert.notEqual(callSignal?.aborted, true);
+    } finally { setActivityDeps({}); }
+  });
+}
