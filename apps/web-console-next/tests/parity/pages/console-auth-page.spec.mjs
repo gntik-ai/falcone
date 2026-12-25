@@ -262,6 +262,8 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
       await link.click();
       await expect(p.page).toHaveURL(/\/console\/members$/);
       await expect(p.page.getByRole('heading', { level: 1, name: members(p).title })).toBeVisible();
+      await expect(p.page.getByRole('table', { name: members(p).usersTable })).toContainText('synthetic-user-1');
+      expect(reads(p, `/v1/tenants/${tenantId}/users?max=100`)).toHaveLength(1);
       await check.assertRuntimeHealth(p);
     });
 

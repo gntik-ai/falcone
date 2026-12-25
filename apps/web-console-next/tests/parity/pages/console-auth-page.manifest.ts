@@ -85,6 +85,7 @@ export const endpoints: Record<string, PageEndpoint> = {
 }
 // Only the Abrir miembros journey reads these: the members page they belong to is not part of this page's own requests.
 const membersEndpoints: Record<string, PageEndpoint> = {
+  authMembersWorkspaceAccess: { method: 'GET', path: `/v1/tenants/${tenantId}/users`, fixtures: { success: { body: { items: users.map((user) => ({ id: user.userId, workspaceId: null, workspaceRole: null })) } } } },
   authMembersInvitations: { method: 'GET', path: `/v1/tenants/${tenantId}/invitations`, fixtures: { success: { body: { items: [] } } } },
   authMembersTenantQuotas: { method: 'GET', path: `/v1/metrics/tenants/${tenantId}/quotas`, fixtures: { success: { body: { dimensions: [] } } } },
   authMembersTenantOverview: { method: 'GET', path: `/v1/metrics/tenants/${tenantId}/overview`, fixtures: { success: { body: { hardLimitDimensions: [] } } } },
