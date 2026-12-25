@@ -189,17 +189,33 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
   // run, with its own context for session invalidation at every matrix cell.
   test.describe(`operationDetail unauthorized (${role}, ${locale}, ${width})`, () => {
     test.use({ role, locale, viewport: { width, height: 900 }, pageEndpoints: manifest.endpoints });
+    test('401 after successful refresh keeps the session and offers Retry', async ({ parity, server }) => {
+      parity.network.setVariants({ 'ops.detail': '401', refresh: 'success' });
+      const operationUrl = server.url(manifest.route.replace(/^\//, ''));
+      await parity.page.goto(operationUrl);
+      await expect(retry(parity)).toBeVisible();
+      await expect(parity.page).toHaveURL(operationUrl);
+      expect(await parity.page.evaluate(() => JSON.parse(sessionStorage.getItem('in-falcone.console-shell-session')))).not.toBeNull();
+      expect(parity.network.requests.filter((request) => request.path.endsWith('/refresh'))).toHaveLength(1);
+      expect(parity.network.requests.filter((request) => request.body?.queryType === 'detail')).toEqual([
+        { method: 'POST', path: '/v1/async-operation-query', body: bodyFor('detail') },
+        { method: 'POST', path: '/v1/async-operation-query', body: bodyFor('detail') },
+      ]);
+      parity.network.setVariants({ 'ops.detail': 'success' });
+      await retry(parity).click();
+      await expect(parity.page.getByText(operation.correlationId, { exact: true })).toBeVisible();
+      expect(parity.network.requests.filter((request) => request.path.endsWith('/refresh'))).toHaveLength(1);
+    });
     test('401 refresh and redirect', async ({ parity, server }) => {
-      // A 401 leaves the shell, so do not use open's settled-shell assertions.
+      // A failed refresh leaves the shell, so do not use open's settled-shell assertions.
       const unauthorizedStart = parity.network.requests.length;
       const operationUrl = server.url(manifest.route.replace(/^\//, ''));
-      parity.network.setVariants({ 'ops.detail': '401' });
+      parity.network.setVariants({ 'ops.detail': '401', refresh: '401' });
       await parity.page.goto(operationUrl);
       await expect(parity.page).toHaveURL(/\/login$/);
       const unauthorizedRequests = parity.network.requests.slice(unauthorizedStart);
       expect(unauthorizedRequests.filter((request) => request.method === 'POST' && request.path === '/v1/auth/login-sessions/synthetic-session/refresh')).toHaveLength(1);
       expect(unauthorizedRequests.filter((request) => request.method === 'POST' && request.path === '/v1/async-operation-query' && request.body?.queryType === 'detail')).toEqual([
-        { method: 'POST', path: '/v1/async-operation-query', body: bodyFor('detail') },
         { method: 'POST', path: '/v1/async-operation-query', body: bodyFor('detail') },
       ]);
       await expect.poll(() => parity.page.evaluate(() => JSON.parse(sessionStorage.getItem('in-falcone.console-protected-route')))).toBe(new URL(operationUrl).pathname);
