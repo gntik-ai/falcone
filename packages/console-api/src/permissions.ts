@@ -30,6 +30,7 @@ export type PermissionAction =
   | 'workspace.write'
   | 'workspace.functions.invoke'
   | 'tenant.audit.read'
+  | 'flow.approval.decide'
 
 export type ConsoleRoleTone = 'read-only' | 'write-capable' | 'unknown'
 
@@ -144,7 +145,11 @@ const ACTION_ALLOWED_ROLES: Record<PermissionAction, Set<string>> = {
   'workspace.write': new Set(['tenant_owner', 'tenant_admin', 'workspace_owner', 'workspace_admin']),
   // `tenant.audit.read` — allowed for tenant_viewer, DENIED for tenant_developer in the model. This
   // is the one action where the viewer has strictly MORE read access than the developer.
-  'tenant.audit.read': new Set(['tenant_owner', 'tenant_admin', 'tenant_viewer', 'workspace_owner', 'workspace_admin'])
+  'tenant.audit.read': new Set(['tenant_owner', 'tenant_admin', 'tenant_viewer', 'workspace_owner', 'workspace_admin']),
+  // Deciding a waiting approval step: the audiences of `signalFlowExecution` in the public route
+  // catalog, so it is exactly who may send that signal (viewers and developers included).
+  'flow.approval.decide': new Set(['tenant_owner', 'tenant_admin', 'tenant_developer', 'tenant_viewer',
+    'workspace_owner', 'workspace_admin', 'workspace_developer', 'workspace_viewer'])
 }
 
 const FAIL_CLOSED_REASON =

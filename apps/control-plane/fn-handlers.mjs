@@ -966,13 +966,13 @@ async function fnRollback(ctx) {
   if (!canMutateFunctionWorkspace(ctx.identity, { id: r.workspace_id, tenant_id: r.tenant_id })) {
     return err(403, 'FORBIDDEN', 'requires a write-capable role bound to this workspace');
   }
-  const selection = await readSelection(ctx.pool, { tenantId: r.tenant_id, workspaceId: r.workspace_id, resourceId: r.resource_id }, ctx.env ?? process.env);
+  const selection = ctx.functionRollbackSelection ?? await readSelection(ctx.pool, { tenantId: r.tenant_id, workspaceId: r.workspace_id, resourceId: r.resource_id }, ctx.env ?? process.env);
   const native = selection.backend === 'native';
   const dependencyError = functionDependencyGate(ctx, 'rollback', {
     tenantId: r.tenant_id, workspaceId: r.workspace_id, resourceId: r.resource_id,
   }, !native);
   if (dependencyError) return dependencyError;
-  if (!ctx.functionSecretLockHeld) return lockedSecretOperation(ctx, { id: r.workspace_id, tenant_id: r.tenant_id }, fnRollback);
+  if (!ctx.functionSecretLockHeld) return lockedSecretOperation(ctx, { id: r.workspace_id, tenant_id: r.tenant_id }, lockedCtx => fnRollback({ ...lockedCtx, functionRollbackSelection: selection }));
   if (r.lifecycle_status === 'deletion_pending') return err(409, 'FUNCTION_CLEANUP_PENDING', 'Function cleanup must complete before rollback');
   const versionId = ctx.body?.versionId;
   if (typeof versionId !== 'string' || !/^fnv_[0-9a-z]+$/.test(versionId)) {

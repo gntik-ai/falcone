@@ -76,7 +76,7 @@ export async function httpRequest(input, deps = {}) {
       headers: sanitizeHeaders(params.headers),
       body: params.body !== undefined && method !== 'GET' && method !== 'HEAD' ? params.body : undefined,
       redirect: 'manual', // do not auto-follow → a redirect can't bypass the guard
-      signal: input.context?.signal ? AbortSignal.any([controller.signal, input.context.signal]) : controller.signal,
+      signal: input.context?.stepSignal ? AbortSignal.any([controller.signal, input.context.stepSignal]) : controller.signal,
       ...(dispatcher ? { dispatcher } : {}),
     });
   } catch (err) {

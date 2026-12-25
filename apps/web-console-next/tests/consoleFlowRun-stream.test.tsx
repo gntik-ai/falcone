@@ -12,7 +12,7 @@ import es from '../src/locales/es/pages.console-flow-run-page.json'
 
 const context = vi.hoisted(() => ({ value: {} as Record<string, unknown>, announce: vi.fn() }))
 vi.mock('../src/shell/context', () => ({ useConsoleContext: () => context.value }))
-vi.mock('../src/shell/permissions', () => ({ usePermissions: () => ({ can: () => false }) }))
+vi.mock('../src/shell/permissions', () => ({ usePermissions: () => ({ can: (action: string) => action === 'flow.approval.decide' }) }))
 vi.mock('@gntik-ai/ui', async (original) => ({ ...await original<typeof import('@gntik-ai/ui')>(), useAnnounce: () => context.announce }))
 vi.mock('@xyflow/react', async (original) => (await import('./consoleFlowRun-support')).xyflowStub(await original<typeof import('@xyflow/react')>()))
 
@@ -144,4 +144,16 @@ test('a 401 on the stream refreshes once and resumes with the new token', async 
   expect(eventCalls()[1].headers.get('Authorization')).toBe(`Bearer ${fresh.tokenSet?.accessToken}`)
   // The replay after the refresh is not shown as a dropped connection.
   expect(screen.queryByTestId('run-stream-notice')).toBeNull()
+})
+
+test('terminal Temporal details without persisted nodes retain their live statuses', async () => {
+  let loads = 0
+  setup('running', {
+    [`GET ${eventsPath}`]: () => sseResponse(frame('1', 'node-status', { nodeId: 'review', status: 'completed' }), frame('2', 'stream-end', {})),
+    [`GET ${executionPath}`]: () => Response.json({ ...(++loads === 1 ? executionVariants.running : executionVariants.completed), nodes: undefined }),
+  })
+  open(); await screen.findByTestId('react-flow-stub')
+  await waitFor(() => expect(screen.getByTestId('run-static-indicator')).toBeVisible())
+  expect(statusOf('review')).toBe('completed')
+  expect(loads).toBe(2)
 })

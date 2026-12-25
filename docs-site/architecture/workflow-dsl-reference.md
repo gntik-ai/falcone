@@ -163,6 +163,17 @@ Blocks until a human approval signal (optionally with a `timeout`), then `next`.
 Approve/reject by sending the signal to the waiting run:
 `POST .../executions/{executionId}/signals/{signalName}`.
 
+On the native engine (beta, non-production) the signal is a decision:
+
+- The body is `{ "approved": true | false, "comment": "..." }`. `comment` is optional, at most
+  1,000 characters. The decider is the verified caller.
+- Sending the same decision again answers the same. A different one gets `409 ALREADY_DECIDED`
+  with `decidedBy` and `decidedAt`; a step that does not wait gets `409 NOT_WAITING`.
+- The time limit differs from the above: when `timeout` passes without a decision, the run
+  **fails** with `APPROVAL_TIMEOUT` instead of going on to `next`.
+- As above, `approvers` is not enforced: whoever may send the signal may decide. A rejection
+  goes on to `next`; branch on `nodes.<id>.output.approved` to stop or divert the run.
+
 ### `sub-flow`
 
 Runs another **published** flow as a child, then `next`.

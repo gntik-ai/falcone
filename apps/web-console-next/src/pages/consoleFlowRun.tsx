@@ -4,11 +4,13 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { CanvasLayout, EmptyState, I18nProvider, LiveAnnouncer, StatusDot, StatusTag, Text, ToastProvider, useAnnounce } from '@gntik-ai/ui'
 import { InlineCallout, PageHeader } from '@gntik-ai/blocks'
 import { useConsoleContext } from '../shell/context'
+import { usePermissions } from '../shell/permissions'
 import i18n from '../i18n'
 import es from '../locales/es/pages.console-flow-run-page.json'
 import en from '../locales/en/pages.console-flow-run-page.json'
 import { getExecution, getFlow, getVersionInputs, isTerminalExecution, type ExecutionDetail, type FlowDefinitionRecord } from './consoleFlowRun/api'
 import { Actions, type WaitingApprovalNode } from './consoleFlowRun/Actions'
+import { Decisions } from './consoleFlowRun/Decisions'
 import { Loading, LoadFailure, WorkspaceGate, runsHref } from './consoleFlowRun/chrome'
 import { Inspector, inspectorHeadingId } from './consoleFlowRun/Inspector'
 import { LocalizedToaster, failureFrom, type Failure } from './consoleFlowRun/notify'
@@ -71,11 +73,20 @@ function RunView({ workspaceId, flowId, executionId }: { workspaceId: string; fl
   })
   // When the stream ends the run is terminal: reload the detail for the final static render.
   useEffect(() => { if (stream.ended) void load() }, [stream.ended, load])
-  const nodeStatuses = useMemo(() => mergeStatuses(staticStatusesFromDetail(detail), stream.nodeStatuses), [detail, stream.nodeStatuses])
+  const nodeStatuses = useMemo(() => terminal && detail?.nodes !== undefined ? staticStatusesFromDetail(detail) : mergeStatuses(staticStatusesFromDetail(detail), stream.nodeStatuses), [detail, stream.nodeStatuses, terminal])
   const waitingApproval = useMemo<WaitingApprovalNode | null>(() => {
-    for (const [nodeId, snapshot] of nodeStatuses) if (snapshot.status === 'waiting-approval') return { nodeId, signalName: nodeId }
+    // A recorded decision wins over a live frame that has not caught up yet.
+    for (const [nodeId, snapshot] of nodeStatuses) if (snapshot.status === 'waiting-approval' && !detail?.nodes?.some((node) => node.nodeId === nodeId && node.decision)) return { nodeId, signalName: nodeId }
     return null
-  }, [nodeStatuses])
+  }, [nodeStatuses, detail])
+  const canDecide = usePermissions().can('flow.approval.decide')
+  // A step that stops waiting was decided elsewhere or timed out: read who decided and when.
+  const waitedNodeId = useRef<string | null>(null)
+  useEffect(() => {
+    const previous = waitedNodeId.current
+    waitedNodeId.current = waitingApproval?.nodeId ?? null
+    if (previous && previous !== waitedNodeId.current && !detail?.nodes?.some((node) => node.nodeId === previous && node.decision)) void load()
+  }, [waitingApproval, detail, load])
   const selectedDetail = useMemo(() => detail?.nodes?.find((node) => node.nodeId === selectedNodeId) ?? null, [detail, selectedNodeId])
 
   useEffect(() => { if (focusRequest) document.getElementById(inspectorHeadingId)?.focus() }, [focusRequest])
@@ -113,8 +124,9 @@ function RunView({ workspaceId, flowId, executionId }: { workspaceId: string; fl
           : connection === 'live' ? <StatusDot tone="success" pulse={true} label={t('live')} data-testid="run-streaming-indicator" />
             : <StatusDot tone="neutral" pulse={false} label={t('notLive')} data-testid="run-not-live-indicator" />}
       </div>
-      {definition && <Actions workspaceId={workspaceId} flowId={flowId} executionId={executionId} status={detail?.status} waitingApproval={waitingApproval} replay={detail?.input != null && detail.version != null ? { input: detail.input, version: detail.version } : undefined}
+      {definition && <Actions workspaceId={workspaceId} flowId={flowId} executionId={executionId} status={detail?.status} waitingApproval={canDecide ? waitingApproval : null} replay={detail?.input != null && detail.version != null ? { input: detail.input, version: detail.version } : undefined}
         onCancelled={() => void load()} onSignalSent={() => void load()} onRetried={(id) => navigate(`${runsHref(flowId)}/${encodeURIComponent(id)}`)} />}
+      <Decisions waitingNodeId={waitingApproval?.nodeId ?? null} nodes={detail?.nodes ?? []} />
       {detail && <div className="grid min-w-0 gap-3 sm:grid-cols-2">{(['input', 'result'] as const).map((key) => <section key={key} aria-label={t(`runData.${key}`)}><h2>{t(`runData.${key}`)}</h2><pre className="max-h-64 overflow-auto whitespace-pre-wrap wrap-anywhere" data-testid={`run-${key}`}>{JSON.stringify(detail[key] ?? null, null, 2)}</pre></section>)}</div>}
       {failure && <div role="status" data-testid="run-reload-error"><InlineCallout tone="destructive" title={t('loadFailed')} description="" actions={[]} labels={{ title: t('loadFailed'), description: '', upgrade: '', viewUsage: '' }} icon={null} dismissible={false} open={true} onDismiss={undefined} className="min-w-0" /></div>}
       {(connection === 'reconnecting' || connection === 'unavailable') && <div role="status" data-testid="run-stream-notice">

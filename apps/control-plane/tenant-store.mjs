@@ -301,6 +301,7 @@ export async function ensureSchema(pool) {
   await pool.query(readFileSync(new URL('./migrations/006-native-function-settings.sql', import.meta.url), 'utf8'));
   await pool.query("ALTER TABLE fn_activations ADD COLUMN IF NOT EXISTS backend TEXT CHECK (backend IN ('knative','native'))");
   await pool.query(readFileSync(new URL('./migrations/002-activation-acceptance.sql', import.meta.url), 'utf8'));
+  await pool.query(readFileSync(new URL('./migrations/006-function-flow-run-index.sql', import.meta.url), 'utf8'));
   // Durable runtime cleanup obligations are shared by Knative-backed capabilities. Function
   // outage deletion uses them now; hosted MCP can use the same tenant-scoped/idempotent repository
   // without inventing a second lifecycle queue.

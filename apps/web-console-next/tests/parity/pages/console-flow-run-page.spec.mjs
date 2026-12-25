@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import manifest, { cancelPath, eventsPath, executionPath, executionVariants, flowPath, retryPath, signalPath, sse, runRoute } from './console-flow-run-page.manifest.ts';
+import { functionsEndpoints } from './console-functions-page.manifest.ts';
 import { test, expect } from '../harness.mjs';
 import * as check from '../checks.mjs';
 
@@ -36,7 +37,7 @@ async function select(parity, id) { await node(parity, id).focus(); await parity
 
 for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
   test.describe(`Flow run ${locale} ${width}`, () => {
-    test.use({ role: 'superadmin', locale, viewport: { width, height: 900 }, pageEndpoints: manifest.endpoints });
+    test.use({ role: 'superadmin', locale, viewport: { width, height: 900 }, pageEndpoints: { ...manifest.endpoints, ...functionsEndpoints } });
     test.beforeEach(async ({ parity }) => {
       // The retry journey lands on the new execution, a terminal run served here.
       await parity.page.route((url) => url.pathname === executionPath.replace('/e1', '/e2'), async (route) => {
@@ -127,6 +128,36 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
       await expect(node(parity, 'review')).toBeVisible();
       await check.assertLocale(parity);
     });
+    test('native live run can be cancelled, run again and followed to its Function call', async ({ parity }) => {
+      let cancelled = false;
+      await parity.page.route((url) => url.pathname === executionPath, async (route) => {
+        await route.fulfill({ json: { ...executionVariants[cancelled ? 'completed' : 'running'], status: cancelled ? 'Cancelled' : 'Running', input: { original: 'synthetic-input' }, nodes: [
+          { nodeId: 'start', status: 'completed', functionCall: { resourceId: 'synthetic-function-1', activationId: 'synthetic-activation-1' } },
+          { nodeId: 'review', status: cancelled ? 'skipped' : 'started' },
+        ] } });
+      });
+      await parity.page.route((url) => url.pathname === cancelPath, async (route) => {
+        parity.network.requests.push({ method: 'POST', path: cancelPath, body: undefined });
+        cancelled = true;
+        await route.fulfill({ status: 202, json: { executionId: 'e1', status: 'Cancelling' } });
+      });
+      await open(parity, 'running', { variants: { 'flows.run.retries': 'success' } });
+      await expect(parity.page.getByTestId('run-streaming-indicator')).toBeVisible();
+      await expect(node(parity, 'review')).toContainText(copy(parity).nodeStatus.started);
+      await parity.page.getByTestId('run-cancel-button').click();
+      await expect(parity.page.getByRole('alertdialog')).toContainText(copy(parity).dialog.cancel.description);
+      await parity.page.getByTestId('confirm-action-confirm').click();
+      await expect(parity.page.getByTestId('run-retry-button')).toBeVisible();
+      await parity.page.getByTestId('run-retry-button').click();
+      await parity.page.getByTestId('confirm-action-confirm').click();
+      await expect(parity.page).toHaveURL(/\/runs\/e2$/);
+      expect(runCalls(parity).filter(call => call.method === 'POST').map(call => call.path)).toEqual([cancelPath, retryPath]);
+      await parity.page.goto(new URL(runRoute, parity.page.url()).href);
+      await expect(parity.page.getByTestId('run-static-indicator')).toBeVisible();
+      await node(parity, 'start').click();
+      await parity.page.getByTestId('run-function-call').click();
+      await expect(parity.page).toHaveURL(/\/console\/functions\?function=synthetic-function-1&activation=synthetic-activation-1$/);
+    });
     test('action', async ({ parity }) => {
       await open(parity, 'running', { variants: { 'flows.run.cancellations': 'success' } });
       await expect(parity.page.getByTestId('run-streaming-indicator')).toBeVisible();
@@ -160,6 +191,29 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
       streams.get(parity).resume();
       await expect(node(parity, 'review')).toContainText(copy(parity).nodeStatus.completed);
       expect(streams.get(parity).lastEventIds.slice(0, 2)).toEqual([undefined, '1']);
+    });
+    test('approving a waiting run shows the decision, the person and the time', async ({ parity }) => {
+      let decided = false;
+      const waiting = executionVariants['waiting-approval'];
+      await parity.page.route((url) => url.pathname === executionPath, async (route) => {
+        const decision = { approved: true, decidedBy: 'synthetic-person', decidedAt: '2026-01-01T00:00:02Z' };
+        await route.fulfill({ json: decided ? { ...waiting, nodes: waiting.nodes.map((step) => step.nodeId === 'review' ? { ...step, status: 'completed', decision } : step) } : waiting });
+      });
+      await parity.page.route((url) => url.pathname === signalPath, async (route) => {
+        parity.network.requests.push({ method: 'POST', path: signalPath, body: route.request().postDataJSON() });
+        decided = true;
+        await route.fulfill({ status: 202, json: { executionId: 'e1', signal: 'review', delivered: true } });
+      });
+      await open(parity, 'waiting-approval');
+      await expect(parity.page.getByTestId('run-approval-waiting')).toHaveText(copy(parity).approval.waiting.replace('{node}', 'review'));
+      await parity.page.getByTestId('run-approve-button').click();
+      await parity.page.getByTestId('confirm-action-confirm').click();
+      const shown = parity.page.getByTestId('run-approval-decision');
+      await expect(shown).toContainText('synthetic-person');
+      await expect(shown).toContainText('2026');
+      await expect(parity.page.getByTestId('run-approve-button')).toHaveCount(0);
+      await expect(parity.page.getByTestId('run-approval-waiting')).toHaveCount(0);
+      expect(runCalls(parity).find(({ path }) => path === signalPath).body).toEqual({ approved: true, nodeId: 'review' });
     });
     test('error-empty', async ({ parity }) => {
       for (const [variant, key] of [['403', 'noAccess'], ['404', 'notFound'], ['500', 'errorTitle'], ['network', 'errorTitle']]) {

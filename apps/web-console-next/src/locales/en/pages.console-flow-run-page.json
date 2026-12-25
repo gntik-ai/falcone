@@ -1,5 +1,4 @@
 {
-  "functionCall": "View Function call {id}",
   "title": "Flow run",
   "flows": "Flows",
   "runs": "Runs",
@@ -115,7 +114,7 @@
   "dialog": {
     "cancel": {
       "title": "Cancel run",
-      "description": "This stops the running workflow in a controlled way. Activities in progress receive a cancellation signal.",
+      "description": "This stops the run. Function calls, HTTP requests and other steps already sent out are not undone.",
       "confirm": "Cancel run",
       "dismiss": "Keep running"
     },
@@ -139,6 +138,13 @@
       "dismiss": "Cancel"
     }
   },
+  "approval": {
+    "waiting": "Step {node} is waiting for a decision.",
+    "approved": "Step {node}: approved by {person} on {time}.",
+    "rejected": "Step {node}: rejected by {person} on {time}.",
+    "approvedByTimeLimit": "Step {node}: approved by the time limit on {time}.",
+    "rejectedByTimeLimit": "Step {node}: rejected by the time limit on {time}."
+  },
   "working": "Working…",
   "cancelledResult": "Run cancelled.",
   "retriedResult": "Retry started: {id}.",
@@ -158,5 +164,6 @@
   "runData": {
     "input": "Run input",
     "result": "Run result"
-  }
+  },
+  "functionCall": "Open Function call"
 }

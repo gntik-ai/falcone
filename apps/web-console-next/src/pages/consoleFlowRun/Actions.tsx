@@ -3,7 +3,6 @@
 //   Cancel: always visible, disabled on a terminal run.   Retry: hidden on a non-terminal run.
 //   Approve and Reject: rendered only while a node waits for approval.
 import type { JsonValue } from '@in-falcone/console-api/http'
-import { startFlowExecution } from '../flowExecution'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, Text } from '@gntik-ai/ui'
@@ -37,11 +36,7 @@ export function Actions({ workspaceId, flowId, executionId, status, waitingAppro
         await cancelExecution(workspaceId, flowId, executionId)
         notify(t('cancelledResult')); onCancelled()
       } else if (dialog === 'retry') {
-        // Native runs restart through executions with the displayed input and pinned version.
-        const input = replay?.input
-        const result = replay
-          ? await startFlowExecution(workspaceId, flowId, input && typeof input === 'object' && !Array.isArray(input) ? input : {}, replay.version)
-          : await retryExecution(workspaceId, flowId, executionId)
+        const result = await retryExecution(workspaceId, flowId, executionId)
         notify(t('retriedResult', { id: result.executionId })); onRetried(result.executionId)
       } else if (waitingApproval) {
         const approved = dialog === 'approve'
@@ -53,6 +48,8 @@ export function Actions({ workspaceId, flowId, executionId, status, waitingAppro
       // The view and its statuses stay as they are; the dialog closes so the message is visible.
       const message = describe(cause)
       setError(message); notify(message, true); setDialog(null)
+      // A refused decision (decided by someone else, or no longer waiting): show what happened.
+      if ((dialog === 'approve' || dialog === 'reject') && (cause as { status?: number })?.status === 409) onSignalSent()
     } finally { setPending(false); inFlight.current = false }
   }
   const node = waitingApproval?.nodeId ?? ''

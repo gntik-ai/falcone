@@ -13,7 +13,8 @@ import en from '../src/locales/en/pages.console-flow-run-page.json'
 
 const context = vi.hoisted(() => ({ value: {} as Record<string, unknown> }))
 vi.mock('../src/shell/context', () => ({ useConsoleContext: () => context.value }))
-vi.mock('../src/shell/permissions', () => ({ usePermissions: () => ({ can: () => false }) }))
+const access = vi.hoisted(() => ({ decide: true }))
+vi.mock('../src/shell/permissions', () => ({ usePermissions: () => ({ can: (action: string) => action === 'flow.approval.decide' && access.decide }) }))
 vi.mock('@xyflow/react', async (original) => (await import('./consoleFlowRun-support')).xyflowStub(await original<typeof import('@xyflow/react')>()))
 
 let requests: ReturnType<typeof strictFetch>
@@ -32,6 +33,7 @@ function open(path = '/console/flows/f1/runs/e1') {
 const node = (id: string) => document.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)!
 async function ready() { await screen.findByTestId('react-flow-stub') }
 beforeEach(() => {
+  access.decide = true
   animations(); login()
   context.value = { activeWorkspaceId: 'synthetic-workspace', loading: false, error: null, workspaces: [], selectWorkspace: vi.fn() }
 })
@@ -172,6 +174,43 @@ test.each([['approve', true], ['reject', false]] as const)('%s signals the waiti
   expect((await screen.findAllByText(es[approved ? 'approvedResult' : 'rejectedResult'].replace('{node}', 'review'))).length).toBeGreaterThan(0)
 })
 
+const waiting = executionVariants['waiting-approval']
+const decidedRun = (decision: { approved: boolean; decidedBy: string | null; decidedAt: string }) => ({ ...waiting, nodes: waiting.nodes!.map((step) => step.nodeId === 'review' ? { ...step, status: 'completed' as const, decision } : step) })
+const decisionText = (key: keyof typeof es.approval, person: string) => {
+  const [before, after] = es.approval[key].replace('{node}', 'review').replace('{person}', person).split('{time}')
+  return new RegExp(`${before}.+2026.+${after.replace('.', '\\.')}`)
+}
+
+test('a waiting step is named; its buttons show only to someone who may decide', async () => {
+  access.decide = false
+  setup('waiting-approval', { [`GET ${eventsPath}`]: () => sseResponse() }); open(); await ready()
+  expect(screen.getByTestId('run-approval-waiting')).toHaveTextContent(es.approval.waiting.replace('{node}', 'review'))
+  expect(screen.queryByTestId('run-approve-button')).toBeNull()
+  expect(screen.queryByTestId('run-reject-button')).toBeNull()
+})
+
+test.each([
+  ['approved', true, 'synthetic-person'], ['rejected', false, 'synthetic-person'], ['rejectedByTimeLimit', false, null],
+] as const)('a decided step shows %s, the person and the time', async (key, approved, decidedBy) => {
+  setup('completed', { [`GET ${executionPath}`]: { ...decidedRun({ approved, decidedBy, decidedAt: '2026-01-01T00:00:02Z' }), status: 'Completed' } }); open(); await ready()
+  expect(screen.getByTestId('run-approval-decision')).toHaveTextContent(decisionText(key, decidedBy ?? ''))
+  expect(screen.queryByTestId('run-approval-waiting')).toBeNull()
+  expect(screen.queryByTestId('run-approve-button')).toBeNull()
+})
+
+test('a decision refused because someone else decided first reloads and shows theirs', async () => {
+  let reads = 0
+  setup('waiting-approval', {
+    [`GET ${executionPath}`]: () => Response.json(reads++ ? decidedRun({ approved: false, decidedBy: 'synthetic-person', decidedAt: '2026-01-01T00:00:02Z' }) : waiting),
+    [`GET ${eventsPath}`]: () => sseResponse(),
+    [`POST ${signalPath}`]: () => Response.json({ code: 'ALREADY_DECIDED', message: 'synthetic-backend-reason' }, { status: 409 }),
+  }); open(); await ready()
+  fireEvent.click(screen.getByTestId('run-approve-button')); await screen.findByRole('alertdialog')
+  fireEvent.click(screen.getByTestId('confirm-action-confirm'))
+  expect(await screen.findByTestId('run-approval-decision')).toHaveTextContent(decisionText('rejected', 'synthetic-person'))
+  expect(screen.queryByTestId('run-approve-button')).toBeNull()
+})
+
 test('a failed action keeps the view, shows the message beside the toolbar and announces it', async () => {
   setup('running', { [`GET ${eventsPath}`]: () => sseResponse(), [`POST ${cancelPath}`]: () => Response.json({ code: 'FORBIDDEN', message: 'synthetic-backend-reason' }, { status: 403 }) }); open(); await ready()
   fireEvent.click(screen.getByTestId('run-cancel-button')); await screen.findByRole('alertdialog')
@@ -258,27 +297,28 @@ test('both catalogs expose the same keys and the Spanish copy is the default', (
   expect(i18n.getFixedT('es', 'pages.console-flow-run-page')('actions.cancel')).toBe('Cancelar')
 })
 
+
 test('run page shows input and result and explains that running again uses the same input', async () => {
   await i18n.changeLanguage('en')
-  setup('completed', { [`GET ${executionPath}`]: { ...executionVariants.completed, input: { title: 'Tester input' }, result: { answer: 42 } }, [`POST ${flowPath}/executions`]: { executionId: 'again' }, [`GET ${flowPath}/executions/again`]: { ...executionVariants.completed, executionId: 'again' } })
+  setup('completed', { [`GET ${executionPath}`]: { ...executionVariants.completed, input: { title: 'Tester input' }, result: { answer: 42 } }, [`POST ${retryPath}`]: { executionId: 'again' }, [`GET ${flowPath}/executions/again`]: { ...executionVariants.completed, executionId: 'again' } })
   open(); await ready()
   expect(screen.getByTestId('run-input')).toHaveTextContent('Tester input')
   expect(screen.getByTestId('run-result')).toHaveTextContent('42')
   fireEvent.click(screen.getByTestId('run-retry-button'))
   expect(await screen.findByRole('alertdialog')).toHaveTextContent('The same input and flow version are used')
   fireEvent.click(screen.getByTestId('confirm-action-confirm'))
-  await waitFor(() => expect(calls().filter(({ method }) => method === 'POST')).toEqual([{ method: 'POST', path: `${flowPath}/executions`, body: { input: { title: 'Tester input' }, version: 1 } }]))
+  await waitFor(() => expect(calls().filter(({ method }) => method === 'POST')).toEqual([{ method: 'POST', path: retryPath, body: undefined }]))
   await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/runs/again'))
 })
 
 test.each([{}, null])('running again preserves an empty native input %j with its original published version', async (input) => {
   await i18n.changeLanguage('en')
-  setup('completed', { [`GET ${flowPath}/versions/2`]: { definition: { inputs: {} } }, [`GET ${executionPath}`]: { ...executionVariants.completed, version: '2', input, result: null }, [`POST ${flowPath}/executions`]: { executionId: 'again' }, [`GET ${flowPath}/executions/again`]: { ...executionVariants.completed, executionId: 'again' } })
+  setup('completed', { [`GET ${flowPath}/versions/2`]: { definition: { inputs: {} } }, [`GET ${executionPath}`]: { ...executionVariants.completed, version: '2', input, result: null }, [`POST ${retryPath}`]: { executionId: 'again' }, [`GET ${flowPath}/executions/again`]: { ...executionVariants.completed, executionId: 'again' } })
   open(); await ready()
   fireEvent.click(screen.getByTestId('run-retry-button'))
   expect(await screen.findByRole('alertdialog')).toHaveTextContent('The same input and flow version are used')
   fireEvent.click(await screen.findByTestId('confirm-action-confirm'))
-  await waitFor(() => expect(calls().filter(({ method }) => method === 'POST')).toEqual([{ method: 'POST', path: `${flowPath}/executions`, body: { input: {}, version: 2 } }]))
+  await waitFor(() => expect(calls().filter(({ method }) => method === 'POST')).toEqual([{ method: 'POST', path: retryPath, body: undefined }]))
   await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/runs/again'))
 })
 
@@ -292,10 +332,9 @@ test('unknown Temporal input keeps the retry route without promising the same in
   await waitFor(() => expect(calls().filter(({ method }) => method === 'POST')).toEqual([{ method: 'POST', path: retryPath, body: undefined }]))
 })
 
-test('Function steps link to the matching call and encode both identifiers', async () => {
-  await i18n.changeLanguage('en')
-  setup('completed', { [`GET ${executionPath}`]: { ...executionVariants.completed, nodes: [{ nodeId: 'start', functionCalls: [{ resourceId: 'fn/a', activationId: 'act&b' }] }] } })
+test('a native Function step links to the operation call address', async () => {
+  setup('completed', { [`GET ${executionPath}`]: { ...executionVariants.completed, nodes: [{ nodeId: 'start', status: 'completed', functionCall: { resourceId: 'function/id', activationId: 'call/id' } }] } })
   open(); await ready()
-  fireEvent.click(node('start'))
-  expect(await screen.findByRole('link', { name: 'View Function call act&b' })).toHaveAttribute('href', '/console/functions?function=fn%2Fa&activation=act%26b')
+  fireEvent.click(document.querySelector('.react-flow__node[data-id="start"]')!)
+  expect(await screen.findByTestId('run-function-call')).toHaveAttribute('href', '/console/functions?function=function%2Fid&activation=call%2Fid')
 })

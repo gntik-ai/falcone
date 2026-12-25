@@ -40,6 +40,12 @@ export async function eventsPublish(input, deps = {}) {
     throw toNonRetryable('EMPTY_PUBLISH', 'events.publish requires at least one message');
   }
 
+  if (typeof deps.nativeResourceStep === 'function') {
+    const output = await deps.nativeResourceStep('events.publish', params);
+    assertPayloadSize(output, 'output');
+    return output;
+  }
+
   if (typeof deps.executeEvents !== 'function') {
     throw toNonRetryable('CAPABILITY_UNAVAILABLE', 'events executor not wired into events.publish activity');
   }
@@ -50,7 +56,7 @@ export async function eventsPublish(input, deps = {}) {
   try {
     result = await deps.executeEvents({
       operation: 'publish',
-      ...(input.context?.signal ? { signal: input.context.signal } : {}),
+      ...(input.context?.stepSignal ? { signal: input.context.stepSignal } : {}),
       workspaceId,
       topic: params.topic,
       payload: { messages },

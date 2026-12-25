@@ -806,6 +806,7 @@ function buildRoutes(registry, apiKeyStore, mongoExecutor, eventsExecutor, funct
         runFlows(flowExecutor, {
           operation: 'list_executions', identity: c.identity, flowId: f,
           backend: c.url.searchParams.get('backend') ?? undefined,
+          page: pageFromQuery(c.url.searchParams),
           status: c.url.searchParams.get('status') ?? undefined,
           // A client-supplied visibility query/filter is captured but NEVER trusted: the executor
           // strips any tenantId/workspaceId clause and AND-joins its own tenant boundary (D2).
@@ -1001,8 +1002,10 @@ async function runFlowMonitoringSse(flowMonitoringExecutor, target, c) {
       onError: () => {
         ensureStarted();
         res.write('event: error\ndata: {"code":"FLOW_MONITORING_STREAM_ERROR"}\n\n');
+        stop(); res.end();
       },
     });
+    if (sub.ready && !controller.signal.aborted) ensureStarted();
     if (controller.signal.aborted) void sub.close?.();
   } catch (err) {
     // A pre-stream rejection (403 foreign workflow id / 401 identity) must surface as an HTTP
@@ -1722,6 +1725,8 @@ export function createControlPlaneServer({ registry, apiKeyStore, mongoExecutor,
       // Quota breaches (429 QUOTA_EXCEEDED) carry the breached dimension so the caller can show
       // which limit was hit (spec: body indicates the breached dimension).
       if (err.dimension && statusCode < 500) envelope.dimension = err.dimension;
+      // A second, different approval decision says who decided first and when.
+      if (err.code === 'ALREADY_DECIDED') Object.assign(envelope, { decidedBy: err.decidedBy, decidedAt: err.decidedAt });
       if (statusCode >= 500) await idempotency?.release?.().catch(() => {});
       else await idempotency?.complete?.({ statusCode, body: envelope }).catch(() => {});
       return sendJson(res, statusCode, envelope);

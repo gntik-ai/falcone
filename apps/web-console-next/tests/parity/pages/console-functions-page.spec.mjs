@@ -414,11 +414,11 @@ test.describe('native Function settings and call diagnostics', () => {
     await expect(surface(parity).getByTestId('functions-activation-logs')).toContainText('synthetic log line one');
     caller = { kind: 'flow_run', id: null, flowId: 'f1', runId: 'engine-run-1', operationId: 'start' };
     await parity.page.route(`**${executionPath}`, route => route.fulfill({ json: {
-      ...executionVariants.completed, nodes: [{ nodeId: 'start', status: 'completed', functionCalls: [{ resourceId: 'synthetic-function-1', activationId: 'synthetic-activation-1' }] }],
+      ...executionVariants.completed, nodes: [{ nodeId: 'start', status: 'completed', functionCall: { resourceId: 'synthetic-function-1', activationId: 'synthetic-activation-1' } }],
     } }));
     await parity.open(runRoute);
     await parity.page.locator('.react-flow__node[data-id="start"]').click();
-    await parity.page.getByRole('link', { name: 'View Function call synthetic-activation-1' }).click();
+    await parity.page.getByRole('link', { name: 'Open Function call' }).click();
     await expect(parity.page).toHaveURL(/function=synthetic-function-1&activation=synthetic-activation-1/);
     await expect(surface(parity).getByTestId('functions-activation-detail')).toContainText('python-synthetic-3');
     await expect(surface(parity).getByTestId('functions-activation-logs')).toContainText('synthetic log line one');

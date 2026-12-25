@@ -64627,7 +64627,7 @@
             }
           },
           "409": {
-            "description": "Request conflicts with current resource state (EXECUTION_NOT_RUNNING or UNIQUE_VIOLATION).",
+            "description": "Request conflicts with current resource state (EXECUTION_NOT_RUNNING or UNIQUE_VIOLATION; for an approval decision, ALREADY_DECIDED with decidedBy and decidedAt, or NOT_WAITING).",
             "content": {
               "application/json": {
                 "schema": {
@@ -64735,6 +64735,10 @@
                   },
                   "nodeId": {
                     "type": "string"
+                  },
+                  "comment": {
+                    "type": "string",
+                    "maxLength": 1000
                   }
                 }
               }

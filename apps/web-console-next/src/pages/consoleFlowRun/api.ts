@@ -20,12 +20,15 @@ export type NodeStatus = 'scheduled' | 'started' | 'retrying' | 'completed' | 'f
 export interface ExecutionAttempt { status: NodeStatus; attemptNumber?: number; startedAt?: string | null; completedAt?: string | null }
 export interface ExecutionNodeDetail {
   nodeId: string
-  functionCalls?: Array<{ resourceId: string; activationId: string }>
+  operationId?: string
+  functionCall?: { resourceId: string; activationId: string }
   status?: NodeStatus | null
   input?: JsonValue | null
   output?: JsonValue | null
-  error?: { message: string; stack?: string } | null
+  error?: { message: string; code?: string; stack?: string } | null
   attempts?: ExecutionAttempt[]
+  // An approval step's outcome; `decidedBy` is null when the time limit decided it.
+  decision?: { approved: boolean; decidedBy: string | null; decidedAt: string }
 }
 export interface ExecutionDetail {
   executionId: string

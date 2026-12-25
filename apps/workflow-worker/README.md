@@ -188,7 +188,10 @@ classified failures. Unknown task types fail with `UNKNOWN_TASK_TYPE`.
 The tenant execution credential is validated before a registered step runs.
 
 The caller supplies context fields `runId`, `rootRunId`, `nodeId`, `attempt`,
-`signal` (an AbortSignal), and `heartbeat(details)`. Temporal invocation identity
+`signal` (an AbortSignal), `stepSignal`, and `heartbeat(details)`. Steps pass only
+`stepSignal` to their in-flight calls (`http.request`, `storage.get`, `storage.put`,
+`llm.complete`, `db.query`, `events.publish`). The native worker sets it; the Temporal
+entry point does not, so a Temporal worker shutdown does not abort a running step. Temporal invocation identity
 also uses `executionId` and `activityId`; credential-reference ancestry resolution
 uses `executionId` with `runId` and the injected ancestry/store dependencies.
 Context is engine metadata and does not count toward the step payload budget.
@@ -264,17 +267,29 @@ The control plane determines authority from the run, verifies its tenant and
 workspace binding, and applies the existing function invoke permission check.
 The worker supplies no caller roles. All task types still require an
 unexpired, matching credential row and a valid run token before execution.
-The process currently has no `executeEvents` or `executeMongoData` adapter in
-`wireActivityDeps`. Although events.publish and db.query are claimed,
-events.publish and db.query with engine `mongo` fail non-retryably with
-`CAPABILITY_UNAVAILABLE`. PostgreSQL db.query is wired. Do not deploy flows that
-need either unavailable adapter until its wiring is implemented.
+The `storage.put`, `storage.get` and `events.publish` steps call the internal
+`POST /v1/internal/flow-runs/{runId}/storage-put`, `storage-get` and `events-publish`
+routes with signed run assertions. See [the resource step contract](../../docs/contracts/flow-resource-steps.md).
+They require `NATIVE_WORKER_INVOKE_URL` and `NATIVE_WORKER_INVOKE_AUDIENCE`;
+otherwise they fail with `RESOURCE_STEP_DISABLED`. The worker holds no storage or
+Kafka credentials.
+
+The following step types are claimed but are not available yet; each fails
+non-retryably with `CAPABILITY_UNAVAILABLE`:
+
+- `email.send` (there is no platform SMTP capability)
+- `db.query` with engine `mongo` (no `executeMongoData` adapter is wired)
+
+PostgreSQL `db.query` is wired. Do not deploy flows that need an unavailable step
+until its wiring is implemented.
 
 Apply `005-flow-native-reconciliation.sql` before enabling the worker.
 The metadata pool honors `PGSSLMODE` and `PGSSLROOTCERT` through the shared
 fail-closed TLS resolver. Credential failures log only a stable code and task/scope
-identifiers. The worker rechecks missing start metadata for up to one second
-while holding its lease, then fails genuine absence or mismatch non-retryably.
+identifiers. The worker rechecks missing start metadata (routing row and execution
+credential) for up to 15 seconds while renewing its lease, then fails genuine absence
+or mismatch non-retryably. An expired credential fails at once. A waiting task
+occupies only its own concurrency slot.
 The executor reconciles up to 100 unfinished routing rows every 30 seconds;
 terminal metadata updates are best-effort and do not break status reads.
 
@@ -285,6 +300,9 @@ admission wait plus Function start and execution within the 60-second assertion
 lifetime. Lease loss and shutdown also abort it. An ambiguous transport failure is
 `FUNCTION_INVOKE_OUTCOME_UNKNOWN`, non-retryable, to avoid repeating side effects.
 Heartbeat transport failures retry until lease expiry.
+A task the engine offers again after its step had begun (`ambiguous: true`) is not
+begun or executed: the worker reports it failed once with the non-retryable code
+`AMBIGUOUS_INVOKE`.
 A refused begin, refused heartbeat or expired lease aborts the step and suppresses
 reporting. Outputs above 1 MiB fail with `OUTPUT_TOO_LARGE`. Error reports use
 stable codes as messages to avoid leaking task/provider secrets; the engine owns

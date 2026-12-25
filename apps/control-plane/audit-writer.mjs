@@ -107,7 +107,7 @@ export function auditEventForRoute(route, ctx, result) {
           : result?.body?.code === 'ACTION_NOT_FOUND' ? { code: 'ACTION_NOT_FOUND' } : {}),
       } : {}),
       // Identifiers only: the assertion and the Function input never reach the record.
-      ...(actionType === 'workspace.function.flow-invoke' && result?.flowAudit ? result.flowAudit : {}),
+      ...(['workspace.function.flow-invoke', 'workspace.flow.resource-step'].includes(actionType) && result?.flowAudit ? result.flowAudit : {}),
       ...(['workspace.events.topic.delete', 'workspace.function.unregister'].includes(actionType) && result?.auditScope?.resourceId
         ? { resourceId: result.auditScope.resourceId } : {}),
       ...(actionType === 'workspace.function.activation.rerun' && result?.auditScope?.resourceId

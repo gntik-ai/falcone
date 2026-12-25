@@ -15,6 +15,9 @@ const text = value => typeof value === 'string' && value.trim().length > 0;
 const identity = task => Object.fromEntries(['runId', 'operationId', 'attemptId', 'fencingToken', 'expectedRevision'].map(k => [k, task[k]]));
 const scopeKey = scope => JSON.stringify([scope.tenantId, scope.workspaceId]);
 const fail = (code, retryable = false) => new TaskError(code, code, retryable);
+// Start admission may bind routing and the credential this long after the engine accepts a run
+// (the window of docs/contracts/flow-function-invocation.md).
+const METADATA_WAIT_MS = 15000;
 
 function origin(value, cluster = false) {
   const url = new URL(value);
@@ -132,7 +135,33 @@ export function createFunctionInvoker(config, assertion, scope, task, signal, fe
   };
 }
 
-export async function executeNativeTask({ scope, task, engine, store, deps = {}, config, assertion, fetchImpl, signal, run = runTask, log = console.log }) {
+export function createResourceStepClient(config, assertion, scope, task, signal, fetchImpl = fetch) {
+  return async (type, params) => {
+    if (!config.invokeOrigin) throw fail('RESOURCE_STEP_DISABLED');
+    const body = JSON.stringify({ operationId: task.operationId, attemptId: task.attemptId, params });
+    const unknown = () => fail(`${type.replace('.', '_').toUpperCase()}_OUTCOME_UNKNOWN`, type !== 'events.publish');
+    let response, result;
+    try {
+      const deadline = AbortSignal.timeout(55000);
+      response = await fetchImpl(`${config.invokeOrigin}/v1/internal/flow-runs/${encodeURIComponent(task.rootRunId)}/${type.replace('.', '-')}`, {
+        method: 'POST', redirect: 'error', signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${assertion(scope, config.invokeAudience, {
+          runId: task.rootRunId, jti: randomUUID(), bodySha256: createHash('sha256').update(body).digest('hex'),
+        })}` }, body,
+      });
+      result = await response.json();
+    } catch { throw unknown(); }
+    if (response.status >= 500 && typeof result?.retryable !== 'boolean') throw unknown();
+    if (response.status !== 200) throw fail(typeof result?.code === 'string' && /^[A-Z][A-Z0-9_]{0,80}$/.test(result.code) ? result.code : 'RESOURCE_STEP_FAILED', result?.retryable === true);
+    if (result?.status !== 'success' || (type === 'storage.get' && typeof result.body !== 'string')
+      || (type === 'storage.put' && typeof result.objectKey !== 'string')
+      || (type === 'events.publish' && (!Number.isSafeInteger(result.published) || typeof result.topic !== 'string'))) throw unknown();
+    return result;
+  };
+}
+
+export async function executeNativeTask({ scope, task, engine, store, deps = {}, config, assertion, fetchImpl, signal, run = runTask, log = console.log,
+  metadataWaitMs = METADATA_WAIT_MS }) {
   const controller = new AbortController();
   const abort = () => controller.abort();
   signal?.addEventListener('abort', abort, { once: true });
@@ -162,20 +191,30 @@ export async function executeNativeTask({ scope, task, engine, store, deps = {},
   };
   // pg and Kafka clients cannot cancel every in-flight operation. Release capacity on
   // abort even if a dependency ignores the signal; late outcomes are never reported.
+  const failureReport = (code, retryable) => {
+    log(JSON.stringify({ event: 'native_worker_task_failed', code, runId: task.runId, operationId: task.operationId, attemptId: task.attemptId, ...scope }));
+    return { code, message: code, reason: code, retryable };
+  };
   const execute = async () => {
     try {
       if (!task || task.tenantId !== scope.tenantId || task.workspaceId !== scope.workspaceId ||
         !NATIVE_TASK_TYPES.includes(task.type) || !['runId', 'rootRunId', 'operationId', 'attemptId'].every(k => text(task[k])) ||
         !/^[1-9][0-9]*$/.test(task.fencingToken) || !/^[0-9]+$/.test(task.expectedRevision) || !(until > Date.now())) return;
+      // The step of a reclaimed task may already have run. The engine refuses begin for it, so report
+      // the unknown outcome instead, once, and never execute the step.
+      if (task.ambiguous) {
+        if (controller.signal.aborted) return;
+        await engine(scope, 'fail', { ...identity(task), error: failureReport('AMBIGUOUS_INVOKE', false) }, controller.signal);
+        return;
+      }
       schedule();
       if (controller.signal.aborted || (await engine(scope, 'begin', identity(task), controller.signal))?.accepted !== true) { loseLease(); return; }
       let output, failure;
       try {
-        if (task.ambiguous) throw fail('AMBIGUOUS_TASK');
         // Start admission binds routing and the credential after the engine accepts the run.
-        // Hold the lease and allow that bounded metadata window to close.
-        const deadline = Date.now() + 1000;
-        let token;
+        // Keep renewing the lease while that bounded metadata window is open.
+        const deadline = Date.now() + metadataWaitMs;
+        let token, pause = 50;
         for (;;) {
           try {
             try {
@@ -188,25 +227,27 @@ export async function executeNativeTask({ scope, task, engine, store, deps = {},
             break;
           } catch (error) {
             if (!['RUN_SCOPE_MISMATCH', 'EXECUTION_CREDENTIAL_MISSING_OR_MISMATCHED'].includes(error?.code) || Date.now() >= deadline) throw error;
-            await delay(50, undefined, { signal: controller.signal });
+            await delay(Math.min(pause, Math.max(1, deadline - Date.now())), undefined, { signal: controller.signal });
+            pause = Math.min(500, pause * 2);
           }
         }
         const isFunction = task.type === 'functions.invoke';
         if (isFunction && (!config.invokeOrigin || config.excludeFunctions.includes(scope.workspaceId))) throw fail('FUNCTION_INVOKE_DISABLED');
         const context = { runId: task.runId, rootRunId: task.rootRunId, nodeId: task.nodeId ?? task.operationId,
-          activityId: task.operationId, attempt: task.attempt ?? Number(task.fencingToken), signal: controller.signal, heartbeat() {} };
+          activityId: task.operationId, attempt: task.attempt ?? Number(task.fencingToken), signal: controller.signal,
+          // Only this worker asks steps to cancel their in-flight calls.
+          stepSignal: controller.signal, heartbeat() {} };
         if (controller.signal.aborted) return;
         output = await run({ taskType: task.type, params: isFunction ? { actionId: task.target, params: task.input } : task.input,
           tenant: { ...scope, ...(token ? { executionToken: token } : {}) }, context }, {
-          ...deps, ...(isFunction ? { nativeFunctionsInvoke: createFunctionInvoker(config, assertion, scope, task, controller.signal, fetchImpl) } : {}),
+          ...deps, nativeResourceStep: createResourceStepClient(config, assertion, scope, task, controller.signal, fetchImpl), ...(isFunction ? { nativeFunctionsInvoke: createFunctionInvoker(config, assertion, scope, task, controller.signal, fetchImpl) } : {}),
         });
         if (Buffer.byteLength(JSON.stringify(output) ?? '') > 1024 * 1024) throw fail('OUTPUT_TOO_LARGE');
       } catch (error) {
         if (controller.signal.aborted) return;
         const outputTooLarge = error?.code === 'PAYLOAD_TOO_LARGE' && error.message?.startsWith('Activity output');
         const code = outputTooLarge ? 'OUTPUT_TOO_LARGE' : error instanceof TaskError && /^[A-Z][A-Z0-9_]{0,80}$/.test(error.code) ? error.code : 'TASK_FAILED';
-        log(JSON.stringify({ event: 'native_worker_task_failed', code, runId: task.runId, operationId: task.operationId, attemptId: task.attemptId, ...scope }));
-        failure = { code, message: code, reason: code, retryable: error instanceof TaskError ? error.retryable : true };
+        failure = failureReport(code, error instanceof TaskError ? error.retryable : true);
       }
       clearTimeout(heartbeatTimer);
       await heartbeatPending;

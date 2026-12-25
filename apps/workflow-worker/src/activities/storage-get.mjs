@@ -24,6 +24,12 @@ export async function storageGet(input, deps = {}) {
   if (!params.bucketId) throw toNonRetryable('VALIDATION_ERROR', 'storage.get requires bucketId');
   if (!params.objectKey) throw toNonRetryable('VALIDATION_ERROR', 'storage.get requires objectKey');
 
+  if (typeof deps.nativeResourceStep === 'function') {
+    const output = await deps.nativeResourceStep('storage.get', params);
+    assertPayloadSize(output, 'output');
+    return output;
+  }
+
   const http = deps.http;
   if (typeof http !== 'function') throw toNonRetryable('CAPABILITY_UNAVAILABLE', 'storage http client not wired');
   const base = (deps.baseUrl ?? credential.baseUrl ?? '').replace(/\/$/, '');
@@ -33,7 +39,7 @@ export async function storageGet(input, deps = {}) {
 
   let res;
   try {
-    res = await http(url, { ...(input.context?.signal ? { signal: input.context.signal } : {}), method: 'GET', headers });
+    res = await http(url, { ...(input.context?.stepSignal ? { signal: input.context.stepSignal } : {}), method: 'GET', headers });
   } catch (err) {
     if (isTransientNetworkError(err)) throw toRetryable('UPSTREAM_UNAVAILABLE', err?.message ?? 'storage upstream unavailable');
     throw toNonRetryable('UPSTREAM_ERROR', err?.message ?? 'storage download failed');

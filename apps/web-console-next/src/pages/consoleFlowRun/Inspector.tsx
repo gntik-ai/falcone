@@ -2,10 +2,10 @@
 //
 // Entrada and Salida are code-blocks holding the page-computed text, capped for display only.
 // A cut payload is no longer valid JSON, which is why this is not a json-viewer.
-import { Link } from 'react-router-dom'
+import { Link as RouterLink } from 'react-router-dom'
 import type { KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Badge, CodeBlock, Heading, ScrollArea, StatusTag, Text, VisuallyHidden } from '@gntik-ai/ui'
+import { Badge, CodeBlock, Heading, Link, ScrollArea, StatusTag, Text, VisuallyHidden } from '@gntik-ai/ui'
 import { StatusTimeline, type StatusEvent } from '@gntik-ai/blocks'
 import type { JsonValue } from '@in-falcone/console-api/http'
 import type { ExecutionNodeDetail } from './api'
@@ -62,9 +62,7 @@ export function Inspector({ nodeId, detail, liveStatus, onClose }: { nodeId: str
         </div>
         <Button variant="secondary" disabled={false} onClick={onClose} data-testid="run-node-detail-close">{t('close')}</Button>
       </header>
-      {!!detail?.functionCalls?.length && <ul className="space-y-2">
-        {detail.functionCalls.map(call => <li key={call.activationId}><Link className="text-primary underline" to={`/console/functions?function=${encodeURIComponent(call.resourceId)}&activation=${encodeURIComponent(call.activationId)}`}>{t('functionCall', { id: call.activationId })}</Link></li>)}
-      </ul>}
+      {detail?.functionCall && <Link render={<RouterLink to={`/console/functions?function=${encodeURIComponent(detail.functionCall.resourceId)}&activation=${encodeURIComponent(detail.functionCall.activationId)}`} />} tone="primary" underline="always" external={false} externalLabel="" data-testid="run-function-call">{t('functionCall')}</Link>}
       <PayloadBlock name={t('input')} id="entrada" value={detail?.input ?? null} />
       <PayloadBlock name={t('output')} id="salida" value={detail?.output ?? null} />
       {error && <section className="space-y-2" data-testid="run-node-error" aria-label={t('error')}>

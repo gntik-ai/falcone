@@ -116,8 +116,8 @@ revision and are recorded as refused, with empty logs and zero duration.
 
 Stored `payload.flow` identifies a trusted `flow_run` caller with `flowId`,
 `runId`, `operationId` (step), and `attemptId`; request bodies cannot set it.
-The native flow run step inspector lists its calls using a tenant- and
-workspace-scoped activation lookup. Each link opens the Function page at
+The native flow run step inspector links to its latest matching call using a
+tenant- and workspace-scoped activation lookup. The link opens the Function page at
 `/console/functions?function=<resourceId>&activation=<activationId>`.
 
 Rollback follows the selected backend: existing Knative Functions redeploy

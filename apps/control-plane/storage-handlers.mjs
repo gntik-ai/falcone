@@ -567,10 +567,17 @@ async function storageUploadDenial(ctx, rec, key, incomingBytes) {
   return quotaDenial(ctx, { id: rec.workspace_id, tenant_id: rec.tenant_id }, decision, 'storage.upload');
 }
 async function storagePutObject(ctx) {
+  const { error } = decodeObjectKey(ctx.params.objectKey); if (error) return error;
+  const gate = await requireOwnedBucketForStructuralWrite(ctx, ctx.params.bucketId); if (gate.error) return gate.error;
+  return putAuthorizedObject(ctx, gate.rec);
+}
+
+// Internal callers must establish bucket ownership before calling this shared write path.
+export async function putAuthorizedObject(ctx, bucketRecord) {
   const { key, error } = decodeObjectKey(ctx.params.objectKey); if (error) return error;
-  const bucket = ctx.params.bucketId; const gate = await requireOwnedBucketForStructuralWrite(ctx, bucket); if (gate.error) return gate.error;
+  const bucket = ctx.params.bucketId;
   const { bytes, contentType, error: bodyError } = resolveObjectBody(ctx); if (bodyError) return bodyError;
-  const denial = await storageUploadDenial(ctx, gate.rec, key, bytes.length);
+  const denial = await storageUploadDenial(ctx, bucketRecord, key, bytes.length);
   if (denial) return denial;
   try {
     await putObject(bucket, key, bytes, contentType);

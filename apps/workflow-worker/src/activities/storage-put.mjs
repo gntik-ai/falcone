@@ -28,6 +28,12 @@ export async function storagePut(input, deps = {}) {
   if (!params.objectKey) throw toNonRetryable('VALIDATION_ERROR', 'storage.put requires objectKey');
   if (typeof params.body !== 'string') throw toNonRetryable('VALIDATION_ERROR', 'storage.put requires base64 body');
 
+  if (typeof deps.nativeResourceStep === 'function') {
+    const output = await deps.nativeResourceStep('storage.put', params);
+    assertPayloadSize(output, 'output');
+    return output;
+  }
+
   const http = deps.http;
   if (typeof http !== 'function') throw toNonRetryable('CAPABILITY_UNAVAILABLE', 'storage http client not wired');
   const base = (deps.baseUrl ?? credential.baseUrl ?? '').replace(/\/$/, '');
@@ -42,7 +48,7 @@ export async function storagePut(input, deps = {}) {
 
   let res;
   try {
-    res = await http(url, { ...(input.context?.signal ? { signal: input.context.signal } : {}), method: 'PUT', headers, body: Buffer.from(params.body, 'base64') });
+    res = await http(url, { ...(input.context?.stepSignal ? { signal: input.context.stepSignal } : {}), method: 'PUT', headers, body: Buffer.from(params.body, 'base64') });
   } catch (err) {
     if (isTransientNetworkError(err)) throw toRetryable('UPSTREAM_UNAVAILABLE', err?.message ?? 'storage upstream unavailable');
     throw toNonRetryable('UPSTREAM_ERROR', err?.message ?? 'storage upload failed');
