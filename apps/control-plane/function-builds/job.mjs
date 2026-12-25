@@ -53,6 +53,9 @@ export function buildJobSpec(build, config) {
   const name = jobNameFor(build.build_id);
   const labels = { 'app.kubernetes.io/managed-by': 'falcone-control-plane', 'app.kubernetes.io/component': 'function-build', [LABEL]: build.build_id };
   const podSecurityContext = { runAsNonRoot: true, runAsUser: NON_ROOT_USER, runAsGroup: NON_ROOT_USER, fsGroup: NON_ROOT_USER, seccompProfile: { type: 'RuntimeDefault' } };
+  // The builder refuses symbolic links, which is what a ConfigMap mounted as a folder shows: each input
+  // gets its own subPath mount, so it is a regular file.
+  const inputs = ['source.py', 'request.json'];
   const common = { image: config.image, imagePullPolicy: 'IfNotPresent', securityContext: structuredClone(containerSecurity) };
   return {
     apiVersion: 'batch/v1', kind: 'Job',
@@ -73,7 +76,7 @@ export function buildJobSpec(build, config) {
             ...common, name: 'build',
             args: ['build', '--language', build.language, '--in', '/in', '--out', '/out'],
             resources: structuredClone(buildResources),
-            volumeMounts: [{ name: 'source', mountPath: '/in', readOnly: true }, { name: 'out', mountPath: '/out' }, { name: 'work', mountPath: '/work' }, { name: 'tmp', mountPath: '/tmp' }],
+            volumeMounts: [...inputs.map(file => ({ name: 'source', mountPath: `/in/${file}`, subPath: file, readOnly: true })), { name: 'out', mountPath: '/out' }, { name: 'work', mountPath: '/work' }, { name: 'tmp', mountPath: '/tmp' }],
           }],
           containers: [{
             ...common, name: 'upload',
@@ -84,7 +87,7 @@ export function buildJobSpec(build, config) {
               { name: 'ca', mountPath: '/upload/ca.crt', subPath: 'ca.crt', readOnly: true }, { name: 'upload-tmp', mountPath: '/tmp' }],
           }],
           volumes: [
-            { name: 'source', configMap: { name, items: [{ key: 'source.py', path: 'source.py' }, { key: 'request.json', path: 'request.json' }] } },
+            { name: 'source', configMap: { name, items: inputs.map(file => ({ key: file, path: file })) } },
             { name: 'ca', configMap: { name, items: [{ key: 'ca.crt', path: 'ca.crt' }] } },
             { name: 'token', secret: { secretName: name, defaultMode: 0o400, items: [{ key: 'token', path: 'token' }] } },
             { name: 'out', emptyDir: { sizeLimit: '64Mi' } },
