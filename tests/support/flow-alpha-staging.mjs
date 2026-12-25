@@ -1,3 +1,4 @@
+import { NATIVE_NODE_KINDS } from '../../apps/control-plane-executor/src/runtime/native-flow-definition.mjs';
 import assert from 'node:assert/strict';
 import { readKnativeAvailability } from '../../scripts/lib/python-knative-availability.mjs';
 import { writeFile } from 'node:fs/promises';
@@ -242,14 +243,17 @@ export async function runFlowStaging(config, env = process.env, options = {}) {
       const path = `/v1/flows/workspaces/${encodeURIComponent(config.workspaceId)}/flows/${encodeURIComponent(config.refusedFlowId)}/executions`;
       const executionRows = async () => (await pool.query(`SELECT execution_id FROM flow_backend_locators WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3
         UNION SELECT execution_id FROM flow_native_runs WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3 ORDER BY execution_id`, [config.tenantId, config.workspaceId, config.refusedFlowId])).rows;
+      const control = await store.getLatestVersion({ ...config, flowId: config.refusedFlowId, includeDefinition: true });
+      const unsupported = control?.definition?.nodes?.filter(node => !NATIVE_NODE_KINDS.includes(node.type)) ?? [];
+      assert.ok(unsupported.length, 'CONTROL_UNSUPPORTED_NODE_REQUIRED');
       const before = await executionRows();
       const response = await (dependencies.fetch ?? fetch)(new URL(path, origin), { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30000), headers: { authorization: `Bearer ${env.FLOW_ALPHA_API_TOKEN}`, 'content-type': 'application/json' }, body: '{}' });
       assert.equal(response.status, 422, 'UNSUPPORTED_FLOW_MUST_BE_REFUSED');
       const body = await response.json();
       assert.equal(body.code, 'NATIVE_DEFINITION_REJECTED');
-      const control = await store.getLatestVersion({ ...config, flowId: config.refusedFlowId, includeDefinition: true });
-      const node = control.definition.nodes.find(node => node.type === 'parallel');
-      assert.ok(node && (body.message ?? body.reason ?? body.error ?? '').includes(node.id), 'REFUSAL_NODE_REQUIRED');
+      const message = body.message ?? body.reason ?? body.error ?? '';
+      const node = unsupported.find(node => message === `Unsupported node: ${node.id}` || message.startsWith(`Unsupported node: ${node.id} (`));
+      assert.ok(node, 'REFUSAL_NODE_REQUIRED');
       assert.deepEqual(await executionRows(), before, 'REFUSED_FLOW_STARTED');
       report.refused = { status: 422, code: body.code, nodeId: node.id, executionCreated: false };
       steps.refused = 'passed';

@@ -148,7 +148,7 @@ function stagingHarness(overrides = {}) {
     },
     fetch: async (url, options) => {
       requests.push([url.pathname, options.method, options.body ? JSON.parse(options.body) : undefined]);
-      if (nativeOnly && url.pathname.includes('/unsupported/') && options.method === 'POST') return { ok: false, status: 422, json: async () => ({ code: 'NATIVE_DEFINITION_REJECTED', message: 'Unsupported node: root' }) };
+      if (nativeOnly && url.pathname.includes('/unsupported/') && options.method === 'POST') return { ok: false, status: overrides.refusalStatus ?? 422, json: async () => ({ code: 'NATIVE_DEFINITION_REJECTED', message: `Unsupported node: ${overrides.refusalNode ?? 'root'}` }) };
       if (nativeOnly && url.pathname.endsWith('/executions') && options.method === 'GET') return { ok: true, json: async () => ({ items: [{ executionId: 'native-execution' }] }) };
       if (url.pathname.endsWith('/backend-selection')) {
         if (options.method === 'GET') return { ok: true, json: async () => ({ backend: overrides.previousBackend ?? 'knative', generation: 4 }) };
@@ -431,7 +431,7 @@ test('Flow warm-up retries a transport timeout within the same total deadline', 
 test('Native-only proof executes its ordered steps without publishing a cohort', async () => {
   const { nativeSteps, flowNativeEvidence } = await import('../support/flow-alpha-evidence.mjs');
   for (const available of [true, false]) {
-    const h = stagingHarness({ controlDefinition: { nodes: [{ id: 'root', type: 'parallel' }] } });
+    const h = stagingHarness({ controlDefinition: { nodes: [{ id: 'root', type: 'parallel' }, { id: 'child', type: 'sub-flow' }] }, refusalNode: 'child' });
     h.env.FUNCTIONS_KNATIVE_AVAILABLE = String(available);
     const order = [];
     const report = await h.run({ nativeOnly: true, inMemory: true, onStep: name => order.push(name) });
@@ -440,6 +440,7 @@ test('Native-only proof executes its ordered steps without publishing a cohort',
     assert.equal(report.tenantId, h.config.tenantId);
     assert.equal(report.native.cohortVersion, null);
     assert.equal(report.listed, true);
+    assert.equal(report.refused.nodeId, 'child');
     assert.equal(report.functionSelection.restored, available ? 'knative' : 'native');
     assert.equal(Boolean(report.functionSelection.retainedReason), !available);
     assert.ok(flowNativeEvidence(report).notTested.includes('Temporal'));
@@ -458,4 +459,14 @@ test('Native-only proof refuses a workspace cohort entry before any mutation', a
   await assert.rejects(h.run({ nativeOnly: true, inMemory: true }), /TEST_WORKSPACE_MUST_START_OUTSIDE_COHORT/);
   assert.deepEqual(h.commands, []);
   assert.deepEqual(h.requests, []);
+});
+
+for (const [name, overrides, reason] of [
+  ['supported node named', { refusalNode: 'supported' }, /REFUSAL_NODE_REQUIRED/],
+  ['start accepted', { refusalStatus: 201 }, /UNSUPPORTED_FLOW_MUST_BE_REFUSED/],
+  ['no unsupported node', { controlDefinition: { nodes: [{ id: 'root', type: 'wait', duration: 'PT1S' }] } }, /CONTROL_UNSUPPORTED_NODE_REQUIRED/],
+]) test(`Native-only refusal fails when ${name}`, async () => {
+  const h = stagingHarness({ controlDefinition: { nodes: [{ id: 'root', type: 'sub-flow' }, { id: 'supported', type: 'parallel' }] }, ...overrides });
+  h.env.FUNCTIONS_KNATIVE_AVAILABLE = 'false';
+  await assert.rejects(h.run({ nativeOnly: true, inMemory: true }), reason);
 });
