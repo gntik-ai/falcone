@@ -145,3 +145,15 @@ test('a 401 on the stream refreshes once and resumes with the new token', async 
   // The replay after the refresh is not shown as a dropped connection.
   expect(screen.queryByTestId('run-stream-notice')).toBeNull()
 })
+
+test('terminal Temporal details without persisted nodes retain their live statuses', async () => {
+  let loads = 0
+  setup('running', {
+    [`GET ${eventsPath}`]: () => sseResponse(frame('1', 'node-status', { nodeId: 'review', status: 'completed' }), frame('2', 'stream-end', {})),
+    [`GET ${executionPath}`]: () => Response.json({ ...(++loads === 1 ? executionVariants.running : executionVariants.completed), nodes: undefined }),
+  })
+  open(); await screen.findByTestId('react-flow-stub')
+  await waitFor(() => expect(screen.getByTestId('run-static-indicator')).toBeVisible())
+  expect(statusOf('review')).toBe('completed')
+  expect(loads).toBe(2)
+})

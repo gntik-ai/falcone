@@ -74,17 +74,20 @@ test('WorkflowBackend native routing records survive adapter recreation', { skip
   t.after(async () => { await pool.end(); await admin.query(`DROP SCHEMA ${schema} CASCADE`); await admin.end(); });
   const first = createNativeRunStore(pool);
   await first.ensureSchema();
-  const row = { ...identity, flowId, runId, version: 1 };
+  const row = { ...identity, flowId, runId, version: 1, input: { amount: 42 }, flowRef: 'published-order' };
   const executionId = 'tenant-a:workspace-a:order:native-example';
   await first.set(executionId, row);
   const restored = await createNativeRunStore(pool).get(executionId);
-  assert.deepEqual(restored, { tenantId: identity.tenantId, workspaceId: identity.workspaceId, flowId, version: 1, runId });
+  assert.deepEqual(restored, { tenantId: identity.tenantId, workspaceId: identity.workspaceId, flowId, version: 1, runId, input: row.input, flowRef: row.flowRef });
+  assert.deepEqual(await first.unfinished(), [{ executionId, tenantId: identity.tenantId, workspaceId: identity.workspaceId, runId }]);
   assert.equal(await first.get("' OR true --"), undefined);
   await first.finish(executionId, { ...row, workspaceId: 'foreign' });
   assert.equal((await pool.query('SELECT finished_at FROM flow_native_runs')).rows[0].finished_at, null);
   await first.finish(executionId, row);
   const finished = (await pool.query('SELECT finished_at FROM flow_native_runs')).rows[0].finished_at;
   assert.ok(finished instanceof Date);
+  assert.deepEqual(await first.get(executionId), { ...restored, finishedAt: finished });
+  assert.deepEqual(await first.unfinished(), []);
   await first.finish(executionId, row);
   await first.ensureSchema();
   assert.deepEqual((await pool.query('SELECT finished_at FROM flow_native_runs')).rows[0].finished_at, finished);
@@ -154,10 +157,10 @@ test('WorkflowBackend explicit native lists apply tenant and workspace scope ind
     await locator.record(scope, executionId, { backend: 'native', flowId, result: {} });
   }
   const calls = [];
-  const backend = createWorkflowBackend({ locator, native: { get(params) { calls.push(params.executionId); return params.executionId; } } });
+  const backend = createWorkflowBackend({ locator, native: { list(params, rows) { calls.push(...rows.map(row => row.executionId)); return { items: rows.map(row => row.executionId) }; } } });
   const params = { operation: 'list_executions', identity, flowId };
   assert.equal(await backend.execute(params, () => 'temporal-list'), 'temporal-list');
-  assert.deepEqual(await backend.execute({ ...params, backend: 'native' }, () => assert.fail('Temporal must not be called')), ['own']);
+  assert.deepEqual(await backend.execute({ ...params, backend: 'native' }, () => assert.fail('Temporal must not be called')), { items: ['own'] });
   assert.deepEqual(calls, ['own']);
 });
 
@@ -173,6 +176,7 @@ test('WorkflowBackend environment enables direct admission only for alpha with a
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     calls.push(url.pathname);
+    if (url.pathname === '/runs' && options.method === 'GET') return { status: 200, json: async () => ({ runs: [] }) };
     if (options.method === 'GET') return { status: 200, json: async () => ({ runId, acceptance: 'accepted', executionStatus: 'terminal', terminalOutcome: 'succeeded', output: {} }) };
     return { status: 201, json: async () => url.pathname === '/definitions'
       ? { compiledPlanHash: `sha256:${'a'.repeat(64)}` } : { runId, acceptance: 'accepted' } };
@@ -190,10 +194,17 @@ test('WorkflowBackend environment enables direct admission only for alpha with a
     assert.deepEqual(calls.slice(start), expected === 'native' ? ['/definitions', '/runs'] : []);
     const listed = await backend.execute({ operation: 'list_executions', identity, flowId }, () => 'temporal-list');
     if (address) assert.equal(listed, 'temporal-list');
-    else assert.equal(listed.length, expected === 'native' ? 1 : 0);
+    else assert.equal(listed.items.length, 0);
   }
 });
 
+test('WorkflowBackend monitoring of a recorded native run without its adapter returns unavailable', async () => {
+  const { createBackendLocator } = await import('../../apps/control-plane-executor/src/runtime/workflow-backend.mjs');
+  const locator = createBackendLocator();
+  await locator.record(identity, 'native-run', { backend: 'native', flowId, result: {} });
+  const backend = createWorkflowBackend({ locator });
+  await assert.rejects(backend.nativeMonitoring({ identity, flowId, executionId: 'native-run' }), { statusCode: 503, code: 'WORKFLOW_BACKEND_UNAVAILABLE' });
+});
 
 test('native backend records finished routing metadata only after an authoritative terminal response', async () => {
   const { createNativeWorkflowBackend } = await import('../../apps/control-plane-executor/src/runtime/workflow-backend.mjs');
@@ -203,7 +214,8 @@ test('native backend records finished routing metadata only after an authoritati
   const native = createNativeWorkflowBackend({ baseUrl: 'http://127.0.0.1:1', issuer: 'facade', audience: 'engine',
     caller: 'falcone', keyId: 'key', privateKey: generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }),
     runStore: { get: async () => row, finish: async (...args) => finished.push(args) },
-    fetchImpl: async () => ({ status: 200, json: async () => ({ runId, acceptance: 'accepted',
+    fetchImpl: async url => ({ status: 200, json: async () => url.pathname.endsWith('/nodes') ? { runId, nodes: [] }
+      : url.pathname.endsWith('/events') ? { events: [], nextAfter: 0, terminal } : ({ runId, acceptance: 'accepted',
       executionStatus: terminal ? 'terminal' : 'running', terminalOutcome: terminal ? 'succeeded' : 'none', ...(terminal ? { output: {} } : {}) }) }),
   });
   const params = { operation: 'get_execution', identity, flowId, executionId: 'execution' };
@@ -236,7 +248,9 @@ test('native terminal status reads tolerate a failed routing metadata update', a
   const native = createNativeWorkflowBackend({ baseUrl: 'http://127.0.0.1:1', issuer: 'facade', audience: 'engine',
     caller: 'falcone', keyId: 'key', privateKey: generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }),
     runStore: { get: async () => ({ ...identity, flowId, runId, version: 1 }), finish: async () => { throw Error('database unavailable'); } },
-    fetchImpl: async () => ({ status: 200, json: async () => ({ runId, acceptance: 'accepted', executionStatus: 'terminal', terminalOutcome: 'succeeded', output: {} }) }),
+    fetchImpl: async url => ({ status: 200, json: async () => url.pathname.endsWith('/nodes') ? { runId, nodes: [] }
+      : url.pathname.endsWith('/events') ? { events: [], nextAfter: 0, terminal: true }
+        : ({ runId, acceptance: 'accepted', executionStatus: 'terminal', terminalOutcome: 'succeeded', output: {} }) }),
   });
   assert.equal((await native.get({ operation: 'get_execution', identity, flowId, executionId: 'execution' })).status, 'Completed');
 });

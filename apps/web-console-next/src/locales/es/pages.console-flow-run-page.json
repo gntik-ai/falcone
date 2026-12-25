@@ -114,7 +114,7 @@
   "dialog": {
     "cancel": {
       "title": "Cancelar ejecución",
-      "description": "Esto detiene el flujo de trabajo en ejecución de forma controlada. Las actividades en curso reciben una señal de cancelación.",
+      "description": "Esto detiene la ejecución. Las llamadas a Functions, las solicitudes HTTP y otros pasos ya enviados no se deshacen.",
       "confirm": "Cancelar ejecución",
       "dismiss": "Mantener ejecución"
     },
@@ -157,5 +157,6 @@
   "runData": {
     "input": "Entrada de la ejecución",
     "result": "Resultado de la ejecución"
-  }
+  },
+  "functionCall": "Abrir llamada a Function"
 }

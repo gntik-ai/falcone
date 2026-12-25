@@ -27,6 +27,7 @@
 // injects a fake provider. When neither is available the executor is `undefined` and the SSE
 // route falls through to the 501 guard.
 
+import { nativeEventFrame, nativeNodeStatus } from './native-run-observability.mjs';
 import { parseWorkflowId } from './flow-executor.mjs';
 import { clientError } from './errors.mjs';
 
@@ -235,14 +236,70 @@ export function createTemporalHistoryProvider({ getClient }) {
 
 export function createFlowMonitoringExecutor({
   workflowHistoryProvider,
+  workflowBackend,
   pollIntervalMs = 1000,
   // Maximum number of poll passes for a live (non-terminal) follow before the executor gives up
   // and closes the stream cleanly (the browser EventSource will reconnect with Last-Event-ID).
   maxLivePolls = 600,
   logger = console,
 } = {}) {
-  if (!workflowHistoryProvider) {
+  if (!workflowHistoryProvider && !workflowBackend) {
     throw new TypeError('createFlowMonitoringExecutor requires a workflowHistoryProvider');
+  }
+
+  const active = new Map();
+  async function subscribeNative(params, provider) {
+    const { identity, signal, onEvent, onError } = params;
+    const key = JSON.stringify([identity.tenantId, identity.actorId]);
+    if ((active.get(key) ?? 0) >= 4) throw clientError('At most four live streams per user', 429, 'FLOW_STREAM_LIMIT');
+    active.set(key, (active.get(key) ?? 0) + 1);
+    const controller = new AbortController();
+    let closed = false;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      controller.abort();
+      signal?.removeEventListener('abort', close);
+      const remaining = (active.get(key) ?? 1) - 1;
+      if (remaining) active.set(key, remaining); else active.delete(key);
+    };
+    signal?.addEventListener('abort', close, { once: true });
+    if (signal?.aborted) { close(); return { close }; }
+    let after = Number(params.lastEventId ?? 0);
+    if (!Number.isSafeInteger(after) || after < 0) after = 0;
+    // Fetch before opening SSE so an engine outage is an HTTP 503.
+    let first;
+    try { first = await provider.events({ after, signal: controller.signal }); }
+    catch (error) { close(); throw error; }
+    (async () => {
+      try {
+        let page = first;
+        while (!closed) {
+          // Failure aborts emit bare node.ended events, including for running siblings.
+          // The node snapshot also makes a resume after task.failed independent of local history.
+          const closingNodes = page.events.some(event => event.kind === 'node.ended' && !event.error && !event.outcome)
+            ? await provider.nodes?.(controller.signal) : null;
+          for (const event of page.events) {
+            if (closed) return;
+            if (event.sequence <= after) continue;
+            const node = closingNodes?.find(node => node.nodeId === event.nodeId);
+            const frame = nativeEventFrame(event, event.kind === 'node.ended' && node ? nativeNodeStatus(node.status) : undefined);
+            after = event.sequence;
+            if (frame) onEvent?.(frame);
+          }
+          if (page.nextAfter < after) throw clientError('Invalid engine sequence', 502, 'WORKFLOW_BACKEND_INVALID_RESPONSE');
+          after = page.nextAfter;
+          if (page.terminal) {
+            const status = await provider.status?.(controller.signal);
+            if (!closed) onEvent?.({ type: 'stream-end', ...(status ? { status } : {}) });
+            close(); return;
+          }
+          page = await provider.events({ after, wait: 20, signal: controller.signal });
+        }
+      } catch (error) { if (!closed) onError?.(error); }
+      finally { close(); }
+    })().catch(error => logger?.error?.('[flow-monitoring] native follow failed', error.message));
+    return { close, ready: true };
   }
 
   // Verify the caller owns the workflow id BEFORE any history is fetched (fail-closed, 403). The
@@ -272,6 +329,9 @@ export function createFlowMonitoringExecutor({
   async function subscribe(params) {
     const { executionId, identity, lastEventId, onEvent, onError, signal } = params;
     if (!identity?.tenantId) throw clientError('Missing tenant identity', 401, 'IDENTITY_MISSING');
+    const native = await workflowBackend?.nativeMonitoring?.({ ...params, flowId: params.flowId ?? parseWorkflowId(executionId)?.flowId });
+    if (native) return subscribeNative(params, native);
+    if (!workflowHistoryProvider) throw clientError('Execution not found', 404, 'EXECUTION_NOT_FOUND');
     // Fail-closed tenant check FIRST — before any provider call. Throws 403 on a foreign prefix.
     assertOwned(executionId, identity);
 

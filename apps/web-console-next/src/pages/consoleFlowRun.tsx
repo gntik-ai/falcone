@@ -71,7 +71,7 @@ function RunView({ workspaceId, flowId, executionId }: { workspaceId: string; fl
   })
   // When the stream ends the run is terminal: reload the detail for the final static render.
   useEffect(() => { if (stream.ended) void load() }, [stream.ended, load])
-  const nodeStatuses = useMemo(() => mergeStatuses(staticStatusesFromDetail(detail), stream.nodeStatuses), [detail, stream.nodeStatuses])
+  const nodeStatuses = useMemo(() => terminal && detail?.nodes !== undefined ? staticStatusesFromDetail(detail) : mergeStatuses(staticStatusesFromDetail(detail), stream.nodeStatuses), [detail, stream.nodeStatuses, terminal])
   const waitingApproval = useMemo<WaitingApprovalNode | null>(() => {
     for (const [nodeId, snapshot] of nodeStatuses) if (snapshot.status === 'waiting-approval') return { nodeId, signalName: nodeId }
     return null

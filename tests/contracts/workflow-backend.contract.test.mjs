@@ -45,15 +45,15 @@ test('WorkflowBackend public routes: all pinned native status fixtures and unava
     if (fixture.status === 200) {
       valid('RunView', fixture.response);
       assert.equal(result.body.status, ({ succeeded: 'Completed', failed: 'Failed', cancelled: 'Cancelled', terminated: 'Terminated' })[fixture.response.terminalOutcome] ?? 'Running', fixture.id);
-      assert.deepEqual(result.body, { executionId: started.body.executionId, workflowId: started.body.workflowId, status: result.body.status, version: '1', startedAt: null, closedAt: null, input: null, result: fixture.response.terminalOutcome === 'succeeded' ? fixture.response.output ?? null : null, ...(fixture.response.error && typeof fixture.response.error === 'object' && typeof fixture.response.error.code === 'string' ? { error: { code: fixture.response.error.code, nodeId: fixture.response.error.nodeId ?? null } } : {}), events: [] });
+      assert.deepEqual(result.body, { executionId: started.body.executionId, workflowId: started.body.workflowId, status: result.body.status, version: '1', startedAt: null, closedAt: null, input: null, result: fixture.response.terminalOutcome === 'succeeded' ? fixture.response.output ?? null : null, ...(fixture.response.error && typeof fixture.response.error === 'object' && typeof fixture.response.error.code === 'string' ? { error: { code: fixture.response.error.code, nodeId: fixture.response.error.nodeId ?? null } } : {}), events: [], nodes: [] });
     } else if (fixture.status === 503) {
       assert.deepEqual(result.body, { code: 'WORKFLOW_BACKEND_UNAVAILABLE', message: 'Recorded workflow backend is temporarily unavailable.' });
     }
-    assert.equal(h.calls.at(-1).path, `/runs/${runId}`);
+    assert.ok(h.calls.some(c => c.path === `/runs/${runId}`));
   }
   const before = h.calls.length;
   assert.equal((await h.request('GET', '/' + encodeURIComponent(started.body.executionId.replace('tenant-a', 'tenant-b')))).status, 404);
-  for (const operation of ['/cancellations', '/retries', '/signals/approval']) {
+  for (const operation of ['/signals/approval']) {
     const unsupported = await h.request('POST', suffix + operation);
     assert.equal(unsupported.status, 400);
     assert.equal(unsupported.body.code, 'UNSUPPORTED_OPERATION');
@@ -86,7 +86,7 @@ test('WorkflowBackend public routes: recorded native runs stay native after coho
   h.reply(200, { runId, acceptance: 'accepted', executionStatus: 'running', terminalOutcome: 'none' });
   const read = await h.request('GET', '/' + encodeURIComponent(started.body.executionId));
   assert.equal(read.status, 200);
-  assert.equal(h.calls.length, 2);
+  assert.equal(h.calls.length, 4);
 });
 
 test('WorkflowBackend public routes: malformed and mismatched engine responses fail closed', async t => {

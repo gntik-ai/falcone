@@ -21,9 +21,17 @@ for (const postgres of [false, true]) {
     const h = await harness(t, { pool, temporalAvailable: false, cohort: (scope, flow) => cohort.resolve(scope, flow) });
     cohort = createNativeCohort({ pool, definitions: h.store, acceptDefinition: h.native.acceptDefinition });
     await cohort.ensureSchema();
-    h.respond(call => call.path === '/definitions' ? { status: 201, body: { compiledPlanHash: hash } }
-      : call.method === 'POST' ? { status: 201, body: { runId: randomUUID(), acceptance: 'accepted' } }
-        : { status: 200, body: { runId: call.path.split('/').at(-1), acceptance: 'accepted', executionStatus: 'terminal', terminalOutcome: 'succeeded', output: {} } });
+    const nativeRuns = [];
+    h.respond(call => {
+      if (call.path === '/definitions') return { status: 201, body: { compiledPlanHash: hash } };
+      if (call.method === 'POST') {
+        const runId = randomUUID();
+        nativeRuns.unshift({ runId, status: 'terminal', outcome: 'succeeded' });
+        return { status: 201, body: { runId, acceptance: 'accepted' } };
+      }
+      if (call.path.startsWith('/runs?')) return { status: 200, body: { runs: nativeRuns } };
+      return { status: 200, body: { runId: call.path.split('/').at(-1), acceptance: 'accepted', executionStatus: 'terminal', terminalOutcome: 'succeeded', output: {} } };
+    });
     const initial = await Promise.all([h.request(), h.request()]);
     for (const response of initial) {
       assert.equal(response.status, 201, JSON.stringify(response.body));
