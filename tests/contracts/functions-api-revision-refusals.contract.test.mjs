@@ -81,3 +81,31 @@ test('synchronous 503 documents and validates the runtime readiness refusal and 
   assert.match(response.description, /artifact_unavailable/);
   assert.equal(response.headers['Retry-After'].schema.const, '2');
 });
+
+test('1.4.0 preserves 1.3.0 except version and the Functions pool refusal', () => {
+  const next = YAML.parse(read('openapi.v1.4.yaml'));
+  const cases = JSON.parse(read('refusals.v1.4.json'));
+  assert.equal(next.info.version, '1.4.0');
+  assert.equal(cases.version, next.info.version);
+  const { no_functions_pool, ...retained } = cases.cases;
+  assert.ok(no_functions_pool);
+  assert.deepEqual(retained, fixtures.cases);
+  const normalized = structuredClone(next);
+  normalized.info.version = contract.info.version;
+  normalized.paths[route].post.responses['409'].description = contract.paths[route].post.responses['409'].description;
+  normalized.components.schemas.ErrorResponse.properties.code.pattern = contract.components.schemas.ErrorResponse.properties.code.pattern;
+  assert.deepEqual(normalized, contract);
+});
+
+test('the pool refusal the runtime sends validates against the published 409 response', () => {
+  const next = YAML.parse(read('openapi.v1.4.yaml'));
+  const response = next.paths[route].post.responses['409'];
+  assert.match(response.description, /NO_FUNCTIONS_POOL/);
+  const validate = compileSchema(next, response.content['application/json'].schema);
+  const result = invokeRefusal({ callerContext: { correlationId: 'corr-fixture-0001' } },
+    { resource_id: 'res_abc123', tenant_id: 'tenant-fixture', workspace_id: 'workspace-fixture' }, 'pool');
+  assert.equal(result.statusCode, 409);
+  assert.equal(validate(result.body), true, JSON.stringify(validate.errors));
+  assert.deepEqual({ ...result.body, requestId: 'req-fixture-0001', timestamp: '2026-11-03T00:00:00Z' },
+    JSON.parse(read('refusals.v1.4.json')).cases.no_functions_pool);
+});

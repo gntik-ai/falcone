@@ -17,6 +17,7 @@
 import { PYTHON_DEPLOY_BODY_LIMIT } from './functions-api/revisions/python-component.mjs';
 import { createBuildRunner, setActiveBuildRunner } from './function-builds/runner.mjs';
 import { sourceBuildEnabled } from './function-builds/mode.mjs';
+import { readNativeWorkerPools } from './synchronous-native-invoke.mjs';
 import { createKubernetesApi } from './kubernetes-api.mjs';
 import http from 'node:http';
 import { pathToFileURL } from 'node:url';
@@ -531,6 +532,12 @@ const server = http.createServer(async (req, res) => {
 });
 
 export async function bootstrapControlPlane() {
+  // A wrong Functions pools file stops the start before anything is touched or bound.
+  try { readNativeWorkerPools(process.env); }
+  catch (error) {
+    console.error(`[control-plane] ${error.message}`);
+    process.exit(1);
+  }
   try {
     // Parse strict mode/capability configuration before binding the HTTP port. Runtime readiness is
     // read from the chart-owned file and may legitimately be unavailable; malformed env itself is

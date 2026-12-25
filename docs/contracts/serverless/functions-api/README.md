@@ -107,3 +107,8 @@ missing and cross-scope revision responses for #2198. #2162 pins 1.3.0 after
 reviewed publication and administrator acceptance. `openapi.v1.3.yaml` preserves
 the 1.2.0 schemas and operations; `refusals.v1.3.json` retains the 1.1.0 catalog
 fixtures and adds the two revision refusal fixtures.
+
+## Functions pool refusal revision
+
+[Synchronous invoke refusals 1.4.0](refusals.v1.4.md) adds `409 NO_FUNCTIONS_POOL` on the invocation
+route in `openapi.v1.4.yaml` for #2294. It preserves the 1.3.0 operations and refusal fixtures.

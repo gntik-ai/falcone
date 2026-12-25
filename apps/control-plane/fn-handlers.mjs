@@ -8,7 +8,7 @@ import { nativeAlphaFetchIdentity } from './native-alpha-fetch-identity.mjs';
 // match what ConsoleFunctionsPage consumes (FunctionAction / FunctionActivation /
 // FunctionInvocationAccepted / GatewayMutationAccepted).
 import { randomUUID } from 'node:crypto';
-import { pinSynchronousInvoke, dispatchPinnedNative, invokeRefusal } from './synchronous-native-invoke.mjs';
+import { pinSynchronousInvoke, dispatchPinnedNative, invokeRefusal, functionsPoolFor } from './synchronous-native-invoke.mjs';
 import { deployPythonComponent, fetchPythonComponent } from './functions-api/revisions/python-component.mjs';
 import { activeBuildRunner } from './function-builds/runner.mjs';
 import { isSourceBuildTester, sourceBuildEnabled } from './function-builds/mode.mjs';
@@ -752,7 +752,10 @@ export async function runAuthorizedFunction(ctx, r, { params, caller, payload, n
   }, pinned.backend !== 'native' && !awaitingNativeRevision);
   if (dependencyError) return { refusal: dependencyError };
   // Registration precedes the prebuilt revision and backend selection.
-  if (awaitingNativeRevision) return { refusal: invokeRefusal(ctx, r, 'revision') };
+  if (awaitingNativeRevision) {
+    const served = await functionsPoolFor(ctx.env ?? process.env, { tenantId: r.tenant_id, workspaceId: r.workspace_id });
+    return { refusal: invokeRefusal(ctx, r, served ? 'revision' : 'pool') };
+  }
   const startedAt = new Date().toISOString();
   let activationId;
   let run;
@@ -1302,12 +1305,16 @@ async function fnBuilds(ctx) {
   if (!sourceBuildEnabled(ctx.env ?? process.env)) return err(404, 'NO_ROUTE', 'not found');
   const scope = { tenantId: r.tenant_id, workspaceId: r.workspace_id, functionId: r.resource_id };
   const serving = await servingRevisionId(ctx.pool, scope);
+  // A build succeeds without a pool; say that nothing runs it yet.
+  const noPool = (await functionsPoolFor(ctx.env ?? process.env, scope)) === null;
+  const out = row => ({ ...buildOut(row, serving), ...(noPool
+    ? { noFunctionsPool: true, notice: 'No Functions pool serves this workspace, so nothing runs this Function yet.' } : {}) });
   if (ctx.params.buildId) {
     const row = await getBuild(ctx.pool, scope, ctx.params.buildId);
-    return row ? ok(200, buildOut(row, serving)) : err(404, 'BUILD_NOT_FOUND', `build ${ctx.params.buildId} not found`);
+    return row ? ok(200, out(row)) : err(404, 'BUILD_NOT_FOUND', `build ${ctx.params.buildId} not found`);
   }
   const rows = await listBuilds(ctx.pool, scope, 20);
-  return ok(200, { items: rows.map(row => buildOut(row, serving)), servingRevisionId: serving });
+  return ok(200, { items: rows.map(out), servingRevisionId: serving });
 }
 
 export const FN_HANDLERS = {
