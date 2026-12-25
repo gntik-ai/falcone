@@ -738,46 +738,35 @@ async function fnDelete(ctx) {
     acceptedAt: new Date().toISOString()
   }, deleted);
 }
-// POST /v1/functions/actions/{actionId}/invocations  — REAL execution
-async function fnInvoke(ctx) {
+// Runs a Function whose caller has ALREADY been authorized for it: pin, native or Knative
+// dispatch, time limit and activation record. Shared by the public invoke route and the flow-run
+// route; `caller` is decided by the control plane and `payload` is stored on the activation.
+// Knative always receives `caller`, in signed claims; a native Function only with `nativeCaller`.
+export async function runAuthorizedFunction(ctx, r, { params, caller, payload, nativeCaller = false }) {
   const st = ctx.store ?? store;
-  const r = await st.getFnAction(ctx.pool, ctx.params.actionId, callerTenantId(ctx.identity));
-  if (!functionVisible(ctx, r, 'invoke')) return err(404, 'ACTION_NOT_FOUND', `action ${ctx.params.actionId} not found`);
   const pinned = await pinSynchronousInvoke(ctx, r);
-  if (pinned.refusal) return pinned.refusal;
+  if (pinned.refusal) return { refusal: pinned.refusal };
   const awaitingNativeRevision = pinned.backend !== 'native' && !r.ksvc_name && nativeAlphaPython(ctx, r.runtime);
   const dependencyError = functionDependencyGate(ctx, 'invoke', {
     tenantId: r.tenant_id, workspaceId: r.workspace_id, resourceId: r.resource_id,
   }, pinned.backend !== 'native' && !awaitingNativeRevision);
-  if (dependencyError) return dependencyError;
+  if (dependencyError) return { refusal: dependencyError };
   // Registration precedes the prebuilt revision and backend selection.
-  if (awaitingNativeRevision) return invokeRefusal(ctx, r, 'revision');
-  const params = invocationInput(ctx.body);
+  if (awaitingNativeRevision) return { refusal: invokeRefusal(ctx, r, 'revision') };
   const startedAt = new Date().toISOString();
   let activationId;
   let run;
   if (pinned.backend === 'native') {
     activationId = `act_${randomUUID().slice(0, 12)}`;
     const native = await dispatchPinnedNative(ctx, r, pinned, activationId);
-    if (native.refusal) return native.refusal;
-    run = await native.invoke(params);
-    if (run.revisionStarting) return {
+    if (native.refusal) return { refusal: native.refusal };
+    run = await native.invoke(params, nativeCaller ? caller : undefined);
+    if (run.revisionStarting) return { refusal: {
       ...invokeRefusal(ctx, r, 'starting'), headers: { 'Retry-After': '2' },
-    };
+    } };
   } else if (!r.ksvc_name) {
     run = { status: 'failure', result: { error: 'function has no Knative service (redeploy it)' }, logs: [], durationMs: 0, statusCode: 502 };
   } else {
-    // Verified caller context (#639): tenant/principal/roles from the JWT-verified
-    // ctx.identity; workspace from the resolved function row (the resource being
-    // invoked), falling back to the caller's ambient workspace. Delivered to the
-    // function in signed invocation claims — never from the user-controlled body.
-    const caller = {
-      tenantId: ctx.identity?.tenantId ?? null,
-      workspaceId: r.workspace_id ?? ctx.identity?.workspaceId ?? null,
-      principal: ctx.identity?.sub ?? null,
-      actorType: ctx.identity?.actorType ?? null,
-      roles: ctx.identity?.roles ?? [],
-    };
     // Cold start: the cluster-local DNS only resolves once the ksvc is Ready.
     const ready = await (ctx.waitKsvcReady ?? waitKsvcReady)(r.ksvc_name, 90000);
     run = ready
@@ -792,8 +781,31 @@ async function fnInvoke(ctx) {
     activationId, resourceId: r.resource_id, workspaceId: r.workspace_id,
     status: run.status, statusCode: run.statusCode, result: run.result, logs: run.logs,
     durationMs: run.durationMs, startedAt, finishedAt: new Date().toISOString(),
-    ...(pinned.alphaEnabled ? { backend: pinned.backend } : {})
+    ...(pinned.alphaEnabled ? { backend: pinned.backend } : {}),
+    ...(payload ? { payload } : {})
   }, r);
+  return { activationId, run, startedAt, backend: pinned.backend };
+}
+
+// POST /v1/functions/actions/{actionId}/invocations  — REAL execution
+async function fnInvoke(ctx) {
+  const st = ctx.store ?? store;
+  const r = await st.getFnAction(ctx.pool, ctx.params.actionId, callerTenantId(ctx.identity));
+  if (!functionVisible(ctx, r, 'invoke')) return err(404, 'ACTION_NOT_FOUND', `action ${ctx.params.actionId} not found`);
+  // Verified caller context (#639): tenant/principal/roles from the JWT-verified
+  // ctx.identity; workspace from the resolved function row (the resource being
+  // invoked), falling back to the caller's ambient workspace. Delivered to the
+  // function in signed invocation claims — never from the user-controlled body.
+  const caller = {
+    tenantId: ctx.identity?.tenantId ?? null,
+    workspaceId: r.workspace_id ?? ctx.identity?.workspaceId ?? null,
+    principal: ctx.identity?.sub ?? null,
+    actorType: ctx.identity?.actorType ?? null,
+    roles: ctx.identity?.roles ?? [],
+  };
+  const outcome = await runAuthorizedFunction(ctx, r, { params: invocationInput(ctx.body), caller });
+  if (outcome.refusal) return outcome.refusal;
+  const { activationId, run, startedAt } = outcome;
   return auditedFunctionOk(202, {
     invocationId: activationId, resourceId: r.resource_id,
     status: run.status === 'success' ? 'completed' : 'failed', acceptedAt: startedAt

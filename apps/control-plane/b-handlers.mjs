@@ -30,6 +30,7 @@ import { PG_HANDLERS } from './pg-handlers.mjs';
 import { KAFKA_HANDLERS } from './kafka-handlers.mjs';
 import { FN_HANDLERS } from './fn-handlers.mjs';
 import { fnBuildUpload } from './function-builds/upload.mjs';
+import { fnFlowInvoke } from './flow-function-invoke.mjs';
 import { WEBHOOK_HANDLERS } from './webhook-handlers.mjs';
 import { REALTIME_HANDLERS } from './realtime-handlers.mjs';
 import { APPLICATION_HANDLERS } from './application-handlers.mjs';
@@ -1833,7 +1834,7 @@ export const LOCAL_HANDLERS = {
   ...PG_HANDLERS,
   ...KAFKA_HANDLERS,
   ...FN_HANDLERS,
-  fnBuildUpload,
+  fnFlowInvoke, fnBuildUpload,
   ...WEBHOOK_HANDLERS,
   ...REALTIME_HANDLERS,
   ...APPLICATION_HANDLERS,

@@ -89,7 +89,7 @@ export function auditEventForRoute(route, ctx, result) {
       ? evidence.result : 'unavailable',
   } : null;
   return {
-    actionType, actorId: ctx.identity?.sub ?? 'unknown', tenantId, workspaceId,
+    actionType, actorId: result?.auditActor ?? ctx.identity?.sub ?? 'unknown', tenantId, workspaceId,
     outcome: outcomeFromStatus(status),
     newState: {
       method: route.method,
@@ -106,6 +106,8 @@ export function auditEventForRoute(route, ctx, result) {
           ? { code: result.auditRefusalCode }
           : result?.body?.code === 'ACTION_NOT_FOUND' ? { code: 'ACTION_NOT_FOUND' } : {}),
       } : {}),
+      // Identifiers only: the assertion and the Function input never reach the record.
+      ...(actionType === 'workspace.function.flow-invoke' && result?.flowAudit ? result.flowAudit : {}),
       ...(actionType === 'workspace.function.activation.rerun' && result?.auditScope?.resourceId
         ? { resourceId: result.auditScope.resourceId } : {}),
     }

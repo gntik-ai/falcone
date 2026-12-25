@@ -19,6 +19,23 @@ const internal = ajv.compile(load('docs/contracts/serverless/dispatch-envelope/d
 const resultSchema = ajv.getSchema('urn:falcone:contracts:worker-execution-api:1:result');
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 
+// The execute envelope has no caller claim: a native Function reads identity from the
+// x-falcone-* entries of params.__ow_headers, the names the Knative runtime headers use. Those
+// names are reserved, so entries supplied in the parameters are always dropped.
+function withCallerHeaders(params, caller) {
+  const supplied = params.__ow_headers;
+  const isHeaderMap = Boolean(supplied) && typeof supplied === 'object' && !Array.isArray(supplied);
+  if (!caller && !isHeaderMap) return params;
+  const headers = Object.fromEntries(Object.entries(isHeaderMap ? supplied : {})
+    .filter(([name]) => !name.toLowerCase().startsWith('x-falcone-')));
+  for (const [name, value] of [
+    ['x-falcone-tenant-id', caller?.tenantId], ['x-falcone-workspace-id', caller?.workspaceId],
+    ['x-falcone-principal', caller?.principal], ['x-falcone-actor-type', caller?.actorType],
+    ['x-falcone-roles', caller?.roles?.filter(Boolean).join(',')],
+  ]) if (typeof value === 'string' && value.length) headers[name] = value;
+  return { ...params, __ow_headers: headers };
+}
+
 // Claims are verified execution authorization supplied by the future caller,
 // never claims decoded from the dispatcher service token.
 export function buildNativeDispatch(snapshot, input, context) {
@@ -30,7 +47,8 @@ export function buildNativeDispatch(snapshot, input, context) {
       credential.workspace !== revision.workspace_id || credential.activation !== activation_id || credential.attempt !== attempt_id) fail('INVALID_DISPATCH_IDENTITY');
   const execute = {
     version: '1', type: 'execute', activation_id, attempt_id, attempt_number, deadline, invocation,
-    credential, projection, params: { __ow_path: '/', ...structuredClone(input.parameters ?? {}) },
+    credential, projection,
+    params: withCallerHeaders({ __ow_path: '/', ...structuredClone(input.parameters ?? {}) }, input.caller),
     execution_kind: 'http', admitted_revision: revision.revision_id, workspace: revision.workspace_id,
   };
   const envelope = { version: '1', revision, verified_identity: credential, execute, verified_projection: projection };
@@ -143,6 +161,9 @@ export function createDispatcherTokenSource(identity, fetchImpl = fetch, now = D
   };
 }
 
+// Non-enumerable, so the recorded and public result shapes do not change.
+const notDispatched = result => Object.defineProperty(result, 'notDispatched', { value: true });
+
 export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetimeMs = 300000, fetchImpl = fetch, now = Date.now }) {
   if (!Number.isSafeInteger(maxAttemptLifetimeMs) || maxAttemptLifetimeMs < 60000) fail('INVALID_DISPATCHER_CONFIGURATION');
   const url = new URL(workerUrl);
@@ -152,8 +173,9 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
   return async function invokeNative(snapshot, input, context) {
     const started = Date.now();
     const envelope = buildNativeDispatch(snapshot, input, context);
+    let token;
     try {
-      const token = await dispatcherToken();
+      token = await dispatcherToken();
       // Allow the worker one second to report a deadline result, within the configured lifetime bound.
       const response = await fetchImpl(url, {
         method: 'POST', redirect: 'error', signal: AbortSignal.timeout(Math.min(maxAttemptLifetimeMs,
@@ -180,13 +202,17 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
       };
     } catch (error) {
       if (error.code === 'DISPATCHER_TOKEN_UNAVAILABLE') {
-        return { status: 'failure', class: 'retryable',
+        return notDispatched({ status: 'failure', class: 'retryable',
           result: { error: 'DISPATCHER_TOKEN_UNAVAILABLE', retryable: true },
-          logs: [], durationMs: Date.now() - started, statusCode: 503 };
+          logs: [], durationMs: Date.now() - started, statusCode: 503 });
       }
-      return { status: 'failure', result: { error: ['INVALID_DISPATCHER_CONFIGURATION', 'DISPATCHER_TOKEN_UNAVAILABLE', 'INVALID_DISPATCHER_TOKEN',
+      const failure = { status: 'failure', result: { error: ['INVALID_DISPATCHER_CONFIGURATION', 'DISPATCHER_TOKEN_UNAVAILABLE', 'INVALID_DISPATCHER_TOKEN',
         'INVALID_WORKER_RESULT', 'WORKER_IDENTITY_MISMATCH'].includes(error.code) ? error.code : 'NATIVE_DISPATCH_FAILED' },
         logs: [], durationMs: Date.now() - started, statusCode: error.name === 'TimeoutError' ? 504 : 502 };
+      // A timeout or transport failure while acquiring the token: the worker was never called.
+      // A refused configuration or issued token is not transient and is not marked.
+      return token === undefined && !['INVALID_DISPATCHER_CONFIGURATION', 'INVALID_DISPATCHER_TOKEN'].includes(error.code)
+        ? notDispatched(failure) : failure;
     }
   };
 }

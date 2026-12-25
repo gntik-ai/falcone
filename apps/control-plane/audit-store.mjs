@@ -53,6 +53,7 @@ export const ACTION_CATEGORY_BY_TYPE = Object.freeze({
   'workspace.function.deploy': 'configuration_change',
   'workspace.function.backend.select': 'configuration_change',
   'workspace.function.invoke': 'configuration_change',
+  'workspace.function.flow-invoke': 'configuration_change',
   'workspace.function.package-definition.import': 'resource_creation',
   'workspace.function.rollback': 'configuration_change',
   'workspace.iam-client.create': 'configuration_change',
