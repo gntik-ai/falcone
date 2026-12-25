@@ -86,6 +86,7 @@ Workspace-scoped event topics with controlled HTTP publish, SSE delivery, replay
 | Method | Path | Scope | Resource | Summary |
 | --- | --- | --- | --- | --- |
 | POST | `/v1/events/topics` | workspace | topic | Submit a workspace-scoped Kafka topic governance request with managed naming, ACL isolation, and quota-aware provisioning |
+| DELETE | `/v1/events/topics/{resourceId}` | workspace | topic | Delete one workspace-scoped Kafka topic |
 | GET | `/v1/events/topics/{resourceId}` | workspace | topic | Fetch one workspace-scoped Kafka topic contract with naming, ACL, isolation, quota, and KRaft governance metadata |
 | GET | `/v1/events/topics/{resourceId}/access` | workspace | topic_acl | Fetch one Kafka topic access policy with workspace-scoped ACL bindings and service-account isolation |
 | PUT | `/v1/events/topics/{resourceId}/access` | workspace | topic_acl | Update one Kafka topic access policy with managed ACL convergence and service-account isolation |
@@ -618,6 +619,7 @@ Workspace lifecycle, application inventory, workload identities, and managed-res
 | PUT | `/v1/workspaces/{workspaceId}/embedding-provider` | workspace | workspace | Configure the workspace embedding provider credential reference |
 | GET | `/v1/workspaces/{workspaceId}/functions` | workspace | workspaces | List workspace function definitions |
 | POST | `/v1/workspaces/{workspaceId}/functions` | workspace | workspaces | Register a workspace function definition |
+| DELETE | `/v1/workspaces/{workspaceId}/functions/{functionId}` | workspace | workspaces | Delete one registered workspace function |
 | PUT | `/v1/workspaces/{workspaceId}/llm-provider` | workspace | workspace | Configure the workspace llm provider credential reference |
 | POST | `/v1/workspaces/{workspaceId}/managed-resources` | workspace | managed_resource | Submit a canonical managed resource write request |
 | GET | `/v1/workspaces/{workspaceId}/managed-resources/{resourceId}` | workspace | managed_resource | Fetch one canonical managed resource entity |

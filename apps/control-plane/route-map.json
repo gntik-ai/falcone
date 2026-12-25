@@ -1905,6 +1905,34 @@
     "consoleUsed": true
   },
   {
+    "operationId": "deleteWorkspaceEventTopic",
+    "method": "DELETE",
+    "path": "/v1/events/topics/{topicId}",
+    "family": "events",
+    "module": "apps/control-plane/b-handlers.mjs",
+    "export": "LOCAL_HANDLERS.eventsDeleteTopic",
+    "invoke": "localHandler",
+    "deps": [],
+    "auth": "authenticated; topic.admin in the owning workspace",
+    "subroutes": "no",
+    "notes": "Kafka page. Removes the Kafka topic and its workspace_topics row (#2306).",
+    "consoleUsed": true
+  },
+  {
+    "operationId": "unregisterWorkspaceFunction",
+    "method": "DELETE",
+    "path": "/v1/workspaces/{workspaceId}/functions/{functionId}",
+    "family": "functions",
+    "module": "apps/control-plane/b-handlers.mjs",
+    "export": "LOCAL_HANDLERS.unregisterFunction",
+    "invoke": "localHandler",
+    "deps": [],
+    "auth": "authenticated; superadmin or tenant owner/admin",
+    "subroutes": "no",
+    "notes": "Functions: registry page. Removes one workspace_functions row (#2306).",
+    "consoleUsed": true
+  },
+  {
     "operationId": "createWorkspaceEventTopic",
     "method": "POST",
     "path": "/v1/events/workspaces/{workspaceId}/topics",

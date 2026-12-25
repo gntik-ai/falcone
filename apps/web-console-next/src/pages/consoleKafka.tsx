@@ -1,9 +1,10 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { Badge, EmptyState, Field, FieldLabel, I18nProvider, Link, Page, SimpleSelect, Tabs, TabsList, TabsPanel, TabsTab } from '@gntik-ai/ui'
 import { KpiRow, PageHeader, PageSkeleton, PageToolbar } from '@gntik-ai/blocks'
 import { useConsoleContext } from '../shell/context'
 import { usePermissions } from '../shell/permissions'
 import * as api from './consoleKafka/api'
+import { DeleteDialog } from './deleteResource/DeleteDialog'
 import { focusRing, useCopy, useFormat } from './consoleKafka/copy'
 import { useSection } from './consoleKafka/hooks'
 import { Action, Empty, FailurePanel, Grid, Heading, Muted, Section, Status } from './consoleKafka/parts'
@@ -62,12 +63,13 @@ function Topic({ item, back, tab, setTab, form, setForm }: { item: KafkaTopicInv
     </Tabs>
   </section>
 }
-function Inventory({ data, selected, select }: { data: KafkaInventory; selected: string | null; select: (id: string) => void }) {
+function Inventory({ data, selected, select, remove }: { data: KafkaInventory; selected: string | null; select: (id: string) => void; remove: ((item: KafkaTopicInventoryItem, trigger: HTMLElement) => void) | null }) {
   const { t } = useCopy(), { formatValue, formatCleanupPolicy } = useFormat()
   return data.items.length ? <Grid rows={data.items} id={(item) => item.resourceId} label={t('kafkaTopics')} columns={[
     { id: 'name', header: t('name'), cell: (item) => <div><Action aria-pressed={selected === item.resourceId} onClick={() => select(item.resourceId)}>{item.topicName}</Action><Muted>{item.physicalTopicName || item.resourceId}</Muted></div> },
     { id: 'status', header: t('status'), cell: (item) => <Status value={item.provisioning?.state ?? item.status} /> }, { id: 'policy', header: t('policy'), cell: (item) => formatCleanupPolicy(item.cleanupPolicy) },
     { id: 'partitions', header: t('partitions'), cell: (item) => formatValue(item.partitionCount) }, { id: 'retention', header: t('retentionH'), cell: (item) => formatValue(item.retentionHours) }, { id: 'quota', header: t('quota'), cell: (item) => <Quota quota={item.quotaStatus} /> },
+    ...(remove ? [{ id: 'actions', header: t('actions'), cell: (item: KafkaTopicInventoryItem) => <Action aria-label={t('deleteNamed', { name: item.topicName })} onClick={(event) => remove(item, event.currentTarget)}>{t('deleteTopic')}</Action> }] : []),
   ]} /> : <Empty title={t('thereAreNoTopicsInThisWorkspace')} />
 }
 function Content({ workspaceId, form, setForm }: { workspaceId: string } & PublishFields) {
@@ -77,16 +79,31 @@ function Content({ workspaceId, form, setForm }: { workspaceId: string } & Publi
   const bridgeIds = useMemo(() => [...new Set([...(data?.bridgeIds ?? []), ...(data?.items.flatMap((item) => item.operationalMetadata?.bridgeIds ?? []) ?? [])])], [data])
   const missingIds = !bridgeIds.length && data?.items.some((item) => (item.operationalMetadata?.bridgeCount ?? 0) > 0)
   const item = data?.items.find((row) => row.resourceId === selected) ?? selection
+  const { can } = usePermissions(), [deleting, setDeleting] = useState<KafkaTopicInventoryItem | null>(null), [deleted, setDeleted] = useState('')
+  const opener = useRef<HTMLElement | null>(null)
+  const remove = can('workspace.write') ? (row: KafkaTopicInventoryItem, trigger: HTMLElement) => { opener.current = trigger; setDeleted(''); setDeleting(row) } : null
+  function forget(resourceId: string) {
+    if (selected === resourceId) setSelection(null)
+    void state.reload()
+  }
   function select(id: string | null) { setTab('detail'); setSelection(id ? data?.items.find((row) => row.resourceId === id) ?? selection : null) }
   return <>
     <Header inventory={data} />
+    {deleting && <DeleteDialog key={deleting.resourceId} name={deleting.topicName}
+      copy={{ title: t('deleteTitle', { name: deleting.topicName }), impact: t('deleteImpact'), typedName: t('deleteTypedName', { name: deleting.topicName }), cancel: t('cancel'), confirm: t('deleteTopic'), pending: t('deleting') }}
+      onDelete={() => api.deleteTopic(deleting.resourceId)}
+      errorMessage={(failure) => t(failure.status === 403 ? 'deleteForbidden' : failure.status === 404 ? 'deleteMissing' : 'deleteError')}
+      onDeleted={() => { setDeleted(deleting.topicName); setDeleting(null); forget(deleting.resourceId) }}
+      onClose={(stale) => { setDeleting(null); if (stale) forget(deleting.resourceId) }}
+      finalFocus={() => opener.current?.isConnected ? opener.current : true} />}
     {state.loading && !state.error ? <PageSkeleton stats={4} rows={0} label={t('loadingInventory')} className="min-w-0" /> : <KpiRow items={[
       { id: 'total', label: t('total'), value: String(data?.counts?.total ?? data?.counts?.topics ?? data?.items.length ?? 0), delta: undefined, trend: undefined, trendTone: undefined },
       ...(['active', 'provisioning', 'degraded'] as const).map((id) => ({ id, label: t(`counts.${id}`), value: String(data?.counts?.[id] ?? 0), delta: undefined, trend: undefined, trendTone: undefined })),
     ]} variant="strip" showTrends={false} label={t('kafkaTopics')} className="min-w-0" containerClassName="min-w-0" />}
     <div className="grid min-w-0 gap-6 xl:grid-cols-2"><div className="min-w-0 space-y-6"><section className="min-w-0 space-y-4"><Heading title={t('kafkaTopics')} />
       <div hidden={true}><PageToolbar search="" defaultSearch="" onSearchChange={undefined} searchLabel="" searchPlaceholder="" filters={null} views={[]} view="" defaultView="" onViewChange={undefined} primaryAction={null} aria-label={t('kafkaTopics')} className="min-w-0" /></div>
-      <Section state={state} title={t('couldNotLoadTheKafkaInventory')} loading={t('loadingInventory')} noAccess={t('youDoNotHaveAccessToTheKafkaInventory')}>{(inventory) => <Inventory data={inventory} selected={selected} select={select} />}</Section>
+      <Section state={state} title={t('couldNotLoadTheKafkaInventory')} loading={t('loadingInventory')} noAccess={t('youDoNotHaveAccessToTheKafkaInventory')}>{(inventory) => <Inventory data={inventory} selected={selected} select={select} remove={remove} />}</Section>
+      <div role="status">{deleted && <Muted>{t('topicDeleted', { name: deleted })}</Muted>}</div>
     </section><section className="min-w-0 space-y-4"><Heading title={t('bridges')} />{bridgeIds.length ? <Bridges workspaceId={workspaceId} bridgeIds={bridgeIds} /> : state.loading ? <PageSkeleton stats={0} rows={2} label={t('loadingBridges')} className="min-w-0" /> : <Empty title={t(missingIds ? 'theBridgeListRequiresIdsExposedByTheInventory' : 'thereAreNoBridgesConfiguredInThisWorkspace')} />}</section></div>
     {item ? <Topic key={item.resourceId} item={item} back={() => select(null)} tab={tab} setTab={setTab} form={form} setForm={setForm} /> : <section className="min-w-0 space-y-3"><Heading title={t('topicDetail')} /><Empty title={t('selectATopicFromTheInventoryToReviewDetailAccessMetadataPublishEventsOrOpenAnSseStream')} /></section>}
     </div>

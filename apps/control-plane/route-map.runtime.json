@@ -915,5 +915,19 @@
     "auth": "authenticated",
     "mergeBodyIntoParams": false,
     "mergeQueryIntoParams": true
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/events/topics/{topicId}",
+    "localHandler": "eventsDeleteTopic",
+    "auth": "authenticated",
+    "notes": "Kafka page topic delete. Requires topic.admin on the owning workspace; removes the Kafka topic and its workspace mapping (#2306)."
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/workspaces/{workspaceId}/functions/{functionId}",
+    "localHandler": "unregisterFunction",
+    "auth": "authenticated",
+    "notes": "Functions: registry delete. Same authority as registration; scoped to the workspace and its tenant (#2306)."
   }
 ]

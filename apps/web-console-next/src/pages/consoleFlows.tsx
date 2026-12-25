@@ -10,6 +10,7 @@ import i18n from '../i18n'
 import es from '../locales/es/pages.console-flows-page.json'
 import en from '../locales/en/pages.console-flows-page.json'
 import { createFlowDraft, designerNavigation, listFlows, startFlowExecution, type FlowSummary } from './consoleFlows/api'
+import { DeleteFlow } from './consoleFlows/DeleteFlow'
 import './consoleFlows/page.css'
 import { executionPath, executionError } from './flowExecution'
 
@@ -167,6 +168,9 @@ function Flows({ workspaceId }: { workspaceId: string }) {
       return <div role="group" aria-label={t('rowActions', { name: label })} className="flex min-w-0 flex-col items-stretch gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
         <Link render={<a href={`/console/flows/${id}`} />} tone="primary" underline="always" external={false} externalLabel="" aria-label={t('designerNamed', { name: label })} className={`whitespace-normal ${focus}`}>{t('designer')}</Link>
         <RunNow workspaceId={workspaceId} flow={flow} />
+        {canCreate && <DeleteFlow workspaceId={workspaceId} flow={flow} fallbackFocus={() => document.getElementById('new-flow-name')}
+          onDeleted={() => { toast.add({ title: t('deleted', { name: label }), tone: 'success', priority: 'low' }); setAttempt((current) => current + 1) }}
+          onStale={() => setAttempt((current) => current + 1)} />}
         <Link render={<RouterLink to={`/console/flows/${id}/runs`} />} tone="primary" underline="always" external={false} externalLabel="" aria-label={t('historyNamed', { name: label })} className={`whitespace-normal ${focus}`}><span className="sm:hidden">{t('historyShort')}</span><span className="hidden sm:inline">{t('history')}</span></Link>
       </div>
     } },

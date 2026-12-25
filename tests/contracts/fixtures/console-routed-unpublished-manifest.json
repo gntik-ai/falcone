@@ -111,7 +111,7 @@
       "inventory_index": null,
       "method": "GET",
       "path": "/v1/events/workspaces/{workspaceId}/topics",
-      "source": "apps/control-plane/routes.mjs:337",
+      "source": "apps/control-plane/routes.mjs:338",
       "disposition": "PUBLISH"
     },
     {
@@ -119,7 +119,7 @@
       "inventory_index": null,
       "method": "POST",
       "path": "/v1/events/workspaces/{workspaceId}/topics",
-      "source": "apps/control-plane/routes.mjs:338",
+      "source": "apps/control-plane/routes.mjs:339",
       "disposition": "PUBLISH"
     },
     {
@@ -127,7 +127,7 @@
       "inventory_index": null,
       "method": "POST",
       "path": "/v1/events/workspaces/{workspaceId}/topics/{topic}/publish",
-      "source": "apps/control-plane/routes.mjs:339",
+      "source": "apps/control-plane/routes.mjs:340",
       "disposition": "PUBLISH"
     },
     {
@@ -135,7 +135,7 @@
       "inventory_index": null,
       "method": "GET",
       "path": "/v1/events/workspaces/{workspaceId}/topics/{topic}/messages",
-      "source": "apps/control-plane/routes.mjs:340",
+      "source": "apps/control-plane/routes.mjs:341",
       "disposition": "PUBLISH"
     },
     {
@@ -207,7 +207,7 @@
       "inventory_index": 62,
       "method": "GET",
       "path": "/v1/metrics/tenants/{tenantId}/series",
-      "source": "apps/control-plane/routes.mjs:211",
+      "source": "apps/control-plane/routes.mjs:212",
       "disposition": "PUBLISH"
     },
     {
@@ -215,7 +215,7 @@
       "inventory_index": 182,
       "method": "POST",
       "path": "/v1/storage/workspaces/{workspaceId}/buckets",
-      "source": "apps/control-plane/routes.mjs:260",
+      "source": "apps/control-plane/routes.mjs:261",
       "disposition": "PUBLISH"
     },
     {
@@ -247,7 +247,7 @@
       "inventory_index": null,
       "method": "POST",
       "path": "/v1/workspaces/{workspaceId}/databases",
-      "source": "apps/control-plane/routes.mjs:253",
+      "source": "apps/control-plane/routes.mjs:254",
       "disposition": "PUBLISH"
     },
     {

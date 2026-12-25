@@ -30,6 +30,7 @@
   "POST /v1/workspaces/{workspaceId}/database/credential-rotations",
   "POST /v1/workspaces/{workspaceId}/functions",
   "GET /v1/workspaces/{workspaceId}/functions",
+  "DELETE /v1/workspaces/{workspaceId}/functions/{functionId}",
   "GET /v1/metrics/workspaces/{workspaceId}/quotas",
   "GET /v1/metrics/workspaces/{workspaceId}/overview",
   "GET /v1/metrics/workspaces/{workspaceId}/usage",

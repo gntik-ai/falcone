@@ -10,6 +10,7 @@ import { usePermissions } from '../shell/permissions'
 import i18n from '../i18n'
 import es from '../locales/es/pages.console-function-registry-page.json'
 import en from '../locales/en/pages.console-function-registry-page.json'
+import { DeleteDialog } from './deleteResource/DeleteDialog'
 import './consoleFunctionRegistry/page.css'
 
 i18n.addResourceBundle('es', 'pages.console-function-registry-page', es)
@@ -57,6 +58,8 @@ function Registry({ workspaceId }: { workspaceId: string }) {
   const [registerError, setRegisterError] = useState<Failure | null>(null)
   const [name, setName] = useState(''), [runtime, setRuntime] = useState('nodejs:20'), [handler, setHandler] = useState('main')
   const path = `/v1/workspaces/${encodeURIComponent(workspaceId)}/functions`
+  const { can } = usePermissions(), [deleting, setDeleting] = useState<FunctionRecord | null>(null)
+  const opener = useRef<HTMLElement | null>(null)
   const load = useCallback(async (pending?: Promise<ListResponse>) => {
     const token = ++sequence.current
     setLoading(true); setListError(null)
@@ -95,10 +98,23 @@ function Registry({ workspaceId }: { workspaceId: string }) {
     { id: 'runtime', header: t('runtime'), sortable: false, cell: (fn) => <div><Text as="p" variant="body" tone="default">{fn.runtime}</Text><Text as="p" variant="supporting" tone="muted">{t('handlerValue', { handler: fn.handler ?? 'main' })}</Text></div> },
     { id: 'status', header: t('status'), sortable: false, cell: (fn) => <StatusTag status={fn.status} label={fn.status} statuses={{ [fn.status]: { label: fn.status, tone: 'neutral' } }} uppercase={false} /> },
     { id: 'runtime_status', header: t('runtimeStatus'), sortable: false, cell: (fn) => <Badge tone="neutral" variant="outline" size="sm" shape="rounded" dot={false} onRemove={undefined} removeLabel="">{fn.runtime_status}</Badge> },
+    ...(can('workspace.write') ? [{ id: 'actions', header: t('actions'), sortable: false, cell: (fn: FunctionRecord) => <Button type="button" variant="destructive" size="sm" loading={false} disabled={false} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} aria-label={t('deleteNamed', { name: fn.name })} onClick={(event) => { opener.current = event.currentTarget; setDeleting(fn) }}>{t('delete')}</Button> }] : []),
   ]
   if (listError?.status === 403) return <NoAccessEmpty resource={t('title')} owner="" showRequestAccess={false} onRequestAccess={undefined} action={undefined} defaultRequested={false} titleAs="h2" bordered={false} className="min-w-0" labels={{ title: () => t('noAccess'), description: () => t('noAccessDescription'), request: '', requested: '', sent: '' }} />
   if (listError?.status === 404) return <NotFoundEmpty icon={undefined} title={t('notFound')} description={t('notFoundDescription')} action={<Link render={<RouterLink to="/console/overview" />} tone="primary" underline="always" external={false} externalLabel="" className={focus}>{t('backOverview')}</Link>} titleAs="h2" bordered={false} className="min-w-0" />
   return <>
+    {deleting && <DeleteDialog key={deleting.id} name={deleting.name}
+      copy={{ title: t('deleteTitle', { name: deleting.name }), impact: t('deleteImpact'), typedName: t('deleteTypedName', { name: deleting.name }), cancel: t('cancel'), confirm: t('delete'), pending: t('deleting') }}
+      onDelete={() => requestConsoleSessionJson(`${path}/${encodeURIComponent(deleting.id)}`, { method: 'DELETE' })}
+      errorMessage={(failure) => t(failure.status === 403 ? 'deleteForbidden' : failure.status === 404 ? 'deleteMissing' : 'deleteError')}
+      onDeleted={() => {
+        const message = t('deleted', { name: deleting.name })
+        setDeleting(null)
+        toast.add({ title: message, tone: 'success', priority: 'low' }); announce(message, 'polite')
+        void load()
+      }}
+      onClose={(stale) => { setDeleting(null); if (stale) void load() }}
+      finalFocus={() => opener.current?.isConnected ? opener.current : input.current} />}
     <FormSection title={t('register')} description={null} actions={null} headingLevel="h2" divided={false} labels={{ title: t('register'), description: '' }} className="min-w-0">
       <form className="grid min-w-0 gap-4 sm:grid-cols-3" onSubmit={(event) => { event.preventDefault(); void register() }}>
         <Field invalid={false} className="min-w-0"><FieldLabel htmlFor="function-name">{t('name')}</FieldLabel><Input ref={input} id="function-name" type="text" value={name} onChange={(event) => setName(event.target.value)} placeholder={t('namePlaceholder')} required className="w-full min-w-0" /></Field>
