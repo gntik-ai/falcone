@@ -409,7 +409,7 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1024, 1280]) {
         expect(gets(parity)).toHaveLength(2);
       } else if (variant === '401-after-refresh') {
         await parity.open(manifest.route);
-        await expect(surface(parity).getByRole('button', { name: /Reintentar|Retry/ })).toBeVisible();
+        await expect(page(parity).getByRole('button', { name: /Reintentar|Retry/ })).toBeVisible();
         await expect(parity.page).toHaveURL(server.url('console/workspace-secrets'));
       } else {
         await parity.open(manifest.route);
