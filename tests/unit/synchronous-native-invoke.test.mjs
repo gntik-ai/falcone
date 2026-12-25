@@ -3,12 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync } from 'node:crypto';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import YAML from 'yaml';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { buildNativeDispatch } from '../../apps/control-plane/serverless-native-dispatch.mjs';
 import { FN_HANDLERS } from '../../apps/control-plane/fn-handlers.mjs';
+import { fnFlowInvoke } from '../../apps/control-plane/flow-function-invoke.mjs';
 import { pinSynchronousInvoke, invokeRefusal } from '../../apps/control-plane/synchronous-native-invoke.mjs';
 import { compileSchema } from '../contracts/functions-api/support.mjs';
 import { nativeFixture, workerResult, tokenResponse, identity } from '../support/native-dispatch-fixture.mjs';
@@ -291,6 +292,74 @@ test('request fields cannot replace verified scope, pinned identity or selection
   assert.equal(request.credential.revision, f.record.revision_id);
   assert.equal(request.projection.runtime_mode, 'wasm');
   assert.deepEqual(request.params, { __ow_path: '/', answer: 21 });
+});
+
+const spoofed = { 'content-type': 'application/json', 'X-Falcone-Principal': 'forged', 'x-falcone-roles': 'superadmin' };
+
+// Turns the fixture context into a signed flow-run invocation of its Function.
+async function asFlowStep(t, f, params) {
+  const keys = generateKeyPairSync('ed25519');
+  const directory = await mkdtemp(join(tmpdir(), 'flow-native-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await writeFile(join(directory, 'public.pem'), keys.publicKey.export({ type: 'spki', format: 'pem' }));
+  Object.assign(f.ctx.env, { FLOW_FUNCTIONS_ISSUER: 'issuer', FLOW_FUNCTIONS_AUDIENCE: 'audience',
+    FLOW_FUNCTIONS_CALLER: 'worker', FLOW_FUNCTIONS_KEY_ID: 'kid', FLOW_FUNCTIONS_PUBLIC_KEY_FILE: join(directory, 'public.pem') });
+  const rawBody = Buffer.from(JSON.stringify({ operationId: 'op', attemptId: 'attempt', actionId: f.row.resource_id,
+    params }));
+  const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const iat = Math.floor(Date.now() / 1000);
+  const unsigned = `${encode({ alg: 'EdDSA', typ: 'JWT', kid: 'kid' })}.${encode({ iss: 'issuer', aud: 'audience', sub: 'worker',
+    tenantId: f.row.tenant_id, workspaceId: f.row.workspace_id, runId: 'run-a', iat, nbf: iat, exp: iat + 60, jti: 'jti',
+    bodySha256: createHash('sha256').update(rawBody).digest('hex') })}`;
+  const query = f.ctx.pool.query;
+  f.ctx.pool.query = async (sql, args) => sql.includes('JOIN public.flow_execution_credentials')
+    ? { rows: [{ flow_id: 'flow-a' }] } : query(sql, args);
+  Object.assign(f.ctx, { identity: null, params: { runId: 'run-a' }, rawBody,
+    req: { headers: { authorization: `Bearer ${unsigned}.${sign(null, Buffer.from(unsigned), keys.privateKey).toString('base64url')}` } } });
+}
+
+test('a native Function called by a flow step receives the caller the control plane decided', async t => {
+  const f = fixture(t);
+  await asFlowStep(t, f, { answer: 21, __ow_headers: spoofed });
+  const answer = await fnFlowInvoke(f.ctx);
+  assert.equal(answer.body.status, 'success', JSON.stringify(answer.body));
+  assert.deepEqual(f.calls.worker[0].params, { __ow_path: '/', answer: 21, __ow_headers: {
+    'content-type': 'application/json', 'x-falcone-tenant-id': f.row.tenant_id,
+    'x-falcone-workspace-id': f.row.workspace_id, 'x-falcone-principal': 'flow:flow-a',
+    'x-falcone-actor-type': 'service_account', 'x-falcone-roles': 'workspace_service_account',
+  } });
+});
+
+for (const stalled of ['request', 'response body']) {
+  test(`a flow step whose dispatcher token ${stalled} times out is refused as retryable, not as a Function timeout`, async t => {
+    const f = fixture(t);
+    await asFlowStep(t, f, {});
+    // Shorten the issuer deadline; the stalled issuer below ends only when its signal aborts.
+    t.mock.method(AbortSignal, 'timeout', () => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new DOMException('Timed out', 'TimeoutError')), 10);
+      return controller.signal;
+    });
+    let requests = 0;
+    t.mock.method(globalThis, 'fetch', async (url, { signal }) => {
+      assert.equal(String(url), identity.tokenUrl);
+      requests++;
+      const expired = () => new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+      return stalled === 'request' ? expired() : { ok: true, json: expired };
+    });
+    const answer = await fnFlowInvoke(f.ctx);
+    assert.equal(answer.statusCode, 503);
+    assert.deepEqual(answer.body, { code: 'GW_ADMISSION_UNAVAILABLE', message: 'Activation admission is unavailable.', retryable: true });
+    assert.equal(requests, 1);
+    assert.deepEqual(f.calls.activations[0].result, { error: 'NATIVE_DISPATCH_FAILED' });
+  });
+}
+
+test('public native parameters cannot supply caller identity headers', async t => {
+  const f = fixture(t);
+  f.ctx.body = { parameters: { __ow_headers: spoofed } };
+  assert.equal((await FN_HANDLERS.fnInvoke(f.ctx)).body.status, 'completed');
+  assert.deepEqual(f.calls.worker[0].params.__ow_headers, { 'content-type': 'application/json' });
 });
 
 for (const foreignScope of ['tenant', 'workspace']) {

@@ -55,6 +55,7 @@ import {
 import { createRuntimeCleanupRepository, recoverFunctionCleanupObligations } from './runtime-cleanup-repository.mjs';
 import { deleteKnativeService } from './function-executor.mjs';
 import { secretBackendHealth } from './fn-handlers.mjs';
+import { flowFunctionInvocationSettings } from './flow-function-invoke.mjs';
 import { respondHealth } from './health-response.mjs';
 
 const { Pool } = pg;
@@ -346,6 +347,8 @@ const server = http.createServer(async (req, res) => {
     const matched = matchRoute(method, path);
     if (!matched) return sendJson(res, 404, { code: 'NO_ROUTE', message: `No action mapped for ${method} ${path}` });
     if (matched.route.localHandler === 'functionBackendSelection' && process.env.FUNCTIONS_NATIVE_ALPHA !== 'true') return sendJson(res, 404, { code: 'NO_ROUTE' });
+    // Off (not configured, or not non-production) is indistinguishable from an unmapped path.
+    if (matched.route.localHandler === 'fnFlowInvoke' && !flowFunctionInvocationSettings()) return sendJson(res, 404, { code: 'NO_ROUTE', message: `No action mapped for ${method} ${path}` });
     route = matched.route;
     metric.route = route.path;
     routeParams = matched.params;
@@ -403,7 +406,8 @@ const server = http.createServer(async (req, res) => {
     const jsonBody = isJsonBody(contentType);
     let body = {};
     let rawBodyIsBinary = false;
-    if (rawBody.length) {
+    // An unparsedBody route authenticates the exact bytes first and parses them itself.
+    if (rawBody.length && !route.unparsedBody) {
       if (jsonBody) {
         // Parse + validate the JSON body in one place: unparseable bytes -> 400 INVALID_JSON,
         // a body that parses to a non-object (null, array, scalar) -> 400 VALIDATION_ERROR.

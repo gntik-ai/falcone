@@ -749,14 +749,17 @@ async function withFnActivationScope(pool, action, run) {
 
 export async function insertFnActivation(pool, a, action) {
   return withFnActivationScope(pool, action, async (db) => {
-    const backend = a.backend === undefined ? [] : [a.backend];
+    const optional = Object.entries({
+      backend: a.backend,
+      payload: a.payload === undefined ? undefined : JSON.stringify(a.payload),
+    }).filter(([, value]) => value !== undefined);
     const { rows } = await db.query(
-      `INSERT INTO fn_activations (activation_id, resource_id, workspace_id, status, status_code, result, logs, duration_ms, started_at, finished_at${backend.length ? ', backend' : ''})
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10${backend.length ? ', $11' : ''})
+      `INSERT INTO fn_activations (activation_id, resource_id, workspace_id, status, status_code, result, logs, duration_ms, started_at, finished_at${optional.map(([column]) => `, ${column}`).join('')})
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10${optional.map((_, i) => `, $${11 + i}`).join('')})
        RETURNING *`,
       [a.activationId, action.resource_id, action.workspace_id, a.status, a.statusCode,
        a.result != null ? JSON.stringify(a.result) : null, a.logs != null ? JSON.stringify(a.logs) : null,
-       a.durationMs, a.startedAt, a.finishedAt, ...backend]);
+       a.durationMs, a.startedAt, a.finishedAt, ...optional.map(([, value]) => value)]);
     return rows[0];
   });
 }

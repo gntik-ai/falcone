@@ -99,6 +99,6 @@ export async function dispatchPinnedNative(ctx, row, pinned, activationId) {
       audience: env.NATIVE_WORKER_AUDIENCE,
     });
     if (issued.verdict !== 'accept') throw new Error('Execution credential refused');
-    return { invoke: parameters => dispatcher(pinned.snapshot, { parameters }, issued.context) };
+    return { invoke: (parameters, caller) => dispatcher(pinned.snapshot, { parameters, caller }, issued.context) };
   } catch { return { refusal: invokeRefusal(ctx, row, 'admission') }; }
 }
