@@ -413,6 +413,7 @@ function isStructuralWriteRequest(method, pathname) {
   if (/^\/v1\/flows\/workspaces\/[^/]+\/flows$/.test(pathname)) return method === 'POST';
   if (/^\/v1\/flows\/workspaces\/[^/]+\/flows\/[^/]+$/.test(pathname)) return method === 'PATCH' || method === 'DELETE';
   if (/^\/v1\/flows\/workspaces\/[^/]+\/flows\/[^/]+\/versions$/.test(pathname)) return method === 'POST';
+  if (/^\/v1\/postgres\/databases\/[^/]+\/schemas\/[^/]+\/tables$/.test(pathname)) return method === 'POST';
   return false;
 }
 
@@ -619,7 +620,8 @@ function buildRoutes(registry, apiKeyStore, mongoExecutor, eventsExecutor, funct
     ['POST', new RegExp(`${ddl}$`), templates.ddl, ([db], c) =>
       runDdl(registry, 'schema', { databaseName: db, schemaName: c.body.schemaName ?? c.body.name }, c)],
     ['POST', new RegExp(`${ddl}/([^/]+)/tables$`), `${templates.ddl}/{schema}/tables`, ([db, s], c) =>
-      runDdl(registry, 'table', { databaseName: db, schemaName: s, ...c.body }, c)],
+      // The path names the target: a body cannot redirect the table to another schema.
+      runDdl(registry, 'table', { ...c.body, databaseName: db, schemaName: s }, c), { databaseOwnerScoped: true }],
     ['POST', new RegExp(`${ddl}/([^/]+)/tables/([^/]+)/columns$`), `${templates.ddl}/{schema}/tables/{table}/columns`, ([db, s, t], c) =>
       runDdl(registry, 'column', { databaseName: db, schemaName: s, tableName: t, ...c.body }, c)],
     ['POST', new RegExp(`${ddl}/([^/]+)/tables/([^/]+)/indexes$`), `${templates.ddl}/{schema}/tables/{table}/indexes`, ([db, s, t], c) =>
@@ -1475,7 +1477,7 @@ async function runEmbeddingMapping(mappingStore, action, params, successStatus) 
   return { status: successStatus, body: result };
 }
 
-export function createControlPlaneServer({ registry, apiKeyStore, mongoExecutor, eventsExecutor, functionsExecutor, realtimeExecutor, pgRealtimeExecutor, embeddingExecutor, llmExecutor, mappingStore, flowExecutor, workflowBackend, flowMonitoringExecutor, mcpEngine, controlPlaneUpstream, mcpSelfBaseUrl, mcpConfig = mcpConfigStore, jwtVerifier, gatewaySharedSecret, resolveWorkspaceTenant, workspaceDocsDb, knativeRuntime, mcpRuntimeCleaner, idempotencyPool, logger = console } = {}) {
+export function createControlPlaneServer({ registry, apiKeyStore, mongoExecutor, eventsExecutor, functionsExecutor, realtimeExecutor, pgRealtimeExecutor, embeddingExecutor, llmExecutor, mappingStore, flowExecutor, workflowBackend, flowMonitoringExecutor, mcpEngine, controlPlaneUpstream, mcpSelfBaseUrl, mcpConfig = mcpConfigStore, jwtVerifier, gatewaySharedSecret, resolveWorkspaceTenant, resolveDatabaseOwner, workspaceDocsDb, knativeRuntime, mcpRuntimeCleaner, idempotencyPool, logger = console } = {}) {
   if (!registry) throw new TypeError('createControlPlaneServer requires a connection registry');
   if (embeddingExecutor?.store) mappingStore?.bindProviderStore?.(embeddingExecutor.store);
   // Parse + validate the upstream at startup (fail-fast). Host/port are fixed here so the
@@ -1557,6 +1559,24 @@ export function createControlPlaneServer({ registry, apiKeyStore, mongoExecutor,
         }
         identity.tenantId = owningTenantId;
       }
+      // Database-scoped table creation (#2326): the workspace comes from the database's owner
+      // record, never from the caller. Unknown and foreign databases get the same answer. The
+      // caller is checked first, so a refused role or API key never reaches the lookup.
+      let databaseWorkspaceId;
+      if (opts?.databaseOwnerScoped && resolveDatabaseOwner && (identity.tenantId || identity.platformCaller)) {
+        const denied = structuralWriteDenyMessage(identity);
+        if (denied) return sendJson(res, 403, { code: 'FORBIDDEN', message: denied });
+        const owner = await resolveDatabaseOwner(groups[0]);
+        if (!owner || (identity.tenantId && owner.tenantId !== identity.tenantId)) {
+          return sendJson(res, 404, { code: 'PG_DATABASE_NOT_FOUND', message: 'Database not found' });
+        }
+        identity.tenantId = owner.tenantId;
+        identity.workspaceId = databaseWorkspaceId = owner.workspaceId;
+        // Same binding rule as for a workspace named in the path.
+        if (identity.credentialWorkspaceId && identity.credentialWorkspaceId !== databaseWorkspaceId) {
+          return sendJson(res, 403, { code: 'FORBIDDEN', message: 'Credential workspace does not match the requested workspace' });
+        }
+      }
       metric.tenantId = identity.tenantId ?? '';
       if (!opts?.noAuth && !identity.tenantId) {
         return sendJson(res, 401, { code: 'UNAUTHENTICATED', message: 'Missing tenant identity' });
@@ -1633,7 +1653,7 @@ export function createControlPlaneServer({ registry, apiKeyStore, mongoExecutor,
       if (structuralDenyMessage) {
         return sendJson(res, 403, { code: 'FORBIDDEN', message: structuralDenyMessage });
       }
-      if (structuralWrite && workspaceScopeDeniesStructuralWrite(identity, workspaceInPath)) {
+      if (structuralWrite && workspaceScopeDeniesStructuralWrite(identity, workspaceInPath ?? databaseWorkspaceId)) {
         return sendJson(res, 403, { code: 'FORBIDDEN', message: 'Caller workspace scope does not include the requested workspace' });
       }
       if (structuralWrite && resolveWorkspaceTenant && workspaceToCheck && checkedWorkspaceTenant && !owningTenantId) {

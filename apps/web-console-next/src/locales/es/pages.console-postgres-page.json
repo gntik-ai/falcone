@@ -246,5 +246,26 @@
     "unknown": "Tu sesión actual no tiene un rol con permisos de escritura reconocido. Contacta con un administrador de la organización si crees que esto es un error.",
     "generic": "Tu rol actual no incluye este permiso. Contacta con un administrador de la organización o del área de trabajo si necesitas este acceso."
   },
-  "labelValue": "{label}: {value}"
+  "labelValue": "{label}: {value}",
+  "newTable": "Nueva tabla",
+  "newTableDescription": "Crea una tabla en el esquema {schema}. Las filas quedan aisladas por organización.",
+  "newTableName": "Nombre de la tabla",
+  "nameRules": "Los nombres empiezan por una letra minúscula y usan minúsculas, números y guiones bajos, hasta 63 caracteres. No pueden terminar en guion bajo.",
+  "idKey": "Columna clave: id (uuid), generada automáticamente.",
+  "columnNumber": "Columna {number}",
+  "newColumnName": "Nombre de la columna {number}",
+  "newColumnType": "Tipo de la columna {number}",
+  "mayBeEmpty": "Puede quedar vacía",
+  "addColumn": "Añadir columna",
+  "removeColumn": "Quitar",
+  "removeColumnNumber": "Quitar la columna {number}",
+  "createTable": "Crear tabla",
+  "creatingTable": "Creando…",
+  "tableCreated": "Tabla {name} creada",
+  "tableNameRequired": "El nombre de la tabla es obligatorio.",
+  "columnNameRequired": "El nombre de la columna es obligatorio.",
+  "invalidName": "Este nombre no es válido.",
+  "duplicateColumn": "Otra columna ya tiene este nombre.",
+  "reservedColumn": "Este nombre está reservado por la plataforma.",
+  "duplicateTable": "Este esquema ya tiene una tabla u otro objeto con este nombre."
 }
