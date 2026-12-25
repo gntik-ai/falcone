@@ -107,7 +107,7 @@
   "payloadEmpty": "{name}: sin datos",
   "actions": {
     "cancel": "Cancelar",
-    "retry": "Reintentar",
+    "retry": "Volver a ejecutar",
     "approve": "Aprobar",
     "reject": "Rechazar"
   },
@@ -119,9 +119,10 @@
       "dismiss": "Mantener ejecución"
     },
     "retry": {
-      "title": "Reintentar ejecución",
-      "description": "Esto inicia una ejecución nueva con la misma versión del flujo y la entrada original del disparador. La ejecución original no cambia.",
-      "confirm": "Iniciar reintento",
+      "title": "Volver a ejecutar",
+      "description": "Se utiliza la misma entrada y versión del flujo para la nueva ejecución.",
+      "unknownInputDescription": "¿Iniciar un nuevo intento de esta ejecución? Su entrada original no está disponible.",
+      "confirm": "Volver a ejecutar",
       "dismiss": "Cancelar"
     },
     "approve": {
@@ -152,5 +153,9 @@
     "server": "El servidor no pudo completar la acción."
   },
   "notifications": "Notificaciones",
-  "closeToast": "Cerrar notificación"
+  "closeToast": "Cerrar notificación",
+  "runData": {
+    "input": "Entrada de la ejecución",
+    "result": "Resultado de la ejecución"
+  }
 }

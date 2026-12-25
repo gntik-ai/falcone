@@ -1,3 +1,4 @@
+import { inputDialogCases } from './flowRunInput-cases'
 import { StrictMode, useEffect, useRef, type ReactNode } from 'react'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
@@ -48,7 +49,7 @@ vi.mock('@xyflow/react', async (original) => {
 let requests: ReturnType<typeof strictFetch>
 const calls = () => requests.mock.mock.calls.map(([url, init]) => ({ path: String(url), method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined }))
 function setup(routes: Record<string, unknown> = {}) {
-  requests = strictFetch({ [`GET ${flowPath}`]: flowRecord, [`GET ${taskTypesPath}`]: { items: taskTypes }, [`PATCH ${flowPath}`]: flowRecord, [`POST ${versionPath}`]: { flowId: 'f1', version: 2 }, [`POST ${triggerPath}`]: { executionId: 'synthetic-execution' }, ...routes })
+  requests = strictFetch({ [`GET ${versionPath}/1`]: { definition: {} }, [`GET ${flowPath}`]: flowRecord, [`GET ${taskTypesPath}`]: { items: taskTypes }, [`PATCH ${flowPath}`]: flowRecord, [`POST ${versionPath}`]: { flowId: 'f1', version: 2 }, [`POST ${triggerPath}`]: { executionId: 'synthetic-execution' }, ...routes })
 }
 function Probe() { const location = useLocation(); return <output data-testid="location">{location.pathname}{JSON.stringify(location.state)}</output> }
 function open(path = '/console/flows/f1') { return render(<StrictMode><MemoryRouter initialEntries={[path]}><Routes><Route path="/console/flows/:flowId" element={<ConsoleFlowDesignerPage />} /><Route path="/missing" element={<ConsoleFlowDesignerPage />} /><Route path="/console/flows/:flowId/runs" element={<Probe />} /></Routes></MemoryRouter></StrictMode>) }
@@ -366,7 +367,7 @@ test('run-now requires confirmation, cancel restores focus, and success offers t
   const trigger = screen.getByRole('button', { name: 'Ejecutar ahora Synthetic flow' }); trigger.focus(); fireEvent.click(trigger)
   fireEvent.click(within(await screen.findByRole('alertdialog')).getByTestId('confirm-action-cancel'))
   await waitFor(() => expect(trigger).toHaveFocus()); expect(calls().some(({ path }) => path === triggerPath)).toBe(false)
-  fireEvent.click(trigger); fireEvent.click(within(await screen.findByRole('alertdialog')).getByTestId('confirm-action-confirm'))
+  fireEvent.click(trigger); await waitFor(() => expect(screen.getByTestId('confirm-action-confirm')).toBeEnabled()); fireEvent.click(screen.getByTestId('confirm-action-confirm'))
   expect(await screen.findByRole('link', { name: es.viewRun })).toHaveAttribute('href', '/console/flows/f1/runs/synthetic-execution')
   expect(calls().filter(({ method }) => method === 'POST')).toEqual([{ method: 'POST', path: triggerPath, body: {} }])
   expect(calls().some(({ path }) => path.includes('/schedule/trigger'))).toBe(false)
@@ -434,7 +435,7 @@ test('workspace loading and errors keep the legacy retry action without page tra
 test.each([422, 503])('run-now handles %s without exposing raw diagnostics or calling schedules', async (status) => {
   setup({ [`GET ${flowPath}`]: { ...flowRecord, publishedVersion: 1 }, [`POST ${triggerPath}`]: () => Response.json({ code: 'NATIVE_DEFINITION_REJECTED', reason: 'Unsupported node: parallel-control', message: 'raw secret diagnostics' }, { status }) });
   open(); await ready(); fireEvent.click(screen.getByTestId('flow-run-now-button'));
-  fireEvent.click(within(await screen.findByRole('alertdialog')).getByTestId('confirm-action-confirm'));
+  await waitFor(() => expect(screen.getByTestId('confirm-action-confirm')).toBeEnabled()); fireEvent.click(screen.getByTestId('confirm-action-confirm'));
   expect(await screen.findByTestId('flow-run-now-error')).toHaveTextContent(status === 422 ? 'parallel-control' : es.engineUnavailable);
   expect(screen.queryByText('raw secret diagnostics')).toBeNull();
   expect(calls().filter(({ method }) => method === 'POST')).toEqual([{ method: 'POST', path: triggerPath, body: {} }]);
@@ -458,3 +459,13 @@ test('saving a draft preserves the published version loaded from the API', async
   expect(screen.getByTestId('flow-run-now-button')).toBeEnabled();
   expect(screen.getByTestId('published-version-badge')).toHaveTextContent('3');
 });
+
+inputDialogCases(async (inputs, failure) => {
+  sessionStorage.removeItem('falcone:run-input:synthetic-workspace:f1:1')
+  setup({
+    [`GET ${flowPath}`]: { ...flowRecord, publishedVersion: 1 },
+    [`GET ${versionPath}/1`]: { definition: { inputs } },
+    [`POST ${triggerPath}`]: failure ? () => Response.json({ code: 'INVALID_INPUT', reason: 'Invalid run input: title', message: 'private server value' }, { status: 422 }) : { executionId: 'input-run' },
+  })
+  open(); await ready()
+}, () => calls().find(({ method }) => method === 'POST')?.body)

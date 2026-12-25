@@ -7,7 +7,7 @@ import { useConsoleContext } from '../shell/context'
 import i18n from '../i18n'
 import es from '../locales/es/pages.console-flow-run-page.json'
 import en from '../locales/en/pages.console-flow-run-page.json'
-import { getExecution, getFlow, isTerminalExecution, type ExecutionDetail, type FlowDefinitionRecord } from './consoleFlowRun/api'
+import { getExecution, getFlow, getVersionInputs, isTerminalExecution, type ExecutionDetail, type FlowDefinitionRecord } from './consoleFlowRun/api'
 import { Actions, type WaitingApprovalNode } from './consoleFlowRun/Actions'
 import { Loading, LoadFailure, WorkspaceGate, runsHref } from './consoleFlowRun/chrome'
 import { Inspector, inspectorHeadingId } from './consoleFlowRun/Inspector'
@@ -43,7 +43,15 @@ function RunView({ workspaceId, flowId, executionId }: { workspaceId: string; fl
     const ticket = ++latestLoad.current
     setLoading(true); setFailure(null)
     try {
-      const request = () => Promise.all([getFlow(workspaceId, flowId), getExecution(workspaceId, flowId, executionId)])
+      const request = () => Promise.all([getFlow(workspaceId, flowId), getExecution(workspaceId, flowId, executionId).then(async (execution) => {
+        if (execution.input === null && execution.version != null) {
+          try {
+            const pinned = await getVersionInputs(workspaceId, flowId, execution.version)
+            if (pinned.definition && Object.keys(pinned.definition.inputs ?? {}).length === 0) return { ...execution, input: {} }
+          } catch { /* An unreadable version leaves the original input unknown. */ }
+        }
+        return execution
+      })])
       const [flow, execution] = await (first ? (firstRequest.current ??= request()) : request())
       if (!mounted.current || ticket !== latestLoad.current) return
       setRecord(flow); setDetail(execution)
@@ -105,8 +113,9 @@ function RunView({ workspaceId, flowId, executionId }: { workspaceId: string; fl
           : connection === 'live' ? <StatusDot tone="success" pulse={true} label={t('live')} data-testid="run-streaming-indicator" />
             : <StatusDot tone="neutral" pulse={false} label={t('notLive')} data-testid="run-not-live-indicator" />}
       </div>
-      {definition && <Actions workspaceId={workspaceId} flowId={flowId} executionId={executionId} status={detail?.status} waitingApproval={waitingApproval}
+      {definition && <Actions workspaceId={workspaceId} flowId={flowId} executionId={executionId} status={detail?.status} waitingApproval={waitingApproval} replay={detail?.input != null && detail.version != null ? { input: detail.input, version: detail.version } : undefined}
         onCancelled={() => void load()} onSignalSent={() => void load()} onRetried={(id) => navigate(`${runsHref(flowId)}/${encodeURIComponent(id)}`)} />}
+      {detail && <div className="grid min-w-0 gap-3 sm:grid-cols-2">{(['input', 'result'] as const).map((key) => <section key={key} aria-label={t(`runData.${key}`)}><h2>{t(`runData.${key}`)}</h2><pre className="max-h-64 overflow-auto whitespace-pre-wrap wrap-anywhere" data-testid={`run-${key}`}>{JSON.stringify(detail[key] ?? null, null, 2)}</pre></section>)}</div>}
       {failure && <div role="status" data-testid="run-reload-error"><InlineCallout tone="destructive" title={t('loadFailed')} description="" actions={[]} labels={{ title: t('loadFailed'), description: '', upgrade: '', viewUsage: '' }} icon={null} dismissible={false} open={true} onDismiss={undefined} className="min-w-0" /></div>}
       {(connection === 'reconnecting' || connection === 'unavailable') && <div role="status" data-testid="run-stream-notice">
         <InlineCallout tone="warning" title={t(connection === 'reconnecting' ? 'reconnectingTitle' : 'unavailableTitle')} description={t(connection === 'reconnecting' ? 'reconnectingDescription' : 'unavailableDescription')} actions={[]}
