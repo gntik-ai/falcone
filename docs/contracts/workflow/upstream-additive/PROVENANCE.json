@@ -1,8 +1,8 @@
 {
   "sourceRepository": "gntik-ai/falcone-workflow",
-  "sourceCommit": "e840698dd645eb8463df986c05adae340aee6a50",
-  "sourcePullRequest": 461,
-  "note": "Additive beta contract files (run input, invalid_input, graph definitions). The pinned copies under ../upstream are unchanged; this directory holds the engine's later versions of them. Revision e840698 (#461) makes the engine admit functions.invoke, http.request, db.query, storage.put, storage.get, events.publish, email.send and llm.complete; the contract files are byte-identical to those at 4a85c09 (#460), so schema.json still pins GraphNode.taskType to functions.invoke while the engine's own validator holds the list of eight.",
+  "sourceCommit": "ca990cbb0c292e2b5a636cf50f456ad0b17d2638",
+  "sourcePullRequest": 465,
+  "note": "Additive beta contracts copied from engine main after #462 (wait nodes, retries and step time limits) and #465. Contract files remain byte-identical to #460: schema.json still describes the earlier graph subset; the engine's graph validator implements waits, retryPolicy and the eight task types. The pinned copies under ../upstream are unchanged.",
   "files": [
     {
       "path": "packages/engine-api/contracts/engine-definition-v1/README.md",

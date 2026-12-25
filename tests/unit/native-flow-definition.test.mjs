@@ -28,10 +28,9 @@ test('Native translation preserves sequence order, IDs, targets, literals and st
 });
 
 const unsupported = [
-  ...['wait', 'approval', 'sub-flow', 'map'].map(type => [type, d => { d.nodes[1].type = type; }]),
+  ...['approval', 'sub-flow', 'map'].map(type => [type, d => { d.nodes[1].type = type; }]),
   ['v1.1 map', d => { d.apiVersion = 'v1.1'; d.nodes[1].type = 'map'; }],
   ['other task', d => { d.nodes[1].taskType = 'shell.exec'; }],
-  ['retryPolicy', d => { d.nodes[1].retryPolicy = { maxAttempts: 2 }; }],
   ['retry', d => { d.nodes[1].retry = { maxAttempts: 2 }; }],
   ['timeout', d => { d.nodes[1].timeout = '1s'; }],
   ['unreachable node', d => { d.nodes.push(task('unreachable')); }],
@@ -75,6 +74,7 @@ const refusalOf = d => { try { translateNativeDefinition(body(d)); } catch (erro
 test('Old-form definitions keep the old form and the same compiledPlanHash', () => {
   const t = translateNativeDefinition(body(definition()));
   assert.ok(t.definition.sequence && !t.definition.graph);
+  assert.equal(JSON.stringify(t), '{"flowRef":"flow","definitionVersion":"12","definition":{"apiVersion":"v1.0","sequence":[{"id":"b","type":"functions.invoke","target":"json-transform","input":{"kind":"literal","value":{"value":"b"}}},{"id":"a","type":"functions.invoke","target":"json-transform","input":{"kind":"literal","value":{"value":"a"}}}]}}');
   // Hash computed with the translation as it was before graph support.
   assert.equal(legacyHash(definition()), 'sha256:73ef92a675da5f06894bc39f66e2ca61d90f6626ca0523be6f9e31de7348c2f3');
 });
@@ -108,4 +108,35 @@ test('Engine refusal is passed on with node id and reason', async t => {
   const h = await harness(t);
   h.reply(422, { reason: 'unsupported_node', node: 'a' });
   await assert.rejects(h.native.acceptDefinition(identity, body({ apiVersion: 'v1.0', nodes: [graphTask('a')] })), { code: 'NATIVE_DEFINITION_REJECTED', message: 'Unsupported node: a (unsupported_node)' });
+});
+
+const retryPolicy = { maxAttempts: 3, initialInterval: 'PT1S', backoffCoefficient: 2, maximumInterval: 'PT5S', timeouts: { startToClose: 'PT10S', scheduleToClose: 'PT30S', heartbeat: 'PT2S' } };
+const wait = (id, extra = {}) => ({ id, type: 'wait', name: 'Pause', description: 'Wait before proceeding', duration: 'PT1S', ...extra });
+for (const [name, nodes] of [
+  ['wait next reachability', [wait('pause', { next: 'task' }), graphTask('task')]],
+  ['retry policy and timeouts', [graphTask('task', { retryPolicy })]],
+  ['parallel waits and retries', [{ id: 'root', type: 'parallel', branches: ['pause', 'task'] }, wait('pause'), graphTask('task', { retryPolicy })]],
+  ['branch waits and retries', [{ id: 'root', type: 'branch', arms: [{ when: 'input.x', next: 'pause' }], default: 'task' }, wait('pause'), graphTask('task', { retryPolicy })]],
+]) test(`Graph passes ${name} through unchanged`, () => {
+  const result = translateNativeDefinition(body({ apiVersion: 'v1.0', nodes }));
+  assert.equal(JSON.stringify(result.definition), JSON.stringify({ apiVersion: 'v1.0', graph: { nodes } }));
+});
+for (const node of [wait('pause', { unknown: true }), graphTask('task', { retryPolicy, unknown: true })]) {
+  test(`Unknown field on ${node.type} is refused by node id`, () => {
+    assert.throws(() => translateNativeDefinition(body({ apiVersion: 'v1.0', nodes: [node] })),
+      { code: 'NATIVE_DEFINITION_REJECTED', message: `Unsupported node: ${node.id}` });
+  });
+}
+test('Engine validates wait durations and retry policy values and returns its reason', async t => {
+  const h = await harness(t);
+  for (const node of [wait('pause', { duration: 'invalid' }), graphTask('task', { retryPolicy: { maxAttempts: -1 } })]) {
+    h.reply(422, { reason: 'invalid_value', node: node.id });
+    await assert.rejects(h.native.acceptDefinition(identity, body({ apiVersion: 'v1.0', nodes: [node] })),
+      { code: 'NATIVE_DEFINITION_REJECTED', message: `Unsupported node: ${node.id} (invalid_value)` });
+  }
+});
+
+test('Wait next must reference an existing reachable node', () => {
+  assert.throws(() => translateNativeDefinition(body({ apiVersion: 'v1.0', nodes: [wait('pause', { next: 'missing' })] })),
+    { code: 'NATIVE_DEFINITION_REJECTED', message: 'Unsupported node: missing' });
 });

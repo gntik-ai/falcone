@@ -10,9 +10,9 @@ const literal = value => {
 
 // One Falcone list of task types. A newer engine feature needs only a new entry here.
 export const NATIVE_TASK_TYPES = Object.freeze(['functions.invoke', 'http.request', 'db.query', 'storage.put', 'storage.get', 'events.publish', 'email.send', 'llm.complete']);
-const KINDS = ['task', 'sequence', 'branch', 'parallel'];
+export const NATIVE_NODE_KINDS = Object.freeze(['task', 'sequence', 'branch', 'parallel', 'wait']);
 const SHARED = ['id', 'type', 'name', 'description'];
-const FIELDS = { task: [...SHARED, 'taskType', 'input', 'next'], sequence: [...SHARED, 'steps', 'next'], parallel: [...SHARED, 'branches', 'next'], branch: [...SHARED, 'arms', 'default'] };
+const FIELDS = { wait: [...SHARED, 'duration', 'next'], task: [...SHARED, 'taskType', 'input', 'retryPolicy', 'next'], sequence: [...SHARED, 'steps', 'next'], parallel: [...SHARED, 'branches', 'next'], branch: [...SHARED, 'arms', 'default'] };
 const text = v => typeof v === 'string' && v.length > 0;
 
 // Graph form: nodes pass through unchanged; only shape, kind, task type and field names are checked here.
@@ -25,7 +25,7 @@ function translateGraph(d) {
   for (const node of d.nodes) {
     if (!node || typeof node !== 'object' || !text(node.id) || ids.has(node.id)) refuse(node?.id);
     ids.add(node.id);
-    if (!KINDS.includes(node.type) || !only(node, FIELDS[node.type])) refuse(node.id);
+    if (!NATIVE_NODE_KINDS.includes(node.type) || !only(node, FIELDS[node.type])) refuse(node.id);
     if (node.type === 'task' && !NATIVE_TASK_TYPES.includes(node.taskType)) refuse(node.id);
     const refs = node.type === 'sequence' ? node.steps : node.type === 'parallel' ? node.branches : null;
     if (refs && (!Array.isArray(refs) || !refs.length || !refs.every(text))) refuse(node.id);
