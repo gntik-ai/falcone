@@ -78,7 +78,7 @@
     "denied": "Esta organización todavía no tiene áreas de trabajo. Pide a un propietario o administrador de la organización (o del área de trabajo) que cree la primera."
   },
   "errors": {
-    "expired": "Tu sesión expiró o no es válida. Vuelve a iniciar sesión.",
+    "expired": "Se denegó el acceso a esta solicitud. Reintenta o comprueba tus permisos.",
     "forbidden": "No tienes permiso para ver este recurso.",
     "notFound": "No se encontró el recurso solicitado.",
     "conflict": "La solicitud entra en conflicto con el estado actual del recurso.",

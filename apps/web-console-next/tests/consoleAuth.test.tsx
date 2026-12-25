@@ -1,3 +1,5 @@
+import { buildConsoleRefreshSessionFixture } from '@in-falcone/console-api/fixtures'
+import { readConsoleShellSession } from '@in-falcone/console-api/session'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import i18n from '../src/i18n'
@@ -165,4 +167,26 @@ test('Abrir miembros is a link and sends no request', async () => {
   const before = pageCalls(requests).length
   expect(screen.getByRole('link', { name: copy.es.openMembers })).toHaveAttribute('href', '/console/members')
   expect(pageCalls(requests)).toHaveLength(before)
+})
+
+test.each(locales)('renders the iamListClients response without optional presentation fields in %s', async (locale) => {
+  await start(locale, { routes: { [realmKey('clients')]: { items: [{ id: 'client-id', clientId: 'real-client', enabled: true, publicClient: true, serviceAccountsEnabled: false }], total: 1 } } })
+  await ready(locale)
+  const clients = await screen.findByRole('table', { name: copy[locale].clients.table })
+  expect(clients).toHaveTextContent('real-client')
+  expect(screen.getByRole('heading', { level: 1, name: copy[locale].title })).toBeVisible()
+})
+
+test('a persistent clients 401 after refresh keeps the session and retries only that section', async () => {
+  await start('en', { routes: {
+    [realmKey('clients')]: failure(401),
+    'POST /v1/auth/login-sessions/synthetic-session/refresh': buildConsoleRefreshSessionFixture(),
+  } })
+  const panel = await screen.findByTestId('auth-section-clients-error')
+  expect(panel).toHaveTextContent(copy.en.errors.session)
+  expect(readConsoleShellSession()).not.toBeNull()
+  const before = pageCalls(requests).length
+  fireEvent.click(within(panel).getByRole('button', { name: copy.en.failure.retry }))
+  await waitFor(() => expect(pageCalls(requests).length).toBe(before + 2))
+  expect(pageCalls(requests).slice(before).every(({ path }) => path.includes('/clients'))).toBe(true)
 })

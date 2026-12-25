@@ -197,7 +197,7 @@
     "openEngine": "Ir a PostgreSQL para rotar la credencial",
     "submitErrorTitle": "No se pudo crear la base de datos",
     "noAccessTitle": "Sin acceso",
-    "submit401": "Tu sesión ha expirado. Vuelve a iniciar sesión.",
+    "submit401": "Se denegó el acceso a esta solicitud. Reintenta o comprueba tus permisos.",
     "submit403": "No tienes permisos para completar esta operación.",
     "conflict": "El recurso ya existe o entra en conflicto con otro.",
     "invalidData": "Los datos enviados no son válidos.",

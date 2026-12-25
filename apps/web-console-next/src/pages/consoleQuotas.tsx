@@ -77,7 +77,7 @@ function Quotas() {
       <TableSkeleton rows={6} columns={canAdjust ? 7 : 6} label={t('loading')} className="min-w-0" />
       <TableSkeleton rows={3} columns={canAdjust ? 7 : 6} label={t('loading')} className="min-w-0" />
     </div></section> : !activeTenantId ? <EmptyState title={t('blocked')} description={t('blockedDescription')} icon={undefined} primaryAction={null} secondaryAction={null} titleAs="h2" bordered={false} /> :
-      failure?.status === 401 ? null : failure?.status === 403 ? <NoAccessEmpty resource={t('title')} owner="" onRequestAccess={undefined} showRequestAccess={false} action={undefined} defaultRequested={false} titleAs="h2" bordered={false}
+      failure?.status === 403 ? <NoAccessEmpty resource={t('title')} owner="" onRequestAccess={undefined} showRequestAccess={false} action={undefined} defaultRequested={false} titleAs="h2" bordered={false}
         labels={{ title: () => t('noAccess'), description: () => t('noAccessDescription'), request: '', requested: '', sent: '' }} /> :
       failure?.status === 404 ? <NotFoundEmpty title={t('notFound')} description={t('notFoundDescription')} titleAs="h2" bordered={false}
         action={<Link render={<RouterLink to="/console" />} underline="always" external={false} externalLabel="">{t('consoleStart')}</Link>} /> :

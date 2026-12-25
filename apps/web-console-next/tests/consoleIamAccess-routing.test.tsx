@@ -36,13 +36,13 @@ test.each([['tenant_owner'], ['platform_auditor'], []])('%s sees access denied a
   expect(sentPaths().filter((url) => url.startsWith('/v1/iam/'))).toEqual([])
 })
 
-test('a 401 refreshes once, then clears the session and redirects to login with the return intent', async () => {
+test('a 401 refreshes once, then keeps the session and offers Retry', async () => {
   let refreshes = 0
   login(['superadmin'])
   requests = strictFetch({ ...shell, ...pageRoutes, [`GET ${firstUsers}`]: () => Response.json({ code: 'UNAUTHORIZED' }, { status: 401 }),
     'POST /v1/auth/login-sessions/synthetic-session/refresh': () => { refreshes += 1; return Response.json(buildConsoleRefreshSessionFixture()) }, 'GET /v1/auth/signups/policy': { selfServiceEnabled: false, mode: 'invitation' } })
   render(<MemoryRouter initialEntries={['/console/iam-access']}><App /></MemoryRouter>)
-  await screen.findByLabelText('Usuario', {}, { timeout: 5000 })
-  expect(refreshes).toBe(1); expect(readProtectedRouteIntent()).toBe('/console/iam-access')
+  expect((await screen.findAllByRole('button', { name: /Reintentar|Volver a intentar/ }, { timeout: 5000 })).length).toBeGreaterThan(0)
+  expect(refreshes).toBe(1); expect(readProtectedRouteIntent()).toBeNull()
   expect(sentPaths().filter((url) => url === firstUsers)).toHaveLength(2)
 })

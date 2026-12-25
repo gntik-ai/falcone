@@ -190,15 +190,15 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
       await p.page.getByRole('textbox', { name: c.resendEmail }).fill('guest@example.test'); await action(p, 'generateLink').click();
       await expect(surface(p).getByRole('alert')).toHaveText(c.resendFailure);
       await expect(surface(p).getByRole('table', { name: c.invitations })).toContainText(pending.id);
-      // A successful refresh followed by another users 401 must stop at login.
+      // A successful refresh followed by another users 401 stays on the page with Retry.
       p.network.setVariants({ membersUsers: 'members:users-401' });
       const beforeUnauthorized = p.network.requests.length;
       await p.page.goto(server.url(manifest.route.slice(1)));
-      await expect(p.page).toHaveURL(/\/login$/);
+      await expect(p.page.getByRole('button', { name: /Reintentar|Retry/ }).first()).toBeVisible();
       const unauthorized = p.network.requests.slice(beforeUnauthorized);
       expect(unauthorized.filter(({ path }) => path === firstUsers)).toHaveLength(2);
       expect(unauthorized.filter(({ method, path }) => method === 'POST' && path === '/v1/auth/login-sessions/synthetic-session/refresh')).toHaveLength(1);
-      expect(await p.page.evaluate(() => JSON.parse(sessionStorage.getItem('in-falcone.console-protected-route')))).toBe(new URL(server.url(manifest.route.slice(1))).pathname);
+      expect(await p.page.evaluate(() => Boolean(sessionStorage.getItem('in-falcone.console-shell-session')))).toBe(true);
     });
     test('accessibility', async ({ parity: p }) => {
       const c = copy(p);

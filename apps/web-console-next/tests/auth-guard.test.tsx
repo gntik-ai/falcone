@@ -1,9 +1,9 @@
 import { useEffect } from 'react'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
 import { consoleAuthConfig } from '@in-falcone/console-api/config'
-import { readConsoleAuthStatusHint, readConsoleShellSession, readProtectedRouteIntent, requestConsoleSessionJson, subscribeConsoleSessionInvalidated } from '@in-falcone/console-api/session'
+import { readConsoleAuthStatusHint, readConsoleShellSession, requestConsoleSessionJson, subscribeConsoleSessionInvalidated } from '@in-falcone/console-api/session'
 import { Shell } from '../src/shell/Shell'
 import { ProtectedRoute } from '../src/shell/session'
 import { login, strictFetch, tenantUrl } from './shell-support'
@@ -11,7 +11,7 @@ import { login, strictFetch, tenantUrl } from './shell-support'
 let requests: ReturnType<typeof strictFetch>
 afterEach(() => requests?.verify())
 
-test.each(['/', '/next/'])('retry 401 redirects the shell to configured login under %s', async (base) => {
+test.each(['/', '/next/'])('retry 401 keeps the shell session under %s', async (base) => {
   const session = login()
   const path = `${base}console/overview?tab=activity#recent`
   requests = strictFetch({
@@ -24,13 +24,18 @@ test.each(['/', '/next/'])('retry 401 redirects the shell to configured login un
     </Route>
     <Route path={consoleAuthConfig.loginPath} element={<h1>Configured login</h1>} />
   </Routes></MemoryRouter>)
-  expect(await screen.findByRole('heading', { name: 'Configured login' })).toBeVisible()
-  expect(readConsoleShellSession()).toBeNull()
-  expect(readConsoleAuthStatusHint()?.title).toBe('Tu sesión ha expirado')
-  expect(readProtectedRouteIntent()).toBe(path)
-  expect(screen.queryByText(/401|Comprueba tu conexión|Check your connection|RETRY_401/)).not.toBeInTheDocument()
-  expect(screen.queryByRole('heading', { name: 'Protected overview' })).not.toBeInTheDocument()
+  await waitFor(() => expect(requests.mock.mock.calls).toHaveLength(3))
+  expect(screen.getByRole('heading', { name: 'Protected overview' })).toBeVisible()
+  expect(readConsoleShellSession()).not.toBeNull()
+  expect(readConsoleAuthStatusHint()).toBeNull()
+  expect(await screen.findByRole('button', { name: /Reintentar|Retry/ })).toBeVisible()
   expect(requests.mock.mock.calls.map(([url, init]) => `${init?.method ?? 'GET'} ${url}`)).toEqual([
+    `GET ${tenantUrl}`, 'POST /v1/auth/login-sessions/synthetic-session/refresh', `GET ${tenantUrl}`,
+  ])
+  fireEvent.click(screen.getByRole('button', { name: /Reintentar|Retry/ }))
+  await waitFor(() => expect(requests.mock.mock.calls).toHaveLength(6))
+  expect(readConsoleShellSession()).not.toBeNull()
+  expect(requests.mock.mock.calls.slice(3).map(([url, init]) => `${init?.method ?? 'GET'} ${url}`)).toEqual([
     `GET ${tenantUrl}`, 'POST /v1/auth/login-sessions/synthetic-session/refresh', `GET ${tenantUrl}`,
   ])
 })
@@ -69,7 +74,7 @@ test.each(['/', '/next/'].flatMap((base) => ['rejected', 'successful'].map((refr
   },
 )
 
-test.each(['/', '/next/'])('concurrent guarded retry 401s navigate and invalidate only once under %s', async (base) => {
+test.each(['/', '/next/'])('concurrent guarded retry 401s preserve the session under %s', async (base) => {
   const session = login()
   const events = vi.fn()
   const unsubscribe = subscribeConsoleSessionInvalidated(events)
@@ -112,18 +117,18 @@ test.each(['/', '/next/'])('concurrent guarded retry 401s navigate and invalidat
         <Route path={consoleAuthConfig.loginPath} element={<h1>Configured login</h1>} />
       </Routes>
     </MemoryRouter>)
-    expect(await screen.findByRole('heading', { name: 'Configured login' })).toBeVisible()
+    await waitFor(() => expect(retries).toBe(2))
     await act(async () => {
       expect(await completed).toEqual([
         expect.objectContaining({ status: 'rejected', reason: expect.objectContaining({ status: 401 }) }),
         expect.objectContaining({ status: 'rejected', reason: expect.objectContaining({ status: 401 }) }),
       ])
     })
-    expect(events).toHaveBeenCalledTimes(1)
-    expect(remove.mock.calls.filter(([key]) => key === 'in-falcone.console-shell-session')).toHaveLength(1)
-    expect(locations.filter((path) => path === consoleAuthConfig.loginPath)).toHaveLength(1)
+    expect(events).not.toHaveBeenCalled()
+    expect(remove.mock.calls.filter(([key]) => key === 'in-falcone.console-shell-session')).toHaveLength(0)
+    expect(locations.filter((path) => path === consoleAuthConfig.loginPath)).toHaveLength(0)
     expect(requests.mock.mock.calls.filter(([, init]) => init?.method === 'GET')).toHaveLength(4)
     expect(requests.mock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
-    expect(readConsoleShellSession()).toBeNull()
+    expect(readConsoleShellSession()).not.toBeNull()
   } finally { unsubscribe(); remove.mockRestore() }
 })

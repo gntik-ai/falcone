@@ -49,8 +49,6 @@ export async function revokeVersion(row: SecretRow, justification: string, force
     if (failureOf(cause).status === 401) {
       // This irreversible operation must never use the session client's automatic replay.
       await refreshConsoleShellSession()
-      storeProtectedRouteIntent('/console/secrets')
-      invalidateConsoleShellSession()
     }
     throw cause
   }

@@ -66,11 +66,13 @@ test.each(['refresh-ok', 'refresh-rejected', 'replay-401'])('401 shared session 
     expect(screen.getByTestId('realtime-enabled')).not.toHaveAttribute('inert')
     const replay = requests.mock.mock.calls.filter(([path]) => path === realtimePath)[1][1]
     expect(new Headers(replay?.headers).get('Authorization')).toBe(`Bearer ${buildConsoleRefreshSessionFixture().tokenSet!.accessToken}`)
+  } else if (variant === 'replay-401') {
+    expect(await screen.findByRole('button', { name: es.retry }, { timeout: 5000 })).toBeVisible()
   } else {
     await screen.findByRole('heading', { name: 'Accede a In Falcone Console' }, { timeout: 5000 })
     expect(readProtectedRouteIntent()).toBe('/next/console/workspaces/ws-1/realtime')
   }
   await waitFor(() => expect(count).toBe(variant === 'refresh-rejected' ? 1 : 2))
   expect(requests.mock.mock.calls.filter(([path]) => String(path).endsWith('/refresh'))).toHaveLength(1)
-  expect(screen.queryByRole('heading', { name: es.errorTitle })).not.toBeInTheDocument()
+  if (variant !== 'replay-401') expect(screen.queryByRole('heading', { name: es.errorTitle })).not.toBeInTheDocument()
 })

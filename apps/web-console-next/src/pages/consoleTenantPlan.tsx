@@ -71,7 +71,7 @@ function TenantPlan({ tenantId }: { tenantId: string }) {
     // Refetch so the header never shows the previous plan as current.
     core.refresh()
   }
-  const loading = core.phase === 'loading' || core.failure?.status === 401
+  const loading = core.phase === 'loading'
   const showAction = known.current !== null && core.phase !== 'error'
 
   return <Page width="wide" title={null} description={null} actions={null} actionBar={null} actionBarLabel={t('actions')} header={header} className="console-tenant-plan min-w-0 space-y-6 wrap-anywhere">

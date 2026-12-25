@@ -229,13 +229,14 @@ export function useFunctions({ tenantId, workspaceId, notify, linkedResourceId, 
     if (openedLink.current === key) return
     openedLink.current = key
     setMode('edit'); setSelectedId(linkedResourceId); resetSelection()
+    void loadVersions(linkedResourceId)
     void loadDetail(linkedResourceId).then((action) => {
       if (!action || openedLink.current !== key || selected.current !== linkedResourceId) return
       setTab('activations'); setActivationId(linkedActivationId)
       void loadActivations(linkedResourceId)
       for (const part of ['activation', 'logs', 'result'] as const) void loadPart(part, linkedActivationId, linkedResourceId)
     })
-  }, [linkedResourceId, linkedActivationId, tenantId, workspaceId, resetSelection, loadDetail, loadActivations, loadPart])
+  }, [linkedResourceId, linkedActivationId, tenantId, workspaceId, resetSelection, loadDetail, loadVersions, loadActivations, loadPart])
 
   const retryPart = (part: ActivationPart) => { if (selectedId && activationId) void loadPart(part, activationId, selectedId, true) }
 

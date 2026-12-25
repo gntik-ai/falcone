@@ -152,7 +152,7 @@
   "notifications": "Notificaciones",
   "closeToast": "Cerrar notificación",
   "submit403": "No tienes permisos para completar esta operación.",
-  "submit401": "Tu sesión ha expirado. Vuelve a iniciar sesión.",
+  "submit401": "Se denegó el acceso a esta solicitud. Reintenta o comprueba tus permisos.",
   "submit409": "El recurso ya existe o entra en conflicto con otro.",
   "submit422": "Los datos enviados no son válidos.",
   "descriptions": {

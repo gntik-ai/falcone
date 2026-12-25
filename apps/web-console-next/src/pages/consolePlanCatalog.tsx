@@ -60,7 +60,7 @@ function PlanCatalog() {
     if (caption) caption.tabIndex = -1
     if (loading) return
     if (data && recovery.current) { caption?.focus(); recovery.current = false; announce(t('loaded', { count: data.total })) }
-    if (error) { recovery.current = false; if (error.status !== 401) announce(t('errorTitle')) }
+    if (error) { recovery.current = false; announce(t('errorTitle')) }
     if (paging.current?.page === query.page) {
       const active = document.activeElement
       const { control } = paging.current
@@ -82,7 +82,6 @@ function PlanCatalog() {
     { id: 'updated', header: t('updated'), sortable: false, cell: (plan) => plan.updatedAt ? <Timestamp value={plan.updatedAt} locale={language.language} format="absolute" live={false} tooltip={false} fallback={t('missing')} dateOptions={{ dateStyle: 'medium', timeStyle: 'short' }} /> : t('missing') },
     { id: 'action', header: t('action'), align: 'right', sortable: false, cell: (plan) => planLink(plan, true) },
   ]
-  if (error?.status === 401) return null // The shared session transport and shell own refresh and redirect.
 
   // Compose resource-index slots explicitly: all rows come from the server, with no kit samples.
   return <Page width="wide" title={null} description={null} actions={null} actionBar={null} actionBarLabel={t('actions')}

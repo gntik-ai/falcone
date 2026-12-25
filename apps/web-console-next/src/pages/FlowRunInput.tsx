@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Input, Textarea } from '@gntik-ai/ui'
-import { requestConsoleSessionJson } from '@in-falcone/console-api/session'
+import { readConsoleShellSession, requestConsoleSessionJson } from '@in-falcone/console-api/session'
 import type { JsonValue, ApiError } from '@in-falcone/console-api/http'
 import i18n from '../i18n'
 import en from '../locales/en/flow-run-input.json'
@@ -29,25 +29,26 @@ export function useFlowRunInput(workspaceId: string, flowId: string, version: nu
   const [attempt, setAttempt] = useState(0)
   const [focusRequest, setFocusRequest] = useState(0)
   const request = useRef<{ key: string; promise: Promise<{ definition?: { inputs?: Inputs } }> } | null>(null)
-  const key = `falcone:run-input:${encodeURIComponent(workspaceId)}:${encodeURIComponent(flowId)}:${version}`
+  const userId = readConsoleShellSession()?.principal?.userId
+  const key = `falcone:run-input:${encodeURIComponent(userId ?? '')}:${encodeURIComponent(workspaceId)}:${encodeURIComponent(flowId)}:${version}`
   useEffect(() => {
     if (!open || version == null) return
     let active = true
     const requestKey = `${key}:${attempt}`
-    if (request.current?.key !== requestKey) request.current = { key: requestKey, promise: requestConsoleSessionJson(`/v1/flows/workspaces/${encodeURIComponent(workspaceId)}/flows/${encodeURIComponent(flowId)}/versions/${version}`, { suppressUnauthorizedInvalidation: true }) }
+    if (request.current?.key !== requestKey) request.current = { key: requestKey, promise: requestConsoleSessionJson(`/v1/flows/workspaces/${encodeURIComponent(workspaceId)}/flows/${encodeURIComponent(flowId)}/versions/${version}`, {}) }
     setLoadError(false)
     void request.current.promise.then((record) => {
       if (!active) return
       const declared = record.definition?.inputs ?? {}
       const defaults = Object.fromEntries(Object.entries(declared).filter(([, spec]) => spec.default !== undefined).map(([name, spec]) => [name, spec.default!]))
       let saved: Values | undefined
-      try { const parsed: unknown = JSON.parse(sessionStorage.getItem(key) ?? 'null'); if (object(parsed)) saved = parsed } catch { /* Storage may be disabled. */ }
+      try { const parsed: unknown = JSON.parse((userId ? sessionStorage.getItem(key) : null) ?? 'null'); if (object(parsed)) saved = parsed } catch { /* Storage may be disabled. */ }
       const next = saved ?? defaults
       setDrafts({}); setDraftErrors({}); setLoadedKey(key); setInputs(declared); setValues(next); setJson(JSON.stringify(next, null, 2)); setErrors({})
     }).catch(() => { if (active) { setInputs(null); setLoadError(true) } })
     return () => { active = false }
-  }, [open, version, workspaceId, flowId, key, attempt])
-  const persist = (next: Values) => { try { sessionStorage.setItem(key, JSON.stringify(next)) } catch { /* Storage may be disabled. */ } }
+  }, [open, version, workspaceId, flowId, key, userId, attempt])
+  const persist = (next: Values) => { try { if (userId) sessionStorage.setItem(key, JSON.stringify(next)) } catch { /* Storage may be disabled. */ } }
   function update(name: string, value: JsonValue | undefined) {
     const next = { ...values }
     if (value === undefined) delete next[name]; else Object.defineProperty(next, name, { value, enumerable: true, configurable: true, writable: true })
@@ -93,7 +94,8 @@ export function useFlowRunInput(workspaceId: string, flowId: string, version: nu
     if (error.status !== 422 || error.code !== 'INVALID_INPUT') return false
     const field = /^Invalid run input: (.+)$/.exec(error.reason ?? error.message ?? '')?.[1]
     setFocusRequest((value) => value + 1)
-    setErrors({ [field && inputs && Object.hasOwn(inputs, field) ? field : '_json']: t('invalidField') })
+    const declared = field && inputs && Object.hasOwn(inputs, field)
+    setErrors({ [declared ? field : '_json']: t(declared ? 'invalidField' : 'invalidInput') })
     return true
   }
   return { inputs: loadedKey === key ? inputs : null, values, drafts, json, jsonMode, focusRequest, errors: { ...errors, ...draftErrors }, loadError, ready: inputs !== null && loadedKey === key && !loadError, validate, reject, update, edit,
@@ -108,17 +110,18 @@ export function FlowRunInput({ state, pending }: { state: ReturnType<typeof useF
   const id = useId()
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (Object.keys(state.errors).length) root.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+    if (Object.keys(state.errors).length) root.current?.querySelector<HTMLElement>('[data-input-error], [aria-invalid="true"]')?.focus()
     // Focus changes belong to submission and server rejection, never ordinary edits.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.focusRequest])
   if (state.loadError) return <div role="alert">{t('loadError')} <button type="button" className={focus} onClick={state.retry}>{t('retry')}</button></div>
   if (!state.inputs) return <p role="status">{t('loading')}</p>
-  if (!Object.keys(state.inputs).length) return null
+  const hasInputs = Object.keys(state.inputs).length > 0
+  if (!hasInputs && !state.errors._json) return null
   return <div ref={root} className="space-y-3 max-h-[60vh] overflow-y-auto p-1">
-    <label className="flex gap-2"><input type="checkbox" role="switch" checked={state.jsonMode} disabled={pending} onChange={state.toggle} />{t('jsonMode')}</label>
-    {state.errors._json && <p role="alert" id={`${id}-error`}>{state.errors._json}</p>}
-    {state.jsonMode ? <><label htmlFor={`${id}-json`}>{t('allInput')}</label><Textarea id={`${id}-json`} value={state.json} disabled={pending} onChange={(event) => state.changeJson(event.target.value)} invalid={Object.keys(state.errors).length > 0} aria-describedby={state.errors._json ? `${id}-error` : undefined} />
+    {hasInputs && <label className="flex gap-2"><input type="checkbox" role="switch" checked={state.jsonMode} disabled={pending} onChange={state.toggle} />{t('jsonMode')}</label>}
+    {state.errors._json && <p role="alert" tabIndex={-1} data-input-error className="rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring" id={`${id}-error`}>{state.errors._json}</p>}
+    {state.jsonMode && hasInputs ? <><label htmlFor={`${id}-json`}>{t('allInput')}</label><Textarea id={`${id}-json`} value={state.json} disabled={pending} onChange={(event) => state.changeJson(event.target.value)} invalid={Object.keys(state.errors).length > 0} aria-describedby={state.errors._json ? `${id}-error` : undefined} />
       {Object.entries(state.errors).filter(([name]) => name !== '_json').map(([name, message]) => <p role="alert" key={name}>{t('fieldError', { name, message })}</p>)}</>
       : Object.entries(state.inputs).map(([name, spec], index) => {
         const fieldId = `${id}-${index}`, error = Object.hasOwn(state.errors, name) ? state.errors[name] : undefined, value = Object.hasOwn(state.values, name) ? state.values[name] : undefined

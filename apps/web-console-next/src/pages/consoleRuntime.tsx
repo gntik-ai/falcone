@@ -38,7 +38,7 @@ function Runtime() {
     }).catch((cause: Partial<ApiError>) => {
       if (!mounted.current) return
       setData(null); setError(cause)
-      if (cause.status !== 401) announce(t('errorAnnouncement'))
+      announce(t('errorAnnouncement'))
     }).finally(() => {
       inFlight.current = null
       if (mounted.current) setBusy(false)
@@ -59,7 +59,6 @@ function Runtime() {
     }
   }, [busy, error])
 
-  if (error?.status === 401) return null // Shared session transport and shell own refresh and redirect.
   const tone = data?.state === 'ready' ? 'success' : ['degraded', 'unavailable'].includes(data?.state ?? '') ? 'warning' : 'neutral'
   const state = data ? label(data.state) : ''
   const statuses = data ? { [data.state]: { label: state, tone } } as const : {}

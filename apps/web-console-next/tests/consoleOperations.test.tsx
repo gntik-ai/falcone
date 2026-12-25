@@ -138,7 +138,9 @@ test.each([401, 403, 404, 500, 'network'])('handles %s without adding an auth gu
   open(); await flush(4000)
   if (status === 401) {
     expect(request).toHaveBeenCalledTimes(1)
-    expect(screen.queryByText('No se pudieron cargar las operaciones.')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'No se pudieron cargar las operaciones.' })).toBeVisible()
+    expect(document.querySelector('[data-live-announcer="polite"]')).toHaveTextContent('No se pudieron cargar las operaciones.')
+    expect(screen.getByRole('button', { name: /Reintentar/ })).toBeVisible()
   } else if (status === 403) expect(screen.getByText('No tienes permiso para ver esta página.')).toBeVisible()
   else if (status === 404) expect(screen.getByRole('link', { name: 'Volver al resumen' })).toHaveAttribute('href', '/console/overview')
   else {

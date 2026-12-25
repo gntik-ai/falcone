@@ -52,7 +52,7 @@ export default function ConsoleTenantAllocationSummary() {
   useEffect(() => {
     // A new retry can start before the preceding render's focus effect runs.
     if (loading || inFlight.current || !retryRequested.current) return
-    if (failure && ![401, 403, 404].includes(failure.status ?? 0)) retry.current?.focus()
+    if (failure && ![403, 404].includes(failure.status ?? 0)) retry.current?.focus()
     else heading.current?.focus()
     retryRequested.current = false
   }, [loading, failure])
@@ -68,7 +68,7 @@ export default function ConsoleTenantAllocationSummary() {
       labels={{ title: t('title'), description: t('description'), moreActions: t('actions'), sections: t('tableTitle') }} />
   </>
   const message = t(failure?.status ? 'errorDescription' : 'networkDescription')
-  const retryable = failure && ![401, 403, 404].includes(failure.status ?? 0)
+  const retryable = failure && ![403, 404].includes(failure.status ?? 0)
   // Resource-index composition: the pinned template forces search and selection.
   // Toolbar and Table primitives preserve the count-only bar and semantic row headers.
   return <Page width="full" header={header} title={null} description={null} actions={null} actionBar={null}
@@ -86,7 +86,7 @@ export default function ConsoleTenantAllocationSummary() {
         <Button ref={retry} type="button" variant="secondary" aria-disabled={loading} aria-busy={loading}
           onClick={() => { if (inFlight.current) return; retryRequested.current = true; inFlight.current = true; setAttempt((value) => value + 1) }}>{t(loading ? 'retrying' : 'retry')}</Button>
       </div>
-      : loading || failure?.status === 401 ? <section role="status" aria-label={t('loading')} aria-busy={true}>
+      : loading ? <section role="status" aria-label={t('loading')} aria-busy={true}>
         <Text>{t('loadingDescription')}</Text><div aria-hidden={true}><TableSkeleton rows={4} columns={5} label={t('loading')} className="min-w-0" /></div>
       </section>
       : data && data.dimensions.every((row) => row.workspaces.length === 0)

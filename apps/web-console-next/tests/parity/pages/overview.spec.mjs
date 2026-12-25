@@ -75,7 +75,8 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
     test.beforeEach(async ({ parity }) => {
       const open = parity.open.bind(parity);
       parity.open = async (route, selected = {}) => {
-        await open(route, { ...summaries, ...selected });
+        const unauthorized = [selected.tenant, selected.tenants, selected.workspaces].includes('401');
+        await open(route, { ...summaries, ...selected, ...(unauthorized ? { refresh: '401' } : {}) });
         if (route === manifest.route && !['401'].includes(selected.tenant) && !['401'].includes(selected.tenants) && !['401'].includes(selected.workspaces)) {
           await expect(overview(parity).getByRole('heading', { name: copy(parity).title, exact: true, level: 1 })).toBeVisible();
           await expect(overview(parity).locator('[aria-busy="true"]')).toHaveCount(0);

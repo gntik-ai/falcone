@@ -77,8 +77,6 @@ function Realtime() {
     const timer = window.setTimeout(() => setCopiedId(null), 2500)
     return () => window.clearTimeout(timer)
   }, [copiedId])
-  // Shared session transport and shell own refresh and redirect.
-  if (error?.status === 401) return null
   const channels = mapChannelTypes(data?.dataSources)
   const retry = () => { recovery.current = true; setReload((value) => value + 1) }
   const copy = async (id: string, value: string) => {

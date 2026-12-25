@@ -2,7 +2,6 @@ import '@testing-library/jest-dom/vitest'
 import { act, cleanup, configure } from '@testing-library/react'
 import { afterEach, beforeEach, vi } from 'vitest'
 import i18n from '../src/i18n'
-import { invalidateConsoleShellSession, setConsoleSessionRetryUnauthorizedHandler } from '@in-falcone/console-api/session'
 
 // Async UI updates can exceed the default 1 s wait on slow CI machines under suite load.
 configure({ asyncUtilTimeout: 5000 })
@@ -23,8 +22,6 @@ function trackRealTimers() {
 beforeEach(async () => {
   vi.restoreAllMocks()
   trackRealTimers()
-  // Component tests render below main.tsx; mirror its next-only bootstrap opt-in.
-  setConsoleSessionRetryUnauthorizedHandler(invalidateConsoleShellSession)
   await i18n.changeLanguage('es')
   vi.stubGlobal('__APP_VERSION__', 'dev')
   vi.stubGlobal('__APP_COMMIT_SHA__', '')
@@ -47,6 +44,5 @@ afterEach(() => {
     for (const timer of pendingTimers) realClearTimeout(timer)
     pendingTimers.clear()
     globalThis.setTimeout = realSetTimeout
-    setConsoleSessionRetryUnauthorizedHandler(null)
   }
 })

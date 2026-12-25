@@ -689,11 +689,14 @@ test('native controls require the server engine signal for Python', async () => 
   expect(writes().at(-1)?.body.execution).not.toHaveProperty('environment')
 })
 
-test('an activation address opens its call and trusted flow identity without selecting a row', async () => {
+test('an activation address loads its call, trusted flow identity and version History without selecting a row', async () => {
   setup({ [`GET ${activationPath()}`]: { ...activationDetail, caller: { kind: 'flow_run', flowId: 'flow-1', runId: 'run-2', operationId: 'step-3' } } })
   render(<MemoryRouter initialEntries={['/console/functions?function=synthetic-function-1&activation=synthetic-activation-1']}><ConsoleFunctionsPage /></MemoryRouter>)
   await waitFor(() => expect(screen.getByTestId('functions-activation-detail')).toHaveTextContent('step-3'))
   expect(screen.getByTestId('functions-activation-logs')).toHaveTextContent('synthetic log line one')
+  await openTab(copyNow().tabs.detail)
+  await waitFor(() => expect(screen.getByTestId('functions-history')).toHaveTextContent(versions3.items[0].versionId))
+  expect(screen.getByTestId('functions-history').querySelector('[aria-busy="true"]')).toBeNull()
 })
 
 test.each([{ workspaceId: 'sibling' }, { tenantId: 'another-tenant' }])('an activation address cannot load a call outside its scope: %j', async (scope) => {
