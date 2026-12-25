@@ -4,26 +4,28 @@ import { join } from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import YAML from 'yaml';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { buildNativeDispatch } from '../../apps/control-plane/serverless-native-dispatch.mjs';
 import { FN_HANDLERS } from '../../apps/control-plane/fn-handlers.mjs';
 import { fnFlowInvoke } from '../../apps/control-plane/flow-function-invoke.mjs';
-import { pinSynchronousInvoke, invokeRefusal } from '../../apps/control-plane/synchronous-native-invoke.mjs';
+import { pinSynchronousInvoke, invokeRefusal, readNativeWorkerPools } from '../../apps/control-plane/synchronous-native-invoke.mjs';
 import { compileSchema } from '../contracts/functions-api/support.mjs';
 import { nativeFixture, workerResult, tokenResponse, identity } from '../support/native-dispatch-fixture.mjs';
 
 import { auditEventForRoute, recordRouteAudit } from '../../apps/control-plane/audit-writer.mjs';
 
-const contract = YAML.parse(readFileSync(new URL('../../docs/contracts/serverless/functions-api/openapi.v1.3.yaml', import.meta.url), 'utf8'));
+const contract = YAML.parse(readFileSync(new URL('../../docs/contracts/serverless/functions-api/openapi.v1.4.yaml', import.meta.url), 'utf8'));
 const refusalResponses = contract.paths['/v1/functions/actions/{resourceId}/invocations'].post.responses;
 const validateError = body => compileSchema(contract,
   (refusalResponses[body.status] ?? refusalResponses.default).content['application/json'].schema)(body);
 
 function fixture(t, changes = {}) {
   const { snapshot } = nativeFixture();
-  const record = { ...snapshot.revision, artifact_digest: snapshot.projection.artifact_digest };
+  const record = { ...snapshot.revision, ...changes.scope, artifact_digest: snapshot.projection.artifact_digest };
   const projection = snapshot.projection;
   const manifest = { manifestVersion: '1', artifactDigest: record.artifact_digest,
     languageProfile: projection.language_profile, engineVersion: projection.engine_version,
@@ -33,7 +35,7 @@ function fixture(t, changes = {}) {
     sbom: { ref: 'artifact://sbom', digest: record.artifact_digest } };
   const row = { resource_id: record.function_id, tenant_id: record.tenant_id,
     workspace_id: record.workspace_id, ksvc_name: 'fixture', timeout_ms: 1000 };
-  const calls = { knative: [], worker: [], activations: [], queries: [], readiness: 0, tokens: 0 };
+  const calls = { knative: [], worker: [], activations: [], queries: [], urls: [], audiences: [], readiness: 0, tokens: 0 };
   const state = { selection: { backend: 'native', generation: 7, target_mode: 'wasm' }, active: record.revision_id };
   const query = async (sql, args) => {
     calls.queries.push([sql, args]);
@@ -64,8 +66,9 @@ function fixture(t, changes = {}) {
     NATIVE_EXECUTION_KEY_ID: 'test-key', NATIVE_EXECUTION_KEY_PATH: '/unused/test-key',
     NATIVE_EXECUTION_POOL_PROFILE: 'test-pool', NATIVE_EXECUTION_MAX_LIFETIME_SECONDS: '60' };
   t.mock.method(globalThis, 'fetch', async (url, options) => {
-    if (String(url) === identity.tokenUrl) { calls.tokens++; return tokenResponse(); }
+    if (String(url) === identity.tokenUrl) { calls.tokens++; calls.audiences.push(options.body.get('audience')); return tokenResponse(); }
     const request = JSON.parse(options.body);
+    calls.urls.push(String(url));
     calls.worker.push(request);
     assert.match(options.headers.authorization, /^Bearer /);
     const result = workerResult(request, { statusCode: 200, body: { answer: 42 } });
@@ -571,4 +574,175 @@ test('artifact unavailable returns REVISION_STARTING and records a refusal witho
   assert.equal(f.calls.activations[0].status, 'refused');
   assert.equal(f.calls.activations[0].callMetadata.error.kind, 'refused');
   assert.equal(f.calls.knative.length, 0);
+});
+
+// Functions pools for named workspaces.
+const poolA = { tenantId: 'tenant-a', workspaceId: 'workspace-a', audience: 'urn:worker', poolProfile: 'pool-a',
+  workerUrl: 'http://pool-a.in-falcone-staging.svc:8080/v1/execute' };
+const poolB = { tenantId: 'tenant-b', workspaceId: 'workspace-b', audience: 'urn:worker-b', poolProfile: 'pool-b',
+  workerUrl: 'https://pool-b.example.invalid/v1/execute' };
+const served = { tenantId: 'tenant-alpha', workspaceId: 'workspace-alpha' };
+const inScope = ({ tenantId, workspaceId }) => ({ tenant_id: tenantId, workspace_id: workspaceId });
+
+async function poolFiles(t, pools, ids = served) {
+  const dir = await mkdtemp(join(tmpdir(), 'functions-pools-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const poolsFile = join(dir, 'pools.json');
+  const idsFile = join(dir, 'ids.json');
+  await writeFile(poolsFile, typeof pools === 'string' ? pools : JSON.stringify(pools));
+  if (ids) await writeFile(idsFile, JSON.stringify(ids));
+  return { NATIVE_WORKER_POOLS_FILE: poolsFile, FUNCTIONS_NATIVE_ALPHA_IDS_FILE: idsFile };
+}
+
+async function pooled(t, scope, ids = served) {
+  const f = fixture(t, { scope: inScope(scope) });
+  Object.assign(f.ctx.env, await poolFiles(t, [poolA, poolB], ids && { ...ids, allowList: [f.row.resource_id] }));
+  return f;
+}
+
+for (const pool of [poolA, poolB]) {
+  test(`a call from ${pool.workspaceId} reaches only its own pool with that audience and profile`, async t => {
+    const f = await pooled(t, pool);
+    const accepted = await FN_HANDLERS.fnInvoke(f.ctx);
+    assert.equal(accepted.body.status, 'completed');
+    assert.deepEqual(f.calls.urls, [pool.workerUrl]);
+    assert.deepEqual(f.calls.audiences, [pool.audience]);
+    assert.equal(f.calls.worker[0].credential.aud, pool.audience);
+    assert.equal(f.calls.worker[0].credential.pool_profile, pool.poolProfile);
+  });
+}
+
+for (const workerUrl of [
+  'http://falcone-alpha-functions-pool-beta.in-falcone-staging.svc:8080/v1/execute',
+  'http://falcone-alpha-functions-pool-beta.in-falcone-staging.svc.cluster.local:8080/v1/execute',
+]) {
+  test(`a pool at ${workerUrl} is accepted and receives its workspace's call`, async t => {
+    const pool = { ...poolA, workerUrl };
+    const f = fixture(t, { scope: inScope(pool) });
+    Object.assign(f.ctx.env, await poolFiles(t, [pool], { ...served, allowList: [f.row.resource_id] }));
+    assert.deepEqual(readNativeWorkerPools(f.ctx.env), [pool]);
+    assert.equal((await FN_HANDLERS.fnInvoke(f.ctx)).body.status, 'completed');
+    assert.deepEqual(f.calls.urls, [workerUrl]);
+    assert.deepEqual(f.calls.audiences, [pool.audience]);
+  });
+}
+
+test('the workspace NATIVE_WORKER_URL serves keeps its address, audience and profile', async t => {
+  const f = await pooled(t, served);
+  assert.equal((await FN_HANDLERS.fnInvoke(f.ctx)).body.status, 'completed');
+  assert.deepEqual(f.calls.urls, ['http://worker/execute']);
+  assert.deepEqual(f.calls.audiences, [identity.audience]);
+  assert.equal(f.calls.worker[0].credential.pool_profile, 'test-pool');
+});
+
+for (const [name, scope, ids] of [
+  ['an unlisted workspace', { tenantId: 'tenant-a', workspaceId: 'workspace-c' }, served],
+  ['a listed workspace id under another tenant', { tenantId: 'tenant-b', workspaceId: 'workspace-a' }, served],
+  ['the served workspace id under another tenant', { tenantId: 'tenant-a', workspaceId: served.workspaceId }, served],
+  ['any unlisted workspace while the ids file is missing', served, null],
+]) {
+  test(`${name} gets 409 NO_FUNCTIONS_POOL and no outbound call`, async t => {
+    const f = await pooled(t, scope, ids);
+    // Without the ids file the operator list is empty too, so keep the environment list for that case.
+    if (!ids) delete f.ctx.env.FUNCTIONS_NATIVE_ALPHA_IDS_FILE;
+    else f.ctx.env.FUNCTIONS_NATIVE_ALPHA_ALLOWLIST = f.row.resource_id;
+    const refused = await FN_HANDLERS.fnInvoke(f.ctx);
+    assert.equal(refused.statusCode, 409);
+    assert.equal(refused.body.code, 'NO_FUNCTIONS_POOL');
+    assert.equal(refused.body.retryable, false);
+    assert.equal(refused.body.message, 'No Functions pool serves this workspace, so the function cannot run here yet.');
+    assert.equal(validateError(refused.body), true);
+    assert.equal(f.calls.tokens + f.calls.worker.length + f.calls.knative.length + f.calls.activations.length, 0);
+    const event = auditEventForRoute({ localHandler: 'fnInvoke', method: 'POST', path: '/v1/functions/actions/{actionId}/invocations',
+      audit: 'workspace.function.invoke' }, f.ctx, refused);
+    assert.equal(event.newState.code, 'NO_FUNCTIONS_POOL');
+  });
+}
+
+test('a registered Python Function awaiting its revision in a workspace without a pool reports the missing pool', async t => {
+  const f = await pooled(t, { tenantId: 'tenant-a', workspaceId: 'workspace-c' });
+  Object.assign(f.row, { ksvc_name: null, runtime: 'python:3.12' });
+  f.state.selection = null;
+  f.ctx.env.FUNCTIONS_NATIVE_ALPHA_ALLOWLIST = f.row.resource_id;
+  delete f.ctx.env.FUNCTIONS_NATIVE_ALPHA_IDS_FILE;
+  assert.equal((await FN_HANDLERS.fnInvoke(f.ctx)).body.code, 'NO_FUNCTIONS_POOL');
+});
+
+test('without a pools file the pinned invocation is unchanged', async t => {
+  const f = fixture(t);
+  const pinned = await pinSynchronousInvoke(f.ctx, f.row);
+  assert.deepEqual(Object.keys(pinned), ['backend', 'alphaEnabled', 'scope', 'snapshot']);
+  await FN_HANDLERS.fnInvoke(f.ctx);
+  assert.deepEqual(f.calls.urls, ['http://worker/execute']);
+  assert.deepEqual(f.calls.audiences, [identity.audience]);
+});
+
+const reserved = { NATIVE_ADMISSION_AUDIENCE: 'urn:admission' };
+const numbered = count => Array.from({ length: count }, (_, i) => ({ ...poolA, workspaceId: `w${i}`, workerUrl: `https://pool-${i}.example.invalid/x` }));
+for (const [name, pools, message] of [
+  ['malformed JSON', '[{', /cannot be read as JSON/],
+  ['not an array', { pools: [] }, /JSON array/],
+  ['a non-object entry', [null], /exactly the non-empty strings/],
+  ['a missing field', [{ ...poolA, poolProfile: undefined }], /exactly the non-empty strings/],
+  ['an empty field', [{ ...poolA, tenantId: '' }], /exactly the non-empty strings/],
+  ['an unknown field', [{ ...poolA, extra: 'x' }], /exactly the non-empty strings/],
+  ['a bad address', [{ ...poolA, workerUrl: 'pool' }], /not an address/],
+  ['an external HTTP address', [{ ...poolA, workerUrl: 'http://pool.example.invalid/v1/execute' }], /HTTPS, or HTTP/],
+  ['a look-alike cluster host', [{ ...poolA, workerUrl: 'http://pool.svc.example.invalid/' }], /HTTPS, or HTTP/],
+  ['a look-alike fully qualified cluster host', [{ ...poolA, workerUrl: 'http://pool.svc.cluster.local.example.invalid/' }], /HTTPS, or HTTP/],
+  ['credentials in an HTTPS address', [{ ...poolA, workerUrl: 'https://u:p@pool.example.invalid/' }], /HTTPS, or HTTP/],
+  ['credentials in a cluster-internal HTTP address', [{ ...poolA, workerUrl: 'http://u:p@pool.ns.svc/' }], /HTTPS, or HTTP/],
+  ['another protocol to a cluster host', [{ ...poolA, workerUrl: 'ftp://pool.ns.svc/' }], /HTTPS, or HTTP/],
+  ['a reserved audience', [{ ...poolA, audience: 'urn:admission' }], /audience is reserved/],
+  ['a repeated workspace', [poolA, { ...poolB, workspaceId: poolA.workspaceId }], /entry 2 repeats a workspace/],
+  ['a repeated address', [poolA, { ...poolB, workerUrl: poolA.workerUrl }], /entry 2 repeats a workerUrl/],
+  ['more than 8 pools', numbered(9), /more than 8 pools/],
+]) {
+  test(`a pools file with ${name} is refused`, async t => {
+    const env = { FUNCTIONS_NATIVE_ALPHA: 'true', ...reserved, ...await poolFiles(t, pools) };
+    assert.throws(() => readNativeWorkerPools(env), error => error.code === 'INVALID_WORKER_POOLS' && message.test(error.message));
+  });
+}
+
+test('a pools file holds up to 8 entries, accepts .svc.cluster.local and is read only with the alpha on', async t => {
+  const pools = [...numbered(7), { ...poolB, workerUrl: 'http://pool.ns.svc.cluster.local/v1/execute' }];
+  const files = await poolFiles(t, pools);
+  assert.equal(readNativeWorkerPools({ FUNCTIONS_NATIVE_ALPHA: 'true', ...files }).length, 8);
+  assert.equal(readNativeWorkerPools({ ...files }), null);
+  assert.equal(readNativeWorkerPools({ FUNCTIONS_NATIVE_ALPHA: 'true' }), null);
+  assert.throws(() => readNativeWorkerPools({ FUNCTIONS_NATIVE_ALPHA: 'true', NATIVE_WORKER_POOLS_FILE: '/nonexistent/pools.json' }),
+    { code: 'INVALID_WORKER_POOLS' });
+});
+
+const legacyUrl = 'https://legacy.example.invalid/v1/execute';
+for (const [name, entry, message] of [
+  ['another workspace on the NATIVE_WORKER_URL address', { ...poolA, workerUrl: legacyUrl }, /entry 1 repeats NATIVE_WORKER_URL/],
+  ['another address for the NATIVE_WORKER_URL workspace', { ...poolA, ...served }, /entry 1 repeats the workspace NATIVE_WORKER_URL serves/],
+  ['the NATIVE_WORKER_URL workspace under another tenant', { ...poolA, workspaceId: served.workspaceId }, /repeats the workspace/],
+]) {
+  test(`a pools file assigning ${name} stops the control plane start`, async t => {
+    const env = { FUNCTIONS_NATIVE_ALPHA: 'true', NATIVE_WORKER_URL: legacyUrl, ...await poolFiles(t, [entry]) };
+    assert.throws(() => readNativeWorkerPools(env), error => error.code === 'INVALID_WORKER_POOLS' && message.test(error.message));
+    const run = spawnSync(process.execPath, [fileURLToPath(new URL('../../apps/control-plane/server.mjs', import.meta.url))],
+      { env: { ...process.env, ...env }, encoding: 'utf8', timeout: 30000 });
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, message);
+  });
+}
+
+test('a listed workspace that the ids file later names gets no pool', async t => {
+  const f = await pooled(t, poolA);
+  readNativeWorkerPools(f.ctx.env);
+  await writeFile(f.ctx.env.FUNCTIONS_NATIVE_ALPHA_IDS_FILE,
+    JSON.stringify({ tenantId: poolA.tenantId, workspaceId: poolA.workspaceId, allowList: [f.row.resource_id] }));
+  assert.equal((await FN_HANDLERS.fnInvoke(f.ctx)).body.code, 'NO_FUNCTIONS_POOL');
+  assert.equal(f.calls.worker.length, 0);
+});
+
+test('a wrong pools file stops the control plane start with a clear message', async t => {
+  const files = await poolFiles(t, [{ ...poolA, workerUrl: 'http://pool.example.invalid/' }]);
+  const run = spawnSync(process.execPath, [fileURLToPath(new URL('../../apps/control-plane/server.mjs', import.meta.url))],
+    { env: { ...process.env, FUNCTIONS_NATIVE_ALPHA: 'true', ...files }, encoding: 'utf8', timeout: 30000 });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /INVALID_WORKER_POOLS: NATIVE_WORKER_POOLS_FILE entry 1 workerUrl must be HTTPS/);
 });

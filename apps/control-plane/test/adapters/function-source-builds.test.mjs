@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import pg from 'pg';
 import { FN_HANDLERS } from '../../fn-handlers.mjs';
@@ -739,4 +742,35 @@ postgres('native rollback rebuilds restored settings while the current revision 
     assert.equal(legacy.statusCode, 202);
     assert.deepEqual((await pool.query('SELECT environment FROM function_builds WHERE build_id=$1', [legacy.body.buildId])).rows[0].environment, {});
   } finally { await upload.close(); }
+});
+
+postgres('a source build in a workspace without a Functions pool succeeds and reports that nothing runs it', async pool => {
+  const dir = await mkdtemp(join(tmpdir(), 'functions-pools-'));
+  const kube = fakeKube();
+  const upload = await uploadServer(pool);
+  try {
+    const poolsFile = join(dir, 'pools.json');
+    await writeFile(poolsFile, JSON.stringify([{ tenantId: 't2', workspaceId: 'w3', audience: 'urn:worker', poolProfile: 'pool-w3',
+      workerUrl: 'https://pool-w3.example.invalid/v1/execute' }]));
+    const pooled = { ...env, NATIVE_WORKER_POOLS_FILE: poolsFile };
+    const created = await post(pool, 'nowhere', source, { env: pooled });
+    assert.equal(created.statusCode, 202, JSON.stringify(created.body));
+    const fn = created.body.resourceId;
+    const runner = newRunner(pool, kube);
+    await runner.tick();
+    assert.equal((await runBuilder(kube, upload, kube.jobs()[0].metadata.name)).status, 200);
+    const build = (await getBuilds(pool, fn, created.body.buildId, { env: pooled })).body;
+    assert.equal(build.status, 'succeeded');
+    assert.equal(build.noFunctionsPool, true);
+    assert.match(build.notice, /nothing runs this Function yet/);
+    assert.equal((await getBuilds(pool, fn, undefined, { env: pooled })).body.items[0].noFunctionsPool, true);
+    const invoked = await FN_HANDLERS.fnInvoke(context(pool, { env: pooled, params: { actionId: fn }, body: {} }));
+    assert.deepEqual([invoked.statusCode, invoked.body.code], [409, 'NO_FUNCTIONS_POOL']);
+    // without a pools file the build answer is as before
+    const plain = (await getBuilds(pool, fn, created.body.buildId)).body;
+    assert.equal('noFunctionsPool' in plain || 'notice' in plain, false);
+  } finally {
+    await upload.close();
+    await rm(dir, { recursive: true, force: true });
+  }
 });

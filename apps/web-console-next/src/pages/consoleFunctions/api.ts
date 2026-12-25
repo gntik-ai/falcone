@@ -152,6 +152,8 @@ export interface FunctionBuild {
   createdAt?: string
   finishedAt?: string | null
   previousVersionServing?: boolean
+  // Present when a pools file is configured and no Functions pool serves this workspace.
+  noFunctionsPool?: boolean
 }
 export interface BuildCollection { items: FunctionBuild[]; servingRevisionId?: string | null }
 export const isPythonRuntime = (action?: Pick<FunctionAction, 'execution'> | null) => /^python(?:[:\-]|$)/.test(action?.execution?.runtime ?? '')
