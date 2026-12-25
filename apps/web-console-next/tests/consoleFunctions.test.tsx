@@ -688,3 +688,44 @@ test.each([{ workspaceId: 'sibling' }, { tenantId: 'another-tenant' }])('an acti
   await waitFor(() => expect(screen.getByTestId('functions-detail-pane')).toHaveTextContent(copyNow().notFound.title))
   expect(calls().some(call => call.path === activationPath())).toBe(false)
 })
+
+for (const locale of ['en', 'es']) test(`native source language choices provide examples and the TypeScript notice in ${locale}`, async () => {
+  await act(() => i18n.changeLanguage(locale))
+  const languages = [
+    { runtimeIds: ['python:3.12'], language: 'python', entryPoint: 'main', plainSettings: true, starterExample: 'def main(params): return params' },
+    { runtimeIds: ['nodejs:20', 'nodejs:18'], language: 'javascript', entryPoint: 'main', plainSettings: false, starterExample: 'export function main(params) { return params; }' },
+    { runtimeIds: ['typescript'], language: 'typescript', entryPoint: 'main', plainSettings: false, starterExample: 'export function main(params: unknown) { return params; }' },
+  ]
+  setup({ [`GET ${inventoryPath}`]: { ...inventory(), sourceLanguages: languages } })
+  open(); await ready()
+  const c = copyNow()
+  fireEvent.click(screen.getAllByRole('button', { name: c.deploy })[0]!)
+  for (const language of languages) {
+    fireEvent.click(screen.getByRole('combobox', { name: c.form.runtime }))
+    await chooseOption(`${c.form.languages[language.language as keyof typeof c.form.languages]} (${language.runtimeIds[0]})`)
+    expect(textbox(c.form.inlineCode).value).toBe(language.starterExample)
+    expect(textbox(c.form.entrypoint).value).toBe('main')
+    if (language.language === 'python') expect(screen.queryByText(c.form.settingsAfterCreation)).toBeNull()
+  }
+  expect(screen.getByText(c.form.typescriptNotChecked)).toBeVisible()
+  expect(screen.queryByRole('textbox', { name: c.form.settings })).toBeNull()
+})
+
+test('custom code and entry point survive initial runtime selection and language changes', async () => {
+  const languages = [
+    { runtimeIds: ['nodejs:20', 'nodejs:18'], language: 'javascript', entryPoint: 'main', plainSettings: false, starterExample: 'export function main(params) { return params; }' },
+    { runtimeIds: ['typescript'], language: 'typescript', entryPoint: 'main', plainSettings: false, starterExample: 'export function main(params: unknown) { return params; }' },
+  ]
+  setup({ [`GET ${inventoryPath}`]: { ...inventory(), sourceLanguages: languages } })
+  open(); await ready()
+  const c = copyNow()
+  fireEvent.click(screen.getAllByRole('button', { name: c.deploy })[0]!)
+  fireEvent.change(textbox(c.form.inlineCode), { target: { value: 'MY OWN CODE' } })
+  fireEvent.change(textbox(c.form.entrypoint), { target: { value: 'customHandler' } })
+  for (const [language, runtime] of [['javascript', 'nodejs:20'], ['javascript', 'nodejs:18'], ['typescript', 'typescript']] as const) {
+    fireEvent.click(screen.getByRole('combobox', { name: c.form.runtime }))
+    await chooseOption(`${c.form.languages[language]} (${runtime})`)
+    expect(textbox(c.form.inlineCode).value).toBe('MY OWN CODE')
+    expect(textbox(c.form.entrypoint).value).toBe('customHandler')
+  }
+})

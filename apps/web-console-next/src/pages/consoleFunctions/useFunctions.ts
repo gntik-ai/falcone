@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  scopedAction, scopedInventory, buildIdempotencyKey, buildInProgress, deleteFunction, deployFunction, failureOf, getAction, getActivation, getActivationLogs, getActivationResult, invokeFunction, isPythonRuntime, listActivations, listBuilds, listVersions, loadInventory,
+  scopedAction, scopedInventory, buildIdempotencyKey, buildInProgress, deleteFunction, deployFunction, failureOf, getAction, getActivation, getActivationLogs, getActivationResult, invokeFunction, isSourceRuntime, listActivations, listBuilds, listVersions, loadInventory,
   rollbackFunction, ROLLBACK_REASON, InventoryError,
-  type ActivationCollection, type ActivationLog, type BuildCollection, type ActivationResult, type DeployDraft, type Failure, type FunctionAction, type FunctionActivation, type FunctionInventory, type InvocationAccepted,
+  type SourceLanguage, type ActivationCollection, type ActivationLog, type BuildCollection, type ActivationResult, type DeployDraft, type Failure, type FunctionAction, type FunctionActivation, type FunctionInventory, type InvocationAccepted,
   type MutationAccepted, type ResponseMode, type RollbackAccepted, type VersionCollection,
 } from './api'
 import { usePermissions } from '../../shell/permissions'
@@ -59,12 +59,15 @@ export const draftFrom = (action: FunctionAction): DeployDraft => ({
 })
 export const FIELD_IDS = { actionName: 'functions-action-name', runtime: 'functions-runtime', entrypoint: 'functions-entrypoint', timeoutMs: 'functions-timeout-ms', memoryMb: 'functions-memory-mb', inlineCode: 'functions-inline-code' } as const
 
+export const usesNativeLimits = (draft: DeployDraft, languages: readonly SourceLanguage[] = []) =>
+  draft.nativeEngine && (draft.runtime === 'python:3.12' || languages.some(language => language.runtimeIds.includes(draft.runtime)))
+
 // Legacy :781-790: required fields, then the name pattern. The summary lists every problem, so all are collected.
-export function validateDraft(draft: DeployDraft): DraftIssue[] {
+export function validateDraft(draft: DeployDraft, languages: readonly SourceLanguage[] = []): DraftIssue[] {
   const issues: DraftIssue[] = (['actionName', 'runtime', 'entrypoint'] as const)
     .filter((field) => !draft[field].trim())
     .map((field) => ({ fieldId: FIELD_IDS[field], message: 'required' }))
-  if (draft.nativeEngine && draft.runtime === 'python:3.12') {
+  if (usesNativeLimits(draft, languages)) {
     for (const [field, min, max, message] of [['timeoutMs', 1000, 60000, 'timeoutInvalid'], ['memoryMb', 64, 512, 'memoryInvalid']] as const) {
       const value = Number(draft[field])
       if (draft[field].trim() && (!Number.isInteger(value) || value < min || value > max)) issues.push({ fieldId: FIELD_IDS[field], message })
@@ -175,7 +178,7 @@ export function useFunctions({ tenantId, workspaceId, notify, linkedResourceId, 
     if (data && selected.current === id) setRollbackTarget((data.items ?? []).find((item) => item.rollbackEligible)?.versionId ?? null)
     return data
   }, [runVersions])
-  // Builds exist only for Python Functions and only while the installation enables source builds: a 404 means none.
+  // Builds exist only for native source Functions and only while the installation enables source builds: a 404 means none.
   const loadBuilds = useCallback((id: string, retry = false) => runBuilds(async () => {
     try { return await listBuilds(id) } catch (cause) {
       if (failureOf(cause).status === 404) return { items: [] }
@@ -187,7 +190,7 @@ export function useFunctions({ tenantId, workspaceId, notify, linkedResourceId, 
   // The build state follows the loaded Function; a running build is polled and, once it succeeds, the detail and versions reload.
   const latestBuild = builds.data?.items[0] ?? null
   const latestStatus = latestBuild?.status
-  const pythonId = isPythonRuntime(detail.data) ? detail.data?.resourceId ?? null : null
+  const pythonId = isSourceRuntime(detail.data) ? detail.data?.resourceId ?? null : null
   useEffect(() => { if (pythonId && selected.current === pythonId) void loadBuilds(pythonId) }, [pythonId, loadBuilds])
   useEffect(() => {
     if (!pythonId || !buildInProgress(latestBuild) || builds.phase === 'loading') return
@@ -264,7 +267,7 @@ export function useFunctions({ tenantId, workspaceId, notify, linkedResourceId, 
   const submitDeploy = async () => {
     if (deployOp.busy || writeBlocked) return
     setSubmitCount((count) => count + 1)
-    const found = validateDraft(draft)
+    const found = validateDraft(draft, inventory.data?.sourceLanguages)
     setIssues(found)
     if (found.length) return
     setDeployOp({ ...idleOp<MutationAccepted>(), busy: true })

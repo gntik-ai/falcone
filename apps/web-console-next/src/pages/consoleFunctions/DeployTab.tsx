@@ -5,7 +5,7 @@ import type { DeployDraft } from './api'
 import { describeFailure, focusRing, useCopy } from './copy'
 import { FailurePanel, FunctionStatus, Loading } from './States'
 import { WRITE_REASON_ID } from './VersionsTab'
-import { FIELD_IDS, type Fn } from './useFunctions'
+import { FIELD_IDS, usesNativeLimits, type Fn } from './useFunctions'
 
 // The kit select cannot select an empty-string value, so the empty option uses this sentinel and maps to ''.
 const NO_RUNTIME = '__no-runtime__'
@@ -19,6 +19,9 @@ export function DeployTab({ s }: { s: Fn }) {
   const { t } = useCopy()
   const bar = useRef<HTMLDivElement>(null)
   const { draft, deployOp, issues } = s
+  const languages = s.inventory.data?.sourceLanguages ?? []
+  const selectedLanguage = languages.find(item => item.runtimeIds.includes(draft.runtime))
+  const nativeLimits = usesNativeLimits(draft, languages)
   const creating = s.mode === 'create'
   const set = (field: keyof DeployDraft) => (value: string) => s.setDraft((current) => ({ ...current, [field]: value }))
   // The kit bar has no way to disable Save for a blocked write or to reference the reason, so both are applied to its button.
@@ -34,7 +37,8 @@ export function DeployTab({ s }: { s: Fn }) {
     : <Loading label={t('detail.loading')} rows={4} columns={2} />
   const errors = issues.map((issue) => ({ fieldId: issue.fieldId, label: '', message: t(`form.${issue.message}`) }))
   return <form noValidate onSubmit={(event) => { event.preventDefault(); void s.submitDeploy() }} className="min-w-0 space-y-6" data-testid="functions-deploy" aria-label={t('form.title')}>
-    {creating && draft.runtime === 'python:3.12' && <Text variant="supporting" tone="muted">{t('form.settingsAfterCreation')}</Text>}
+    {creating && !draft.nativeEngine && draft.runtime === 'python:3.12' && <Text variant="supporting" tone="muted">{t('form.settingsAfterCreation')}</Text>}
+    {selectedLanguage?.language === 'typescript' && <Text variant="supporting" tone="muted">{t('form.typescriptNotChecked')}</Text>}
     {errors.length > 0 && <ValidationSummary errors={errors} submitCount={s.submitCount} title={t('form.validationTitle')} labels={{ title: () => t('form.validationTitle') }} className="min-w-0" />}
     <FormSection title={t('form.identity')} description={t('form.identityHelp')} headingLevel="h3" divided={false} actions={undefined} labels={{}} className="min-w-0">
       <div className="grid min-w-0 gap-4 md:grid-cols-2">
@@ -46,7 +50,21 @@ export function DeployTab({ s }: { s: Fn }) {
         <Field invalid={invalid(FIELD_IDS.runtime)} disabled={false} className="min-w-0">
           <FieldLabel htmlFor={FIELD_IDS.runtime}>{t('form.runtime')}</FieldLabel>
           <SimpleSelect id={FIELD_IDS.runtime} value={draft.runtime || NO_RUNTIME} placeholder={t('form.runtimePlaceholder')} clearable={false} size="md" className="w-full min-w-0"
-            items={[{ value: NO_RUNTIME, label: t('form.runtimePlaceholder') }, ...runtimeOptions(draft.runtime).map((runtime) => ({ value: runtime, label: runtime }))]} onValueChange={(value) => set('runtime')(!value || value === NO_RUNTIME ? '' : value)} />
+            items={[{ value: NO_RUNTIME, label: t('form.runtimePlaceholder') }, ...Array.from(new Set([...runtimeOptions(draft.runtime), ...languages.flatMap(item => item.runtimeIds)])).map((runtime) => ({ value: runtime, label: languages.find(item => item.runtimeIds.includes(runtime)) ? t(`form.languages.${languages.find(item => item.runtimeIds.includes(runtime))!.language}`) + ` (${runtime})` : runtime }))]} onValueChange={(value) => {
+              const runtime = !value || value === NO_RUNTIME ? '' : value
+              const language = languages.find(item => item.runtimeIds.includes(runtime))
+              s.setDraft(current => ({
+                ...current, runtime,
+                ...(creating && language ? {
+                  nativeEngine: true,
+                  inlineCode: !current.inlineCode.trim() || languages.some(item => item.starterExample === current.inlineCode)
+                    ? language.starterExample : current.inlineCode,
+                  entrypoint: !current.entrypoint.trim() || languages.some(item => item.entryPoint === current.entrypoint)
+                    ? language.entryPoint : current.entrypoint,
+                  environment: '',
+                } : {}),
+              }))
+            }} />
         </Field>
         <Field invalid={invalid(FIELD_IDS.entrypoint)} disabled={false} className="min-w-0 md:col-span-2">
           <FieldLabel htmlFor={FIELD_IDS.entrypoint}>{t('form.entrypoint')}</FieldLabel>
@@ -58,12 +76,12 @@ export function DeployTab({ s }: { s: Fn }) {
     <FormSection title={t('form.limits')} description={t('form.limitsHelp')} headingLevel="h3" divided={true} actions={undefined} labels={{}} className="min-w-0">
       <div className="grid min-w-0 gap-4 md:grid-cols-2">
         <Field invalid={invalid(FIELD_IDS.timeoutMs)} disabled={false} className="min-w-0">
-          <FieldLabel htmlFor={FIELD_IDS.timeoutMs}>{t((draft.nativeEngine && draft.runtime === 'python:3.12') ? 'form.nativeTimeout' : 'form.timeout')}</FieldLabel>
-          <NumberInput invalid={invalid(FIELD_IDS.timeoutMs)} id={FIELD_IDS.timeoutMs} value={(draft.nativeEngine && draft.runtime === 'python:3.12') && numberOf(draft.timeoutMs) !== null ? Number(draft.timeoutMs) / 1000 : numberOf(draft.timeoutMs)} onValueChange={(value) => set('timeoutMs')(value === null ? '' : String((draft.nativeEngine && draft.runtime === 'python:3.12') ? value * 1000 : value))} size="md" hideSteppers={true} className="w-full min-w-0" />
+          <FieldLabel htmlFor={FIELD_IDS.timeoutMs}>{t(nativeLimits ? 'form.nativeTimeout' : 'form.timeout')}</FieldLabel>
+          <NumberInput invalid={invalid(FIELD_IDS.timeoutMs)} id={FIELD_IDS.timeoutMs} value={nativeLimits && numberOf(draft.timeoutMs) !== null ? Number(draft.timeoutMs) / 1000 : numberOf(draft.timeoutMs)} onValueChange={(value) => set('timeoutMs')(value === null ? '' : String(nativeLimits ? value * 1000 : value))} size="md" hideSteppers={true} className="w-full min-w-0" />
           {invalid(FIELD_IDS.timeoutMs) && <FieldDescription>{t('form.timeoutInvalid')}</FieldDescription>}
         </Field>
         <Field invalid={invalid(FIELD_IDS.memoryMb)} disabled={false} className="min-w-0">
-          <FieldLabel htmlFor={FIELD_IDS.memoryMb}>{t((draft.nativeEngine && draft.runtime === 'python:3.12') ? 'form.nativeMemory' : 'form.memory')}</FieldLabel>
+          <FieldLabel htmlFor={FIELD_IDS.memoryMb}>{t(nativeLimits ? 'form.nativeMemory' : 'form.memory')}</FieldLabel>
           <NumberInput invalid={invalid(FIELD_IDS.memoryMb)} id={FIELD_IDS.memoryMb} value={numberOf(draft.memoryMb)} onValueChange={(value) => set('memoryMb')(value === null ? '' : String(value))} size="md" hideSteppers={true} className="w-full min-w-0" />
           {invalid(FIELD_IDS.memoryMb) && <FieldDescription>{t('form.memoryInvalid')}</FieldDescription>}
         </Field>

@@ -40,6 +40,8 @@ COPY docs/contracts/worker-execution-api-dependencies/ /docs/contracts/worker-ex
 
 COPY apps/control-plane/python-wasm-preflight.mjs ./
 COPY docs/contracts/python-wasm/ /docs/contracts/python-wasm/
+COPY docs/contracts/language-profile-matrix.json docs/contracts/language-profile-matrix.schema.json \
+     docs/contracts/language-profile-matrix.md docs/contracts/language-profile-provenance.json /docs/contracts/
 COPY apps/control-plane/functions-api/ ./functions-api/
 COPY apps/control-plane/function-builds/ ./function-builds/
 COPY apps/control-plane/oci-authorization.mjs ./

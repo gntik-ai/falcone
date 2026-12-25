@@ -17,7 +17,7 @@ production or security-qualification claim.
 
 ## Flow
 
-1. `POST`/`PATCH /v1/functions/actions` with a `python:3.12` Function saves the source as before and queues a row
+1. `POST`/`PATCH /v1/functions/actions` with a `python:3.12`, `nodejs:18`, `nodejs:20`, `nodejs:22` or `typescript` Function saves the source as before and queues a row
    in `function_builds`; the `202` carries `buildId`. A newer deploy supersedes an unfinished build (`SUPERSEDED`,
    its Job is deleted, its upload is refused). The last published revision keeps serving.
 2. The runner (control plane, every 5 s and after each deploy) starts queued builds: at most 2 at once and 1 per
@@ -29,7 +29,7 @@ production or security-qualification claim.
 3. `POST /v1/internal/function-builds/{buildId}/result` is authenticated only by the build's one-time token
    (compared in constant time, accepted once, expiring with the deadline). A repeat of an upload, even one that
    already succeeded, is refused with `401` because the token is spent. A user error is stored with code, message and line. On success the control plane
-   fills scope, grants, budgets and configuration itself, runs `deployPythonComponent` with its checks unchanged,
+   fills scope, grants, budgets and configuration itself, runs the component checks for the selected profile (all Python checks remain enforced),
    activates the revision and selects the native engine in one transaction.
 4. A Job that disappears or ends without a result becomes `failed` with `BUILDER_LOST`. The runner decides from the
    database and the cluster only, so a control-plane restart loses nothing.
@@ -46,3 +46,36 @@ eligible without being listed. Everything else is refused as before.
 Set `FUNCTIONS_SOURCE_BUILD` off. Built revisions stay stored.
 
 These routes are served but deliberately not part of the published, frozen functions contract.
+
+## Language policy
+
+`apps/control-plane/function-builds/languages.mjs` is the server-side language table. It supplies runtime ids,
+builder language, source filename, entry point, matrix profile and allowance, settings support and starter example.
+The beta inventory response supplies these choices to the console. TypeScript uses the JavaScript profile;
+it is transpiled without type checking. JavaScript and TypeScript do not support plain settings; their native
+limits use the same validation and installation ceilings as Python. Their input files are `source.js` and
+`source.ts`; Python continues using `source.py`. No npm packages are supported.
+
+The revision 9 owner matrix is imported byte-for-byte at
+`38f9e23dbe122442e2279749c6675d2eab460ad2` into `docs/contracts/language-profile-matrix.*`.
+`language-profile-provenance.json` records its hashes and Git blobs. Reproduce the import with
+`node scripts/import-language-profiles.mjs OWNER_CHECKOUT 38f9e23dbe122442e2279749c6675d2eab460ad2`.
+The earlier frozen Python import and its regression tests stay intact; the contract test also checks that
+revision 9 retains exactly the same Python policy.
+
+This pin deliberately follows the JavaScript/TypeScript revision 8 merge (owner issue #524,
+PR #528) named by the implementation issue. Revision 9 (owner issue #531) changes the shared
+Dockerfile and therefore the JavaScript compiler `recipeDigest` and enclosing `digest`.
+Its JavaScript tools, limits and allowance remain unchanged. The later pin keeps component
+validation aligned with that builder recipe; it does not enable Go source builds.
+
+Existing Node.js Functions keep their stored runtime and backend selection until their owner redeploys.
+Nothing migrates at startup or on reads. A failed redeployment leaves the previous published revision serving.
+Staging needs a builder image built from owner commit
+`38f9e23dbe122442e2279749c6675d2eab460ad2`, or a later commit with the same JavaScript
+compiler identity, pinned by image digest through falcone-charts. A revision 8 builder image
+from owner PR #528 is refused with `COMPILER_DIGEST_MISMATCH`: its JavaScript compiler
+`recipeDigest` and `digest` do not match the pinned revision 9 record.
+After administrator sync, a named tester must verify console, API and flow calls on staging for both examples,
+and verify a syntax error reports its source line while the previous revision serves. Revert this merge and
+the image pin to roll back; built revisions remain stored.

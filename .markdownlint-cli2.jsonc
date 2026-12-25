@@ -11,6 +11,8 @@
   "ignores": [
     "**/node_modules/**/*.md",
     "apps/web-console-next/test-results/parity/**/*.md",
+    // Owner imports must remain byte-identical; their formatting belongs upstream.
+    "docs/contracts/language-profile-matrix.md",
     "docs/contracts/python-wasm/upstream/**/*.md",
     "docs/contracts/workflow/upstream-additive/**/*.md",
     "docs/contracts/worker-execution-api/execution-api-v1.md",

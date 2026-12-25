@@ -1,3 +1,4 @@
+import { FUNCTION_LANGUAGES, languageForRuntime } from './function-builds/languages.mjs';
 import { readSelection } from './functions-api/backend-selection/index.mjs';
 import { nativeFunctionSettings } from './native-function-settings.mjs';
 import { listPythonComponents } from './functions-api/revisions/component-list.mjs';
@@ -282,15 +283,20 @@ function runtimeFor(ctx) {
   return ctx.knativeRuntime;
 }
 
-function nativeAlphaPython(ctx, runtime) {
+function nativeFunctionRuntime(ctx, runtime) {
   const env = ctx.env ?? process.env;
   return env.FUNCTIONS_NATIVE_ALPHA === 'true'
     && env.FUNCTIONS_INSTALLATION_SCOPE === 'non-production'
-    && runtime === 'python:3.12';
+    && (runtime === 'python:3.12' || (sourceBuildEnabled(env) && !!languageForRuntime(runtime)));
 }
 
-function functionRuntimeStatus(ctx, row) {
-  return nativeAlphaPython(ctx, row.runtime) ? null : runtimeFor(ctx).status();
+async function functionRuntimeStatus(ctx, row) {
+  if (sourceBuildEnabled(ctx.env ?? process.env) && languageForRuntime(row.runtime)?.matrixProfile === 'javascript') {
+    const { rows } = await ctx.pool.query('SELECT 1 FROM function_builds WHERE tenant_id=$1 AND workspace_id=$2 AND function_id=$3 LIMIT 1',
+      [row.tenant_id, row.workspace_id, row.resource_id]);
+    if (rows.length) return null;
+  }
+  return (row.runtime === 'python:3.12' && nativeFunctionRuntime(ctx, row.runtime)) ? null : runtimeFor(ctx).status();
 }
 
 function functionDependencyGate(ctx, operation, scope, requiresKnative = true) {
@@ -479,7 +485,7 @@ async function fnDeploy(ctx) {
     ? await ownedWorkspace(ctx, b.workspaceId)
     : null;
   // Native configuration writes resolve the scoped target first, so foreign and sibling targets return 404.
-  const nativeConfigurationWrite = nativeAlphaPython(ctx, b.execution?.runtime)
+  const nativeConfigurationWrite = nativeFunctionRuntime(ctx, b.execution?.runtime)
     && (b.execution?.environment !== undefined || b.execution?.limits !== undefined);
   if (actionId && b.workspaceId != null && !requestedWorkspace && !nativeConfigurationWrite) {
     return err(403, 'FORBIDDEN', 'not authorized for this workspace');
@@ -543,10 +549,10 @@ async function fnDeploy(ctx) {
   // Ownership and validation precede dependency status, but the gate precedes secret resolution,
   // registry writes, and every Kubernetes call. An adjacent tenant therefore gets no status oracle.
   const runtime = b.execution?.runtime ?? 'nodejs:22';
-  const registerNativePython = nativeAlphaPython(ctx, runtime);
+  const registerNative = nativeFunctionRuntime(ctx, runtime);
   const dependencyError = functionDependencyGate(ctx, ctx.params.actionId ? 'update' : 'deploy', {
     tenantId: ws.tenant_id, workspaceId: ws.id,
-  }, !registerNativePython);
+  }, !registerNative);
   if (dependencyError) return dependencyError;
   if (!existing) {
     const decision = await checkDimensionQuota(ctx.pool, ws.tenant_id, 'max_functions',
@@ -556,22 +562,26 @@ async function fnDeploy(ctx) {
   }
   // Source builds: workspace, write role and quota are already decided above. Only the named testers
   // may build, and a refusal here saves nothing and creates no build.
-  if (!registerNativePython && b.execution?.environment && Object.keys(b.execution.environment).length > 0) {
+  if (!registerNative && b.execution?.environment && Object.keys(b.execution.environment).length > 0) {
     return err(400, 'SETTINGS_REQUIRE_NATIVE_ENGINE', 'Plain settings are supported only for native Functions.');
   }
-  const buildSource = registerNativePython && sourceBuildEnabled(ctx.env ?? process.env);
-  if (registerNativePython && b.execution?.environment !== undefined && !buildSource
+  const buildSource = registerNative && sourceBuildEnabled(ctx.env ?? process.env);
+  const language = languageForRuntime(runtime);
+  if (buildSource && !language.plainSettings && b.execution?.environment !== undefined) {
+    return err(400, 'VALIDATION_ERROR', 'Plain settings are not supported for JavaScript or TypeScript.');
+  }
+  if (registerNative && b.execution?.environment !== undefined && !buildSource
     && !isDeepStrictEqual(b.execution.environment, existing?.plain_settings ?? {})) {
     return err(400, 'SOURCE_BUILD_DISABLED', 'Plain settings require source builds on this installation.');
   }
   if (buildSource && !isSourceBuildTester(ctx.identity, ctx.env ?? process.env)) {
-    return err(403, 'SOURCE_BUILD_NOT_ALLOWED', 'Building a Python Function from source is limited to the testers named for this installation. Ask the administrator to add your user name.');
+    return err(403, 'SOURCE_BUILD_NOT_ALLOWED', 'Building a Function from source is limited to the testers named for this installation. Ask the administrator to add your user name.');
   }
   const resourceId = existing?.resource_id ?? `fn_${randomUUID().slice(0, 12)}`;
   const limits = b.execution?.limits ?? {};
   let nativeSettings;
-  if (registerNativePython) {
-    try { nativeSettings = nativeFunctionSettings(b.execution, existing ?? {}, ctx.env ?? process.env); }
+  if (registerNative) {
+    try { nativeSettings = nativeFunctionSettings(b.execution, language?.plainSettings ? existing ?? {} : { ...existing, plain_settings: {} }, ctx.env ?? process.env); }
     catch (error) { return err(400, error.code, error.message); }
   }
   const memoryMb = nativeSettings?.memoryMb ?? (Number(limits.memoryMb) || 256);
@@ -579,7 +589,7 @@ async function fnDeploy(ctx) {
   // Per-(tenant, workspace) ksvc name so two tenants' same-named workspaces never
   // collide on a shared Knative Service (P0 ISO-FUNCTIONS).
   // Native registration creates no Service; retain an older Service identity for cleanup.
-  const name = registerNativePython ? (existing?.ksvc_name ?? null)
+  const name = registerNative ? (existing?.ksvc_name ?? null)
     : existing?.ksvc_name ?? ksvcNameForWorkspace(ws, actionName);
   // Resolve declared references from OpenBao for the owned Secret projection.
   // Values are read from THIS workspace's own KV path,
@@ -595,7 +605,7 @@ async function fnDeploy(ctx) {
   });
   // Deploy/update the function's Knative Service (new revision on code change).
   try {
-    if (!registerNativePython) await (ctx.deployKnativeService ?? deployKnativeService)(name, code, {
+    if (!registerNative) await (ctx.deployKnativeService ?? deployKnativeService)(name, code, {
       tenantId: ws.tenant_id,
       workspaceId: ws.id,
       functionResourceId: resourceId,
@@ -627,7 +637,7 @@ async function fnDeploy(ctx) {
   let buildId;
   if (buildSource) {
     const { build, superseded } = await createBuild(ctx.pool, { tenantId: ws.tenant_id, workspaceId: ws.id, functionId: rec.resource_id }, {
-      environment: nativeSettings?.environment ?? {}, timeoutMs, memoryMb,
+      language: language.builderLanguage, environment: nativeSettings?.environment ?? {}, timeoutMs, memoryMb,
       sourceDigest: sourceDigestOf(code), entrypoint: rec.entrypoint ?? b.execution?.entrypoint ?? 'main', requestedBy: ctx.identity?.sub ?? null,
     });
     buildId = build.build_id;
@@ -658,10 +668,10 @@ async function fnInventory(ctx) {
       r,
       await st.latestFnActivation(ctx.pool, r.resource_id, r),
       await st.getFnActionVersionSummary(ctx.pool, r),
-      functionRuntimeStatus(ctx, r)
+      await functionRuntimeStatus(ctx, r)
     ));
   }
-  return ok(200, { workspaceId: ws.id, actions, counts: { actions: actions.length, packages: 0, rules: 0, triggers: 0, httpExposures: 0 } });
+  return ok(200, { workspaceId: ws.id, actions, ...(sourceBuildEnabled(ctx.env ?? process.env) ? { sourceLanguages: FUNCTION_LANGUAGES.map(({ runtimeIds, builderLanguage, entryPoint, plainSettings, starterExample }) => ({ runtimeIds, language: builderLanguage, entryPoint, plainSettings, starterExample })) } : {}), counts: { actions: actions.length, packages: 0, rules: 0, triggers: 0, httpExposures: 0 } });
 }
 // GET /v1/functions/workspaces/{workspaceId}/actions
 async function fnListActions(ctx) {
@@ -670,7 +680,7 @@ async function fnListActions(ctx) {
   if (!ws) return err(403, 'FORBIDDEN', 'not authorized for this workspace');
   const rows = await st.listFnActions(ctx.pool, ws.id, callerTenantId(ctx.identity));
   const items = [];
-  for (const r of rows) items.push(actionOut(r, null, await st.getFnActionVersionSummary(ctx.pool, r), functionRuntimeStatus(ctx, r)));
+  for (const r of rows) items.push(actionOut(r, null, await st.getFnActionVersionSummary(ctx.pool, r), await functionRuntimeStatus(ctx, r)));
   return ok(200, { items, page: { total: rows.length } });
 }
 // GET /v1/functions/actions/{actionId}
@@ -682,7 +692,7 @@ async function fnActionDetail(ctx) {
     r,
     await st.latestFnActivation(ctx.pool, r.resource_id, r),
     await st.getFnActionVersionSummary(ctx.pool, r),
-    functionRuntimeStatus(ctx, r)
+    await functionRuntimeStatus(ctx, r)
   ));
 }
 // DELETE /v1/functions/actions/{actionId}
@@ -769,7 +779,7 @@ function nativeCallCaller(identity) {
 }
 
 async function recordNativeRefusal(ctx, st, row, refusal, caller = nativeCallCaller(ctx.identity), payload) {
-  if (!nativeAlphaPython(ctx, row.runtime)) return refusal;
+  if (!nativeFunctionRuntime(ctx, row.runtime)) return refusal;
   const at = new Date().toISOString();
   try {
     await st.insertFnActivation(ctx.pool, {
@@ -794,7 +804,7 @@ export async function runAuthorizedFunction(ctx, r, { params, caller, payload, n
     : { ...nativeCallCaller({ ...ctx.identity, ...caller }), id: caller?.principal ?? ctx.identity?.sub ?? null };
   const pinned = await pinSynchronousInvoke(ctx, r);
   if (pinned.refusal) return { refusal: await recordNativeRefusal(ctx, st, r, pinned.refusal, callCaller, payload) };
-  const awaitingNativeRevision = pinned.backend !== 'native' && !r.ksvc_name && nativeAlphaPython(ctx, r.runtime);
+  const awaitingNativeRevision = pinned.backend !== 'native' && !r.ksvc_name && nativeFunctionRuntime(ctx, r.runtime);
   const dependencyError = functionDependencyGate(ctx, 'invoke', {
     tenantId: r.tenant_id, workspaceId: r.workspace_id, resourceId: r.resource_id,
   }, pinned.backend !== 'native' && !awaitingNativeRevision);
@@ -993,7 +1003,7 @@ async function fnRollback(ctx) {
     return err(400, 'SOURCE_BUILD_DISABLED', 'Native rollback requires source builds to restore the compiled settings.');
   }
   if (native && !isSourceBuildTester(ctx.identity, ctx.env ?? process.env)) {
-    return err(403, 'SOURCE_BUILD_NOT_ALLOWED', 'Building a Python Function from source is limited to the testers named for this installation.');
+    return err(403, 'SOURCE_BUILD_NOT_ALLOWED', 'Building a Function from source is limited to the testers named for this installation.');
   }
   const refs = normalizedSecretRefs(target);
   const { secretEnv, error: resolutionError } = await resolveDeclaredFunctionSecrets(ctx, r.tenant_id, r.workspace_id, refs);
@@ -1022,7 +1032,7 @@ async function fnRollback(ctx) {
     const { build, superseded } = await createBuild(ctx.pool, {
       tenantId: r.tenant_id, workspaceId: r.workspace_id, functionId: r.resource_id,
     }, {
-      ...settings, sourceDigest: sourceDigestOf(target.source_code), entrypoint: target.entrypoint ?? 'main',
+      ...settings, language: languageForRuntime(target.runtime)?.builderLanguage ?? 'python', sourceDigest: sourceDigestOf(target.source_code), entrypoint: target.entrypoint ?? 'main',
       requestedBy: ctx.identity?.sub ?? null,
     });
     buildId = build.build_id;

@@ -39,3 +39,12 @@ test('Knative Python Functions retain larger limits on code edits', () => {
   expect(validateDraft({ ...draft, nativeEngine: false, timeoutMs: '120000', memoryMb: '1024' })).toEqual([])
   expect(validateDraft({ ...draft, runtime: 'python:3.11', timeoutMs: '120000', memoryMb: '1024' })).toEqual([])
 })
+
+for (const runtime of ['nodejs:20', 'typescript']) test(`${runtime} validates native limits`, () => {
+  expect(validateDraft({ ...draft, runtime, environment: '', timeoutMs: '60001' }, [{ runtimeIds: [runtime], language: runtime, entryPoint: 'main', plainSettings: false, starterExample: '' }])).toContainEqual(expect.objectContaining({ fieldId: 'functions-timeout-ms' }))
+  expect(validateDraft({ ...draft, runtime, environment: '', memoryMb: '513' }, [{ runtimeIds: [runtime], language: runtime, entryPoint: 'main', plainSettings: false, starterExample: '' }])).toContainEqual(expect.objectContaining({ fieldId: 'functions-memory-mb' }))
+})
+
+test('native Python switched to Knative Node retains larger limits when source builds are off', () => {
+  expect(validateDraft({ ...draft, runtime: 'nodejs:20', timeoutMs: '120000', memoryMb: '1024' }, [])).toEqual([])
+})

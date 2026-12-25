@@ -572,3 +572,27 @@ test('artifact unavailable returns REVISION_STARTING and records a refusal witho
   assert.equal(f.calls.activations[0].callMetadata.error.kind, 'refused');
   assert.equal(f.calls.knative.length, 0);
 });
+
+for (const runtime of ['python:3.12', 'nodejs:20', 'typescript']) {
+  for (const caller of ['console', 'api', 'flow']) test(`${runtime} native calls from ${caller} reach the worker with their profile`, async t => {
+    const f = fixture(t);
+    f.row.runtime = runtime;
+    if (runtime === 'python:3.12') {
+      f.record.profile = 'python';
+      f.manifest.languageProfile = { name: 'python', version: '0.25.1' };
+      f.manifest.wasiVersion = '0.2.0';
+    } else {
+      f.record.profile = 'javascript';
+      f.manifest.languageProfile = { name: 'javascript', version: '1.41.0' };
+      f.manifest.wasiVersion = 'none';
+    }
+    f.ctx.env.FUNCTIONS_SOURCE_BUILD = 'beta';
+    if (caller === 'api') f.ctx.identity = { ...f.ctx.identity, sub: 'api-caller', isServiceAccount: true };
+    if (caller === 'flow') await asFlowStep(t, f, { answer: 21 });
+    const response = caller === 'flow' ? await fnFlowInvoke(f.ctx) : await FN_HANDLERS.fnInvoke(f.ctx);
+    assert.equal(response.statusCode, caller === 'flow' ? 200 : 202, JSON.stringify(response.body));
+    assert.equal(f.calls.worker.length, 1);
+    assert.equal(f.calls.knative.length, 0);
+    assert.equal(f.calls.worker[0].projection.language_profile.name, runtime === 'python:3.12' ? 'python' : 'javascript');
+  });
+}
