@@ -84,7 +84,7 @@ test('GET docs rejects mismatched auth workspace and path workspace', async () =
     path: '/v1/workspaces/wrk-path/docs',
     workspaceId: 'wrk-path',
     headers: { 'X-API-Version': '2026-03-26' },
-    auth: { tenantId: 'ten-1', workspaceId: 'wrk-header', actorId: 'actor-1', roles: ['tenant_owner'] },
+    auth: { tenantId: 'ten-1', workspaceId: 'wrk-header', actorId: 'actor-1', roles: ['workspace_admin'] },
     db: { query: async () => ({ rows: [], rowCount: 1 }) }
   })
 

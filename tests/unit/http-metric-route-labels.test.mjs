@@ -149,6 +149,7 @@ test('executor: verified authenticated requests retain template counts and histo
   const credentials = await startMetricsServer();
   const server = createControlPlaneServer({
     registry: {}, jwtVerifier: credentials.executorJwtVerifier,
+    resolveWorkspaceTenant: async workspaceId => workspaceId === 'f0-inject-foreign' ? 'other-tenant' : TENANT,
     // Database boundary for the API-key list. Authentication and dispatch are real.
     apiKeyStore: { async listKeys() { return [{ id: 'fixture-key', key_type: 'anon' }]; } },
     logger: { error() {} },

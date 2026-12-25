@@ -71,7 +71,7 @@ function fakeDb(seed = []) {
       return rows.filter(
         (r) =>
           r.tenant_id === tenantId &&
-          (r.workspace_id ?? null) === (workspaceId ?? null) &&
+          (workspaceId === undefined || (r.workspace_id ?? null) === workspaceId) &&
           r.deleted_at === null,
       );
     },
@@ -104,11 +104,11 @@ test('bbx-tcr-create-valid: tenant admin creates a valid custom: role with a sub
     { db },
   );
   assert.equal(result.statusCode, 201, `expected 201, got ${result.statusCode} body=${JSON.stringify(result.body)}`);
-  // persisted under the caller's (tenant_id, workspace_id)
+  // Tenant administrators create tenant-wide roles despite their token binding.
   assert.equal(db.rows.length, 1, 'role must be persisted');
   const persisted = db.rows[0];
   assert.equal(persisted.tenant_id, TENANT_A);
-  assert.equal(persisted.workspace_id, WORKSPACE_A);
+  assert.equal(persisted.workspace_id, null);
   assert.equal(persisted.role_name, 'custom:auditors');
   assert.deepEqual(
     [...persisted.allowed_actions].sort(),
@@ -242,13 +242,20 @@ test('bbx-tcr-cross-tenant-get: Tenant A actor reading a Tenant B role by id →
 // list scoping — caller sees only own tenant's roles
 // ---------------------------------------------------------------------------
 
-test('bbx-tcr-list-scoped: list returns only the caller tenant/workspace roles', async () => {
+test('bbx-tcr-list-scoped: tenant administrators list all role scopes in their tenant', async () => {
   const db = fakeDb([
     {
       id: 'tcr_a001',
       tenant_id: TENANT_A,
       workspace_id: WORKSPACE_A,
       role_name: 'custom:a-one',
+      allowed_actions: ['tenant.audit.read'],
+    },
+    {
+      id: 'tcr_a002',
+      tenant_id: TENANT_A,
+      workspace_id: 'workspace-other',
+      role_name: 'custom:a-two',
       allowed_actions: ['tenant.audit.read'],
     },
     {
@@ -265,7 +272,7 @@ test('bbx-tcr-list-scoped: list returns only the caller tenant/workspace roles',
   );
   assert.equal(result.statusCode, 200, `expected 200, got ${result.statusCode} body=${JSON.stringify(result.body)}`);
   const items = result.body?.items ?? result.body?.roles ?? [];
-  assert.equal(items.length, 1, 'caller must only see their own tenant roles');
+  assert.equal(items.length, 2, 'caller sees every workspace scope in their own tenant');
   assert.equal(items[0].tenant_id, TENANT_A);
   assert.ok(
     !JSON.stringify(items).includes('b-one'),

@@ -100,7 +100,8 @@ export async function main(params = {}, { db } = {}) {
   const auth = params.auth;
   if (!auth?.actorId || !auth?.tenantId) return errorResponse(401, 'UNAUTHORIZED', 'Missing JWT context.');
   const workspaceIds = auth.workspaceIds ?? [auth.workspaceId];
-  if (!workspaceIds.includes(params.workspaceId)) return errorResponse(403, 'FORBIDDEN', 'Workspace access denied.');
+  const tenantManager = auth.roles?.some(role => ['tenant_owner', 'tenant_admin'].includes(role));
+  if (!tenantManager && !workspaceIds.includes(params.workspaceId)) return errorResponse(403, 'FORBIDDEN', 'Workspace access denied.');
   const action = createWorkspaceCapabilityCatalogAction({
     fetchCapabilities: async ({ workspaceId, capabilityId }) => {
       const workspace = (await db.query(

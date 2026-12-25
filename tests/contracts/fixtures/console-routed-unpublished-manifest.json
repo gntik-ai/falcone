@@ -79,7 +79,7 @@
       "inventory_index": 105,
       "method": "GET",
       "path": "/v1/tenants/{tenantId}/auth-config",
-      "source": "apps/control-plane/routes.mjs:83",
+      "source": "apps/control-plane/routes.mjs:85",
       "disposition": "PUBLISH"
     },
     {
@@ -87,7 +87,7 @@
       "inventory_index": 211,
       "method": "PUT",
       "path": "/v1/tenants/{tenantId}/auth-config",
-      "source": "apps/control-plane/routes.mjs:84",
+      "source": "apps/control-plane/routes.mjs:86",
       "disposition": "PUBLISH"
     },
     {
@@ -95,7 +95,7 @@
       "inventory_index": null,
       "method": "PUT",
       "path": "/v1/tenants/{tenantId}/auth-config/identity-providers/{alias}",
-      "source": "apps/control-plane/routes.mjs:85",
+      "source": "apps/control-plane/routes.mjs:87",
       "disposition": "PUBLISH"
     },
     {
@@ -103,7 +103,7 @@
       "inventory_index": null,
       "method": "DELETE",
       "path": "/v1/tenants/{tenantId}/auth-config/identity-providers/{alias}",
-      "source": "apps/control-plane/routes.mjs:86",
+      "source": "apps/control-plane/routes.mjs:88",
       "disposition": "PUBLISH"
     },
     {
@@ -111,7 +111,7 @@
       "inventory_index": null,
       "method": "GET",
       "path": "/v1/events/workspaces/{workspaceId}/topics",
-      "source": "apps/control-plane/routes.mjs:338",
+      "source": "apps/control-plane/routes.mjs:340",
       "disposition": "PUBLISH"
     },
     {
@@ -119,7 +119,7 @@
       "inventory_index": null,
       "method": "POST",
       "path": "/v1/events/workspaces/{workspaceId}/topics",
-      "source": "apps/control-plane/routes.mjs:339",
+      "source": "apps/control-plane/routes.mjs:341",
       "disposition": "PUBLISH"
     },
     {
@@ -127,7 +127,7 @@
       "inventory_index": null,
       "method": "POST",
       "path": "/v1/events/workspaces/{workspaceId}/topics/{topic}/publish",
-      "source": "apps/control-plane/routes.mjs:340",
+      "source": "apps/control-plane/routes.mjs:342",
       "disposition": "PUBLISH"
     },
     {
@@ -135,7 +135,7 @@
       "inventory_index": null,
       "method": "GET",
       "path": "/v1/events/workspaces/{workspaceId}/topics/{topic}/messages",
-      "source": "apps/control-plane/routes.mjs:341",
+      "source": "apps/control-plane/routes.mjs:343",
       "disposition": "PUBLISH"
     },
     {
@@ -143,7 +143,7 @@
       "inventory_index": null,
       "method": "POST",
       "path": "/v1/workspaces/{workspaceId}/database",
-      "source": "apps/control-plane/routes.mjs:158",
+      "source": "apps/control-plane/routes.mjs:160",
       "disposition": "PUBLISH"
     },
     {
@@ -151,7 +151,7 @@
       "inventory_index": null,
       "method": "GET",
       "path": "/v1/workspaces/{workspaceId}/database",
-      "source": "apps/control-plane/routes.mjs:159",
+      "source": "apps/control-plane/routes.mjs:161",
       "disposition": "PUBLISH"
     },
     {
@@ -159,7 +159,7 @@
       "inventory_index": null,
       "method": "POST",
       "path": "/v1/workspaces/{workspaceId}/database/credential-rotations",
-      "source": "apps/control-plane/routes.mjs:161",
+      "source": "apps/control-plane/routes.mjs:163",
       "disposition": "PUBLISH"
     },
     {
@@ -167,7 +167,7 @@
       "inventory_index": null,
       "method": "POST",
       "path": "/v1/workspaces/{workspaceId}/functions",
-      "source": "apps/control-plane/routes.mjs:162",
+      "source": "apps/control-plane/routes.mjs:164",
       "disposition": "PUBLISH"
     },
     {
@@ -175,7 +175,7 @@
       "inventory_index": null,
       "method": "GET",
       "path": "/v1/workspaces/{workspaceId}/functions",
-      "source": "apps/control-plane/routes.mjs:163",
+      "source": "apps/control-plane/routes.mjs:165",
       "disposition": "PUBLISH"
     },
     {
@@ -199,7 +199,7 @@
       "inventory_index": 123,
       "method": "GET",
       "path": "/v1/workspaces/{workspaceId}/realtime",
-      "source": "apps/control-plane/routes.mjs:98",
+      "source": "apps/control-plane/routes.mjs:100",
       "disposition": "PUBLISH"
     },
     {
@@ -207,7 +207,7 @@
       "inventory_index": 62,
       "method": "GET",
       "path": "/v1/metrics/tenants/{tenantId}/series",
-      "source": "apps/control-plane/routes.mjs:212",
+      "source": "apps/control-plane/routes.mjs:214",
       "disposition": "PUBLISH"
     },
     {
@@ -215,7 +215,7 @@
       "inventory_index": 182,
       "method": "POST",
       "path": "/v1/storage/workspaces/{workspaceId}/buckets",
-      "source": "apps/control-plane/routes.mjs:261",
+      "source": "apps/control-plane/routes.mjs:263",
       "disposition": "PUBLISH"
     },
     {
@@ -231,7 +231,7 @@
       "inventory_index": null,
       "method": "POST",
       "path": "/v1/tenants/{tenantId}/workspaces",
-      "source": "apps/control-plane/routes.mjs:89",
+      "source": "apps/control-plane/routes.mjs:91",
       "disposition": "PUBLISH"
     },
     {
@@ -239,7 +239,7 @@
       "inventory_index": null,
       "method": "GET",
       "path": "/v1/tenants/{tenantId}/workspaces",
-      "source": "apps/control-plane/routes.mjs:90",
+      "source": "apps/control-plane/routes.mjs:92",
       "disposition": "PUBLISH"
     },
     {
@@ -247,7 +247,7 @@
       "inventory_index": null,
       "method": "POST",
       "path": "/v1/workspaces/{workspaceId}/databases",
-      "source": "apps/control-plane/routes.mjs:254",
+      "source": "apps/control-plane/routes.mjs:256",
       "disposition": "PUBLISH"
     },
     {

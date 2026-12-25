@@ -45,6 +45,9 @@ const roleFixtures = { success: { body: collection(roles) }, 'members:realm-role
 const invitationFixtures = { success: { body: { items: [pending, accepted] } }, 'members:invitations-mixed': { body: { items: [pending, accepted] } }, 'members:invitations-empty': { body: { items: [] } }, 'members:invitations-500': failure(500), 'members:invitations-network': { network: true } }
 const quotaFixtures = { success: { body: { dimensions: [] } }, 'members:quotas-available': { body: { dimensions: [] } }, 'members:quotas-pending': { body: { dimensions: [] }, delayMs: 1500 }, 'members:quotas-exhausted': { body: { dimensions: [{ dimensionId: 'members.count', hardLimit: 1, measuredValue: 1 }] } }, 'members:quotas-500': failure(500) }
 export const endpoints: Record<string, PageEndpoint> = {
+  membersWorkspaceAccess: { method: 'GET', path: `/v1/tenants/${tenantId}/users`, fixtures: { success: { body: { items: [{ id: users[1].userId, workspaceId, workspaceRole: 'workspace_viewer' }] } } } },
+  membersGrantWorkspaceAccess: { method: 'PUT', path: `/v1/tenants/${tenantId}/users/${users[0].userId}/workspace-access`, fixtures: { success: { body: {} }, conflict: failure(409), denied: failure(403), unavailable: failure(500) } },
+  membersRemoveWorkspaceAccess: { method: 'DELETE', path: `/v1/tenants/${tenantId}/users/${users[1].userId}/workspace-access`, fixtures: { success: { body: {} }, denied: failure(403), unavailable: failure(500) } },
   membersUsers: { method: 'GET', path: usersPath, fixtures: listFixtures }, membersRoles: { method: 'GET', path: rolesPath, fixtures: roleFixtures },
   membersCreate: { method: 'POST', path: `/v1/tenants/${tenantId}/users`, fixtures: { success: { body: {} }, 'members:create-user-ok': { body: {} }, 'members:create-user-403': failure(403), 'members:create-user-500': failure(500), 'members:create-user-network': { network: true } } },
   membersInvitations: { method: 'GET', path: invitationsPath, fixtures: invitationFixtures },

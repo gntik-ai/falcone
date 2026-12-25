@@ -133,7 +133,8 @@ export function ConsoleContextProvider({ children, routeWorkspaceId }: { childre
   const resolveWorkspaces = useCallback(async () => {
     if (!tenants || !userId) return
     const token = ++workspaceToken.current
-    const membership = session.principal?.workspaceIds?.filter(Boolean) ?? []
+    const tenantManager = session.principal?.platformRoles?.some(role => ['tenant_owner', 'tenant_admin'].includes(role))
+    const membership = tenantManager ? [] : session.principal?.workspaceIds?.filter(Boolean) ?? []
     const load = async (tenantId: string) => {
       const result = await listAccessibleWorkspaces(tenantId)
       return result.items.filter((workspace) => !membership.length || membership.includes(workspace.workspaceId))

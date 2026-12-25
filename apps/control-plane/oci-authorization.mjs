@@ -83,8 +83,7 @@ export async function putOciAuthorization(ctx) {
 export async function getEffectiveOciAuthorization(ctx) {
   const identity = ctx.identity;
   if (!identity?.tenantId || identity.actorType === 'internal'
-    || !identity.roles?.some(role => role === 'tenant_owner' || role === 'tenant_admin')
-    || identity.workspaceId || identity.workspaceIds?.length) return denied();
+    || !identity.roles?.some(role => role === 'tenant_owner' || role === 'tenant_admin')) return denied();
   for (const input of [ctx.params, ctx.query, ctx.body]) {
     if ((input?.tenantId !== undefined && input.tenantId !== identity.tenantId)
       || (input?.tenant_id !== undefined && input.tenant_id !== identity.tenantId)) return denied();

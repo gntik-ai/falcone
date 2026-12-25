@@ -22,6 +22,8 @@ export function tenantRoleStorage(db, identity) {
   const one = async (sql, values) => (await db.query(sql, values)).rows[0] ?? null;
   return {
     async listByScope(_tenantId, workspaceId) {
+      // Undefined lists every workspace scope; null selects tenant-wide roles only.
+      if (workspaceId === undefined) return (await db.query('SELECT * FROM tenant_custom_roles WHERE tenant_id=$1 AND deleted_at IS NULL ORDER BY role_name', [tenantId])).rows;
       return (await db.query('SELECT * FROM tenant_custom_roles WHERE tenant_id=$1 AND workspace_id IS NOT DISTINCT FROM $2 AND deleted_at IS NULL ORDER BY role_name', [tenantId, workspaceId])).rows;
     },
     async findById(id) {
