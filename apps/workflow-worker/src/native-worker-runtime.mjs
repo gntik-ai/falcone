@@ -6,6 +6,7 @@ import pg from 'pg';
 import { runTask } from './activities/run-task.mjs';
 import { TaskError } from './activities/task-context.mjs';
 import { assertExecutionToken } from './activities/execution-token.mjs';
+import { loadSmtpSettings } from './activities/smtp-settings.mjs';
 import { withPostgresSsl } from '../../../packages/internal-contracts/src/transport-security.mjs';
 import { buildDataDsn, wireActivityDeps } from './worker-deps.mjs';
 
@@ -43,6 +44,8 @@ export async function loadConfig(env = process.env) {
     requestTimeoutMs: integer('REQUEST_TIMEOUT_MS', 10000),
     excludeFunctions: String(value('EXCLUDE_FUNCTIONS_WORKSPACES') ?? '').split(',').map(s => s.trim()).filter(Boolean),
     healthPort: Number(env.WORKER_HEALTH_PORT ?? 8080),
+    // Environment only; absent settings leave email.send unclaimed.
+    smtp: await loadSmtpSettings(env),
   };
   if (![config.issuer, config.audience, config.caller, config.keyId, config.actorSubject, config.signingKeyFile].every(text) ||
     (config.invokeOrigin && !text(config.invokeAudience)) || !Number.isInteger(config.healthPort) || config.healthPort < 0 || config.healthPort > 65535) throw fail('NATIVE_CONFIG_INVALID');
@@ -135,6 +138,31 @@ export function createFunctionInvoker(config, assertion, scope, task, signal, fe
   };
 }
 
+export function createResourceStepClient(config, assertion, scope, task, signal, fetchImpl = fetch) {
+  return async (type, params) => {
+    if (!config.invokeOrigin) throw fail('RESOURCE_STEP_DISABLED');
+    const body = JSON.stringify({ operationId: task.operationId, attemptId: task.attemptId, params });
+    const unknown = () => fail(`${type.replace('.', '_').toUpperCase()}_OUTCOME_UNKNOWN`, type !== 'events.publish');
+    let response, result;
+    try {
+      const deadline = AbortSignal.timeout(55000);
+      response = await fetchImpl(`${config.invokeOrigin}/v1/internal/flow-runs/${encodeURIComponent(task.rootRunId)}/${type.replace('.', '-')}`, {
+        method: 'POST', redirect: 'error', signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${assertion(scope, config.invokeAudience, {
+          runId: task.rootRunId, jti: randomUUID(), bodySha256: createHash('sha256').update(body).digest('hex'),
+        })}` }, body,
+      });
+      result = await response.json();
+    } catch { throw unknown(); }
+    if (response.status >= 500 && typeof result?.retryable !== 'boolean') throw unknown();
+    if (response.status !== 200) throw fail(typeof result?.code === 'string' && /^[A-Z][A-Z0-9_]{0,80}$/.test(result.code) ? result.code : 'RESOURCE_STEP_FAILED', result?.retryable === true);
+    if (result?.status !== 'success' || (type === 'storage.get' && typeof result.body !== 'string')
+      || (type === 'storage.put' && typeof result.objectKey !== 'string')
+      || (type === 'events.publish' && (!Number.isSafeInteger(result.published) || typeof result.topic !== 'string'))) throw unknown();
+    return result;
+  };
+}
+
 export async function executeNativeTask({ scope, task, engine, store, deps = {}, config, assertion, fetchImpl, signal, run = runTask, log = console.log,
   metadataWaitMs = METADATA_WAIT_MS }) {
   const controller = new AbortController();
@@ -215,7 +243,7 @@ export async function executeNativeTask({ scope, task, engine, store, deps = {},
         if (controller.signal.aborted) return;
         output = await run({ taskType: task.type, params: isFunction ? { actionId: task.target, params: task.input } : task.input,
           tenant: { ...scope, ...(token ? { executionToken: token } : {}) }, context }, {
-          ...deps, ...(isFunction ? { nativeFunctionsInvoke: createFunctionInvoker(config, assertion, scope, task, controller.signal, fetchImpl) } : {}),
+          ...deps, nativeResourceStep: createResourceStepClient(config, assertion, scope, task, controller.signal, fetchImpl), ...(isFunction ? { nativeFunctionsInvoke: createFunctionInvoker(config, assertion, scope, task, controller.signal, fetchImpl) } : {}),
         });
         if (Buffer.byteLength(JSON.stringify(output) ?? '') > 1024 * 1024) throw fail('OUTPUT_TOO_LARGE');
       } catch (error) {
@@ -249,6 +277,7 @@ export async function executeNativeTask({ scope, task, engine, store, deps = {},
 export function createNativeWorker({ config, store, engine, deps, assertion, fetchImpl, run, log = console.log }) {
   const stopping = new AbortController(), draining = new AbortController();
   const active = new Set(), counts = new Map();
+  const stepDeps = config.smtp ? { ...deps, smtp: config.smtp } : deps;
   let cursor, graceTimer, wake, dbReady = false;
   const wakePoll = () => wake?.();
   const stop = () => {
@@ -276,8 +305,8 @@ export function createNativeWorker({ config, store, engine, deps, assertion, fet
           if (claiming.has(key) || (nextClaim.get(key) ?? 0) > Date.now() ||
             (counts.get(key) ?? 0) >= config.workspaceConcurrency) continue;
           cursor = key;
-          const taskTypes = NATIVE_TASK_TYPES.filter(type => type !== 'functions.invoke' ||
-            (config.invokeOrigin && !config.excludeFunctions.includes(scope.workspaceId)));
+          const taskTypes = NATIVE_TASK_TYPES.filter(type => (type !== 'email.send' || config.smtp) &&
+            (type !== 'functions.invoke' || (config.invokeOrigin && !config.excludeFunctions.includes(scope.workspaceId))));
           // Pending claims reserve capacity too. A slow workspace cannot block a peer.
           claiming.add(key);
           counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -297,7 +326,7 @@ export function createNativeWorker({ config, store, engine, deps, assertion, fet
             if (stopping.signal.aborted) return;
             idleMs = 50;
             nextClaim.delete(key);
-            await executeNativeTask({ scope, task, engine, store, deps, config, assertion, fetchImpl, run, log, signal: draining.signal });
+            await executeNativeTask({ scope, task, engine, store, deps: stepDeps, config, assertion, fetchImpl, run, log, signal: draining.signal });
           })().finally(() => { active.delete(work); counts.set(key, counts.get(key) - 1); wakePoll(); });
           active.add(work);
         }
@@ -373,7 +402,11 @@ export async function startNativeHost({ config, store, engine, deps, assertion, 
 }
 
 export async function main(env = process.env) {
-  const config = await loadConfig(env);
+  const config = await loadConfig(env).catch(error => {
+    // The entry point reports a bare failure; these messages name settings only, never values.
+    if (error?.code === 'SMTP_CONFIG_INVALID') console.error(JSON.stringify({ event: 'native_worker_config_invalid', code: error.code, message: error.message }));
+    throw error;
+  });
   const key = createPrivateKey(await readFile(config.signingKeyFile));
   const assertion = createAssertionSigner(config, key);
   const pool = new pg.Pool(nativePoolConfig(config, env));

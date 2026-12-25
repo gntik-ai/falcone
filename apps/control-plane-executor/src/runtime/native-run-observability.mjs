@@ -58,6 +58,8 @@ export function nativeNodes(nodes, events, runError) {
     if (!error && node.status === 'failed' && runError && (!runError.nodeId || runError.nodeId === node.nodeId)) error = normaliseError(runError);
     if (!attempts.length && (node.startedAt || node.attempt)) attempts.push({ attemptNumber: node.attempt ?? 1, startedAt: node.startedAt ?? null, completedAt: node.endedAt ?? null, status });
     if (attempts.length) attempts.at(-1).status = status;
-    return { nodeId: node.nodeId, status, attempts, input: input ?? null, output: output ?? null, ...(error ? { error } : {}), ...(operationId ? { operationId } : {}) };
+    // The comment is left out here: only the decision, who decided and when.
+    const decision = node.decision ? { approved: node.decision.approved, decidedBy: node.decision.decidedBy, decidedAt: node.decision.decidedAt } : null;
+    return { nodeId: node.nodeId, status, attempts, ...(decision ? { decision } : {}), input: input ?? null, output: output ?? null, ...(error ? { error } : {}), ...(operationId ? { operationId } : {}) };
   });
 }

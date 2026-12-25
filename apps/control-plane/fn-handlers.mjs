@@ -1,3 +1,5 @@
+import { readSelection } from './functions-api/backend-selection/index.mjs';
+import { nativeFunctionSettings } from './native-function-settings.mjs';
 import { listPythonComponents } from './functions-api/revisions/component-list.mjs';
 import { nativeAlphaFetchIdentity } from './native-alpha-fetch-identity.mjs';
 // Console Functions page (/console/functions) handlers — REAL execution.
@@ -8,6 +10,7 @@ import { nativeAlphaFetchIdentity } from './native-alpha-fetch-identity.mjs';
 // match what ConsoleFunctionsPage consumes (FunctionAction / FunctionActivation /
 // FunctionInvocationAccepted / GatewayMutationAccepted).
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { pinSynchronousInvoke, dispatchPinnedNative, invokeRefusal, functionsPoolFor } from './synchronous-native-invoke.mjs';
 import { deployPythonComponent, fetchPythonComponent } from './functions-api/revisions/python-component.mjs';
 import { activeBuildRunner } from './function-builds/runner.mjs';
@@ -319,9 +322,11 @@ function functionDependencyGate(ctx, operation, scope, requiresKnative = true) {
 function activationOut(r) {
   return {
     activationId: r.activation_id, resourceId: r.resource_id,
-    status: r.status === 'success' ? 'succeeded' : 'failed',
+    status: r.status === 'success' ? 'succeeded' : r.call_metadata?.outcome === 'refused' ? 'refused' : 'failed',
     startedAt: r.started_at, finishedAt: r.finished_at, durationMs: r.duration_ms ?? 0,
-    triggerKind: 'manual', statusCode: r.status_code ?? undefined
+    triggerKind: 'manual', statusCode: r.status_code ?? undefined,
+    ...r.call_metadata,
+    ...(r.payload?.flow ? { caller: { kind: 'flow_run', id: null, flowId: r.payload.flow.flowId, runId: r.payload.flow.runId, operationId: r.payload.flow.operationId, attemptId: r.payload.flow.attemptId } } : {})
   };
 }
 
@@ -355,6 +360,7 @@ function actionExecutionOut(r) {
     runtime: r.runtime,
     parameters: jsonObject(r.parameters),
     secrets: normalizedSecretRefs(r),
+    ...(r.plain_settings ? { environment: r.plain_settings } : {}),
     limits: { timeoutMs: r.timeout_ms, memoryMb: r.memory_mb }
   };
 }
@@ -434,6 +440,7 @@ function actionOut(r, latest, versionState = null, runtimeStatus = null) {
     rollbackAvailable: Boolean(effectiveVersionState.rollbackAvailable),
     versionCount: Number(effectiveVersionState.versionCount ?? 1),
     execution: actionExecutionOut(r),
+    ...(runtimeStatus === null ? { nativeEngine: true } : {}),
     source: sourceOut(r),
     activationPolicy: activationPolicyOut(),
     secretReferences: normalizedSecretRefs(r).map(({ name, env }) => ({
@@ -471,7 +478,10 @@ async function fnDeploy(ctx) {
   const requestedWorkspace = actionId && b.workspaceId != null
     ? await ownedWorkspace(ctx, b.workspaceId)
     : null;
-  if (actionId && b.workspaceId != null && !requestedWorkspace) {
+  // Native configuration writes resolve the scoped target first, so foreign and sibling targets return 404.
+  const nativeConfigurationWrite = nativeAlphaPython(ctx, b.execution?.runtime)
+    && (b.execution?.environment !== undefined || b.execution?.limits !== undefined);
+  if (actionId && b.workspaceId != null && !requestedWorkspace && !nativeConfigurationWrite) {
     return err(403, 'FORBIDDEN', 'not authorized for this workspace');
   }
   // On update, the persisted Function determines the authorization workspace. A body.workspaceId
@@ -546,14 +556,26 @@ async function fnDeploy(ctx) {
   }
   // Source builds: workspace, write role and quota are already decided above. Only the named testers
   // may build, and a refusal here saves nothing and creates no build.
+  if (!registerNativePython && b.execution?.environment && Object.keys(b.execution.environment).length > 0) {
+    return err(400, 'SETTINGS_REQUIRE_NATIVE_ENGINE', 'Plain settings are supported only for native Functions.');
+  }
   const buildSource = registerNativePython && sourceBuildEnabled(ctx.env ?? process.env);
+  if (registerNativePython && b.execution?.environment !== undefined && !buildSource
+    && !isDeepStrictEqual(b.execution.environment, existing?.plain_settings ?? {})) {
+    return err(400, 'SOURCE_BUILD_DISABLED', 'Plain settings require source builds on this installation.');
+  }
   if (buildSource && !isSourceBuildTester(ctx.identity, ctx.env ?? process.env)) {
     return err(403, 'SOURCE_BUILD_NOT_ALLOWED', 'Building a Python Function from source is limited to the testers named for this installation. Ask the administrator to add your user name.');
   }
   const resourceId = existing?.resource_id ?? `fn_${randomUUID().slice(0, 12)}`;
   const limits = b.execution?.limits ?? {};
-  const memoryMb = Number(limits.memoryMb) || 256;
-  const timeoutMs = Number(limits.timeoutMs) || 60000;
+  let nativeSettings;
+  if (registerNativePython) {
+    try { nativeSettings = nativeFunctionSettings(b.execution, existing ?? {}, ctx.env ?? process.env); }
+    catch (error) { return err(400, error.code, error.message); }
+  }
+  const memoryMb = nativeSettings?.memoryMb ?? (Number(limits.memoryMb) || 256);
+  const timeoutMs = nativeSettings?.timeoutMs ?? (Number(limits.timeoutMs) || 60000);
   // Per-(tenant, workspace) ksvc name so two tenants' same-named workspaces never
   // collide on a shared Knative Service (P0 ISO-FUNCTIONS).
   // Native registration creates no Service; retain an older Service identity for cleanup.
@@ -568,7 +590,8 @@ async function fnDeploy(ctx) {
     resourceId, workspaceId: ws.id, tenantId: ws.tenant_id, actionName,
     runtime, entrypoint: b.execution?.entrypoint ?? 'main',
     sourceCode: code, parameters: b.execution?.parameters ?? null, memoryMb, timeoutMs,
-    ksvcName: name, createdBy: ctx.identity?.sub, secretRefs
+    ksvcName: name, createdBy: ctx.identity?.sub, secretRefs,
+    ...(nativeSettings ? { plainSettings: nativeSettings.environment } : {})
   });
   // Deploy/update the function's Knative Service (new revision on code change).
   try {
@@ -604,6 +627,7 @@ async function fnDeploy(ctx) {
   let buildId;
   if (buildSource) {
     const { build, superseded } = await createBuild(ctx.pool, { tenantId: ws.tenant_id, workspaceId: ws.id, functionId: rec.resource_id }, {
+      environment: nativeSettings?.environment ?? {}, timeoutMs, memoryMb,
       sourceDigest: sourceDigestOf(code), entrypoint: rec.entrypoint ?? b.execution?.entrypoint ?? 'main', requestedBy: ctx.identity?.sub ?? null,
     });
     buildId = build.build_id;
@@ -738,14 +762,38 @@ async function fnDelete(ctx) {
     acceptedAt: new Date().toISOString()
   }, deleted);
 }
+function nativeCallCaller(identity) {
+  const kind = identity?.isServiceAccount || identity?.actorType === 'service_account'
+      || identity?.roles?.some(role => ['service_account', 'workspace_service_account'].includes(role)) ? 'service_account' : 'user';
+  return { kind, id: identity?.sub ?? null };
+}
+
+async function recordNativeRefusal(ctx, st, row, refusal, caller = nativeCallCaller(ctx.identity), payload) {
+  if (!nativeAlphaPython(ctx, row.runtime)) return refusal;
+  const at = new Date().toISOString();
+  try {
+    await st.insertFnActivation(ctx.pool, {
+      activationId: `act_${randomUUID().slice(0, 12)}`, resourceId: row.resource_id, workspaceId: row.workspace_id,
+      status: 'refused', statusCode: refusal.statusCode, result: refusal.body, logs: [], durationMs: 0,
+      startedAt: at, finishedAt: at, backend: 'native', ...(payload ? { payload } : {}), callMetadata: { outcome: 'refused', revisionId: null,
+        caller, error: { kind: 'refused', type: refusal.body.code, message: refusal.body.message } },
+    }, row);
+  } catch (error) {
+    console.warn('Unable to record native refusal', { code: error.code ?? 'ACTIVATION_INSERT_FAILED', message: error.message });
+  }
+  return refusal;
+}
+
 // Runs a Function whose caller has ALREADY been authorized for it: pin, native or Knative
 // dispatch, time limit and activation record. Shared by the public invoke route and the flow-run
 // route; `caller` is decided by the control plane and `payload` is stored on the activation.
 // Knative always receives `caller`, in signed claims; a native Function only with `nativeCaller`.
 export async function runAuthorizedFunction(ctx, r, { params, caller, payload, nativeCaller = false }) {
   const st = ctx.store ?? store;
+  const callCaller = payload?.flow ? { kind: 'flow_run', id: payload.flow.runId, ...payload.flow }
+    : { ...nativeCallCaller({ ...ctx.identity, ...caller }), id: caller?.principal ?? ctx.identity?.sub ?? null };
   const pinned = await pinSynchronousInvoke(ctx, r);
-  if (pinned.refusal) return { refusal: pinned.refusal };
+  if (pinned.refusal) return { refusal: await recordNativeRefusal(ctx, st, r, pinned.refusal, callCaller, payload) };
   const awaitingNativeRevision = pinned.backend !== 'native' && !r.ksvc_name && nativeAlphaPython(ctx, r.runtime);
   const dependencyError = functionDependencyGate(ctx, 'invoke', {
     tenantId: r.tenant_id, workspaceId: r.workspace_id, resourceId: r.resource_id,
@@ -754,7 +802,7 @@ export async function runAuthorizedFunction(ctx, r, { params, caller, payload, n
   // Registration precedes the prebuilt revision and backend selection.
   if (awaitingNativeRevision) {
     const served = await functionsPoolFor(ctx.env ?? process.env, { tenantId: r.tenant_id, workspaceId: r.workspace_id });
-    return { refusal: invokeRefusal(ctx, r, served ? 'revision' : 'pool') };
+    return { refusal: await recordNativeRefusal(ctx, st, r, invokeRefusal(ctx, r, served ? 'revision' : 'pool'), callCaller, payload) };
   }
   const startedAt = new Date().toISOString();
   let activationId;
@@ -762,11 +810,11 @@ export async function runAuthorizedFunction(ctx, r, { params, caller, payload, n
   if (pinned.backend === 'native') {
     activationId = `act_${randomUUID().slice(0, 12)}`;
     const native = await dispatchPinnedNative(ctx, r, pinned, activationId);
-    if (native.refusal) return { refusal: native.refusal };
+    if (native.refusal) return { refusal: await recordNativeRefusal(ctx, st, r, native.refusal, callCaller, payload) };
     run = await native.invoke(params, nativeCaller ? caller : undefined);
-    if (run.revisionStarting) return { refusal: {
+    if (run.revisionStarting) return { refusal: await recordNativeRefusal(ctx, st, r, {
       ...invokeRefusal(ctx, r, 'starting'), headers: { 'Retry-After': '2' },
-    } };
+    }, callCaller, payload) };
   } else if (!r.ksvc_name) {
     run = { status: 'failure', result: { error: 'function has no Knative service (redeploy it)' }, logs: [], durationMs: 0, statusCode: 502 };
   } else {
@@ -782,9 +830,12 @@ export async function runAuthorizedFunction(ctx, r, { params, caller, payload, n
   activationId ??= `act_${randomUUID().slice(0, 12)}`;
   await st.insertFnActivation(ctx.pool, {
     activationId, resourceId: r.resource_id, workspaceId: r.workspace_id,
-    status: run.status, statusCode: run.statusCode, result: run.result, logs: run.logs,
+    status: run.outcome === 'refused' ? 'refused' : run.status, statusCode: run.statusCode, result: run.result, logs: run.logs,
     durationMs: run.durationMs, startedAt, finishedAt: new Date().toISOString(),
     ...(pinned.alphaEnabled ? { backend: pinned.backend } : {}),
+    ...(pinned.backend === 'native' ? { callMetadata: { revisionId: pinned.snapshot.revision.revision_id,
+      workerStatus: run.workerStatus, outcome: run.outcome ?? 'platform', error: run.error ?? (run.status === 'failure' ? { kind: 'platform', message: run.result?.error } : null),
+      caller: callCaller } } : {}),
     ...(payload ? { payload } : {})
   }, r);
   return { activationId, run, startedAt, backend: pinned.backend };
@@ -918,11 +969,13 @@ async function fnRollback(ctx) {
   if (!canMutateFunctionWorkspace(ctx.identity, { id: r.workspace_id, tenant_id: r.tenant_id })) {
     return err(403, 'FORBIDDEN', 'requires a write-capable role bound to this workspace');
   }
+  const selection = ctx.functionRollbackSelection ?? await readSelection(ctx.pool, { tenantId: r.tenant_id, workspaceId: r.workspace_id, resourceId: r.resource_id }, ctx.env ?? process.env);
+  const native = selection.backend === 'native';
   const dependencyError = functionDependencyGate(ctx, 'rollback', {
     tenantId: r.tenant_id, workspaceId: r.workspace_id, resourceId: r.resource_id,
-  });
+  }, !native);
   if (dependencyError) return dependencyError;
-  if (!ctx.functionSecretLockHeld) return lockedSecretOperation(ctx, { id: r.workspace_id, tenant_id: r.tenant_id }, fnRollback);
+  if (!ctx.functionSecretLockHeld) return lockedSecretOperation(ctx, { id: r.workspace_id, tenant_id: r.tenant_id }, lockedCtx => fnRollback({ ...lockedCtx, functionRollbackSelection: selection }));
   if (r.lifecycle_status === 'deletion_pending') return err(409, 'FUNCTION_CLEANUP_PENDING', 'Function cleanup must complete before rollback');
   const versionId = ctx.body?.versionId;
   if (typeof versionId !== 'string' || !/^fnv_[0-9a-z]+$/.test(versionId)) {
@@ -939,11 +992,17 @@ async function fnRollback(ctx) {
     return err(409, 'VERSION_NOT_ELIGIBLE', 'rollback target must be a retained prior version');
   }
 
+  if (native && !sourceBuildEnabled(ctx.env ?? process.env)) {
+    return err(400, 'SOURCE_BUILD_DISABLED', 'Native rollback requires source builds to restore the compiled settings.');
+  }
+  if (native && !isSourceBuildTester(ctx.identity, ctx.env ?? process.env)) {
+    return err(403, 'SOURCE_BUILD_NOT_ALLOWED', 'Building a Python Function from source is limited to the testers named for this installation.');
+  }
   const refs = normalizedSecretRefs(target);
   const { secretEnv, error: resolutionError } = await resolveDeclaredFunctionSecrets(ctx, r.tenant_id, r.workspace_id, refs);
   if (resolutionError) return resolutionError;
   const deployName = r.ksvc_name ?? target.ksvc_name;
-  if (deployName) {
+  if (deployName && !native) {
     try {
       await (ctx.deployKnativeService ?? deployKnativeService)(deployName, target.source_code, {
         tenantId: r.tenant_id,
@@ -960,10 +1019,24 @@ async function fnRollback(ctx) {
 
   const updated = await st.activateFnActionVersion(ctx.pool, r, target);
   if (!updated) return err(409, 'ROLLBACK_STATE_CONFLICT', 'function version could not be activated');
+  let buildId;
+  if (native) {
+    const settings = nativeFunctionSettings({}, { ...target, plain_settings: target.plain_settings ?? {} }, ctx.env ?? process.env);
+    const { build, superseded } = await createBuild(ctx.pool, {
+      tenantId: r.tenant_id, workspaceId: r.workspace_id, functionId: r.resource_id,
+    }, {
+      ...settings, sourceDigest: sourceDigestOf(target.source_code), entrypoint: target.entrypoint ?? 'main',
+      requestedBy: ctx.identity?.sub ?? null,
+    });
+    buildId = build.build_id;
+    const runner = ctx.functionBuildRunner ?? activeBuildRunner();
+    void Promise.resolve(runner?.cancel(superseded)).then(() => runner?.kick()).catch(() => {});
+  }
   return auditedFunctionOk(202, {
     requestId: randomUUID(),
     resourceId: r.resource_id,
     requestedVersionId: versionId,
+    ...(buildId ? { buildId } : {}),
     status: 'accepted',
     correlationId: ctx.callerContext?.correlationId ?? randomUUID(),
     acceptedAt: new Date().toISOString()

@@ -1,9 +1,14 @@
+import { nativeCallOutcome } from './native-function-settings.mjs';
 // Standalone native dispatch boundary. Production invocation does not import it.
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import Ajv2020 from 'ajv/dist/2020.js';
+
+function platformFailure(code, message = `Native dispatch failed: ${code.toLowerCase().replaceAll('_', ' ')}.`) {
+  return { status: 'failure', outcome: 'platform', error: { kind: 'platform', type: code, message } };
+}
 
 const root = new URL('../../', import.meta.url);
 const load = path => JSON.parse(readFileSync(new URL(path, root)));
@@ -249,7 +254,7 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
       // Authentication can be refused before the worker has a protocol request.
       // Never use this transport mapping for a purported protocol result.
       if ([401, 403].includes(response.status) && body?.type !== 'result') {
-        return { status: 'failure', result: { error: `runtime HTTP ${response.status}` },
+        return { ...platformFailure('NATIVE_WORKER_AUTH_FAILED', `Native worker authentication failed (HTTP ${response.status}).`), result: { error: `runtime HTTP ${response.status}` },
           logs: [], durationMs: Date.now() - started, statusCode: 502 };
       }
       const result = validateNativeResult(body, envelope.execute);
@@ -258,17 +263,17 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
       const output = result.status === 'success' ? (result.result.body ?? {})
         : result.result.code === 'execution_failed' && result.result.detail.reason === 'handler_failed'
           ? { error: result.result.message } : result.result;
-      return { status: result.status, result: output, logs: result.logs,
+      return { status: result.status, result: output, logs: result.logs, ...nativeCallOutcome(result), workerStatus: result.status,
         durationMs: Date.now() - started, statusCode: result.status === 'success' ? 200 : 502,
       };
     } catch (error) {
       if (error.code === 'DISPATCHER_TOKEN_UNAVAILABLE') {
-        return notDispatched({ status: 'failure', class: 'retryable',
+        return notDispatched({ ...platformFailure('DISPATCHER_TOKEN_UNAVAILABLE'), class: 'retryable',
           result: { error: 'DISPATCHER_TOKEN_UNAVAILABLE', retryable: true },
           logs: [], durationMs: Date.now() - started, statusCode: 503 });
       }
-      const failure = { status: 'failure', result: { error: ['INVALID_DISPATCHER_CONFIGURATION', 'DISPATCHER_TOKEN_UNAVAILABLE', 'INVALID_DISPATCHER_TOKEN',
-        'INVALID_WORKER_RESULT', 'WORKER_IDENTITY_MISMATCH'].includes(error.code) ? error.code : 'NATIVE_DISPATCH_FAILED' },
+      const code = ['INVALID_DISPATCHER_CONFIGURATION', 'INVALID_DISPATCHER_TOKEN', 'INVALID_WORKER_RESULT', 'WORKER_IDENTITY_MISMATCH'].includes(error.code) ? error.code : 'NATIVE_DISPATCH_FAILED';
+      const failure = { ...platformFailure(code), result: { error: code },
         logs: [], durationMs: Date.now() - started, statusCode: error.name === 'TimeoutError' ? 504 : 502 };
       // A timeout or transport failure while acquiring the token: the worker was never called.
       // A refused configuration or issued token is not transient and is not marked.

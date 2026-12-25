@@ -92,6 +92,7 @@ test('the expected-outcome builder reads the inventory freshly and shares nothin
   assert.notEqual(first, second);
   assert.equal(sharesNoReferences(first, second), true);
   assert.equal(sharesNoReferences(first, first), false);
+  assert.equal(first.response.body.execution.limits.memoryMb, 64);
   assert.equal(sharesNoReferences(first, { nested: [first.response] }), false);
   assert.deepEqual(first, second);
 });
@@ -133,8 +134,8 @@ for (const { operationId } of operationsOf(inventory)) {
       }
       assert.deepEqual(requestProblems(contract, operationId, request), [], `${mode} request against the contract`);
 
-      // Each run builds its own expectation from a fresh read of the inventory.
-      const expected = buildExpected(operationId);
+      // Frozen v1 response expectations must also remain valid against the current inventory.
+      const expected = buildExpected(operationId, contract);
       assert.deepEqual(expectedProblems(inventory, operationId, expected), [], `${mode} expectation against the inventory`);
       assert.deepEqual(expectedProblems(contract, operationId, expected), [], `${mode} expectation against the contract`);
       results[mode] = expected;
@@ -155,15 +156,15 @@ test('the legacy check notices a contract that no longer accepts the legacy requ
 
   const widenedResponse = deepClone(contract);
   widenedResponse.components.schemas.GatewayMutationAccepted.properties.status.enum = ['queued'];
-  assert.notDeepEqual(expectedProblems(widenedResponse, 'createFunctions', buildExpected('createFunctions')), []);
+  assert.notDeepEqual(expectedProblems(widenedResponse, 'createFunctions', buildExpected('createFunctions', contract)), []);
 
   const droppedStatus = deepClone(contract);
   delete operationOf(droppedStatus, 'createFunctions').operation.responses['202'];
-  assert.notDeepEqual(expectedProblems(droppedStatus, 'createFunctions', buildExpected('createFunctions')), []);
+  assert.notDeepEqual(expectedProblems(droppedStatus, 'createFunctions', buildExpected('createFunctions', contract)), []);
 
   const droppedError = deepClone(contract);
   delete operationOf(droppedError, 'getFunctions').operation.responses['400'];
-  assert.notDeepEqual(expectedProblems(droppedError, 'getFunctions', buildExpected('getFunctions')), []);
+  assert.notDeepEqual(expectedProblems(droppedError, 'getFunctions', buildExpected('getFunctions', contract)), []);
 });
 
 test('the legacy check notices a request the contract rejects', () => {

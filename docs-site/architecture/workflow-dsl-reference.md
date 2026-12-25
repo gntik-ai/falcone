@@ -14,7 +14,7 @@ For the narrative guide see [Flows](/guide/flows); for operations see the
 ::: tip Status — Preview
 Flows is functionally complete (DSL, interpreter, triggers, console designer) and runs end-to-end on
 the Temporal-backed engine, but is **Preview** under the platform's not-production-ready posture and
-requires Temporal to be deployed. `email.send` is registered but not yet operational (see below).
+requires Temporal to be deployed. `email.send` needs a configured mail server (see below).
 :::
 
 ## Document shape
@@ -163,6 +163,17 @@ Blocks until a human approval signal (optionally with a `timeout`), then `next`.
 Approve/reject by sending the signal to the waiting run:
 `POST .../executions/{executionId}/signals/{signalName}`.
 
+On the native engine (beta, non-production) the signal is a decision:
+
+- The body is `{ "approved": true | false, "comment": "..." }`. `comment` is optional, at most
+  1,000 characters. The decider is the verified caller.
+- Sending the same decision again answers the same. A different one gets `409 ALREADY_DECIDED`
+  with `decidedBy` and `decidedAt`; a step that does not wait gets `409 NOT_WAITING`.
+- The time limit differs from the above: when `timeout` passes without a decision, the run
+  **fails** with `APPROVAL_TIMEOUT` instead of going on to `next`.
+- As above, `approvers` is not enforced: whoever may send the signal may decide. A rejection
+  goes on to `next`; branch on `nodes.<id>.output.approved` to stop or divert the run.
+
 ### `sub-flow`
 
 Runs another **published** flow as a child, then `next`.
@@ -191,7 +202,7 @@ non-retryable).
 | `functions.invoke` | `actionId` | + `params?`. → `{ status, activationId, result }` |
 | `events.publish` | `topic`, `messages[]` (`{ key?, value }`) | Topic is workspace-scoped; empty `messages` fails. → `{ status, topic, published }` |
 | `http.request` | `url` | + `method?`, `headers?`, `body?`, `timeoutMs?` (≤30000), `maxResponseBytes?` (≤10 MiB). SSRF-guarded; strips `authorization`/`cookie`/`x-api-key`. → `{ status, httpStatus, body, headers }` |
-| `email.send` | — | **Not yet available** — validates and appears in the palette, but invoking it fails with `CAPABILITY_UNAVAILABLE` (no SMTP integration yet). |
+| `email.send` | `to[]`, `subject` | + `body?` (plain text). Needs a mail server configured on the native workflow worker, otherwise it is not available. `from` is refused. → `{ status, messageId }` |
 
 Published YAML task examples are checked by `pnpm test:contracts` against the worker activity
 input schemas. Failures identify the source file, task, and input field. Task arguments belong

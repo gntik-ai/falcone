@@ -138,6 +138,13 @@
       "dismiss": "Cancelar"
     }
   },
+  "approval": {
+    "waiting": "El paso {node} espera una decisión.",
+    "approved": "Paso {node}: aprobado por {person} el {time}.",
+    "rejected": "Paso {node}: rechazado por {person} el {time}.",
+    "approvedByTimeLimit": "Paso {node}: aprobado por el límite de tiempo el {time}.",
+    "rejectedByTimeLimit": "Paso {node}: rechazado por el límite de tiempo el {time}."
+  },
   "working": "Trabajando…",
   "cancelledResult": "Ejecución cancelada.",
   "retriedResult": "Reintento iniciado: {id}.",

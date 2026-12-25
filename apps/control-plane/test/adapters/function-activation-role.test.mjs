@@ -88,6 +88,11 @@ test('ordinary database owner records and isolates native and Knative activation
       const request = { ...ctx, params: { ...ctx.params, activationId } };
       const saved = await store.getFnActivation(pool, activationId, action);
       assert.equal(saved.backend, backend);
+      if (backend === 'native') {
+        assert.equal(saved.call_metadata.revisionId, revision.revision_id);
+        assert.equal(saved.call_metadata.outcome, 'success');
+        assert.equal((await FN_HANDLERS.fnActivation(request)).body.revisionId, revision.revision_id);
+      }
       assert.equal(saved.tenant_id, action.tenant_id);
       assert.equal(saved.workspace_id, action.workspace_id);
       assert.deepEqual(saved.result, { answer: 42 });

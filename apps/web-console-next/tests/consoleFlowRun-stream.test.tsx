@@ -12,7 +12,7 @@ import es from '../src/locales/es/pages.console-flow-run-page.json'
 
 const context = vi.hoisted(() => ({ value: {} as Record<string, unknown>, announce: vi.fn() }))
 vi.mock('../src/shell/context', () => ({ useConsoleContext: () => context.value }))
-vi.mock('../src/shell/permissions', () => ({ usePermissions: () => ({ can: () => false }) }))
+vi.mock('../src/shell/permissions', () => ({ usePermissions: () => ({ can: (action: string) => action === 'flow.approval.decide' }) }))
 vi.mock('@gntik-ai/ui', async (original) => ({ ...await original<typeof import('@gntik-ai/ui')>(), useAnnounce: () => context.announce }))
 vi.mock('@xyflow/react', async (original) => (await import('./consoleFlowRun-support')).xyflowStub(await original<typeof import('@xyflow/react')>()))
 

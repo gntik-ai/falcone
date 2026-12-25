@@ -27,6 +27,8 @@ export interface ExecutionNodeDetail {
   output?: JsonValue | null
   error?: { message: string; code?: string; stack?: string } | null
   attempts?: ExecutionAttempt[]
+  // An approval step's outcome; `decidedBy` is null when the time limit decided it.
+  decision?: { approved: boolean; decidedBy: string | null; decidedAt: string }
 }
 export interface ExecutionDetail {
   executionId: string

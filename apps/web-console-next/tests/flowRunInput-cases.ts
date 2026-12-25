@@ -114,7 +114,7 @@ export function inputDialogCases(prepare: (inputs: unknown, failure?: boolean) =
     fireEvent.change(screen.getByLabelText('title *'), { target: { value: 'Tester input' } })
     fireEvent.click(within(panel).getByRole('button', { name: 'Run now' }))
     await waitFor(() => expect(screen.getByLabelText('title *')).toHaveAttribute('aria-invalid', 'true'))
-    expect(screen.getByLabelText('title *')).toHaveFocus()
+    await waitFor(() => expect(screen.getByLabelText('title *')).toHaveFocus())
     expect(panel).toBeVisible(); expect(screen.getByLabelText('title *')).toHaveValue('Tester input')
     expect(document.body).not.toHaveTextContent('private server value')
   })

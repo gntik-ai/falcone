@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import YAML from 'yaml';
 import { ALLOWED_ADDITIONS, behaviorOf, diffBehavior, diffContracts, diffNodes, operationKeys } from './parity.mjs';
-import { deepClone, loadContract, loadInventory, operationsOf } from './support.mjs';
+import { deepClone, loadContract, loadFrozenV1Inventory, operationsOf } from './support.mjs';
 
 const contract = loadContract();
-const inventory = loadInventory();
+const inventory = loadFrozenV1Inventory();
 
 const mutated = (change) => {
   const copy = deepClone(contract);

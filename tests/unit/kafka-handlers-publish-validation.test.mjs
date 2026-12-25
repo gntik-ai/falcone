@@ -46,6 +46,16 @@ async function publish(handler, params, body, identity = owner) {
 }
 
 for (const [handler, params] of routes) {
+  test(`${handler} refuses ordinary workspace service accounts before sending`, async () => {
+    const { response, calls } = await publish(handler, params, { value: 'hello' }, {
+      isServiceAccount: true, actorType: 'service_account', roles: ['workspace_service_account'],
+      tenantId: topic.tenant_id, workspaceId: topic.workspace_id, workspaceIds: [topic.workspace_id], sub: 'service_1'
+    });
+    assert.equal(response.statusCode, 403);
+    assert.equal(response.body.code, 'FORBIDDEN');
+    assert.deepEqual(calls, { allocated: 0, connected: 0, sent: [] });
+  });
+
   for (const [name, body] of [
     ['empty object', {}],
     ['messages batch', { messages: [{ key: 'k', value: {} }] }],

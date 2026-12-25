@@ -25,7 +25,7 @@ RUN npm install --omit=dev --no-audit --no-fund \
   && ln -sfn /app/node_modules /node_modules
 
 COPY apps/control-plane/serverless-native-dispatch.mjs ./
-COPY apps/control-plane/synchronous-native-invoke.mjs ./
+COPY apps/control-plane/synchronous-native-invoke.mjs apps/control-plane/native-function-settings.mjs ./
 COPY apps/control-plane/native-alpha-allowlist.mjs apps/control-plane/native-alpha-fetch-identity.mjs ./
 COPY apps/control-plane/serverless/credentials/ ./serverless/credentials/
 COPY docs/contracts/serverless/dispatch-envelope/ /docs/contracts/serverless/dispatch-envelope/
@@ -79,7 +79,8 @@ COPY apps/control-plane/server.mjs apps/control-plane/routes.mjs \
      apps/control-plane/function-secret-lock.mjs apps/control-plane/function-secret-refs.mjs \
      apps/control-plane/remediate-function-secrets.mjs \
      apps/control-plane/function-invocation-auth.mjs \
-     apps/control-plane/flow-function-invoke.mjs \
+     apps/control-plane/flow-function-invoke.mjs apps/control-plane/flow-run-authority.mjs \
+     apps/control-plane/flow-resource-steps.mjs \
      apps/control-plane/application-handlers.mjs \
      apps/control-plane/vault-secrets.mjs apps/control-plane/secret-rotation-deps.mjs \
      apps/control-plane/realtime-handlers.mjs \

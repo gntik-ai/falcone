@@ -775,7 +775,7 @@ export function createFlowExecutor({
   }
 
   // Execution-plane events remain best-effort; definition events use the transactional outbox.
-  async function emitAudit(eventType, { identity, flowId, flowVersion, executionId, triggerType, correlationId } = {}) {
+  async function emitAudit(eventType, { identity, flowId, flowVersion, executionId, triggerType, correlationId, nodeId, decision, eventId } = {}) {
     if (!auditSink) return;
     try {
       const event = buildFlowAuditEvent({
@@ -789,7 +789,9 @@ export function createFlowExecutor({
         triggerType,
         correlationId: correlationId ?? randomUUID(),
         outcome: 'succeeded',
-        eventId: randomUUID(),
+        eventId: eventId ?? randomUUID(),
+        nodeId,
+        decision,
       });
       await auditSink(event);
     } catch (err) {
@@ -1163,10 +1165,9 @@ export function createFlowExecutor({
     };
   }
 
-  async function sendSignal({ identity, flowId, executionId, signalName, payload }) {
-    assertOwnedWorkflowId(executionId, identity, { workspaceId: identity.workspaceId, flowId, forbid: true });
-    // Reserve synchronously before the first await, so concurrent calls cannot all observe the
-    // same headroom. This window is per replica; start rates instead use shared visibility.
+  // Reserve synchronously before the first await, so concurrent calls cannot all observe the
+  // same headroom. This window is per replica; start rates instead use shared visibility.
+  function reserveSignalSlot(identity) {
     const key = JSON.stringify([identity.tenantId, identity.workspaceId]);
     const window = signalWindows.get(key) ?? new Set();
     const timestamp = now();
@@ -1175,9 +1176,21 @@ export function createFlowExecutor({
     const reservation = { timestamp };
     window.add(reservation);
     signalWindows.set(key, window);
+    return {
+      enforce: () => enforceQuota('flow_signal_rate_per_minute', { identity, currentUsage, attemptedAction: 'flow.signal' }),
+      release() {
+        window.delete(reservation);
+        if (window.size === 0 && signalWindows.get(key) === window) signalWindows.delete(key);
+      },
+    };
+  }
+
+  async function sendSignal({ identity, flowId, executionId, signalName, payload }) {
+    assertOwnedWorkflowId(executionId, identity, { workspaceId: identity.workspaceId, flowId, forbid: true });
+    const slot = reserveSignalSlot(identity);
     let delivered = false;
     try {
-      await enforceQuota('flow_signal_rate_per_minute', { identity, currentUsage, attemptedAction: 'flow.signal' });
+      await slot.enforce();
       // Validate against the pinned version's allowlist before delivering the signal.
       // Fetch the run's pinned version from its search attribute.
       const client = await temporal.getClient();
@@ -1221,10 +1234,7 @@ export function createFlowExecutor({
       await emitAudit(FLOW_AUDIT_EVENT_TYPES.SIGNAL_SENT, { identity, flowId, flowVersion: version, executionId });
       return { executionId, workflowId: executionId, signal: signalName, delivered: true };
     } finally {
-      if (!delivered) {
-        window.delete(reservation);
-        if (window.size === 0 && signalWindows.get(key) === window) signalWindows.delete(key);
-      }
+      if (!delivered) slot.release();
     }
   }
 
@@ -1480,6 +1490,15 @@ export function createFlowExecutor({
       },
       async acceptNativeCancel({ identity, flowId, executionId }) {
         await emitAudit(FLOW_AUDIT_EVENT_TYPES.EXECUTION_CANCELLED, { identity, flowId, executionId });
+      },
+      async reserveNativeSignal({ identity }) {
+        const slot = reserveSignalSlot(identity);
+        try { await slot.enforce(); } catch (error) { slot.release(); throw error; }
+        return slot.release;
+      },
+      // The comment is deliberately not passed to the audit.
+      async acceptNativeDecision({ identity, flowId, executionId, flowVersion, nodeId, approved, eventId }) {
+        await emitAudit(FLOW_AUDIT_EVENT_TYPES.SIGNAL_SENT, { identity, flowId, flowVersion, executionId, nodeId, decision: approved ? 'approved' : 'rejected', eventId });
       },
       async acceptNativeStart(prepared, runId) {
         await store.executionCredentials.claim(prepared.credential.row.ref_hash, runId);

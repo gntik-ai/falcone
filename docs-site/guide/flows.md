@@ -186,10 +186,18 @@ forwards your platform credentials and strips `authorization`/`cookie`/`x-api-ke
   `maxResponseBytes?` (≤10 MiB).
 - **Output:** `{ status: "success", httpStatus, body, headers }`.
 
-### `email.send` — send email *(not yet available)*
+### `email.send` — send email
 
-Registered so it appears in the palette and validates, but invoking it currently fails with
-`CAPABILITY_UNAVAILABLE` — there is no platform SMTP integration yet. It never silently succeeds.
+Sends one plain-text message through the mail server configured for the installation
+(Beta, non-production; native workflow worker only). Where no mail server is configured the step
+is not available, and it never silently succeeds.
+
+- **Input:** `to` (required, 1–20 addresses), `subject` (required, ≤300 characters, no line
+  breaks), `body?` (plain text, ≤256 KiB). `from` is refused: the sender is set by the platform.
+- **Output:** `{ status: "success", messageId }`.
+
+A message is never sent twice: when it is unclear whether the server accepted it, the step fails
+without a retry.
 
 > [!IMPORTANT]
 > **Payload limits.** Each activity's serialized input and output are capped at **2 MiB**;

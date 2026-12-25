@@ -28,7 +28,9 @@ export type PermissionAction =
   | 'tenant.members.manage'
   | 'iam.clients.manage'
   | 'workspace.write'
+  | 'workspace.functions.invoke'
   | 'tenant.audit.read'
+  | 'flow.approval.decide'
 
 export type ConsoleRoleTone = 'read-only' | 'write-capable' | 'unknown'
 
@@ -44,7 +46,7 @@ interface RoleCatalogEntry {
 
 // Ordered by descending privilege — the first entry present in `platformRoles` wins for
 // `highestRoleLabel`/`highestRoleTone`. Platform-tier roles are a superset bypass (see
-// `PLATFORM_BYPASS_ROLES`): they can perform every `PermissionAction` this module knows about.
+// `PLATFORM_BYPASS_ROLES`), except actions with explicit server role gates.
 const ROLE_CATALOG: RoleCatalogEntry[] = [
   { id: 'superadmin', label: 'Superadmin', tone: 'write-capable', reason: null },
   { id: 'platform_admin', label: 'Admin de plataforma', tone: 'write-capable', reason: null },
@@ -119,6 +121,8 @@ export const STRUCTURAL_WRITE_ADMIN_ROLES = new Set([
 // Per-action allow-lists beyond the platform bypass. Each maps to leaf actions in
 // authorization-model.json's `permission_matrix.tenant`:
 const ACTION_ALLOWED_ROLES: Record<PermissionAction, Set<string>> = {
+  // Mirrors FUNCTION_INVOKE_ROLES in fn-handlers.mjs; platform read access grants no invocation bypass.
+  'workspace.functions.invoke': new Set(['workspace_owner', 'workspace_admin', 'workspace_developer', 'workspace_operator', 'service_account', 'workspace_service_account', 'developer_external']),
   'tenant.auth-config.manage': new Set(['superadmin', 'tenant_owner', 'tenant_admin']),
   // No tenant-tier role can create a NEW tenant (that is a platform-tier action, absent from
   // `permission_matrix.tenant` entirely) — only the platform bypass applies.
@@ -141,7 +145,11 @@ const ACTION_ALLOWED_ROLES: Record<PermissionAction, Set<string>> = {
   'workspace.write': new Set(['tenant_owner', 'tenant_admin', 'workspace_owner', 'workspace_admin']),
   // `tenant.audit.read` — allowed for tenant_viewer, DENIED for tenant_developer in the model. This
   // is the one action where the viewer has strictly MORE read access than the developer.
-  'tenant.audit.read': new Set(['tenant_owner', 'tenant_admin', 'tenant_viewer', 'workspace_owner', 'workspace_admin'])
+  'tenant.audit.read': new Set(['tenant_owner', 'tenant_admin', 'tenant_viewer', 'workspace_owner', 'workspace_admin']),
+  // Deciding a waiting approval step: the audiences of `signalFlowExecution` in the public route
+  // catalog, so it is exactly who may send that signal (viewers and developers included).
+  'flow.approval.decide': new Set(['tenant_owner', 'tenant_admin', 'tenant_developer', 'tenant_viewer',
+    'workspace_owner', 'workspace_admin', 'workspace_developer', 'workspace_viewer'])
 }
 
 const FAIL_CLOSED_REASON =
@@ -176,8 +184,8 @@ function resolveHighestRole(roles: readonly string[]): RoleCatalogEntry | null {
 }
 
 function isActionAllowed(roles: readonly string[], action: PermissionAction): boolean {
-  // Realm configuration has a narrower server gate than platform/workspace writes.
-  if (action === 'tenant.auth-config.manage') return roles.some((role) => ACTION_ALLOWED_ROLES[action].has(role))
+  // Realm configuration and Function invocation use explicit server role gates.
+  if (action === 'tenant.auth-config.manage' || action === 'workspace.functions.invoke') return roles.some((role) => ACTION_ALLOWED_ROLES[action].has(role))
   if (roles.some((role) => PLATFORM_BYPASS_ROLES.has(role))) {
     return true
   }

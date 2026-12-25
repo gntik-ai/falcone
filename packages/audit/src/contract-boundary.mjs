@@ -75,6 +75,8 @@ export const flowLifecycleEvent = {
     flowVersion: { type: 'string', nullable: true, description: 'Pinned/published version where applicable' },
     executionId: { type: 'string', nullable: true, description: 'Workflow execution id for execution/signal events' },
     correlationId: { type: 'string', nullable: true, description: 'End-to-end correlation ID' },
+    nodeId: { type: 'string', description: 'Approval node id, only on a flow.signal_sent that records a decision' },
+    decision: { type: 'string', enum: ['approved', 'rejected'], description: 'Only on a recorded approval decision; the comment is never included' },
     occurredAt: { type: 'string', description: 'ISO 8601 UTC timestamp' }
   }
 };

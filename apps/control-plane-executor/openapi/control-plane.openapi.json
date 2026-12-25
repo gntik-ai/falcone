@@ -64627,7 +64627,7 @@
             }
           },
           "409": {
-            "description": "Request conflicts with current resource state (EXECUTION_NOT_RUNNING or UNIQUE_VIOLATION).",
+            "description": "Request conflicts with current resource state (EXECUTION_NOT_RUNNING or UNIQUE_VIOLATION; for an approval decision, ALREADY_DECIDED with decidedBy and decidedAt, or NOT_WAITING).",
             "content": {
               "application/json": {
                 "schema": {
@@ -64735,6 +64735,10 @@
                   },
                   "nodeId": {
                     "type": "string"
+                  },
+                  "comment": {
+                    "type": "string",
+                    "maxLength": 1000
                   }
                 }
               }
@@ -70689,7 +70693,7 @@
           },
           "memoryMb": {
             "type": "integer",
-            "minimum": 128,
+            "minimum": 64,
             "maximum": 2048
           }
         }
@@ -70730,6 +70734,13 @@
           },
           "limits": {
             "$ref": "#/components/schemas/FunctionActionExecutionLimits"
+          },
+          "environment": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Plain settings compiled into native components. Not for secrets."
           }
         }
       },
@@ -74795,6 +74806,11 @@
             "maximum": 10000,
             "type": "integer",
             "default": 0
+          },
+          "nativeEngine": {
+            "type": "boolean",
+            "readOnly": true,
+            "description": "Server-selected native engine. Native limits and plain settings apply only when true."
           }
         }
       },
@@ -95425,7 +95441,7 @@
           },
           "memoryMb": {
             "type": "integer",
-            "minimum": 128,
+            "minimum": 64,
             "maximum": 2048
           },
           "concurrency": {
@@ -96016,7 +96032,8 @@
               "succeeded",
               "failed",
               "timed_out",
-              "cancelled"
+              "cancelled",
+              "refused"
             ]
           },
           "startedAt": {
@@ -96052,6 +96069,85 @@
             "type": "integer",
             "minimum": 100,
             "maximum": 599
+          },
+          "revisionId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workerStatus": {
+            "type": "string",
+            "enum": [
+              "success",
+              "failure"
+            ]
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "success",
+              "user",
+              "platform",
+              "timeout",
+              "refused"
+            ]
+          },
+          "caller": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "id"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "flowId": {
+                "type": "string"
+              },
+              "runId": {
+                "type": "string"
+              },
+              "operationId": {
+                "type": "string"
+              },
+              "attemptId": {
+                "type": "string"
+              }
+            }
+          },
+          "error": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "worker": {
+                "type": "object"
+              }
+            },
+            "additionalProperties": false
           }
         }
       },
@@ -96327,6 +96423,11 @@
               "queued"
             ],
             "type": "string"
+          },
+          "buildId": {
+            "type": "string",
+            "pattern": "^bld_[0-9a-f]{24}$",
+            "description": "Native source build queued to restore this version; the current revision serves until publication."
           }
         },
         "required": [

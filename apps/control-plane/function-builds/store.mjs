@@ -45,7 +45,7 @@ const scopeArgs = scope => [scope.tenantId, scope.workspaceId, scope.functionId]
 
 // Queues one build and supersedes every unfinished build of the same Function. Returns the new row
 // and the superseded rows whose Jobs must be deleted by the caller.
-export async function createBuild(pool, scope, { sourceDigest, entrypoint, language = 'python', requestedBy = null }) {
+export async function createBuild(pool, scope, { sourceDigest, entrypoint, language = 'python', requestedBy = null, environment = {}, timeoutMs = 60000, memoryMb = 256 }) {
   return inTransaction(pool, async (client) => {
     const superseded = (await client.query(`UPDATE function_builds
       SET status='failed', code='SUPERSEDED', message='A newer deployment replaced this build before it finished.',
@@ -53,9 +53,9 @@ export async function createBuild(pool, scope, { sourceDigest, entrypoint, langu
       WHERE tenant_id=$1 AND workspace_id=$2 AND function_id=$3 AND status IN ('queued','building') RETURNING *`,
     scopeArgs(scope))).rows;
     const row = (await client.query(`INSERT INTO function_builds
-      (build_id, tenant_id, workspace_id, function_id, language, source_digest, entrypoint, status, requested_by)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,'queued',$8) RETURNING *`,
-    [newBuildId(), ...scopeArgs(scope), language, sourceDigest, entrypoint, requestedBy])).rows[0];
+      (build_id, tenant_id, workspace_id, function_id, language, source_digest, entrypoint, status, requested_by, environment, timeout_ms, memory_mb)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,'queued',$8,$9,$10,$11) RETURNING *`,
+    [newBuildId(), ...scopeArgs(scope), language, sourceDigest, entrypoint, requestedBy, JSON.stringify(environment), timeoutMs, memoryMb])).rows[0];
     return { build: row, superseded };
   });
 }
