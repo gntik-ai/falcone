@@ -192,6 +192,29 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
       await expect(node(parity, 'review')).toContainText(copy(parity).nodeStatus.completed);
       expect(streams.get(parity).lastEventIds.slice(0, 2)).toEqual([undefined, '1']);
     });
+    test('approving a waiting run shows the decision, the person and the time', async ({ parity }) => {
+      let decided = false;
+      const waiting = executionVariants['waiting-approval'];
+      await parity.page.route((url) => url.pathname === executionPath, async (route) => {
+        const decision = { approved: true, decidedBy: 'synthetic-person', decidedAt: '2026-01-01T00:00:02Z' };
+        await route.fulfill({ json: decided ? { ...waiting, nodes: waiting.nodes.map((step) => step.nodeId === 'review' ? { ...step, status: 'completed', decision } : step) } : waiting });
+      });
+      await parity.page.route((url) => url.pathname === signalPath, async (route) => {
+        parity.network.requests.push({ method: 'POST', path: signalPath, body: route.request().postDataJSON() });
+        decided = true;
+        await route.fulfill({ status: 202, json: { executionId: 'e1', signal: 'review', delivered: true } });
+      });
+      await open(parity, 'waiting-approval');
+      await expect(parity.page.getByTestId('run-approval-waiting')).toHaveText(copy(parity).approval.waiting.replace('{node}', 'review'));
+      await parity.page.getByTestId('run-approve-button').click();
+      await parity.page.getByTestId('confirm-action-confirm').click();
+      const shown = parity.page.getByTestId('run-approval-decision');
+      await expect(shown).toContainText('synthetic-person');
+      await expect(shown).toContainText('2026');
+      await expect(parity.page.getByTestId('run-approve-button')).toHaveCount(0);
+      await expect(parity.page.getByTestId('run-approval-waiting')).toHaveCount(0);
+      expect(runCalls(parity).find(({ path }) => path === signalPath).body).toEqual({ approved: true, nodeId: 'review' });
+    });
     test('error-empty', async ({ parity }) => {
       for (const [variant, key] of [['403', 'noAccess'], ['404', 'notFound'], ['500', 'errorTitle'], ['network', 'errorTitle']]) {
         await open(parity, variant); await expect(heading(parity, key)).toBeVisible();

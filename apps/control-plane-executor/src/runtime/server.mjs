@@ -1725,6 +1725,8 @@ export function createControlPlaneServer({ registry, apiKeyStore, mongoExecutor,
       // Quota breaches (429 QUOTA_EXCEEDED) carry the breached dimension so the caller can show
       // which limit was hit (spec: body indicates the breached dimension).
       if (err.dimension && statusCode < 500) envelope.dimension = err.dimension;
+      // A second, different approval decision says who decided first and when.
+      if (err.code === 'ALREADY_DECIDED') Object.assign(envelope, { decidedBy: err.decidedBy, decidedAt: err.decidedAt });
       if (statusCode >= 500) await idempotency?.release?.().catch(() => {});
       else await idempotency?.complete?.({ statusCode, body: envelope }).catch(() => {});
       return sendJson(res, statusCode, envelope);

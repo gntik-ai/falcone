@@ -1,7 +1,7 @@
 import { nativeNodes, nativeRunStatus, nativeOperationNodeId } from './native-run-observability.mjs';
 import { translateNativeDefinition } from './native-flow-definition.mjs';
 import { httpIdempotencyContext } from '../../../../packages/internal-contracts/src/http-idempotency.mjs';
-import { sign, randomUUID, createPrivateKey } from 'node:crypto';
+import { sign, randomUUID, createHash, createPrivateKey } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import Ajv from 'ajv';
 import { createNativeCohort } from './flow-native-cohort.mjs';
@@ -10,6 +10,7 @@ import { createFlowStore } from './flow-executor.mjs';
 // Additive beta copy (run input, invalid_input) of the pinned alpha2 schema; see docs/contracts/workflow/upstream-additive/PROVENANCE.json.
 const schema = JSON.parse(readFileSync(new URL('../../../../docs/contracts/workflow/upstream-additive/packages/engine-api/contracts/engine-run-v1-alpha2/schema.json', import.meta.url)));
 const MAX_INPUT_BYTES = 256 * 1024;
+const MAX_COMMENT_CHARACTERS = 1000;
 const ajv = new Ajv({ strict: false });
 ajv.addFormat('date-time', value => !Number.isNaN(Date.parse(value)));
 ajv.addSchema(schema);
@@ -35,6 +36,19 @@ const lifecycle = new Set(['start_execution', 'get_execution', 'list_executions'
 export function createTemporalWorkflowBackend() {
   const execute = (params, temporalDispatch) => temporalDispatch(params);
   return { execute, start: execute, get: execute };
+}
+
+// Public answer for the engine's decision route. The run is already known to be the caller's, so
+// the engine's 404 means the named node is not one that can wait.
+function decisionReceipt(status, data) {
+  if (status === 200 && typeof data?.approved === 'boolean' && typeof data.decidedAt === 'string') return data;
+  if (status === 400) throw failure(400, 'INVALID_WORKFLOW_REQUEST', 'Invalid workflow request');
+  if (status === 409 && data?.reason === 'already_decided') {
+    const { decidedBy = null, decidedAt } = data;
+    throw Object.assign(failure(409, 'ALREADY_DECIDED', `Already decided by ${decidedBy ?? 'the time limit'} at ${decidedAt}`), { decidedBy, decidedAt });
+  }
+  if (status === 404 || (status === 409 && data?.reason === 'not_waiting')) throw failure(409, 'NOT_WAITING', 'This step is not waiting for a decision');
+  throw failure(502, 'WORKFLOW_BACKEND_INVALID_RESPONSE', 'Invalid workflow backend response');
 }
 
 /** Native run adapter for accepted immutable published definitions. */
@@ -79,6 +93,7 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
       return data;
     }
     if (response.status >= 500) throw unavailable();
+    if (resource === 'decision') return decisionReceipt(response.status, data);
     if (resource && response.status === 400) throw failure(400, 'INVALID_WORKFLOW_REQUEST', 'Invalid workflow request');
     if (resource && response.status === 404) throw failure(404, 'EXECUTION_NOT_FOUND', 'Execution not found');
     if (resource === 'cancel' && response.status === 409) throw failure(404, 'EXECUTION_NOT_FOUND', 'Execution not found');
@@ -112,6 +127,32 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
     if (!(method === 'POST' ? [200, 201] : [200]).includes(response.status)) throw unavailable();
     validate(method === 'POST' ? 'RunReceipt' : 'RunView', data);
     return data;
+  }
+  // The decider is the verified caller, never the request body. The key is derived from the
+  // decision itself, so the engine answers a repeat like the first and refuses any other.
+  async function decide({ identity, flowId, executionId, signalName, payload }, row, services) {
+    const nodeId = signalName === 'human-approval' ? payload?.nodeId : signalName;
+    const approved = payload?.approved;
+    const comment = payload?.comment;
+    if (typeof nodeId !== 'string' || !nodeId || typeof approved !== 'boolean'
+      || (comment !== undefined && (typeof comment !== 'string' || comment.includes('\u0000') || [...comment].length > MAX_COMMENT_CHARACTERS))) {
+      throw failure(400, 'INVALID_WORKFLOW_REQUEST', `A decision needs a node, approved (true or false) and an optional comment of at most ${MAX_COMMENT_CHARACTERS} characters`);
+    }
+    const release = await services?.reserveNativeSignal?.({ identity });
+    let receipt;
+    try {
+      const idempotencyKey = createHash('sha256').update(JSON.stringify([identity.actorId, approved, comment ?? null])).digest('hex');
+      receipt = await request('POST', `/runs/${encodeURIComponent(row.runId)}/nodes/${encodeURIComponent(nodeId)}/decision`, identity,
+        { idempotencyKey, approved, ...(comment === undefined ? {} : { comment }), decidedBy: identity.actorId }, false, 'decision');
+    } catch (error) {
+      release?.();
+      throw error;
+    }
+    // A repeat carries the same event id, so audit consumers count the decision once.
+    const hex = createHash('sha256').update(JSON.stringify([row.runId, nodeId, receipt.decidedAt])).digest('hex');
+    const eventId = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+    await services?.acceptNativeDecision?.({ identity, flowId, executionId, flowVersion: row.version, nodeId, approved: receipt.approved, eventId });
+    return { executionId, workflowId: executionId, signal: signalName, delivered: true };
   }
   const backend = {
     async reconcile() {
@@ -254,6 +295,7 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
         await services.acceptNativeCancel?.(params);
         return { executionId: params.executionId, workflowId: params.executionId, status: 'Cancelling' };
       }
+      if (operation === 'send_signal') return decide(params, row, services);
       if (operation === 'retry_execution') {
         const prepared = await services.prepareNativeStart({ ...params, version: row.version, nativeUsage: () => backend.usage(identity) });
         const receipt = await request('POST', `/runs/${encodeURIComponent(row.runId)}/rerun`, identity, { idempotencyKey: randomUUID() }, false, 'rerun');

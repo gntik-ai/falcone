@@ -28,7 +28,7 @@ test('Native translation preserves sequence order, IDs, targets, literals and st
 });
 
 const unsupported = [
-  ...['approval', 'sub-flow', 'map'].map(type => [type, d => { d.nodes[1].type = type; }]),
+  ...['sub-flow', 'map'].map(type => [type, d => { d.nodes[1].type = type; }]),
   ['v1.1 map', d => { d.apiVersion = 'v1.1'; d.nodes[1].type = 'map'; }],
   ['other task', d => { d.nodes[1].taskType = 'shell.exec'; }],
   ['retry', d => { d.nodes[1].retry = { maxAttempts: 2 }; }],

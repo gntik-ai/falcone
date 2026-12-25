@@ -53,11 +53,10 @@ test('WorkflowBackend public routes: all pinned native status fixtures and unava
   }
   const before = h.calls.length;
   assert.equal((await h.request('GET', '/' + encodeURIComponent(started.body.executionId.replace('tenant-a', 'tenant-b')))).status, 404);
-  for (const operation of ['/signals/approval']) {
-    const unsupported = await h.request('POST', suffix + operation);
-    assert.equal(unsupported.status, 400);
-    assert.equal(unsupported.body.code, 'UNSUPPORTED_OPERATION');
-  }
+  // A signal is an approval decision; one without `approved` is refused before the engine.
+  const undecided = await h.request('POST', suffix + '/signals/approval');
+  assert.equal(undecided.status, 400);
+  assert.equal(undecided.body.code, 'INVALID_WORKFLOW_REQUEST');
   assert.equal((await h.request('GET')).status, 503);
   assert.equal(h.calls.length, before);
 });

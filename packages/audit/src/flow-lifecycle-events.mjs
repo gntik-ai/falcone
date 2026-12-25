@@ -50,6 +50,9 @@ export function buildFlowAuditEvent({
   correlationId = null,
   outcome = 'succeeded',
   eventId = null,
+  // An approval decision: which node and which way. The decider is `actorId`; no comment text.
+  nodeId = null,
+  decision = null,
 } = {}) {
   if (!ALL_EVENT_TYPES.has(eventType)) {
     throw new Error(`flow audit: unknown eventType "${eventType}"`);
@@ -72,6 +75,7 @@ export function buildFlowAuditEvent({
     correlationId,
     outcome,
     ...(eventId ? { eventId } : {}),
+    ...(decision ? { nodeId, decision } : {}),
     occurredAt,
   };
 }
