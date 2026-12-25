@@ -839,11 +839,11 @@ export function createFlowExecutor({
     return count;
   }
 
-  async function enforceStartQuotas(identity, attemptedAction = 'flow.execution.start') {
+  async function enforceStartQuotas(identity, attemptedAction = 'flow.execution.start', nativeUsage = {}) {
     // Count dimensions are checked before mutation; concurrent requests near the boundary can
     // slightly overshoot. Temporal visibility shares start usage across executor replicas.
-    await enforceQuota('flow_starts_per_minute', { identity, currentUsage: await countRecentStarts({ identity }), attemptedAction });
-    await enforceQuota('max_concurrent_executions', { identity, currentUsage: await countRunningExecutions({ identity }), attemptedAction });
+    await enforceQuota('flow_starts_per_minute', { identity, currentUsage: await countRecentStarts({ identity }) + (nativeUsage.starts ?? 0), attemptedAction });
+    await enforceQuota('max_concurrent_executions', { identity, currentUsage: await countRunningExecutions({ identity }) + (nativeUsage.running ?? 0), attemptedAction });
   }
 
   // Only the opaque reference enters Temporal history. The credential stays in Postgres.
@@ -1471,12 +1471,15 @@ export function createFlowExecutor({
     const dispatch = workflowBackend[method] ?? workflowBackend.execute;
     if (!dispatch) return executeTemporalFlows(params);
     return dispatch.call(workflowBackend, params, executeTemporalFlows, {
-      async prepareNativeStart({ identity, flowId, version }) {
+      async prepareNativeStart({ identity, flowId, version, nativeUsage }) {
         const pinned = await resolvePinnedVersion({ identity, flowId, requestedVersion: version });
-        await enforceStartQuotas(identity);
+        await enforceStartQuotas(identity, 'flow.execution.start', quotaGate && nativeUsage ? await nativeUsage() : {});
         const workflowId = buildWorkflowId(identity.tenantId, identity.workspaceId, flowId, `native-${randomUUID()}`);
         const credential = await prepareCredential(identity, workflowId, null);
         return { identity, flowId, version: pinned.version, definition: pinned.definition, workflowId, credential };
+      },
+      async acceptNativeCancel({ identity, flowId, executionId }) {
+        await emitAudit(FLOW_AUDIT_EVENT_TYPES.EXECUTION_CANCELLED, { identity, flowId, executionId });
       },
       async acceptNativeStart(prepared, runId) {
         await store.executionCredentials.claim(prepared.credential.row.ref_hash, runId);

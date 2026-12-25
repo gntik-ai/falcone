@@ -20,10 +20,12 @@ export type NodeStatus = 'scheduled' | 'started' | 'retrying' | 'completed' | 'f
 export interface ExecutionAttempt { status: NodeStatus; attemptNumber?: number; startedAt?: string | null; completedAt?: string | null }
 export interface ExecutionNodeDetail {
   nodeId: string
+  operationId?: string
+  functionCall?: { resourceId: string; activationId: string }
   status?: NodeStatus | null
   input?: JsonValue | null
   output?: JsonValue | null
-  error?: { message: string; stack?: string } | null
+  error?: { message: string; code?: string; stack?: string } | null
   attempts?: ExecutionAttempt[]
 }
 export interface ExecutionDetail {

@@ -146,10 +146,10 @@ test('WorkflowBackend explicit native lists apply tenant and workspace scope ind
     await locator.record(scope, executionId, { backend: 'native', flowId, result: {} });
   }
   const calls = [];
-  const backend = createWorkflowBackend({ locator, native: { get(params) { calls.push(params.executionId); return params.executionId; } } });
+  const backend = createWorkflowBackend({ locator, native: { list(params, rows) { calls.push(...rows.map(row => row.executionId)); return { items: rows.map(row => row.executionId) }; } } });
   const params = { operation: 'list_executions', identity, flowId };
   assert.equal(await backend.execute(params, () => 'temporal-list'), 'temporal-list');
-  assert.deepEqual(await backend.execute({ ...params, backend: 'native' }, () => assert.fail('Temporal must not be called')), ['own']);
+  assert.deepEqual(await backend.execute({ ...params, backend: 'native' }, () => assert.fail('Temporal must not be called')), { items: ['own'] });
   assert.deepEqual(calls, ['own']);
 });
 
@@ -165,6 +165,7 @@ test('WorkflowBackend environment enables direct admission only for alpha with a
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     calls.push(url.pathname);
+    if (url.pathname === '/runs' && options.method === 'GET') return { status: 200, json: async () => ({ runs: [] }) };
     if (options.method === 'GET') return { status: 200, json: async () => ({ runId, acceptance: 'accepted', executionStatus: 'terminal', terminalOutcome: 'succeeded', output: {} }) };
     return { status: 201, json: async () => url.pathname === '/definitions'
       ? { compiledPlanHash: `sha256:${'a'.repeat(64)}` } : { runId, acceptance: 'accepted' } };
@@ -182,6 +183,14 @@ test('WorkflowBackend environment enables direct admission only for alpha with a
     assert.deepEqual(calls.slice(start), expected === 'native' ? ['/definitions', '/runs'] : []);
     const listed = await backend.execute({ operation: 'list_executions', identity, flowId }, () => 'temporal-list');
     if (address) assert.equal(listed, 'temporal-list');
-    else assert.equal(listed.length, expected === 'native' ? 1 : 0);
+    else assert.equal(listed.items.length, 0);
   }
+});
+
+test('WorkflowBackend monitoring of a recorded native run without its adapter returns unavailable', async () => {
+  const { createBackendLocator } = await import('../../apps/control-plane-executor/src/runtime/workflow-backend.mjs');
+  const locator = createBackendLocator();
+  await locator.record(identity, 'native-run', { backend: 'native', flowId, result: {} });
+  const backend = createWorkflowBackend({ locator });
+  await assert.rejects(backend.nativeMonitoring({ identity, flowId, executionId: 'native-run' }), { statusCode: 503, code: 'WORKFLOW_BACKEND_UNAVAILABLE' });
 });

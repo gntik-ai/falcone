@@ -335,17 +335,14 @@ async function bootFlowTriggers() {
   });
 }
 
-// Flow-monitoring executor (change: add-console-flow-monitoring / #366). The execution
-// observability SSE stream: follows a single Temporal execution's history and emits node-status
-// / log-line frames to the console run view. Wired WITH the flow executor (it needs a Temporal
-// client) and gated on the same TEMPORAL_ADDRESS guard; FLOWS_ENABLED=false force-disables it so
-// an operator can keep the flows API while suppressing the streaming endpoint (which then falls
-// through to the 501 guard). The history provider lazily connects its own Temporal client over the
-// same address — mirroring the trigger registry's lazy-connect boundary.
+// Monitoring routes recorded native runs to the engine and existing Temporal runs to history.
+// The Temporal connection remains lazy; native-only deployments need no Temporal address.
+// FLOWS_ENABLED=false suppresses the streaming endpoint for either backend.
 let monitoringClientP = null;
-const flowMonitoringExecutor = flowExecutor && process.env.TEMPORAL_ADDRESS && process.env.FLOWS_ENABLED !== 'false'
+const flowMonitoringExecutor = flowExecutor && process.env.FLOWS_ENABLED !== 'false'
   ? createFlowMonitoringExecutor({
-      workflowHistoryProvider: createTemporalHistoryProvider({
+      workflowBackend,
+      workflowHistoryProvider: process.env.TEMPORAL_ADDRESS ? createTemporalHistoryProvider({
         getClient: async () => {
           if (!monitoringClientP) {
             monitoringClientP = (async () => {
@@ -356,7 +353,7 @@ const flowMonitoringExecutor = flowExecutor && process.env.TEMPORAL_ADDRESS && p
           }
           return monitoringClientP;
         },
-      }),
+      }) : undefined,
       pollIntervalMs: Number(process.env.FLOW_MONITORING_POLL_MS ?? 1000),
     })
   : undefined;
