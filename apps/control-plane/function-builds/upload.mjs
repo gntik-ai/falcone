@@ -1,5 +1,6 @@
+import { languageForBuild, componentLimit } from './languages.mjs';
 import { createHash } from 'node:crypto';
-import { deployPythonComponent, PYTHON_COMPONENT_LIMIT } from '../functions-api/revisions/python-component.mjs';
+import { deployPythonComponent } from '../functions-api/revisions/python-component.mjs';
 import { createRevisionRouteStore } from '../revision-route-store.mjs';
 import { createActiveRevisionBinding } from '../functions-api/revisions/active-binding.mjs';
 import { sourceBuildEnabled } from './mode.mjs';
@@ -71,12 +72,15 @@ function readResult(parts) {
 
 function publishPayload(row, result, bytes) {
   if (!bytes) throw refusal(400, 'INVALID_UPLOAD', 'Part component.wasm is required for a succeeded build');
-  if (bytes.length > PYTHON_COMPONENT_LIMIT) throw refusal(413, 'COMPONENT_TOO_LARGE', `Component limit is ${PYTHON_COMPONENT_LIMIT} bytes`);
+  const language = languageForBuild(row.language);
+  if (!language) throw refusal(422, 'WRONG_PROFILE');
+  const limit = componentLimit(language.matrixProfile);
+  if (bytes.length > limit) throw refusal(413, 'COMPONENT_TOO_LARGE', `Component limit is ${limit} bytes`);
   if (!result.manifest || typeof result.manifest !== 'object' || !result.build || typeof result.build !== 'object') {
     throw refusal(422, 'BUILDER_RESULT_INVALID', 'result.json lacks build or manifest evidence');
   }
   const artifactDigest = digest(bytes);
-  return { runtimeMode: 'wasm', profile: 'python', componentBase64: bytes.toString('base64'),
+  return { runtimeMode: 'wasm', profile: language.matrixProfile, componentBase64: bytes.toString('base64'),
     artifactDigest, sourceDigest: row.source_digest, build: result.build,
     manifest: { ...structuredClone(result.manifest), artifactDigest, ...builtFunctionPolicy(row) } };
 }
@@ -134,7 +138,7 @@ export async function fnBuildUpload(ctx, res) {
     const payload = publishPayload(row, result, bytes);
     const scope = { tenant_id: row.tenant_id, workspace_id: row.workspace_id, function_id: row.function_id };
     const snapshot = await deployPythonComponent(client, scope, payload, {
-      env, clock: ctx.pythonAlphaClock, objects: ctx.pythonComponentObjects, readSigningKey: ctx.pythonSigningKeyReader, allowSourceBuild: true,
+      env, clock: ctx.pythonAlphaClock, objects: ctx.pythonComponentObjects, readSigningKey: ctx.pythonSigningKeyReader, allowSourceBuild: true, expectedLanguage: row.language,
     });
     await activateRevision(client, scope, snapshot.revision.revision_id);
     await selectNative(client, row, buildId);

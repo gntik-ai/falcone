@@ -1,3 +1,4 @@
+import { languageForBuild } from './languages.mjs';
 import { isIP } from 'node:net';
 import { BUILD_DEADLINE_SECONDS, jobNameFor } from './store.mjs';
 
@@ -84,7 +85,7 @@ export function buildJobSpec(build, config) {
               { name: 'ca', mountPath: '/upload/ca.crt', subPath: 'ca.crt', readOnly: true }, { name: 'upload-tmp', mountPath: '/tmp' }],
           }],
           volumes: [
-            { name: 'source', configMap: { name, items: [{ key: 'source.py', path: 'source.py' }, { key: 'request.json', path: 'request.json' }] } },
+            { name: 'source', configMap: { name, items: [{ key: languageForBuild(build.language).sourceFile, path: languageForBuild(build.language).sourceFile }, { key: 'request.json', path: 'request.json' }] } },
             { name: 'ca', configMap: { name, items: [{ key: 'ca.crt', path: 'ca.crt' }] } },
             { name: 'token', secret: { secretName: name, defaultMode: 0o400, items: [{ key: 'token', path: 'token' }] } },
             { name: 'out', emptyDir: { sizeLimit: '64Mi' } },
@@ -123,7 +124,7 @@ export async function createBuildJob(request, build, source, token, config) {
       ...(build.environment && Object.keys(build.environment).length ? { environment: build.environment } : {}),
     });
     await request('POST', `/api/v1/namespaces/${enc(config.namespace)}/configmaps`,
-      owned(job, 'ConfigMap', name, config.namespace, { data: { 'source.py': source, 'request.json': requestJson, 'ca.crt': config.caPem ?? '' } }));
+      owned(job, 'ConfigMap', name, config.namespace, { data: { [languageForBuild(build.language).sourceFile]: source, 'request.json': requestJson, 'ca.crt': config.caPem ?? '' } }));
     await request('POST', `/api/v1/namespaces/${enc(config.namespace)}/secrets`,
       owned(job, 'Secret', name, config.namespace, { type: 'Opaque', stringData: { token } }));
   } catch (error) {

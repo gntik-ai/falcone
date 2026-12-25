@@ -62,7 +62,9 @@ export interface FunctionAction {
   latestActivation?: FunctionActivation
   timestamps?: { createdAt?: string; updatedAt?: string }
 }
+export interface SourceLanguage { runtimeIds: string[]; language: string; entryPoint: string; plainSettings: boolean; starterExample: string }
 export interface FunctionInventory {
+  sourceLanguages?: SourceLanguage[]
   workspaceId: string
   actions: FunctionAction[]
   counts?: { actions?: number; packages?: number; rules?: number; triggers?: number; httpExposures?: number }
@@ -156,6 +158,7 @@ export interface FunctionBuild {
   noFunctionsPool?: boolean
 }
 export interface BuildCollection { items: FunctionBuild[]; servingRevisionId?: string | null }
+export const isSourceRuntime = (action?: Pick<FunctionAction, 'execution' | 'nativeEngine'> | null) => /^python(?:[:\-]|$)/.test(action?.execution?.runtime ?? '') || action?.nativeEngine === true
 export const isPythonRuntime = (action?: Pick<FunctionAction, 'execution'> | null) => /^python(?:[:\-]|$)/.test(action?.execution?.runtime ?? '')
 export const buildInProgress = (build?: FunctionBuild | null) => build?.status === 'queued' || build?.status === 'building'
 export const listBuilds = (resourceId: string, signal?: AbortSignal) => requestConsoleSessionJson<BuildCollection>(`${actionBase(resourceId)}/builds`, { signal })

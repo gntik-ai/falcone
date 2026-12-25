@@ -1,3 +1,7 @@
+import { listPythonComponents } from '../../functions-api/revisions/component-list.mjs';
+import { fetchPythonComponent } from '../../functions-api/revisions/python-component.mjs';
+import { javascriptFixture } from '../../../../tests/support/javascript-component.mjs';
+import { languageForBuild } from '../../function-builds/languages.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -81,7 +85,7 @@ function builderOutput(kube, name, behaviour = 'ok', n = 1) {
   const request = JSON.parse(map.data['request.json']);
   assert.equal(request.version, 1);
   if (behaviour === 'syntax') return { result: { version: 1, status: 'failed', code: 'SYNTAX_ERROR', message: 'invalid syntax', line: 2 } };
-  const input = fixture(componentFor(n));
+  const input = request.language === 'python' ? fixture(componentFor(n)) : javascriptFixture(request.language, componentFor(n), request.entrypoint);
   return { component: componentFor(n), result: { version: 1, status: 'succeeded', sourceDigest: request.sourceDigest, build: input.build,
     // the real builder leaves grants empty and the configuration empty on purpose
     manifest: { ...input.manifest, grants: [], effectiveConfiguration: {} } } };
@@ -742,6 +746,143 @@ postgres('native rollback rebuilds restored settings while the current revision 
     assert.equal(legacy.statusCode, 202);
     assert.deepEqual((await pool.query('SELECT environment FROM function_builds WHERE build_id=$1', [legacy.body.buildId])).rows[0].environment, {});
   } finally { await upload.close(); }
+});
+
+for (const runtime of ['nodejs:22', 'typescript']) postgres(`native rollback from Python restores the ${runtime} build language`, async pool => {
+  const kube = fakeKube();
+  const upload = await uploadServer(pool);
+  try {
+    const created = await post(pool, 'rollback-language');
+    const fn = created.body.resourceId;
+    const runner = newRunner(pool, kube);
+    await runner.tick();
+    assert.equal((await runBuilder(kube, upload, kube.jobs()[0].metadata.name)).status, 200);
+    const scope = { tenant_id: TENANT, workspace_id: 'w1', function_id: fn };
+    const before = await createActiveRevisionBinding(pool).read(scope);
+    const current = await fakeStore(pool).getFnAction(pool, fn, TENANT);
+    assert.equal(current.runtime, 'python:3.12');
+    const language = languageForBuild(runtime === 'typescript' ? 'typescript' : 'javascript');
+    const target = { ...current, runtime, version_id: 'fnv_old', version_number: 1, status: 'retained',
+      source_code: language.starterExample, entrypoint: 'main', plain_settings: {} };
+    const store = { ...fakeStore(pool),
+      listFnActionVersions: async () => [{ ...current, version_number: 2, status: 'active' }, target],
+      activateFnActionVersion: async (_p, _action, version) => {
+        await pool.query('UPDATE fn_actions SET runtime=$1, source_code=$2, entrypoint=$3 WHERE resource_id=$4',
+          [version.runtime, version.source_code, version.entrypoint, fn]);
+        return version;
+      },
+    };
+    const response = await FN_HANDLERS.fnRollback(context(pool, { store, params: { actionId: fn }, body: { versionId: target.version_id } }));
+    assert.equal(response.statusCode, 202, JSON.stringify(response.body));
+    const build = (await pool.query('SELECT language FROM function_builds WHERE build_id=$1', [response.body.buildId])).rows[0];
+    assert.equal(build.language, language.builderLanguage);
+    assert.deepEqual(await createActiveRevisionBinding(pool).read(scope), before);
+    await runner.tick();
+    const job = kube.jobs().at(-1);
+    const map = kube.objects.get(`configmaps/fn-builds/${job.metadata.name}`).data;
+    assert.equal(JSON.parse(map['request.json']).language, language.builderLanguage);
+    assert.equal(map[language.sourceFile], target.source_code);
+    assert.equal(map['source.py'], undefined);
+    const published = await runBuilder(kube, upload, job.metadata.name, 'ok', 2);
+    assert.equal(published.status, 200, JSON.stringify(published.body));
+    assert.notEqual((await createActiveRevisionBinding(pool).read(scope)).revision_id, before.revision_id);
+  } finally { await upload.close(); }
+});
+
+for (const runtime of ['nodejs:18', 'nodejs:20', 'nodejs:22', 'typescript']) postgres(`${runtime} source deploy and update publish natively and a failed build keeps the serving revision`, async pool => {
+  const language = runtime === 'typescript' ? 'typescript' : 'javascript';
+  const kube = fakeKube();
+  const upload = await uploadServer(pool);
+  const body = deployBody('native-example', 'export function handle(params) { return params; }');
+  body.execution.runtime = runtime;
+  try {
+    const created = await FN_HANDLERS.fnDeploy(context(pool, { params: {}, body }));
+    assert.equal(created.statusCode, 202, JSON.stringify(created.body));
+    const fn = created.body.resourceId;
+    const runner = newRunner(pool, kube);
+    await runner.tick();
+    const name = kube.jobs()[0].metadata.name;
+    const map = kube.objects.get(`configmaps/fn-builds/${name}`).data;
+    assert.equal(map[languageForBuild(language).sourceFile], body.source.inlineCode);
+    assert.equal(map['source.py'], undefined);
+    assert.equal(JSON.parse(map['request.json']).language, language);
+    assert.ok(JSON.parse(map['request.json']).limits);
+    const published = await runBuilder(kube, upload, name);
+    assert.equal(published.status, 200, JSON.stringify(published.body));
+    const scope = { tenant_id: TENANT, workspace_id: 'w1', function_id: fn };
+    const first = (await createActiveRevisionBinding(pool).read(scope)).revision_id;
+    assert.match(first, /^javascript-/);
+    const workerIdentity = { sub: 'worker', isServiceAccount: true, tenantId: TENANT, workspaceId: 'w1' };
+    const artifacts = { env, clock, objects: upload.objects };
+    const available = await listPythonComponents(pool, workerIdentity, artifacts);
+    assert.equal(available.components.length, 1);
+    assert.deepEqual(await fetchPythonComponent(pool, workerIdentity, scope, available.components[0].digest, artifacts), componentFor(1));
+
+    body.source.inlineCode += '\n// updated';
+    const update = await FN_HANDLERS.fnDeploy(context(pool, { params: { actionId: fn }, body }));
+    assert.equal(update.statusCode, 202);
+    assert.equal((await createActiveRevisionBinding(pool).read(scope)).revision_id, first);
+    await runner.tick();
+    const next = kube.jobs().find(job => job.metadata.name !== name).metadata.name;
+    assert.equal((await runBuilder(kube, upload, next, 'ok', 2)).status, 200);
+    const second = (await createActiveRevisionBinding(pool).read(scope)).revision_id;
+    assert.notEqual(second, first);
+    body.source.inlineCode = 'export function handle( {';
+    const failed = await FN_HANDLERS.fnDeploy(context(pool, { params: { actionId: fn }, body }));
+    await runner.tick();
+    const failedJob = kube.jobs().find(job => ![name, next].includes(job.metadata.name)).metadata.name;
+    assert.equal((await runBuilder(kube, upload, failedJob, 'syntax')).status, 200);
+    assert.equal((await getBuilds(pool, fn, failed.body.buildId)).body.line, 2);
+    assert.equal((await createActiveRevisionBinding(pool).read(scope)).revision_id, second);
+    assert.equal(await nativeEligible(pool, env, { tenantId: TENANT, workspaceId: 'w1', resourceId: fn }), true);
+  } finally { await upload.close(); }
+});
+
+for (const runtime of ['nodejs:20', 'typescript']) postgres(`${runtime} enforces tester, settings and limits gates and switch-off retains Knative`, async pool => {
+  const body = deployBody('gates');
+  body.execution.runtime = runtime;
+  const deploy = (overrides = {}) => FN_HANDLERS.fnDeploy(context(pool, { params: {}, body, ...overrides }));
+  const denied = await deploy({ identity: identity({ username: 'other' }) });
+  assert.equal(denied.statusCode, 403);
+  assert.equal(denied.body.code, 'SOURCE_BUILD_NOT_ALLOWED');
+  body.execution.environment = {};
+  const settings = await deploy();
+  assert.equal(settings.statusCode, 400);
+  assert.match(settings.body.message, /Plain settings are not supported/);
+  delete body.execution.environment;
+  body.execution.limits = { timeoutMs: 60001 };
+  assert.equal((await deploy()).statusCode, 400);
+  body.execution.limits = { memoryMb: 513 };
+  assert.equal((await deploy()).statusCode, 400);
+  delete body.execution.limits;
+  let knativeCalls = 0;
+  const off = await deploy({ env: { ...env, FUNCTIONS_SOURCE_BUILD: 'off' }, deployKnativeService() { knativeCalls++; } });
+  assert.equal(off.statusCode, 202);
+  assert.equal(knativeCalls, 1);
+  const patch = await deploy({ params: { actionId: off.body.resourceId }, identity: identity({ username: 'other' }) });
+  assert.equal(patch.statusCode, 403);
+  assert.equal(patch.body.code, 'SOURCE_BUILD_NOT_ALLOWED');
+  body.execution.limits = { timeoutMs: 60001 };
+  assert.equal((await deploy({ params: { actionId: off.body.resourceId } })).statusCode, 400);
+  assert.equal(await count(pool), 0);
+  assert.equal(await count(pool, 'function_backend_selections'), 0);
+});
+
+postgres('an existing Node.js Function retains its state on reads until its owner redeploys', async pool => {
+  await pool.query(`INSERT INTO fn_actions (resource_id, tenant_id, workspace_id, action_name, runtime, entrypoint, source_code, ksvc_name)
+    VALUES ('legacy-node','t1','w1','legacy','nodejs:20','main','exports.main = () => ({old: true})','legacy-service')`);
+  const before = (await pool.query("SELECT * FROM fn_actions WHERE resource_id='legacy-node'")).rows[0];
+  const st = { ...fakeStore(pool), getFnActionVersionSummary: async () => ({ activeVersionId: 'old', versionCount: 1 }),
+    latestFnActivation: async () => null, listFnActions: async () => [before] };
+  const detail = await FN_HANDLERS.fnActionDetail(context(pool, { params: { actionId: 'legacy-node' }, store: st }));
+  assert.equal(detail.statusCode, 200);
+  assert.equal(detail.body.nativeEngine, undefined);
+  const inventory = await FN_HANDLERS.fnInventory(context(pool, { params: { workspaceId: 'w1' }, store: st }));
+  assert.deepEqual(inventory.body.sourceLanguages.map(item => item.language), ['python', 'javascript', 'typescript']);
+  assert.ok(inventory.body.sourceLanguages.every(item => item.starterExample && item.entryPoint === 'main'));
+  assert.deepEqual((await pool.query("SELECT * FROM fn_actions WHERE resource_id='legacy-node'")).rows[0], before);
+  assert.equal(await count(pool), 0);
+  assert.equal(await count(pool, 'function_backend_selections'), 0);
 });
 
 postgres('a source build in a workspace without a Functions pool succeeds and reports that nothing runs it', async pool => {
