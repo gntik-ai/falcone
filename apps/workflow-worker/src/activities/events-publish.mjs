@@ -50,7 +50,7 @@ export async function eventsPublish(input, deps = {}) {
   try {
     result = await deps.executeEvents({
       operation: 'publish',
-      ...(input.context?.signal ? { signal: input.context.signal } : {}),
+      ...(input.context?.stepSignal ? { signal: input.context.stepSignal } : {}),
       workspaceId,
       topic: params.topic,
       payload: { messages },

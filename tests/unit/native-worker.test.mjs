@@ -260,13 +260,13 @@ test('real PostgreSQL and fake engine isolate concurrent tenant flows and reject
   const log = line => logs.push(JSON.parse(line));
   const badTask = () => task({ rootRunId: 'run-0', runId: 'run-0', input: { url: 'https://example.com' } });
   await pool.query("UPDATE flow_execution_credentials SET tenant_id='tenant-b' WHERE run_id='run-0'");
-  await executeNativeTask({ scope, task: badTask(), store: realStore, engine, config: cfg, assertion, deps, log });
+  await executeNativeTask({ scope, task: badTask(), store: realStore, engine, config: cfg, assertion, deps, log, metadataWaitMs: 100 });
   assert.equal(failures.at(-1).code, 'EXECUTION_CREDENTIAL_MISSING_OR_MISMATCHED');
   await pool.query("UPDATE flow_execution_credentials SET tenant_id='tenant-a', expires_at=now()-interval '1 second' WHERE run_id='run-0'");
-  await executeNativeTask({ scope, task: badTask(), store: realStore, engine, config: cfg, assertion, deps, log });
+  await executeNativeTask({ scope, task: badTask(), store: realStore, engine, config: cfg, assertion, deps, log, metadataWaitMs: 100 });
   assert.equal(failures.at(-1).code, 'EXECUTION_CREDENTIAL_EXPIRED');
   await pool.query("DELETE FROM flow_execution_credentials WHERE run_id='run-0'");
-  await executeNativeTask({ scope, task: badTask(), store: realStore, engine, config: cfg, assertion, deps, log });
+  await executeNativeTask({ scope, task: badTask(), store: realStore, engine, config: cfg, assertion, deps, log, metadataWaitMs: 100 });
   assert.equal(failures.at(-1).code, 'EXECUTION_CREDENTIAL_MISSING_OR_MISMATCHED');
   assert.ok(failures.every(f => f.retryable === false));
   assert.equal(logs.length, 3);
@@ -694,4 +694,76 @@ test('readiness probes empty and finished-only routing tables without claiming a
   assert.equal((await ready()).status, 503);
   dbDown = false; assert.equal((await ready()).status, 200);
   assert.ok(requests.every(r => (r.method === 'GET' && r.url === '/readyz') || (r.method === 'POST' && r.url === '/worker/begin' && r.body === '{}')));
+});
+
+test('a reclaimed ambiguous task is failed once without begin or execution', async t => {
+  // Like the engine: begin is refused for a task whose step had already begun.
+  const fake = await fakeEngine(t, r => ({ accepted: !r.path.endsWith('/begin') }));
+  let executions = 0;
+  const logs = [];
+  await executeNativeTask({ scope, task: task({ ambiguous: true, fencingToken: '2' }), config, assertion, store,
+    engine: createEngineClient({ ...config, engineOrigin: fake.origin }, assertion),
+    log: line => logs.push(JSON.parse(line)), run: async () => { executions++; return {}; } });
+  assert.deepEqual(fake.requests.map(r => r.path), ['/worker/fail']);
+  assert.deepEqual(fake.requests[0].body, { runId: 'run-a', operationId: 'op', attemptId: 'attempt',
+    fencingToken: '2', expectedRevision: '0',
+    error: { code: 'AMBIGUOUS_INVOKE', message: 'AMBIGUOUS_INVOKE', reason: 'AMBIGUOUS_INVOKE', retryable: false } });
+  assert.equal(executions, 0);
+  assert.deepEqual(logs.map(row => row.code), ['AMBIGUOUS_INVOKE']);
+});
+
+test('an ambiguous task of a foreign scope is not reported', async () => {
+  let calls = 0;
+  await executeNativeTask({ scope, task: task({ ambiguous: true, tenantId: 'tenant-b' }), config, assertion, store,
+    engine: async () => { calls++; } });
+  assert.equal(calls, 0);
+});
+
+test('late start metadata is awaited for 15 seconds without holding up another workspace', async () => {
+  const late = { tenantId: 'tenant-late', workspaceId: 'workspace-late' };
+  const absent = { tenantId: 'tenant-absent', workspaceId: 'workspace-absent' };
+  const healthy = { tenantId: 'tenant-b', workspaceId: 'workspace-b' };
+  const started = Date.now(), finished = new Map(), reports = [], beats = new Set(), claimed = new Set();
+  let healthyRuns = 0;
+  const worker = createNativeWorker({ config: { ...config, concurrency: 3, workspaceConcurrency: 1 }, assertion, log: () => {},
+    store: { ...store, scopes: async () => [late, absent, healthy],
+      owns: async s => s.workspaceId === healthy.workspaceId ||
+        (s.workspaceId === late.workspaceId && Date.now() - started >= 5000) },
+    engine: async (s, op, body) => {
+      if (op === 'claim') {
+        if (s !== healthy && claimed.has(s)) return null;
+        claimed.add(s);
+        return task({ ...s, leaseUntil: new Date(Date.now() + 3000).toISOString() });
+      }
+      if (op === 'heartbeat') { beats.add(s.workspaceId); return { accepted: true, leaseUntil: new Date(Date.now() + 3000).toISOString() }; }
+      if (op !== 'begin' && s !== healthy) { finished.set(s.workspaceId, Date.now() - started); reports.push([s.workspaceId, op, body.error?.code]); }
+      return { accepted: true };
+    },
+    run: async input => { if (input.tenant.workspaceId === healthy.workspaceId) { healthyRuns++; await delay(100); } return {}; },
+  });
+  try { await until(() => finished.size === 2, 20000); }
+  finally { worker.stop(); await worker.done; }
+  assert.deepEqual(reports, [[late.workspaceId, 'complete', undefined], [absent.workspaceId, 'fail', 'RUN_SCOPE_MISMATCH']]);
+  assert.ok(finished.get(late.workspaceId) >= 5000);
+  assert.ok(finished.get(absent.workspaceId) >= 15000 && finished.get(absent.workspaceId) < 17000);
+  assert.ok(beats.has(late.workspaceId) && beats.has(absent.workspaceId), 'the lease is renewed while waiting');
+  assert.ok(healthyRuns > 20, `healthy workspace ran ${healthyRuns} tasks`);
+});
+
+test('an expired credential fails at once', async () => {
+  let lookups = 0, executions = 0;
+  const reports = [];
+  const expired = createNativeStore({ query: async sql => {
+    if (!sql.includes('flow_execution_credentials')) return { rows: [{ run_id: 'run-a' }] };
+    lookups++;
+    return { rows: [{ token: 'unused', expires_at: new Date(Date.now() - 1000) }] };
+  } });
+  const started = Date.now();
+  await executeNativeTask({ scope, task: task(), config, assertion, store: expired, log: () => {},
+    engine: async (s, op, body) => { if (op === 'begin') return { accepted: true }; reports.push([op, body.error]); },
+    run: async () => { executions++; } });
+  assert.ok(Date.now() - started < 1000);
+  assert.equal(lookups, 1);
+  assert.equal(executions, 0);
+  assert.deepEqual(reports.map(([op, error]) => [op, error.code, error.retryable]), [['fail', 'EXECUTION_CREDENTIAL_EXPIRED', false]]);
 });
