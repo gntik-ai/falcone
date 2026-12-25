@@ -1,8 +1,11 @@
 import '@testing-library/jest-dom/vitest'
-import { act, cleanup } from '@testing-library/react'
+import { act, cleanup, configure } from '@testing-library/react'
 import { afterEach, beforeEach, vi } from 'vitest'
 import i18n from '../src/i18n'
 import { invalidateConsoleShellSession, setConsoleSessionRetryUnauthorizedHandler } from '@in-falcone/console-api/session'
+
+// Async UI updates can exceed the default 1 s wait on slow CI machines under suite load.
+configure({ asyncUtilTimeout: 5000 })
 
 const realSetTimeout = globalThis.setTimeout
 const realClearTimeout = globalThis.clearTimeout

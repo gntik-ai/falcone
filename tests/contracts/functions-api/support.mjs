@@ -70,6 +70,21 @@ export function deepClone(value) {
   return structuredClone(value);
 }
 
+// Only frozen v1 snapshot comparisons use this compatibility view.
+// Field checks and current expectation generation must use loadInventory().
+export function loadFrozenV1Inventory() {
+  const inventory = loadInventory();
+  const schemas = inventory.components.schemas;
+  delete schemas.FunctionAction.properties.nativeEngine;
+  delete schemas.FunctionRollbackAccepted.properties.buildId;
+  delete schemas.FunctionActionExecutionConfiguration.properties.environment;
+  for (const field of ['revisionId', 'workerStatus', 'outcome', 'caller', 'error']) delete schemas.FunctionActivation.properties[field];
+  schemas.FunctionActivation.properties.status.enum = schemas.FunctionActivation.properties.status.enum.filter(value => value !== 'refused');
+  schemas.FunctionActionExecutionLimits.properties.memoryMb.minimum = 128;
+  schemas.FunctionExecutionLimits.properties.memoryMb.minimum = 128;
+  return inventory;
+}
+
 export function loadInventory(inventoryPath = INVENTORY_PATH) {
   const file = path.join(REPO_ROOT, inventoryPath);
   if (!fs.existsSync(file)) throw new Error(`inventory missing: ${inventoryPath}`);

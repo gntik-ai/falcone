@@ -9,6 +9,11 @@ fields; nothing is removed, narrowed or widened.
 
 No runtime component consumes this contract yet. The facade and CLI tasks pin major version 1 when they do.
 
+The source family also contains the later native beta call/settings extensions from
+issue #2292. The frozen v1 parity suites use the explicit legacy inventory view in
+`tests/contracts/functions-api/support.mjs`; current native fields and the 64 MiB
+minimum are verified separately in `tests/unit/native-function-settings.test.mjs`.
+
 ## What v1 adds
 
 | Where | Addition |

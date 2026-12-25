@@ -10,9 +10,9 @@ import i18n from '../src/i18n'
 import es from '../src/locales/es/pages.console-functions-page.json'
 import en from '../src/locales/en/pages.console-functions-page.json'
 
-const context = vi.hoisted(() => ({ value: {} as Record<string, unknown> }))
+const context = vi.hoisted(() => ({ roles: ['workspace_admin'], value: {} as Record<string, unknown> }))
 vi.mock('../src/shell/context', () => ({ useConsoleContext: () => context.value }))
-vi.mock('../src/shell/permissions', () => ({ usePermissions: () => getConsolePermissions(['superadmin']) }))
+vi.mock('../src/shell/permissions', () => ({ usePermissions: () => getConsolePermissions(context.roles) }))
 
 const detailPath = actionPath(1)
 const versionsPath = `${detailPath}/versions${query}`
@@ -49,6 +49,7 @@ const kpi = (label: string) => document.querySelector(`dl[aria-label="${label}"]
 const within_ = (id: string) => within(screen.getByTestId(id))
 
 beforeEach(async () => {
+  context.roles = ['workspace_admin']
   await i18n.changeLanguage('es'); login()
   context.value = { activeTenantId: 'synthetic-tenant', activeWorkspaceId: 'synthetic-workspace', loading: false, error: null, workspaces: [{ workspaceId: 'synthetic-workspace', displayName: 'Workspace one' }], selectWorkspace: vi.fn(), reloadWorkspaces: vi.fn() }
 })
@@ -346,6 +347,14 @@ test('the runtime select keeps the localized empty choice so a chosen runtime ca
   fireEvent.click(screen.getByRole('button', { name: es.form.create })); expect(await screen.findByText(es.form.validationTitle)).toBeVisible(); expect(writes()).toEqual([])
 })
 
+test('Python creation explains when native settings can be configured', async () => {
+  setup(); open(); await ready()
+  fireEvent.click(screen.getAllByRole('button', { name: es.deploy })[0])
+  fireEvent.click(await screen.findByRole('combobox', { name: es.form.runtime }))
+  await chooseOption('python:3.12')
+  expect(screen.getByText(es.form.settingsAfterCreation)).toBeVisible()
+})
+
 test('create with a runtime sends POST /v1/functions/actions with the identity and inline source', async () => {
   const created = { ...accepted(), resourceId: 'synthetic-function-4' }
   setup({ [`POST ${createPath}`]: created, [`GET ${actionPath(4)}`]: action(4, 'synthetic-new'), [`GET ${actionPath(4)}/versions${query}`]: { items: [] }, [`GET ${inventoryPath}`]: sequence(Response.json(inventory()), Response.json({ ...inventory(), actions: [...functions3, action(4, 'synthetic-new')] })) })
@@ -634,4 +643,48 @@ test('a detail response from another tenant never reaches the detail view', asyn
   await screen.findByText(es.errors['404'])
   expect(document.body).not.toHaveTextContent('foreign-detail')
   expect(document.body).not.toHaveTextContent('foreign-tenant')
+})
+
+test.each(['superadmin', 'workspace_admin'])('Invoke follows workspace permission for %s without a rejected request', async (role) => {
+  context.roles = [role]
+  setup({ [`POST ${detailPath}/invocations`]: invocation }); open(); await select(); await openTab('Invocar')
+  const invoke = button(es.invoke.action)
+  if (role === 'superadmin') {
+    expect(invoke).toBeDisabled()
+    expect(screen.getByText(es.invoke.denied)).toBeVisible()
+    fireEvent.click(invoke)
+    expect(writes()).toHaveLength(0)
+  } else {
+    expect(invoke).toBeEnabled()
+    fireEvent.click(invoke)
+    await waitFor(() => expect(writes()).toHaveLength(1))
+  }
+})
+
+test('native controls require the server engine signal for Python', async () => {
+  const legacy = { ...action(1, 'synthetic-hello'), execution: { runtime: 'python:3.12', entrypoint: 'main', limits: { timeoutMs: 120000, memoryMb: 1024 } } }
+  setup({ [`GET ${detailPath}`]: legacy, [`GET ${detailPath}/builds`]: { items: [] }, [`PATCH ${detailPath}`]: accepted() })
+  open(); await select(); await openTab(copyNow().tabs.deploy)
+  expect(screen.queryByLabelText(copyNow().form.settings)).toBeNull()
+  expect(screen.queryByLabelText(copyNow().form.nativeTimeout)).toBeNull()
+  expect(screen.getByLabelText(copyNow().form.timeout)).toBeVisible()
+  type(copyNow().form.inlineCode, 'def main(params): return params')
+  fireEvent.click(button(copyNow().form.update))
+  await screen.findByTestId('functions-deploy-result')
+  expect(writes().at(-1)?.body.execution).toMatchObject({ limits: { timeoutMs: 120000, memoryMb: 1024 } })
+  expect(writes().at(-1)?.body.execution).not.toHaveProperty('environment')
+})
+
+test('an activation address opens its call and trusted flow identity without selecting a row', async () => {
+  setup({ [`GET ${activationPath()}`]: { ...activationDetail, caller: { kind: 'flow_run', flowId: 'flow-1', runId: 'run-2', operationId: 'step-3' } } })
+  render(<MemoryRouter initialEntries={['/console/functions?function=synthetic-function-1&activation=synthetic-activation-1']}><ConsoleFunctionsPage /></MemoryRouter>)
+  await waitFor(() => expect(screen.getByTestId('functions-activation-detail')).toHaveTextContent('step-3'))
+  expect(screen.getByTestId('functions-activation-logs')).toHaveTextContent('synthetic log line one')
+})
+
+test.each([{ workspaceId: 'sibling' }, { tenantId: 'another-tenant' }])('an activation address cannot load a call outside its scope: %j', async (scope) => {
+  setup({ [`GET ${detailPath}`]: { ...action(1, 'foreign'), ...scope } })
+  render(<MemoryRouter initialEntries={['/console/functions?function=synthetic-function-1&activation=synthetic-activation-1']}><ConsoleFunctionsPage /></MemoryRouter>)
+  await waitFor(() => expect(screen.getByTestId('functions-detail-pane')).toHaveTextContent(copyNow().notFound.title))
+  expect(calls().some(call => call.path === activationPath())).toBe(false)
 })

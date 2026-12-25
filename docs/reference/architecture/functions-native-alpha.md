@@ -81,3 +81,48 @@ Rollback by disabling the switch: the API returns 404 before authentication and
 selection reads return Knative without querying the table. To revert the merge,
 apply `003-function-backend-selection.down.sql`; no other record depends on the
 selection table.
+
+## Beta call records and plain settings
+
+Function reads advertise `nativeEngine: true` only for the installation's native
+Python path. The console uses that server signal for native ranges, units and
+plain settings. Knative Functions retain their existing limit editor and reject
+nonempty plain settings with `SETTINGS_REQUIRE_NATIVE_ENGINE` instead of silently
+discarding them.
+
+In the non-production native Python path, `execution.environment` accepts up to
+32 plain string settings (4 KiB total). Settings are compiled into the component
+and are **not for secrets**. Names use capital letters, digits and underscore;
+names containing SECRET, PASSWORD, TOKEN, KEY or CREDENTIAL are refused.
+Redeploying settings queues a source build; the active revision continues serving
+its compiled settings until the new build succeeds.
+
+`execution.limits.timeoutMs` accepts 1000–60000 and `memoryMb` accepts 64–512.
+Installation ceilings are `FUNCTIONS_NATIVE_MAX_TIMEOUT_MS` (default 60000) and
+`FUNCTIONS_NATIVE_MAX_MEMORY_MB` (default 256). Memory is also capped at the
+pinned worker contract’s 256 MiB compatibility ceiling. Effective limits are capped before
+storage and again when a configured Function is pinned for its next invocation.
+The build policy receives the same limits. Existing rows without plain settings
+retain their revision's budgets unless either stored limit is outside the native
+range (1000–60000 ms, 64–512 MiB). In that case both budgets are recalculated
+from the stored limits and capped by installation and worker ceilings, even
+when plain settings are absent. For example, a legacy 120000 ms timeout is
+capped at 60000 ms.
+
+Native activation detail includes `revisionId`, `caller`, `workerStatus`, `outcome`
+and `error`. The error retains the worker envelope and distinguishes user,
+platform, timeout and refused outcomes. Refusals before worker execution have no
+revision and are recorded as refused, with empty logs and zero duration.
+
+Stored `payload.flow` identifies a trusted `flow_run` caller with `flowId`,
+`runId`, `operationId` (step), and `attemptId`; request bodies cannot set it.
+The native flow run step inspector links to its latest matching call using a
+tenant- and workspace-scoped activation lookup. The link opens the Function page at
+`/console/functions?function=<resourceId>&activation=<activationId>`.
+
+Rollback follows the selected backend: existing Knative Functions redeploy
+their Knative Service, including Python Functions with the alpha switch enabled.
+Native rollback queues a source build with the restored source, limits and plain
+settings, including an empty environment for versions without settings. The
+previous revision continues serving until that build succeeds. The console's
+settings describe the requested build until publication, as with deployment.

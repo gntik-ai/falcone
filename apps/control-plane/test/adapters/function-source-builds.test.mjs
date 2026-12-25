@@ -109,6 +109,8 @@ async function database(run) {
     for (const name of ['003-function-backend-selection', '004-function-builds', '005-function-builds-cleanup']) {
       await pool.query(readFileSync(new URL(`../../migrations/${name}.sql`, import.meta.url), 'utf8'));
     }
+    await pool.query('CREATE TABLE fn_activations (activation_id TEXT)');
+    await pool.query(readFileSync(new URL('../../migrations/006-native-function-settings.sql', import.meta.url), 'utf8'));
     await run(pool);
   } finally {
     await pool?.end();
@@ -252,8 +254,10 @@ postgres('POST and PATCH create builds; a build publishes a native revision that
     assert.equal(await nativeEligible(pool, env, { tenantId: TENANT, workspaceId: 'w1', resourceId: 'other' }), false);
     assert.equal(await nativeEligible(pool, { ...env, FUNCTIONS_SOURCE_BUILD: 'off' }, { tenantId: TENANT, workspaceId: 'w1', resourceId: fn }), false);
     assert.equal(await nativeEligible(pool, { ...env, FUNCTIONS_NATIVE_ALPHA_ALLOWLIST: fn, FUNCTIONS_SOURCE_BUILD: 'off' }, { tenantId: TENANT, workspaceId: 'w1', resourceId: fn }), true);
-    // PATCH creates a build as well
-    const patched = await FN_HANDLERS.fnDeploy(context(pool, { params: { actionId: fn }, body: deployBody('hello', source + '# v2') }));
+    // A settings-only PATCH rebuilds while the existing revision continues serving.
+    const changedSettings = deployBody('hello', source);
+    changedSettings.execution.environment = { COLOR: 'blue' };
+    const patched = await FN_HANDLERS.fnDeploy(context(pool, { params: { actionId: fn }, body: changedSettings }));
     assert.equal(patched.statusCode, 202);
     assert.match(patched.body.buildId, /^bld_/);
     assert.notEqual(patched.body.buildId, created.body.buildId);
@@ -628,4 +632,111 @@ postgres('an upload publishes under a restricted database role that is subject t
     await pool.query(`DROP OWNED BY ${role}`);
     await pool.query(`DROP ROLE ${role}`);
   }
+});
+
+postgres('native settings and limits are scoped, queued for rebuild and passed to the builder', async pool => {
+  const kube = fakeKube();
+  const body = deployBody('settings');
+  body.execution.environment = { COLOR: 'blue' };
+  body.execution.limits = { timeoutMs: 2000, memoryMb: 128 };
+  const response = await FN_HANDLERS.fnDeploy(context(pool, { params: {}, body }));
+  assert.equal(response.statusCode, 202);
+  const row = (await pool.query('SELECT * FROM function_builds WHERE build_id=$1', [response.body.buildId])).rows[0];
+  assert.deepEqual(row.environment, { COLOR: 'blue' });
+  assert.equal(row.timeout_ms, 2000);
+  assert.equal(row.memory_mb, 128);
+  await newRunner(pool, kube).tick();
+  const map = [...kube.objects.values()].find(object => object.kind === 'ConfigMap');
+  assert.deepEqual(JSON.parse(map.data['request.json']).environment, { COLOR: 'blue' });
+  for (const limits of [{ timeoutMs: 0 }, { timeoutMs: 61000 }, { memoryMb: 63 }, { memoryMb: 513 }]) {
+    const invalid = deployBody('invalid');
+    invalid.execution.limits = limits;
+    assert.equal((await FN_HANDLERS.fnDeploy(context(pool, { params: {}, body: invalid }))).statusCode, 400);
+  }
+  const tooManySettings = deployBody('too-many-settings');
+  tooManySettings.execution.environment = Object.fromEntries(Array.from({ length: 33 }, (_, i) => [`A${i}`, 'value']));
+  assert.equal((await FN_HANDLERS.fnDeploy(context(pool, { params: {}, body: tooManySettings }))).statusCode, 400);
+  assert.equal(await count(pool), 1);
+});
+
+postgres('settings cannot be mutated without write rights or read across tenant and workspace boundaries', async pool => {
+  const body = deployBody('scoped-settings');
+  body.execution.environment = { COLOR: 'blue' };
+  const created = await FN_HANDLERS.fnDeploy(context(pool, { params: {}, body }));
+  const actionId = created.body.resourceId;
+  const viewer = identity({ roles: ['workspace_viewer'] });
+  const denied = await FN_HANDLERS.fnDeploy(context(pool, { params: { actionId }, body, identity: viewer }));
+  assert.equal(denied.statusCode, 403);
+  for (const other of [identity({ tenantId: 't2', workspaceId: 'w3', workspaceIds: ['w3'] }), identity({ workspaceId: 'w2', workspaceIds: ['w2'] }), identity({ roles: [] })]) {
+    assert.equal((await FN_HANDLERS.fnActionDetail(context(pool, { params: { actionId }, identity: other }))).statusCode, 404);
+    assert.equal((await FN_HANDLERS.fnDeploy(context(pool, { params: { actionId }, body, identity: other }))).statusCode, 404);
+  }
+  assert.equal(await count(pool), 1);
+});
+
+postgres('plain settings cannot be saved when their source build is disabled', async pool => {
+  const body = deployBody('settings-disabled');
+  body.execution.environment = { COLOR: 'blue' };
+  const result = await FN_HANDLERS.fnDeploy(context(pool, { params: {}, body, env: { ...env, FUNCTIONS_SOURCE_BUILD: 'off' } }));
+  assert.equal(result.statusCode, 400);
+  assert.equal(result.body.code, 'SOURCE_BUILD_DISABLED');
+  assert.equal(await count(pool, 'fn_actions'), 0);
+  assert.equal(await count(pool), 0);
+});
+
+postgres('Knative Python rejects nonempty plain settings instead of dropping them', async pool => {
+  for (const runtime of ['python:3.12', 'python:3.11']) {
+    const body = deployBody('knative-settings');
+    body.execution.runtime = runtime;
+    body.execution.environment = { COLOR: 'blue' };
+    const response = await FN_HANDLERS.fnDeploy(context(pool, {
+      params: {}, body, env: { ...env, FUNCTIONS_NATIVE_ALPHA: 'false' },
+    }));
+    assert.equal(response.statusCode, 400);
+    assert.equal(response.body.code, 'SETTINGS_REQUIRE_NATIVE_ENGINE');
+  }
+  assert.equal(await count(pool, 'fn_actions'), 0);
+  assert.equal(await count(pool), 0);
+});
+
+postgres('native rollback rebuilds restored settings while the current revision serves', async pool => {
+  const kube = fakeKube();
+  const upload = await uploadServer(pool);
+  try {
+    const created = await post(pool, 'rollback-settings');
+    const fn = created.body.resourceId;
+    const runner = newRunner(pool, kube);
+    await runner.tick();
+    assert.equal((await runBuilder(kube, upload, kube.jobs()[0].metadata.name)).status, 200);
+    const scope = { tenant_id: TENANT, workspace_id: 'w1', function_id: fn };
+    const before = await createActiveRevisionBinding(pool).read(scope);
+    const current = await fakeStore(pool).getFnAction(pool, fn, TENANT);
+    const target = { ...current, version_id: 'fnv_old', version_number: 1, status: 'retained',
+      source_code: 'def handle(args): return {"restored": True}', plain_settings: { COLOR: 'blue' },
+      memory_mb: 128, timeout_ms: 3000 };
+    const store = { ...fakeStore(pool),
+      listFnActionVersions: async () => [{ ...current, version_number: 2, status: 'active' }, target],
+      activateFnActionVersion: async (_p, _action, version) => {
+        await pool.query('UPDATE fn_actions SET source_code=$1, plain_settings=$2 WHERE resource_id=$3', [version.source_code, JSON.stringify(version.plain_settings), fn]);
+        return version;
+      },
+    };
+    const response = await FN_HANDLERS.fnRollback(context(pool, { store, params: { actionId: fn }, body: { versionId: target.version_id } }));
+    assert.equal(response.statusCode, 202, JSON.stringify(response.body));
+    assert.match(response.body.buildId, /^bld_/);
+    assert.deepEqual(await createActiveRevisionBinding(pool).read(scope), before);
+    await runner.tick();
+    const job = kube.jobs().at(-1);
+    const map = kube.objects.get(`configmaps/fn-builds/${job.metadata.name}`);
+    const request = JSON.parse(map.data['request.json']);
+    assert.equal(map.data['source.py'], target.source_code);
+    assert.deepEqual(request.environment, { COLOR: 'blue' });
+    assert.deepEqual(request.limits, { timeoutMs: 3000, memoryMb: 128 });
+    assert.equal((await runBuilder(kube, upload, job.metadata.name, 'ok', 2)).status, 200);
+    assert.notEqual((await createActiveRevisionBinding(pool).read(scope)).revision_id, before.revision_id);
+    target.plain_settings = null;
+    const legacy = await FN_HANDLERS.fnRollback(context(pool, { store, params: { actionId: fn }, body: { versionId: target.version_id } }));
+    assert.equal(legacy.statusCode, 202);
+    assert.deepEqual((await pool.query('SELECT environment FROM function_builds WHERE build_id=$1', [legacy.body.buildId])).rows[0].environment, {});
+  } finally { await upload.close(); }
 });

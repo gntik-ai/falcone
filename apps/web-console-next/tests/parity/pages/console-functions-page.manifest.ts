@@ -24,7 +24,7 @@ export const action = (n: number, name: string, state = 'active') => ({
   secretReferences: [{ secretName: 'synthetic-secret' }], timestamps: { createdAt: '2026-05-01T10:00:00Z', updatedAt: '2026-05-30T10:00:00Z' },
 })
 const pythonSource = 'def handle(:\n'
-export const pythonAction = { ...action(1, 'synthetic-hello'), execution: { ...execution, runtime: 'python:3.12', entrypoint: 'handle' }, source: { kind: 'inline_code', inlineCode: pythonSource, entryFile: 'main.py' } }
+export const pythonAction = { nativeEngine: true, ...action(1, 'synthetic-hello'), execution: { ...execution, runtime: 'python:3.12', entrypoint: 'handle' }, source: { kind: 'inline_code', inlineCode: pythonSource, entryFile: 'main.py' } }
 const build = (n: number, status: string, extra: Record<string, unknown> = {}) => ({ buildId: `bld_synthetic_${n}`, functionId: 'synthetic-function-1', status, code: null, message: null, line: null, revisionId: null, createdAt: `2026-06-01T12:0${n}:00Z`, finishedAt: null, previousVersionServing: status !== 'succeeded', ...extra })
 export const buildsFailed = { servingRevisionId: 'python-synthetic-1', items: [build(2, 'failed', { code: 'SYNTAX_ERROR', message: 'synthetic syntax error', line: 2 }), build(1, 'succeeded', { revisionId: 'python-synthetic-1' })] }
 export const buildsSucceeded = { servingRevisionId: 'python-synthetic-3', items: [build(3, 'succeeded', { revisionId: 'python-synthetic-3' }), ...buildsFailed.items] }
@@ -91,7 +91,7 @@ export const functionsEndpoints = {
 export const sectionFailureEndpoints = ['functions-detail', 'functions-versions', 'functions-activations', 'functions-activation', 'functions-logs', 'functions-result']
 
 const manifest: ParityManifest = {
-  route: '/console/functions', roles: ['superadmin', 'workspace_viewer'], endpoints: functionsEndpoints,
+  route: '/console/functions', roles: ['superadmin', 'workspace_admin', 'workspace_viewer'], endpoints: functionsEndpoints,
   fixtures: [
     'functions:inventory-3', 'functions:quota-available', 'functions:quota-near-limit', 'functions:quota-exhausted', 'functions:quota-remaining-only', 'functions:inventory-500-actions-60', 'functions:action-detail', 'functions:versions-3',
     'functions:activations-50', 'functions:activation-detail-logs-result', 'functions:create-accepted', 'functions:update-accepted', 'functions:rollback-accepted', 'functions:invoke-accepted', 'functions:delete-accepted',
