@@ -172,5 +172,17 @@
   "inviteSessionExpired": "Your session has expired. Sign in again.",
   "inviteDenied": "You do not have permission to complete this operation.",
   "inviteConflict": "The resource already exists or conflicts with another.",
-  "inviteInvalid": "The submitted data is invalid."
+  "inviteInvalid": "The submitted data is invalid.",
+  "workspaceRole": "Workspace role",
+  "giveWorkspaceAccess": "Give workspace access",
+  "removeWorkspaceAccess": "Remove workspace access",
+  "giveWorkspaceAccessNamed": "Give workspace access to {user}",
+  "removeWorkspaceAccessNamed": "Remove workspace access from {user}",
+  "workspaceAccessFailure": "Workspace access could not be updated. Try again.",
+  "workspaceAccessSaved": "Workspace access updated.",
+  "signInAgain": "The user must sign in again for this change to take effect.",
+  "removeWorkspaceAccessConfirm": "Remove workspace access from {user}?",
+  "confirmRemoval": "Confirm removal",
+  "saveWorkspaceAccess": "Save workspace access",
+  "selectWorkspace": "Select workspace"
 }

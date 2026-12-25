@@ -158,6 +158,9 @@ function identityFromHeaders(headers, pathWorkspaceId) {
     // verified header names workspace B from addressing workspace A through any hosted MCP route.
     ...(credentialWorkspaceId ? { credentialWorkspaceId } : {}),
     actorId: headers['x-auth-subject'],
+    ...((['service_account', 'workspace_service_account'].includes(headers['x-actor-type'])
+      || Boolean(headers['x-auth-subject']?.startsWith('service-account-'))
+      || Boolean(roles?.includes('workspace_service_account'))) ? { serviceAccount: true } : {}),
     roleName: headers['x-pg-role'] || 'falcone_app',
     ...(scopes ? { scopes } : {}),
     ...(roles ? { roles } : {}),
@@ -1561,6 +1564,12 @@ export function createControlPlaneServer({ registry, apiKeyStore, mongoExecutor,
       if (!opts?.noAuth && identity.invalidWorkspaceBinding) {
         return sendJson(res, 403, { code: 'FORBIDDEN', message: 'Invalid workspace binding' });
       }
+      const tenantAdministrator = !identity.dbRole && !identity.keyId && !identity.serviceAccount
+        && !['service_account', 'workspace_service_account'].includes(identity.actorType)
+        && !identity.roles?.includes('workspace_service_account')
+        && identity.roles?.some(role => ['tenant_owner', 'tenant_admin'].includes(role));
+      // Tenant user administrators retain organization scope; ownership is checked below.
+      if (tenantAdministrator && workspaceInPath) identity.workspaceId = workspaceInPath;
       const structuralWrite = !opts?.noAuth && isStructuralWriteRequest(method, url.pathname);
       // Credential workspace binding check: when the authenticated credential explicitly
       // binds a workspace (identity.credentialWorkspaceId is set — from an API key or a JWT
@@ -1568,8 +1577,9 @@ export function createControlPlaneServer({ registry, apiKeyStore, mongoExecutor,
       // means the caller is using a credential bound to workspace B to access workspace A's
       // resources — cross-tenant/cross-workspace IDOR — and is rejected with 403 before any
       // handler or executor runs. Credentials without a workspace binding (tenant-only JWTs,
-      // gateway-injected identity headers) are not subject to this check.
-      if (!opts?.noAuth && identity.credentialWorkspaceId) {
+      // gateway-injected identity headers) are not subject to this check. Tenant user
+      // administrators retain tenant scope, subject to the ownership check below.
+      if (!opts?.noAuth && !tenantAdministrator && identity.credentialWorkspaceId) {
         if (workspaceInPath && workspaceInPath !== identity.credentialWorkspaceId) {
           if (isHostedMcpRpcRequest(url.pathname)) {
             identity.hostedMcpWorkspaceBindingDenied = true;
@@ -1581,7 +1591,7 @@ export function createControlPlaneServer({ registry, apiKeyStore, mongoExecutor,
       // Hosted MCP has both read and dispatch routes whose dependency status and stored metadata are
       // sensitive. A verified plural workspace claim therefore binds every hosted MCP route, not
       // just structural writes, and is enforced before the handler can inspect runtime readiness.
-      if (!opts?.noAuth && workspaceInPath && isHostedMcpWorkspaceRequest(url.pathname)
+      if (!opts?.noAuth && !tenantAdministrator && workspaceInPath && isHostedMcpWorkspaceRequest(url.pathname)
           && Array.isArray(identity.workspaceIds) && !identity.workspaceIds.includes(workspaceInPath)) {
         return sendJson(res, 403, { code: 'FORBIDDEN', message: 'Caller workspace scope does not include the requested workspace' });
       }

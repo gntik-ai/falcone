@@ -44,12 +44,21 @@ end
 local function get_claims(ctx)
   local claims = (ctx.var and ctx.var.jwt_claims) or ctx.jwt_auth_payload or ctx.authenticated_consumer and ctx.authenticated_consumer.claims
   if not claims then return nil end
+  local realm_roles = normalize_string_array(claims.realm_access and claims.realm_access.roles)
+  local service_account = claims.actor_type == "service_account" or claims.actor_type == "workspace_service_account"
+    or (type(claims.preferred_username) == "string" and claims.preferred_username:match("^service%-account%-") ~= nil)
+    or (type(claims.sub) == "string" and claims.sub:match("^service%-account%-") ~= nil)
+  for _, role in ipairs(realm_roles) do
+    if role == "workspace_service_account" then service_account = true end
+  end
   return {
+    service_account = service_account,
     scopes = split_scopes(claims.scope or claims.scp or {}),
     workspace_id = claims.workspace_id,
     tenant_id = claims.tenant_id,
     plan_id = claims.plan_id,
     role = claims.role,
+    realm_roles = realm_roles,
     actor_id = claims.sub or claims.client_id or "anonymous",
     actor_type = claims.actor_type or "user",
     privilege_domain = claims.privilege_domain,
@@ -372,9 +381,19 @@ function _M.access(conf, ctx)
     return core.response.exit(403, deny(ctx, 403, "SCOPE_INSUFFICIENT", { required_scopes = req.required_scopes or {}, presented_scopes = claims.scopes, missing_scopes = missing_scopes, message = "Token scopes do not satisfy the requirements for this resource." }))
   end
 
+  -- Human tenant administrators retain organization scope; upstream checks tenant ownership.
+  local human = not claims.service_account and (claims.actor_type == "user"
+    or claims.actor_type == "tenant_owner" or claims.actor_type == "tenant_admin")
+  local organization_scope = not claims.service_account and claims.role == "platform_admin"
+  if human then
+    for _, role in ipairs(claims.realm_roles) do
+      if role == "tenant_owner" or role == "tenant_admin" then organization_scope = true end
+    end
+  end
+
   if req.workspace_scoped ~= false then
     local requested_workspace_id = extract_workspace_id(ctx)
-    if requested_workspace_id and claims.role ~= "platform_admin" and claims.workspace_id and requested_workspace_id ~= claims.workspace_id then
+    if requested_workspace_id and not organization_scope and claims.workspace_id and requested_workspace_id ~= claims.workspace_id then
       ngx.timer.at(0, emit_denial_event, { denial_type = "WORKSPACE_SCOPE_MISMATCH", tenant_id = claims.tenant_id, workspace_id = requested_workspace_id, actor_id = claims.actor_id, actor_type = claims.actor_type, http_method = ctx.var.request_method, request_path = ctx.var.uri, presented_scopes = claims.scopes, source_ip = ctx.var.remote_addr, correlation_id = ctx.var.http_x_correlation_id or ctx.var.request_id, denied_at = os.date("!%Y-%m-%dT%H:%M:%SZ") })
       return core.response.exit(403, deny(ctx, 403, "WORKSPACE_SCOPE_MISMATCH", { token_workspace_id = claims.workspace_id, requested_workspace_id = requested_workspace_id, message = "Token is not authorized for the requested workspace." }))
     end

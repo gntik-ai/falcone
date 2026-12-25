@@ -37,6 +37,7 @@ for (const role of ['tenant_owner', 'tenant_admin', 'workspace_admin', 'superadm
       ['JWT plural-only control', { workspace_ids: [X] }, null, true],
       ['header plural-only control', null, { 'x-actor-workspace-ids': X }, true],
     ]) {
+      if (pluralOnly && ['tenant_owner', 'tenant_admin'].includes(role)) continue;
       test(`hosted MCP ${notification ? 'notification' : 'request'} rejects ${name} for ${role} before engine access`, async () => {
         const accesses = [];
         const mcpEngine = new Proxy({}, { get(_target, property) {
@@ -58,4 +59,25 @@ for (const role of ['tenant_owner', 'tenant_admin', 'workspace_admin', 'superadm
       });
     }
   }
+}
+
+for (const role of ['tenant_owner', 'tenant_admin']) for (const transport of ['jwt', 'headers']) {
+  test(`hosted MCP accepts a second owned workspace for ${role} via ${transport}`, async () => {
+    const roles = [role, 'workspace_developer'];
+    const server = createControlPlaneServer({ registry: {}, resolveWorkspaceTenant: async () => tenantId,
+      mcpEngine: { async executeMcpRpc(params) {
+        assert.equal(params.identity.workspaceId, W);
+        assert.equal(params.workspaceId, W);
+        return { jsonrpc: '2.0', id: 1, result: { tools: [] } };
+      } },
+      ...(transport === 'jwt' ? { jwtVerifier: { verify: async (_token, pathWorkspaceId) =>
+        deriveIdentityFromClaims({ tenant_id: tenantId, sub: 'fixture-user', realm_access: { roles }, workspace_id: X, workspace_ids: [X] }, pathWorkspaceId) } } : {}),
+    });
+    const headers = transport === 'jwt' ? { authorization: 'Bearer fixture' } : {
+      'x-tenant-id': tenantId, 'x-auth-subject': 'fixture-user', 'x-actor-roles': roles.join(','), 'x-workspace-id': X, 'x-actor-workspace-ids': X,
+    };
+    const result = await request(server, headers, false);
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.body.result, { tools: [] });
+  });
 }

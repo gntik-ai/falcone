@@ -107,7 +107,7 @@ test('#971: exemptions are exactly the 13 D1 routes plus the builder upload, whi
 
 test('#971: self-recorded routes name a recorder present in their source', () => {
   const self = routes.filter((route) => route.audit?.self);
-  assert.equal(self.length, 10);
+  assert.equal(self.length, 12);
   for (const route of self) {
     let file, recorder;
     if (route.module) {
@@ -124,6 +124,12 @@ test('#971: self-recorded routes name a recorder present in their source', () =>
       recorder = /await recordScopeDenial\(/;
       assert.match(readFileSync(new URL('../../apps/control-plane/audit-writer.mjs', import.meta.url), 'utf8'), /INSERT INTO scope_enforcement_denials/);
       assert.match(route.audit.self, /scope_enforcement_denials/);
+    } else if (['putWorkspaceAccess', 'deleteWorkspaceAccess'].includes(route.localHandler)) {
+      const source = readFileSync(new URL('../../apps/control-plane/tenant-user-handlers.mjs', import.meta.url), 'utf8');
+      assert.match(route.audit.self, /recordAuditEvent/);
+      assert.match(source, /await recordAuditEventInTransaction\(client, event\)/);
+      assert.match(source, /await \(ctx.recordAuditEvent \?\? recordAuditEvent\)/);
+      continue;
     } else {
       file = '../../apps/control-plane/invitation-handlers.mjs';
       recorder = /await audit\(/;

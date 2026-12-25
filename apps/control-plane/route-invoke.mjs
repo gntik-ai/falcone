@@ -24,7 +24,7 @@ export function authFrom(identity) {
     subject: identity.sub, sub: identity.sub, actorId: identity.sub,
     tenantId: identity.tenantId, workspaceId: identity.workspaceId, workspaceIds: identity.workspaceIds,
     privilegeDomains: identity.privilegeDomains,
-    actorType: identity.actorType, roles, scopes: identity.scopes
+    actorType: identity.actorType, isServiceAccount: identity.isServiceAccount, roles, scopes: identity.scopes
   };
 }
 export async function invokeRoute(route, handler, params, callerContext, identity, db, ensureSetClient = async () => {}) {
@@ -39,7 +39,8 @@ export async function invokeRoute(route, handler, params, callerContext, identit
     case 'workflow-status': {
       if (!identity?.tenantId) return { statusCode: 401, body: { code: 'UNAUTHENTICATED' } };
       if ((params.tenantId && params.tenantId !== identity.tenantId)
-          || (params.workspaceId && !(identity.workspaceIds ?? [identity.workspaceId]).includes(params.workspaceId))) {
+          || (params.workspaceId && !['tenant_owner', 'tenant_admin'].includes(identity.actorType)
+            && !(identity.workspaceIds ?? [identity.workspaceId]).includes(params.workspaceId))) {
         return { statusCode: 403, body: { code: 'FORBIDDEN' } };
       }
       try {

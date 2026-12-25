@@ -103,7 +103,7 @@ for (const role of [...roles, 'superadmin', 'platform_admin']) for (const bindin
 ]) {
   test(`executor singular binding preserves role and plural restrictions: ${role}, ${binding.name}`, async () => {
     const { server, headers } = serverFor({ role, binding, transport: 'headers' });
-    const allowed = !binding.invalid && binding.name !== 'singular mismatch'
+    const allowed = !binding.invalid && (binding.name !== 'singular mismatch' || ['tenant_owner', 'tenant_admin'].includes(role))
       && (['tenant_owner', 'tenant_admin', 'superadmin', 'platform_admin'].includes(role)
         || ['workspace_admin', 'workspace_owner'].includes(role));
     for (const [method, path, success] of routes) {
@@ -215,7 +215,7 @@ for (const role of [...roles, 'superadmin', 'platform_admin']) {
   ]) {
     test(`executor valid JWT claims preserve structural role matrix: ${role}, ${name}`, async () => {
       const { server, headers } = serverFor({ role, binding: { claims }, transport: 'claims' });
-      const allowed = !mismatch && (['superadmin', 'platform_admin', 'tenant_owner', 'tenant_admin'].includes(role)
+      const allowed = (!mismatch || ['tenant_owner', 'tenant_admin'].includes(role)) && (['superadmin', 'platform_admin', 'tenant_owner', 'tenant_admin'].includes(role)
         || (['workspace_admin', 'workspace_owner'].includes(role) && bound));
       for (const [method, path, success] of routes) {
         const result = await request(server, headers, method, path);

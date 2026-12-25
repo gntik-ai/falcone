@@ -67,6 +67,8 @@ export const routes = [ // Every mutation declares dispatch, self-recorded or ex
   // credential, BYOK key, and service-account material — only non-sensitive config is emitted.
   { method: 'POST', path: '/v1/tenants/{tenantId}/exports', localHandler: 'exportTenantConfiguration', auth: 'authenticated', audit: 'tenant.config.export' },
   { method: 'POST', path: '/v1/tenants/{tenantId}/users', localHandler: 'createTenantUser', auth: 'authenticated', audit: 'tenant.user.create' },
+  { method: 'PUT', path: '/v1/tenants/{tenantId}/users/{userId}/workspace-access', localHandler: 'putWorkspaceAccess', auth: 'authenticated', audit: { self: 'recordAuditEvent in tenant-user-handlers.mjs with IAM compensation' } },
+  { method: 'DELETE', path: '/v1/tenants/{tenantId}/users/{userId}/workspace-access', localHandler: 'deleteWorkspaceAccess', auth: 'authenticated', audit: { self: 'recordAuditEvent in tenant-user-handlers.mjs with IAM compensation' } },
   { method: 'GET',  path: '/v1/tenants/{tenantId}/users', localHandler: 'listTenantUsers', auth: 'authenticated' },
   // Invite-by-email members (#759): the public API route is tenant-addressed, while a workspace
   // invite carries body.workspaceId. The local handler persists keyed identifiers and a single-use token hash and

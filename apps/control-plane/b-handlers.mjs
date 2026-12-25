@@ -17,7 +17,7 @@ import { socialProviderView, validateSocialProvider, SocialProviderValidationErr
 import { keycloakPublicBase } from './keycloak-public-base.mjs';
 import { AUTH_HANDLERS } from './auth-handlers.mjs';
 import { INVITATION_HANDLERS } from './invitation-handlers.mjs';
-import { listTenantUsers } from './tenant-user-handlers.mjs';
+import { listTenantUsers, putWorkspaceAccess, deleteWorkspaceAccess } from './tenant-user-handlers.mjs';
 import { startSaga } from './saga.mjs';
 import { provisionWorkspaceDatabase, rotateWorkspaceDatabaseCredential, dropWorkspaceDatabase, isWorkspaceDatabaseEmpty, _ident as ident } from './dataplane.mjs';
 import { deleteBucket } from './storage-handlers.mjs';
@@ -1826,7 +1826,7 @@ export const LOCAL_HANDLERS = {
   getEffectiveQuotaPolicy,
   getOciAuthorization, putOciAuthorization, getEffectiveOciAuthorization,
   consoleSession,
-  createTenant, listTenants, getTenant, deleteTenant, purgeTenant, listEnvironments, createTenantUser, listTenantUsers,
+  createTenant, listTenants, getTenant, deleteTenant, purgeTenant, listEnvironments, createTenantUser, listTenantUsers, putWorkspaceAccess, deleteWorkspaceAccess,
   ...INVITATION_HANDLERS,
   recordScopeEnforcementDenial,
   getAuthConfig, setAuthConfig, setSocialProvider, deleteSocialProvider,

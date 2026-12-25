@@ -57,7 +57,7 @@ test('bbx-795-01: tenant owner GET /v1/workspaces/{workspaceId}/docs reaches run
   }
 });
 
-test('bbx-795-02: docs route rejects a trusted workspace header that does not match the path workspace', async () => {
+test('bbx-795-02: docs route rejects a workspace administrator binding that does not match the path workspace', async () => {
   const server = createControlPlaneServer({
     registry,
     workspaceDocsDb: createDocsDb(),
@@ -72,7 +72,7 @@ test('bbx-795-02: docs route rejects a trusted workspace header that does not ma
         'X-Tenant-Id': 'tenant-docs-route',
         'X-Workspace-Id': 'ws-header',
         'X-Auth-Subject': 'tenant-owner-1',
-        'X-Actor-Roles': 'tenant_owner'
+        'X-Actor-Roles': 'workspace_admin'
       }
     });
 

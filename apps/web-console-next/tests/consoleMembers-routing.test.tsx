@@ -12,7 +12,7 @@ let requests: ReturnType<typeof strictFetch>
 afterEach(() => requests?.verify())
 function setup(overrides = {}) {
   login(['tenant_owner'], [tenantId])
-  requests = strictFetch({ [`GET /v1/tenants/${tenantId}`]: { tenant }, [`GET ${workspaceUrl(tenantId)}`]: { items: [workspace] }, [`GET ${firstUsers}`]: collection(users), [`GET ${rolesGet}`]: collection(roles), [`GET ${invitationsPath}`]: { items: [] }, ...overrides })
+  requests = strictFetch({ [`GET /v1/tenants/${tenantId}/users?max=100`]: { items: [] }, [`GET /v1/tenants/${tenantId}`]: { tenant }, [`GET ${workspaceUrl(tenantId)}`]: { items: [workspace] }, [`GET ${firstUsers}`]: collection(users), [`GET ${rolesGet}`]: collection(roles), [`GET ${invitationsPath}`]: { items: [] }, ...overrides })
 }
 test('navigates client-side through the shell members link under /next and loads only the page request list', async () => {
   setup()
@@ -21,7 +21,7 @@ test('navigates client-side through the shell members link under /next and loads
   fireEvent.click(links[0]); await screen.findByRole('table', { name: es.usersTable }, { timeout: 5000 })
   const sent = requests.mock.mock.calls.map(([url]) => String(url))
   const shellReads = new Set([`/v1/tenants/${tenantId}`, workspaceUrl(tenantId)])
-  expect(sent.filter((url) => !shellReads.has(url)).sort()).toEqual([firstUsers, rolesGet, invitationsPath].sort())
+  expect(sent.filter((url) => !shellReads.has(url)).sort()).toEqual([firstUsers, rolesGet, invitationsPath, `/v1/tenants/${tenantId}/users?max=100`].sort())
   for (const [, init] of requests.mock.mock.calls) {
     expect(init?.method ?? 'GET').toBe('GET'); expect(init?.body).toBeUndefined()
   }
