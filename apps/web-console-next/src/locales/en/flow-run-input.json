@@ -1,0 +1,15 @@
+{
+  "jsonMode": "Edit all input as JSON",
+  "allInput": "Run input (JSON)",
+  "invalidJson": "Enter a valid JSON object or list.",
+  "required": "This field is required.",
+  "invalidField": "Check this input value.",
+  "loadError": "Could not load the published inputs.",
+  "retry": "Retry",
+  "loading": "Loading published inputs…",
+  "unset": "Not set",
+  "yes": "Yes",
+  "no": "No",
+  "requiredMark": " *",
+  "fieldError": "{name}: {message}"
+}

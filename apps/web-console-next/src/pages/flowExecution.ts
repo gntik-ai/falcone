@@ -1,11 +1,11 @@
 import { requestConsoleSessionJson } from '@in-falcone/console-api/session'
-import type { ApiError } from '@in-falcone/console-api/http'
+import type { ApiError, JsonValue } from '@in-falcone/console-api/http'
 
 export interface FlowExecutionAck { executionId: string }
 
-export function startFlowExecution(workspaceId: string, flowId: string) {
+export function startFlowExecution(workspaceId: string, flowId: string, input?: Record<string, JsonValue>, version?: number | string) {
   return requestConsoleSessionJson<FlowExecutionAck>(`/v1/flows/workspaces/${encodeURIComponent(workspaceId)}/flows/${encodeURIComponent(flowId)}/executions`, {
-    method: 'POST', body: {}, suppressUnauthorizedInvalidation: true
+    method: 'POST', body: { ...(input === undefined ? {} : { input }), ...(version == null ? {} : { version: Number(version) }) }, suppressUnauthorizedInvalidation: true
   })
 }
 

@@ -1,3 +1,4 @@
+import { FlowRunInput, useFlowRunInput } from './FlowRunInput'
 import { useEffect, useLayoutEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link as RouterLink } from 'react-router-dom'
@@ -75,15 +76,19 @@ function RunNow({ workspaceId, flow }: { workspaceId: string; flow: FlowSummary 
   const [error, setError] = useState('')
   const published = flow.publishedVersion != null
   const [executionId, setExecutionId] = useState('')
+  const runInput = useFlowRunInput(workspaceId, flow.flowId, flow.publishedVersion, open)
   const name = flow.name?.trim() || flow.flowId
   async function confirm() {
     if (inFlight.current || !published) return
+    const submission = runInput.validate()
+    if (!submission) return
     inFlight.current = true; setPending(true); setError(''); setExecutionId('')
     try {
-      const ack = await startFlowExecution(workspaceId, flow.flowId)
+      const ack = await startFlowExecution(workspaceId, flow.flowId, submission.input)
       setOpen(false)
       setExecutionId(ack.executionId)
     } catch (cause) {
+      if (runInput.reject(cause)) return
       const failure = executionError(cause)
       const text = failure ? t(failure.key, { step: failure.step }) : message(cause, 'triggerError')
       setOpen(false); setError(text); toast.add({ title: text, tone: 'destructive', priority: 'high' })
@@ -99,9 +104,10 @@ function RunNow({ workspaceId, flow }: { workspaceId: string; flow: FlowSummary 
     <AlertDialog open={open} onOpenChange={(value) => { if (!pending) setOpen(value) }}>
       <AlertDialogContent size="sm" container={undefined} finalFocus={trigger} className="min-w-0 wrap-anywhere">
         <AlertDialogHeader tone="info" icon={null}><AlertDialogTitle>{t('confirmTitle')}</AlertDialogTitle><AlertDialogDescription>{t('confirmDescription', { name })}</AlertDialogDescription></AlertDialogHeader>
+        <FlowRunInput state={runInput} pending={pending} />
         <AlertDialogFooter>
           <Button type="button" variant="secondary" size="md" disabled={pending} loading={false} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} onClick={() => setOpen(false)}>{t('cancel')}</Button>
-          <Button type="button" variant="primary" size="md" disabled={pending} loading={pending} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} onClick={() => void confirm()}>{t('run')}</Button>
+          <Button type="button" variant="primary" size="md" disabled={pending || !runInput.ready} loading={pending} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} onClick={() => void confirm()}>{t('run')}</Button>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

@@ -62,3 +62,7 @@ export function sendApprovalSignal(workspaceId: string, flowId: string, executio
   return requestConsoleSessionJson(`${flowsBase(workspaceId)}/${enc(flowId)}/executions/${enc(executionId)}/signals/${enc(signalName)}`,
     { method: 'POST', body: { approved: decision.approved, nodeId: decision.nodeId } as unknown as JsonValue })
 }
+
+export function getVersionInputs(workspaceId: string, flowId: string, version: string | number): Promise<{ definition?: { inputs?: Record<string, unknown> } }> {
+  return requestConsoleSessionJson(`${flowsBase(workspaceId)}/${enc(flowId)}/versions/${enc(String(version))}`)
+}

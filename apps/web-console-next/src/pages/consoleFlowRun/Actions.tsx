@@ -2,6 +2,8 @@
 // behind an alert-dialog and gated on the execution state.
 //   Cancel: always visible, disabled on a terminal run.   Retry: hidden on a non-terminal run.
 //   Approve and Reject: rendered only while a node waits for approval.
+import type { JsonValue } from '@in-falcone/console-api/http'
+import { startFlowExecution } from '../flowExecution'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, Text } from '@gntik-ai/ui'
@@ -13,8 +15,9 @@ export interface WaitingApprovalNode { nodeId: string; signalName: string }
 type Pending = 'cancel' | 'retry' | 'approve' | 'reject'
 const dialogs: Record<Pending, { destructive: boolean }> = { cancel: { destructive: true }, retry: { destructive: false }, approve: { destructive: false }, reject: { destructive: true } }
 
-export function Actions({ workspaceId, flowId, executionId, status, waitingApproval, onCancelled, onSignalSent, onRetried }: {
+export function Actions({ workspaceId, flowId, executionId, status, waitingApproval, replay, onCancelled, onSignalSent, onRetried }: {
   workspaceId: string; flowId: string; executionId: string; status: string | null | undefined; waitingApproval: WaitingApprovalNode | null
+  replay?: { input: JsonValue | null; version: number | string }
   onCancelled: () => void; onSignalSent: () => void; onRetried: (executionId: string) => void
 }) {
   const { t } = useTranslation('pages.console-flow-run-page')
@@ -34,7 +37,11 @@ export function Actions({ workspaceId, flowId, executionId, status, waitingAppro
         await cancelExecution(workspaceId, flowId, executionId)
         notify(t('cancelledResult')); onCancelled()
       } else if (dialog === 'retry') {
-        const result = await retryExecution(workspaceId, flowId, executionId)
+        // Native runs restart through executions with the displayed input and pinned version.
+        const input = replay?.input
+        const result = replay
+          ? await startFlowExecution(workspaceId, flowId, input && typeof input === 'object' && !Array.isArray(input) ? input : {}, replay.version)
+          : await retryExecution(workspaceId, flowId, executionId)
         notify(t('retriedResult', { id: result.executionId })); onRetried(result.executionId)
       } else if (waitingApproval) {
         const approved = dialog === 'approve'
@@ -60,7 +67,7 @@ export function Actions({ workspaceId, flowId, executionId, status, waitingAppro
       <AlertDialogContent size="sm" container={undefined} finalFocus={{ current: buttons.current[key] ?? null }} className="min-w-0 wrap-anywhere" data-testid="confirm-action-dialog">
         <AlertDialogHeader tone={dialogs[key].destructive ? 'destructive' : 'info'} icon={null}>
           <AlertDialogTitle>{t(`dialog.${key}.title`)}</AlertDialogTitle>
-          <AlertDialogDescription>{t(`dialog.${key}.description`, { node })}</AlertDialogDescription>
+          <AlertDialogDescription>{t(key === 'retry' && !replay ? 'dialog.retry.unknownInputDescription' : `dialog.${key}.description`, { node })}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <Button variant="secondary" disabled={pending} data-testid="confirm-action-cancel" onClick={() => setDialog(null)}>{t(`dialog.${key}.dismiss`)}</Button>
