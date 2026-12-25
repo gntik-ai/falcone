@@ -2383,6 +2383,10 @@
                   "approved": {
                     "type": "boolean"
                   },
+                  "comment": {
+                    "maxLength": 1000,
+                    "type": "string"
+                  },
                   "nodeId": {
                     "type": "string"
                   }
@@ -2474,7 +2478,7 @@
                 }
               }
             },
-            "description": "Request conflicts with current resource state (EXECUTION_NOT_RUNNING or UNIQUE_VIOLATION)."
+            "description": "Request conflicts with current resource state (EXECUTION_NOT_RUNNING or UNIQUE_VIOLATION; for an approval decision, ALREADY_DECIDED with decidedBy and decidedAt, or NOT_WAITING)."
           },
           "413": {
             "content": {

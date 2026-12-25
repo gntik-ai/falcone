@@ -10,12 +10,20 @@ const literal = value => {
 
 // One Falcone list of task types. A newer engine feature needs only a new entry here.
 export const NATIVE_TASK_TYPES = Object.freeze(['functions.invoke', 'http.request', 'db.query', 'storage.put', 'storage.get', 'events.publish', 'email.send', 'llm.complete']);
-export const NATIVE_NODE_KINDS = Object.freeze(['task', 'sequence', 'branch', 'parallel', 'wait']);
+export const NATIVE_NODE_KINDS = Object.freeze(['task', 'sequence', 'branch', 'parallel', 'wait', 'approval']);
 const SHARED = ['id', 'type', 'name', 'description'];
-const FIELDS = { wait: [...SHARED, 'duration', 'next'], task: [...SHARED, 'taskType', 'input', 'retryPolicy', 'next'], sequence: [...SHARED, 'steps', 'next'], parallel: [...SHARED, 'branches', 'next'], branch: [...SHARED, 'arms', 'default'] };
+const FIELDS = { approval: [...SHARED, 'approvers', 'timeout', 'onTimeout', 'next'], wait: [...SHARED, 'duration', 'next'], task: [...SHARED, 'taskType', 'input', 'retryPolicy', 'next'], sequence: [...SHARED, 'steps', 'next'], parallel: [...SHARED, 'branches', 'next'], branch: [...SHARED, 'arms', 'default'] };
 const text = v => typeof v === 'string' && v.length > 0;
 
-// Graph form: nodes pass through unchanged; only shape, kind, task type and field names are checked here.
+// `approvers` is a DSL hint that neither interpreter enforces (who may decide is who may send the
+// signal), and the engine refuses unknown fields, so it is not sent. The time limit is.
+const engineNode = node => {
+  if (node.type !== 'approval') return node;
+  const { approvers, ...rest } = node;
+  return rest;
+};
+
+// Graph form: nodes pass through unchanged (except an approval node's `approvers`, below); only shape, kind, task type and field names are checked here.
 // Expression and reachability rules stay with the engine, whose refusal is passed on with node id and reason.
 function translateGraph(d) {
   const inputsOk = d.inputs === undefined || (d.inputs && typeof d.inputs === 'object' && !Array.isArray(d.inputs));
@@ -30,6 +38,7 @@ function translateGraph(d) {
     const refs = node.type === 'sequence' ? node.steps : node.type === 'parallel' ? node.branches : null;
     if (refs && (!Array.isArray(refs) || !refs.length || !refs.every(text))) refuse(node.id);
     if (node.next !== undefined && !text(node.next)) refuse(node.id);
+    if (node.type === 'approval' && ((node.timeout !== undefined && !text(node.timeout)) || (node.onTimeout !== undefined && !['fail', 'reject'].includes(node.onTimeout)))) refuse(node.id);
     if (node.type === 'branch' && (!Array.isArray(node.arms) || !node.arms.every(a => a && typeof a === 'object' && only(a, ['when', 'next']) && text(a.when) && text(a.next)) || (node.default !== undefined && !text(node.default)))) refuse(node.id);
   }
   // Shape of the reference graph: every reference exists, no cycle, every node reachable from the first.
@@ -46,7 +55,7 @@ function translateGraph(d) {
   };
   walk(d.nodes[0].id);
   for (const node of d.nodes) if (!reached.has(node.id)) refuse(node.id);
-  const graph = { ...(d.inputs === undefined ? {} : { inputs: d.inputs }), nodes: d.nodes };
+  const graph = { ...(d.inputs === undefined ? {} : { inputs: d.inputs }), nodes: d.nodes.map(engineNode) };
   return { apiVersion: 'v1.0', graph };
 }
 

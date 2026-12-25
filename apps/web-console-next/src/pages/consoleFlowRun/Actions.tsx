@@ -48,6 +48,8 @@ export function Actions({ workspaceId, flowId, executionId, status, waitingAppro
       // The view and its statuses stay as they are; the dialog closes so the message is visible.
       const message = describe(cause)
       setError(message); notify(message, true); setDialog(null)
+      // A refused decision (decided by someone else, or no longer waiting): show what happened.
+      if ((dialog === 'approve' || dialog === 'reject') && (cause as { status?: number })?.status === 409) onSignalSent()
     } finally { setPending(false); inFlight.current = false }
   }
   const node = waitingApproval?.nodeId ?? ''
