@@ -406,6 +406,9 @@ export const routes = [ // Every mutation declares dispatch, self-recorded or ex
     audit: { exempt: 'Authenticated by a one-time build token; the build row records the outcome' } },
   // The native flow worker's only door to Functions: no user token; a short-lived Ed25519 assertion
   // is the credential and the run's rows decide the authority. 404 unless configured (non-production).
+  { method: 'POST', path: '/v1/internal/flow-runs/{runId}/storage-put', localHandler: 'flowStoragePut', auth: 'public', unparsedBody: true, audit: 'workspace.flow.resource-step' },
+  { method: 'POST', path: '/v1/internal/flow-runs/{runId}/storage-get', localHandler: 'flowStorageGet', auth: 'public', unparsedBody: true, audit: 'workspace.flow.resource-step' },
+  { method: 'POST', path: '/v1/internal/flow-runs/{runId}/events-publish', localHandler: 'flowEventsPublish', auth: 'public', unparsedBody: true, audit: 'workspace.flow.resource-step' },
   { method: 'POST', path: '/v1/internal/flow-runs/{runId}/function-invocations', localHandler: 'fnFlowInvoke', auth: 'public', unparsedBody: true,
     audit: 'workspace.function.flow-invoke' },
 ];

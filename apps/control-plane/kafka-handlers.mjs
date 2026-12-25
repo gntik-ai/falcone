@@ -244,6 +244,11 @@ async function publishToTopicRecord(ctx, t) {
   if (!canManageTenant(ctx.identity, t.tenant_id)) {
     return err(403, 'FORBIDDEN', 'requires superadmin or tenant owner/admin');
   }
+  return publishAuthorizedTopic(ctx, t);
+}
+
+// Internal callers must establish topic ownership before calling this shared publish path.
+export async function publishAuthorizedTopic(ctx, t) {
   const body = ctx.body ?? {};
   const value = publishValueFromBody(body);
   if (value == null) return err(400, 'VALIDATION_ERROR', 'payload (or value) must be present and non-null');

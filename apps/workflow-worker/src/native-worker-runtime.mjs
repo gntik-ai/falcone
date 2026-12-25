@@ -135,6 +135,31 @@ export function createFunctionInvoker(config, assertion, scope, task, signal, fe
   };
 }
 
+export function createResourceStepClient(config, assertion, scope, task, signal, fetchImpl = fetch) {
+  return async (type, params) => {
+    if (!config.invokeOrigin) throw fail('RESOURCE_STEP_DISABLED');
+    const body = JSON.stringify({ operationId: task.operationId, attemptId: task.attemptId, params });
+    const unknown = () => fail(`${type.replace('.', '_').toUpperCase()}_OUTCOME_UNKNOWN`, type !== 'events.publish');
+    let response, result;
+    try {
+      const deadline = AbortSignal.timeout(55000);
+      response = await fetchImpl(`${config.invokeOrigin}/v1/internal/flow-runs/${encodeURIComponent(task.rootRunId)}/${type.replace('.', '-')}`, {
+        method: 'POST', redirect: 'error', signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${assertion(scope, config.invokeAudience, {
+          runId: task.rootRunId, jti: randomUUID(), bodySha256: createHash('sha256').update(body).digest('hex'),
+        })}` }, body,
+      });
+      result = await response.json();
+    } catch { throw unknown(); }
+    if (response.status >= 500 && typeof result?.retryable !== 'boolean') throw unknown();
+    if (response.status !== 200) throw fail(typeof result?.code === 'string' && /^[A-Z][A-Z0-9_]{0,80}$/.test(result.code) ? result.code : 'RESOURCE_STEP_FAILED', result?.retryable === true);
+    if (result?.status !== 'success' || (type === 'storage.get' && typeof result.body !== 'string')
+      || (type === 'storage.put' && typeof result.objectKey !== 'string')
+      || (type === 'events.publish' && (!Number.isSafeInteger(result.published) || typeof result.topic !== 'string'))) throw unknown();
+    return result;
+  };
+}
+
 export async function executeNativeTask({ scope, task, engine, store, deps = {}, config, assertion, fetchImpl, signal, run = runTask, log = console.log,
   metadataWaitMs = METADATA_WAIT_MS }) {
   const controller = new AbortController();
@@ -215,7 +240,7 @@ export async function executeNativeTask({ scope, task, engine, store, deps = {},
         if (controller.signal.aborted) return;
         output = await run({ taskType: task.type, params: isFunction ? { actionId: task.target, params: task.input } : task.input,
           tenant: { ...scope, ...(token ? { executionToken: token } : {}) }, context }, {
-          ...deps, ...(isFunction ? { nativeFunctionsInvoke: createFunctionInvoker(config, assertion, scope, task, controller.signal, fetchImpl) } : {}),
+          ...deps, nativeResourceStep: createResourceStepClient(config, assertion, scope, task, controller.signal, fetchImpl), ...(isFunction ? { nativeFunctionsInvoke: createFunctionInvoker(config, assertion, scope, task, controller.signal, fetchImpl) } : {}),
         });
         if (Buffer.byteLength(JSON.stringify(output) ?? '') > 1024 * 1024) throw fail('OUTPUT_TOO_LARGE');
       } catch (error) {

@@ -267,12 +267,16 @@ The control plane determines authority from the run, verifies its tenant and
 workspace binding, and applies the existing function invoke permission check.
 The worker supplies no caller roles. All task types still require an
 unexpired, matching credential row and a valid run token before execution.
+The `storage.put`, `storage.get` and `events.publish` steps call the internal
+`POST /v1/internal/flow-runs/{runId}/storage-put`, `storage-get` and `events-publish`
+routes with signed run assertions. See [the resource step contract](../../docs/contracts/flow-resource-steps.md).
+They require `NATIVE_WORKER_INVOKE_URL` and `NATIVE_WORKER_INVOKE_AUDIENCE`;
+otherwise they fail with `RESOURCE_STEP_DISABLED`. The worker holds no storage or
+Kafka credentials.
+
 The following step types are claimed but are not available yet; each fails
 non-retryably with `CAPABILITY_UNAVAILABLE`:
 
-- `storage.put` (no storage HTTP client is wired)
-- `storage.get` (no storage HTTP client is wired)
-- `events.publish` (no `executeEvents` adapter is wired)
 - `email.send` (there is no platform SMTP capability)
 - `db.query` with engine `mongo` (no `executeMongoData` adapter is wired)
 

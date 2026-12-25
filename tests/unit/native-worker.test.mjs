@@ -6,7 +6,7 @@ import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { spawn, spawnSync } from 'node:child_process';
 import pg from 'pg';
-import { createAssertionSigner, createEngineClient, createFunctionInvoker, createNativeStore, createNativeWorker,
+import { createResourceStepClient, createAssertionSigner, createEngineClient, createFunctionInvoker, createNativeStore, createNativeWorker,
   executeNativeTask, loadConfig, startNativeHost, nativePoolConfig } from '../../apps/workflow-worker/src/native-worker-runtime.mjs';
 import { mintExecutionToken } from '../../apps/workflow-worker/src/activities/execution-token.mjs';
 import { executePostgresData } from '../../apps/control-plane-executor/src/runtime/postgres-data-executor.mjs';
@@ -530,7 +530,8 @@ for (const [type, input, dependency] of [
   const reports = [];
   const started = Date.now();
   await executeNativeTask({ scope, task: task({ type, input, leaseUntil: new Date(Date.now() + 300).toISOString() }),
-    config, assertion, store: { ...store, credential: async () => mintExecutionToken(scope.tenantId, scope.workspaceId) },
+    config: { ...config, invokeOrigin: 'https://control.example', invokeAudience: 'internal' }, assertion,
+    fetchImpl: (url, opts) => { receivedSignal = opts.signal; return new Promise(() => {}); }, store: { ...store, credential: async () => mintExecutionToken(scope.tenantId, scope.workspaceId) },
     deps: { [dependency]: (...args) => {
       receivedSignal = (dependency === 'http' || dependency === 'executePostgresData' ? args[1] : args[0]).signal;
       return new Promise(() => {});
@@ -766,4 +767,44 @@ test('an expired credential fails at once', async () => {
   assert.equal(lookups, 1);
   assert.equal(executions, 0);
   assert.deepEqual(reports.map(([op, error]) => [op, error.code, error.retryable]), [['fail', 'EXECUTION_CREDENTIAL_EXPIRED', false]]);
+});
+
+for (const [type, params, output] of [
+  ['storage.put', { bucketId: 'b', objectKey: 'k', body: 'YQ==' }, { status: 'success', objectKey: 'k', etag: null }],
+  ['storage.get', { bucketId: 'b', objectKey: 'k' }, { status: 'success', objectKey: 'k', body: 'YQ==', contentType: 'text/plain' }],
+  ['events.publish', { topic: 'orders', messages: [{ value: 'hello' }] }, { status: 'success', topic: 'orders', published: 1 }],
+]) test(`native ${type} signs its body, preserves refusals and classifies unclear outcomes`, async () => {
+  const cfg = { ...config, invokeOrigin: 'https://control.example', invokeAudience: 'internal' };
+  const client = fetchImpl => createResourceStepClient(cfg, assertion, scope, task(), undefined, fetchImpl);
+  assert.deepEqual(await client(async (url, opts) => {
+    assert.equal(url, `https://control.example/v1/internal/flow-runs/run-a/${type.replace('.', '-')}`);
+    const [header, payload, signature] = opts.headers.authorization.slice(7).split('.');
+    assert.ok(verify(null, Buffer.from(`${header}.${payload}`), publicKey, Buffer.from(signature, 'base64url')));
+    const claims = JSON.parse(Buffer.from(payload, 'base64url'));
+    assert.equal(claims.bodySha256, createHash('sha256').update(opts.body).digest('hex'));
+    assert.deepEqual(JSON.parse(opts.body), { operationId: 'op', attemptId: 'attempt', params });
+    return { status: 200, json: async () => output };
+  })(type, params), output);
+  for (const retryable of [true, false]) await assert.rejects(client(async () => ({ status: 403, json: async () => ({ code: 'RESOURCE_REFUSED', retryable }) }))(type, params), e => e.code === 'RESOURCE_REFUSED' && e.retryable === retryable);
+  for (const fetchImpl of [async () => { throw Error('private'); }, async () => ({ status: 200, json: async () => { throw Error('truncated'); } }), async () => ({ status: 200, json: async () => ({}) })]) {
+    await assert.rejects(client(fetchImpl)(type, params), e => e.code === `${type.replace('.', '_').toUpperCase()}_OUTCOME_UNKNOWN` && e.retryable === (type !== 'events.publish'));
+  }
+  for (const status of [500, 502, 503]) {
+    for (const retryable of [undefined, 'true', null]) {
+      await assert.rejects(client(async () => ({ status, json: async () => ({ code: 'CONTROL_PLANE_ERROR', message: 'private', retryable }) }))(type, params),
+        e => e.code === `${type.replace('.', '_').toUpperCase()}_OUTCOME_UNKNOWN` && e.retryable === (type !== 'events.publish'));
+    }
+    for (const retryable of [true, false]) {
+      await assert.rejects(client(async () => ({ status, json: async () => ({ code: 'RESOURCE_REFUSED', retryable }) }))(type, params),
+        e => e.code === 'RESOURCE_REFUSED' && e.retryable === retryable);
+    }
+  }
+  const reports = [];
+  await executeNativeTask({ scope, task: task({ type, input: params }), config: cfg, assertion,
+    store: { ...store, credential: async () => mintExecutionToken(scope.tenantId, scope.workspaceId) },
+    fetchImpl: async () => ({ status: 200, json: async () => output }),
+    engine: async (s, op, body) => { if (op === 'begin') return { accepted: true }; reports.push({ op, body }); },
+  });
+  assert.equal(reports[0].op, 'complete');
+  assert.deepEqual(reports[0].body.output, output);
 });
