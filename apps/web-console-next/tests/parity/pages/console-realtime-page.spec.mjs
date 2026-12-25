@@ -178,7 +178,7 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) for (co
       await p.page.goto(server.url('console/workspaces/ws-1/realtime'));
       if (variant === 'workspace-realtime-401-refresh-ok') await expect(surface(p).locator('dl')).toBeVisible();
       else if (variant === 'workspace-realtime-401') {
-        await expect(surface(p).getByRole('button', { name: copy(p).retry })).toBeVisible();
+        await expect(surface(p).getByRole('button', { name: bundles[locale].retry })).toBeVisible();
       } else {
         await expect(p.page).toHaveURL(/\/login$/);
         expect(await p.page.evaluate(() => JSON.parse(sessionStorage.getItem('in-falcone.console-protected-route')))).toBe(new URL(server.url('console/workspaces/ws-1/realtime')).pathname);
