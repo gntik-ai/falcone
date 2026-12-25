@@ -47,9 +47,9 @@ export function Realm({ realmId, workspaceId, workspaceLabel }: { realmId: strin
   ]
   const clientColumns: DataTableColumn<IamClient>[] = [
     { id: 'client', header: t('clients.client'), sortable: false, cell: (client) => <Action aria-pressed={selected?.clientId === client.clientId} onClick={() => setSelectedId(client.clientId)}>{client.clientId}</Action> },
-    { id: 'protocol', header: t('clients.protocol'), sortable: false, cell: (client) => <Chip>{t(`enums.${client.protocol}`, { defaultValue: client.protocol })}</Chip> },
-    { id: 'access', header: t('clients.access'), sortable: false, cell: (client) => t(`enums.${client.accessType}`, { defaultValue: client.accessType }) },
-    { id: 'state', header: t('clients.state'), sortable: false, cell: (client) => <div className="flex flex-wrap gap-2"><Flag label={t('clients.enabled')} value={client.enabled} /><Chip>{t(`enums.${client.state}`, { defaultValue: client.state })}</Chip></div> },
+    { id: 'protocol', header: t('clients.protocol'), sortable: false, cell: (client) => <Chip>{t(`enums.${client.protocol}`, { defaultValue: client.protocol ?? '—' })}</Chip> },
+    { id: 'access', header: t('clients.access'), sortable: false, cell: (client) => t(`enums.${client.accessType}`, { defaultValue: client.accessType ?? '—' }) },
+    { id: 'state', header: t('clients.state'), sortable: false, cell: (client) => <div className="flex flex-wrap gap-2"><Flag label={t('clients.enabled')} value={client.enabled} /><Chip>{t(`enums.${client.state}`, { defaultValue: client.state ?? '—' })}</Chip></div> },
     { id: 'redirects', header: t('clients.redirects'), sortable: false, cell: (client) => list(client.redirectUris) },
     { id: 'scopes', header: t('clients.scopes'), sortable: false, cell: (client) => <div><div>{t('labelValue', { label: t('clients.defaults'), value: list(client.defaultScopes) })}</div><div>{t('labelValue', { label: t('clients.optionals'), value: list(client.optionalScopes) })}</div></div> },
   ]
@@ -87,7 +87,7 @@ export function Realm({ realmId, workspaceId, workspaceLabel }: { realmId: strin
 function Snippets({ client, realmId, workspaceId, workspaceLabel }: { client: IamClient; realmId: string; workspaceId: string | null; workspaceLabel: string | null }) {
   const { t } = useCopy()
   const code = useMemo(() => `curl -X POST '/realms/${realmId}/protocol/openid-connect/token' \\\n  -H 'content-type: application/x-www-form-urlencoded' \\\n  --data-urlencode 'grant_type=client_credentials' \\\n  --data-urlencode 'client_id=${client.clientId}' \\\n  --data-urlencode 'client_secret=<CLIENT_SECRET>'`, [client.clientId, realmId])
-  const warning = ['provisioning', 'pending', 'error', 'degraded', 'failed'].includes(client.state.toLowerCase())
+  const warning = ['provisioning', 'pending', 'error', 'degraded', 'failed'].includes((client.state ?? '').toLowerCase())
   const notes = [t('snippets.tokenNote'), ...(client.enabled ? [] : [t('snippets.disabledNote')]), ...(warning ? [t('snippets.stateNote', { state: client.state })] : [])]
   return <section aria-labelledby="auth-snippets-heading" className="min-w-0 space-y-3">
     <SectionHeader title={t('snippets.title')} description={t('snippets.description', { client: client.clientId, workspace: workspaceLabel ?? workspaceId ?? t('snippets.noWorkspace') })} count={undefined} actions={[]} as="h3" bordered={false} headingId="auth-snippets-heading" className="min-w-0" />

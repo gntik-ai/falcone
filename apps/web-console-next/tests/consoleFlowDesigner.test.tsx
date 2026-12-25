@@ -99,11 +99,11 @@ test('keeps graph projection, every edge kind and YAML round trips identical to 
   expect(runFlowSemantics({ yaml: serializeFlowToYaml(definition), taskTypeCatalog: ['synthetic-task'] }).markers).toEqual([])
 })
 
-test('five API operations preserve encoded paths, methods, payloads and raw PATCH versus normalized publish 422', async () => {
+test('five API operations preserve encoded paths, methods, payloads and normalized PATCH and publish 422', async () => {
   const encoded = '/v1/flows/workspaces/synthetic%2Fworkspace/flows/f%2F1'
   setup({ [`GET ${encoded}`]: flowRecord, 'GET /v1/flows/workspaces/synthetic%2Fworkspace/task-types': { items: taskTypes }, [`PATCH ${encoded}`]: () => Response.json({ errors: serverErrors }, { status: 422 }), [`POST ${encoded}/versions`]: () => Response.json({ errors: serverErrors }, { status: 422 }), [`POST ${encoded}/executions`]: { executionId: 'synthetic-execution' } })
   await getFlow('synthetic/workspace', 'f/1'); await listTaskTypes('synthetic/workspace')
-  await expect(updateFlowDraft('synthetic/workspace', 'f/1', { definition: flowRecord.definition! })).rejects.toMatchObject({ status: 422, errors: serverErrors })
+  await expect(updateFlowDraft('synthetic/workspace', 'f/1', { definition: flowRecord.definition! })).rejects.toMatchObject({ status: 422, body: { errors: serverErrors } })
   await expect(publishFlow('synthetic/workspace', 'f/1')).rejects.toMatchObject({ status: 422, body: { errors: serverErrors } })
   await startFlowExecution('synthetic/workspace', 'f/1')
   expect(calls().map(({ method }) => method)).toEqual(['GET', 'GET', 'PATCH', 'POST', 'POST'])
@@ -284,12 +284,12 @@ test.each([403, 422, 500, 0])('publish %s retains the saved draft indicator afte
   expect(calls().slice(-2).map(({ method, path }) => [method, path])).toEqual([['PATCH', flowPath], ['POST', versionPath]])
 })
 
-test('PATCH 422 keeps dirty state and the canvas undecorated and never publishes', async () => {
+test('PATCH 422 keeps dirty state, shows validation problems and never publishes', async () => {
   setup({ [`PATCH ${flowPath}`]: () => Response.json({ errors: serverErrors }, { status: 422 }) }); open(); await ready()
   fireEvent.click(screen.getByTestId('flow-palette-item-synthetic-task')); fireEvent.click(screen.getByTestId('publish-button'))
-  expect(await screen.findByTestId('designer-error-banner')).toHaveTextContent(es.requestFailed)
+  expect(await screen.findByTestId('designer-error-banner')).toHaveTextContent(es.validationFailed)
   expect(screen.getByTestId('unsaved-changes-indicator')).toBeVisible()
-  expect(screen.queryByTestId('flow-node-error-badge')).toBeNull()
+  expect(screen.getByTestId('flow-node-error-badge')).toBeVisible()
   expect(calls().some(({ path }) => path === versionPath)).toBe(false)
 })
 
@@ -299,7 +299,7 @@ test('publish 422 merges structured node errors and safe flow-level Problems wit
   expect(screen.getByTestId('flow-node-error-badge')).toBeVisible()
   expect(screen.getByRole('button', { name: 'Tarea: synthetic-task' })).toHaveAttribute('aria-description', expect.stringContaining('Tipo de tarea desconocido'))
   expect(screen.getByTestId('designer-error-banner')).toHaveTextContent(es.validationFailed)
-  expect(screen.queryByText('Never display raw backend diagnostics')).toBeNull()
+  expect(screen.getAllByText('Never display raw backend diagnostics')).toHaveLength(2)
   fireEvent.click(screen.getByRole('button', { name: 'Seleccionar nodo task' }))
   await waitFor(() => expect(document.activeElement).toHaveAttribute('data-id', 'task'))
 })
@@ -461,11 +461,53 @@ test('saving a draft preserves the published version loaded from the API', async
 });
 
 inputDialogCases(async (inputs, failure) => {
-  sessionStorage.removeItem('falcone:run-input:synthetic-workspace:f1:1')
+  sessionStorage.removeItem('falcone:run-input:synthetic-user:synthetic-workspace:f1:1')
   setup({
     [`GET ${flowPath}`]: { ...flowRecord, publishedVersion: 1 },
     [`GET ${versionPath}/1`]: { definition: { inputs } },
-    [`POST ${triggerPath}`]: failure ? () => Response.json({ code: 'INVALID_INPUT', reason: 'Invalid run input: title', message: 'private server value' }, { status: 422 }) : { executionId: 'input-run' },
+    [`POST ${triggerPath}`]: failure ? () => Response.json({ code: 'INVALID_INPUT', reason: failure === 'whole' ? 'Run input is too large' : 'Invalid run input: title', message: 'private server value' }, { status: 422 }) : { executionId: 'input-run' },
   })
   open(); await ready()
 }, () => calls().find(({ method }) => method === 'POST')?.body)
+
+test.each([400, 422].flatMap((status) => ['save-draft-button', 'publish-button'].map((button) => ({ status, button }))))('save and publish list each server validation message and location for $status with $button', async ({ status, button }) => {
+  const errors = [
+    { code: 'FLW-E000', path: '/inputs/count/type', message: '<b>Count type is invalid</b>' },
+    { code: 'FLW-E001', nodeId: 'start', message: 'Start needs a target' },
+  ]
+  const rejection = button === 'save-draft-button' ? `PATCH ${flowPath}` : `POST ${versionPath}`
+  setup({ [rejection]: () => Response.json({ code: 'FLOW_DEFINITION_INVALID', errors }, { status }) })
+  open(); await ready()
+  fireEvent.click(screen.getByTestId(button))
+  const panel = await screen.findByTestId('flow-problems-panel')
+  expect(panel).toHaveTextContent('/inputs/count/type')
+  expect(panel).toHaveTextContent('<b>Count type is invalid</b>')
+  expect(panel).toHaveTextContent('start')
+  expect(panel).toHaveTextContent('Start needs a target')
+  expect(panel.querySelector('b')).toBeNull()
+  expect(panel).toBeVisible()
+  if (button === 'save-draft-button') {
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('problems', { ns: 'pages.console-flow-designer-page', count: 2 }) }))
+    expect(panel).not.toBeVisible()
+    fireEvent.click(screen.getByTestId(button))
+    await waitFor(() => expect(panel).toBeVisible())
+  }
+})
+
+
+test('editing after a refused publish save allows Publish again without a separate Save draft', async () => {
+  let reject = true
+  setup({ [`PATCH ${flowPath}`]: () => reject
+    ? Response.json({ errors: serverErrors }, { status: 422 })
+    : Response.json(flowRecord) })
+  open(); await ready()
+  fireEvent.click(screen.getByTestId('flow-palette-item-synthetic-task'))
+  fireEvent.click(screen.getByTestId('publish-button'))
+  await screen.findByTestId('designer-error-banner')
+  expect(screen.getByTestId('publish-button')).toBeDisabled()
+  reject = false
+  fireEvent.click(screen.getByTestId('flow-palette-item-synthetic-task'))
+  await waitFor(() => expect(screen.getByTestId('publish-button')).toBeEnabled())
+  fireEvent.click(screen.getByTestId('publish-button'))
+  await waitFor(() => expect(calls().some(({ path }) => path === versionPath)).toBe(true))
+})

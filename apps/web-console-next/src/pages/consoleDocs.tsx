@@ -224,7 +224,6 @@ function Documentation({ workspaceId }: { workspaceId: string }) {
       labels={{ title: t('title'), description: '', moreActions: t('refresh'), sections: t('title') }} />
     <Button type="button" variant="secondary" size="md" disabled={loading} aria-label={t('refreshLabel')} onClick={retry} className="w-full sm:w-auto">{t('refresh')}</Button>
   </div>
-  if (error?.status === 401) return null // The session client and authenticated shell refresh and redirect.
   return <Page width="default" header={header} actions={null} actionBar={null} className="min-w-0 wrap-anywhere">
     {loading ? <section aria-busy="true"><PageSkeleton stats={0} rows={4} label={t('loading')} className="min-w-0" /></section> :
       error?.status === 403 ? <NoAccessEmpty resource="" owner="" showRequestAccess={false} defaultRequested={false} onRequestAccess={undefined} action={undefined} titleAs="h2" bordered={false} className="min-w-0"

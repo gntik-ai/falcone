@@ -46,7 +46,7 @@
   "createError": "Could not add the note. Try again.",
   "updateError": "Could not save the note. Try again.",
   "deleteError": "Could not complete the operation.",
-  "delete401": "Your session has expired. Sign in again.",
+  "delete401": "Access to this request was denied. Retry or check your permissions.",
   "delete403": "You do not have permission to view this resource.",
   "delete404": "The resource no longer exists or has been deleted.",
   "delete409": "The request conflicts with the current resource state.",

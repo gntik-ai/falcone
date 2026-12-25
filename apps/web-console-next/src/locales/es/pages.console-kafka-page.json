@@ -231,7 +231,7 @@
   "dayAgo": "hace 1 día",
   "eventCount": "{visible} de {total} eventos",
   "errors": {
-    "unauthorized": "Tu sesión expiró o no es válida. Vuelve a iniciar sesión.",
+    "unauthorized": "Se denegó el acceso a esta solicitud. Reintenta o comprueba tus permisos.",
     "forbidden": "No tienes permiso para ver este recurso.",
     "notFound": "No se encontró el recurso solicitado.",
     "conflict": "La solicitud entra en conflicto con el estado actual del recurso.",

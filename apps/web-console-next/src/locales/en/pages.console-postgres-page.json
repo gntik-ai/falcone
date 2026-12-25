@@ -152,7 +152,7 @@
   "notifications": "Notifications",
   "closeToast": "Close notification",
   "submit403": "You do not have permission to complete this operation.",
-  "submit401": "Your session has expired. Sign in again.",
+  "submit401": "Access to this request was denied. Retry or check your permissions.",
   "submit409": "The resource already exists or conflicts with another.",
   "submit422": "The submitted data is invalid.",
   "descriptions": {

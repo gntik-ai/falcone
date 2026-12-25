@@ -54,7 +54,7 @@ function Operations() {
     }
   }, [data, busy, error])
   useEffect(() => {
-    if (error && error.status !== 401) announce(t('errorTitle'))
+    if (error) announce(t('errorTitle'))
   }, [error, announce, t])
   const change = (setter: (value: string) => void, value: string) => { setOffset(0); setter(value) }
   const clear = () => { setOffset(0); setStatus(''); setType(''); setWorkspace('') }
@@ -69,7 +69,6 @@ function Operations() {
     { id: 'workspace', header: t('workspace'), sortable: false, accessor: (row) => row.workspaceId ?? t('missing') },
     { id: 'created', header: t('created'), sortable: false, cell: (row) => <Timestamp value={row.createdAt} locale={language.language} format="absolute" live={false} tooltip={false} fallback={row.createdAt} dateOptions={{ dateStyle: 'medium', timeStyle: 'short' }} /> },
   ]
-  if (error?.status === 401) return null // Shared session transport and shell own refresh and redirect.
   const back = <Link href="/console/overview" underline="always">{t('back')}</Link>
   const forbidden = error?.status === 403
   const notFound = error?.status === 404

@@ -33,6 +33,6 @@ export function executionsPath(workspaceId: string, flowId: string, filters: Exe
 }
 export function listExecutions(workspaceId: string, flowId: string, filters: ExecutionFilters, pageToken?: string) {
   return requestConsoleSessionJson<ExecutionPage>(executionsPath(workspaceId, flowId, filters, pageToken), {
-    method: 'GET', suppressUnauthorizedInvalidation: true,
+    method: 'GET',
   })
 }

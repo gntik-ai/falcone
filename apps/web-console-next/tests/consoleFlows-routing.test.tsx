@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
 import { buildConsoleRefreshSessionFixture, buildConsoleSignupPolicyFixture, buildTenantCollectionFixture, buildWorkspaceCollectionFixture } from '@in-falcone/console-api/fixtures'
-import { invalidateConsoleShellSession, readConsoleShellSession, readProtectedRouteIntent, setConsoleSessionRetryUnauthorizedHandler } from '@in-falcone/console-api/session'
+import { readConsoleShellSession, readProtectedRouteIntent } from '@in-falcone/console-api/session'
 import { App } from '../src/App'
 import { designerNavigation } from '../src/pages/consoleFlows/api'
 import { ConsoleContextProvider, useConsoleContext } from '../src/shell/context'
@@ -123,8 +123,6 @@ test('the provider exposes optional workspace retry and clears its error while t
 
 test.each(['GET', 'POST', 'RUN'])('%s repeated endpoint 401 keeps the flows route and session after exactly one refresh', async (action) => {
   const { initial, fresh } = setup(['superadmin'], 'repeat', action)
-  const retryUnauthorizedHandler = vi.fn(invalidateConsoleShellSession)
-  setConsoleSessionRetryUnauthorizedHandler(retryUnauthorizedHandler)
   const assign = vi.spyOn(designerNavigation, 'assign').mockImplementation(() => {})
   open()
   if (action !== 'GET') {
@@ -140,7 +138,6 @@ test.each(['GET', 'POST', 'RUN'])('%s repeated endpoint 401 keeps the flows rout
   const path = action === 'RUN' ? triggerPath : flowsPath
   const method = action === 'GET' ? 'GET' : 'POST'
   await waitFor(() => expect(calls().filter(([url, init]) => url === path && init?.method === method)).toHaveLength(2), routeWait)
-  expect(retryUnauthorizedHandler).not.toHaveBeenCalled()
   await waitFor(() => expect(screen.getByTestId('console-flows-page')).toHaveTextContent(es.errors['401']))
   expect(screen.getByTestId('flows-location')).toHaveTextContent(/^\/console\/flows$/)
   expect(screen.queryByRole('heading', { name: 'Accede a In Falcone Console' })).toBeNull()

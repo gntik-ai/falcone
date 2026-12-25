@@ -25,7 +25,7 @@ RUN npm install --omit=dev --no-audit --no-fund \
   && ln -sfn /app/node_modules /node_modules
 
 COPY apps/control-plane/serverless-native-dispatch.mjs ./
-COPY apps/control-plane/synchronous-native-invoke.mjs ./
+COPY apps/control-plane/synchronous-native-invoke.mjs apps/control-plane/native-function-settings.mjs ./
 COPY apps/control-plane/native-alpha-allowlist.mjs apps/control-plane/native-alpha-fetch-identity.mjs ./
 COPY apps/control-plane/serverless/credentials/ ./serverless/credentials/
 COPY docs/contracts/serverless/dispatch-envelope/ /docs/contracts/serverless/dispatch-envelope/

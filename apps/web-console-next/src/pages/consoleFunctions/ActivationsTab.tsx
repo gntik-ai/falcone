@@ -34,6 +34,12 @@ function Metadata({ s }: { s: Fn }) {
     field('memory', t('activations.memory'), a.memoryMb),
     field('invocationId', t('activations.invocationId'), a.invocationId, true),
     field('retention', t('activations.retention'), a.policy?.retentionDays),
+    ...(a.caller?.kind === 'flow_run' ? [
+      field('flowId', t('activations.flowId'), a.caller.flowId, true),
+      field('runId', t('activations.runId'), a.caller.runId, true),
+      field('operationId', t('activations.operationId'), a.caller.operationId, true),
+      field('attemptId', t('activations.attemptId'), a.caller.attemptId, true),
+    ] : []),
   ]
   return <DescriptionListCard title={t('activations.detailTitle')} description="" items={items} wrap={true} columns={2} titleAs="h4" onEdit={undefined} onCopy={undefined} editLabel="" className="min-w-0" />
 }
@@ -109,6 +115,12 @@ export function ActivationsTab({ s }: { s: Fn }) {
     <section aria-label={t('activations.detailTitle')} className="min-w-0 space-y-4" data-testid="functions-activation-detail">
       {!s.activationId ? <Text as="p" variant="body" tone="muted">{t('activations.select')}</Text> : <>
         <Metadata s={s} />
+        {s.activation.data?.revisionId && <Text as="p" variant="body" tone="default" className="break-all">{t('activations.revisionValue', { revision: s.activation.data.revisionId })}</Text>}
+        {s.activation.data?.caller && <Text as="p" variant="body" tone="default" className="break-all">{t('activations.callerValue', { kind: s.activation.data.caller.kind === 'flow_run' ? t('activations.flowRun') : s.activation.data.caller.kind, id: s.activation.data.caller.kind === 'flow_run' ? s.activation.data.caller.runId ?? '' : s.activation.data.caller.id ?? '' })}</Text>}
+        {s.activation.data?.error && <section role="status" aria-label={t(s.activation.data.error.kind === 'user' ? 'activations.userError' : s.activation.data.error.kind === 'refused' ? 'activations.refused' : s.activation.data.error.kind === 'timeout' ? 'activations.timeout' : 'activations.platformError')}>
+          <Text as="p" variant="body" tone="default">{t(s.activation.data.error.kind === 'user' ? 'activations.userError' : s.activation.data.error.kind === 'refused' ? 'activations.refused' : s.activation.data.error.kind === 'timeout' ? 'activations.timeout' : 'activations.platformError')}</Text>
+          <Text as="p" variant="body" tone="default" className="break-words">{t('activations.errorValue', { type: s.activation.data.error.type ?? '', message: s.activation.data.error.message ?? '' })}{s.activation.data.error.line ? ` (${t('activations.line')}: ${s.activation.data.error.line})` : ''}</Text>
+        </section>}
         <Logs s={s} running={running} />
         <section aria-label={t('activations.resultTitle')} className="min-w-0 space-y-2">
           <SectionHeader title={t('activations.resultTitle')} description={null} count={undefined} actions={[]} as="h3" bordered={false} headingId={undefined} className="min-w-0" />

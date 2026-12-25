@@ -108,6 +108,8 @@ export interface FlowDefinition {
 // A node-scoped semantic error (matches the shared validator's shape
 // { code, nodeId, message, params? } and the server 422 error entries).
 export interface ValidationError {
+  path?: string
+  source?: 'server' | 'interaction'
   code: string
   nodeId: string | null
   message: string

@@ -1,3 +1,4 @@
+import { nativeCallOutcome } from '../../apps/control-plane/native-function-settings.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -272,9 +273,11 @@ for (const mode of ['refusal', 'unreachable', 'timeout']) {
     } });
     const response = await invoke(snapshot, input, context);
     assert.ok(Number.isFinite(response.durationMs) && response.durationMs >= 0);
+    assert.equal(response.error.kind, 'platform');
+    assert.equal(response.error.type, response.result.error);
     assert.deepEqual(response, mode === 'timeout'
-      ? { status: 'failure', result: { error: 'NATIVE_DISPATCH_FAILED' }, logs: [], durationMs: response.durationMs, statusCode: 504 }
-      : { status: 'failure', class: 'retryable', result: { error: 'DISPATCHER_TOKEN_UNAVAILABLE', retryable: true },
+      ? { outcome: 'platform', error: { kind: 'platform', type: 'NATIVE_DISPATCH_FAILED', message: 'Native dispatch failed: native dispatch failed.' }, status: 'failure', result: { error: 'NATIVE_DISPATCH_FAILED' }, logs: [], durationMs: response.durationMs, statusCode: 504 }
+      : { outcome: 'platform', error: { kind: 'platform', type: 'DISPATCHER_TOKEN_UNAVAILABLE', message: 'Native dispatch failed: dispatcher token unavailable.' }, status: 'failure', class: 'retryable', result: { error: 'DISPATCHER_TOKEN_UNAVAILABLE', retryable: true },
         logs: [], durationMs: response.durationMs, statusCode: 503 });
     assert.equal(issuerCalls, 1);
     assert.equal(workerCalls, 0);
@@ -299,7 +302,7 @@ for (const invalid of [
       fetchImpl: async () => { calls++; return tokenResponse(); } });
     const response = await invoke(snapshot, input, context);
     assert.ok(Number.isFinite(response.durationMs) && response.durationMs >= 0);
-    assert.deepEqual(response, { status: 'failure', result: { error: 'INVALID_DISPATCHER_CONFIGURATION' },
+    assert.deepEqual(response, { outcome: 'platform', error: { kind: 'platform', type: 'INVALID_DISPATCHER_CONFIGURATION', message: 'Native dispatch failed: invalid dispatcher configuration.' }, status: 'failure', result: { error: 'INVALID_DISPATCHER_CONFIGURATION' },
       logs: [], durationMs: response.durationMs, statusCode: 502 });
     assert.equal(calls, 0);
   });
@@ -388,4 +391,24 @@ test('dispatcher wait has a 60 second floor and the configured maximum lifetime 
   }
   assert.throws(() => createNativeDispatcher({ workerUrl: 'http://worker/execute', identity, maxAttemptLifetimeMs: 59999 }),
     { code: 'INVALID_DISPATCHER_CONFIGURATION' });
+});
+
+test('schema-valid Python traceback logs supply a user error line through the dispatcher', async () => {
+  const { snapshot, input, context } = nativeFixture();
+  const logs = ['Traceback (most recent call last):', '  File "main.py", line 7, in main', 'ValueError: broken'];
+  const failure = { status: 500, code: 'execution_failed', message: 'ValueError: broken', detail: { reason: 'handler_failed' }, retryable: false };
+  const invoke = createNativeDispatcher({ workerUrl: 'http://worker/execute', identity, fetchImpl: async (url, options) => {
+    if (String(url) === identity.tokenUrl) return tokenResponse();
+    const result = workerResult(JSON.parse(options.body));
+    Object.assign(result, { status: 'failure', class: 'non_retryable', result: failure, logs });
+    return Response.json(result, { status: 500 });
+  } });
+  const actual = await invoke(snapshot, input, context);
+  assert.equal(actual.outcome, 'user');
+  assert.equal(actual.error.type, 'ValueError');
+  assert.equal(actual.error.message, 'broken');
+  assert.equal(actual.error.line, 7);
+  assert.deepEqual(actual.error.worker, failure);
+  assert.deepEqual(actual.logs, logs);
+  assert.equal(nativeCallOutcome({ status: 'failure', result: failure, logs: [] }).error.line, undefined);
 });

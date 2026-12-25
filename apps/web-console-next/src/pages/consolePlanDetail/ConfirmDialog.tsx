@@ -30,7 +30,7 @@ export function ConfirmDialog({ kind, open, plan, description, action, busy, fai
   const [typed, setTyped] = useState('')
   const feedback = useRef<HTMLDivElement>(null)
   const needsName = kind === 'archive' || kind === 'delete'
-  const shown = failure && !(failure.status === 401 && !failure.sessionRenewed) ? failure : null
+  const shown = failure
   const blocked = denied || shown?.status === 403 || shown?.status === 404
   const canRetry = Boolean(shown && retryable(shown))
   useEffect(() => { if (shown) feedback.current?.focus() }, [shown])

@@ -254,7 +254,8 @@ test('native Python metadata and unselected invocation do not read Knative statu
   const ctx = context({ params: { actionId: ACTION.resource_id, workspaceId: WS.id },
     runtime: { functionsEnabled: true, status() { assert.fail('Knative status read'); },
       canServeWorkloads() { assert.fail('Knative availability read'); } },
-    storeOverrides: { getFnAction: async () => row, listFnActions: async () => [row] },
+    storeOverrides: { getFnAction: async () => row, listFnActions: async () => [row],
+      insertFnActivation: async (_db, call) => { assert.equal(call.status, 'refused'); } },
     extra: { env: nativePythonEnv, pool: {
       connect: async () => ({ query: async () => ({ rows: [] }), release() {} }),
       query: async () => ({ rows: [] }),
@@ -294,3 +295,20 @@ for (const [configuration, runtime] of [[{}, 'python:3.12'], [nativePythonEnv, '
     assert.equal(deploys, 1);
   });
 }
+
+test('Python rollback uses the selected Knative backend with native alpha enabled and source builds disabled', async () => {
+  const action = { ...ACTION, runtime: 'python:3.12', version: 2 };
+  let deployments = 0;
+  const result = await FN_HANDLERS.fnRollback(context({
+    params: { actionId: ACTION.resource_id }, body: { versionId: 'fnv_old' },
+    runtime: { functionsEnabled: true, canServeWorkloads: () => true, status: () => ({ state: 'ready' }) },
+    storeOverrides: { getFnAction: async () => action,
+      listFnActionVersions: async () => [{ ...action, version_id: 'fnv_current', version_number: 2, status: 'active' }, { ...action, version_id: 'fnv_old', version_number: 1, status: 'retained' }],
+      activateFnActionVersion: async () => action },
+    extra: { env: nativePythonEnv, functionSecretLockHeld: true,
+      pool: { connect: async () => ({ query: async () => ({ rows: [] }), release() {} }) },
+      deployKnativeService: async name => { assert.equal(name, ACTION.ksvc_name); deployments++; } },
+  }));
+  assert.equal(result.statusCode, 202);
+  assert.equal(deployments, 1);
+});

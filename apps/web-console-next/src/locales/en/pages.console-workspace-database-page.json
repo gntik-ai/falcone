@@ -78,7 +78,7 @@
     "denied": "This organization has no workspaces yet. Ask an organization (or workspace) owner or administrator to create the first one."
   },
   "errors": {
-    "expired": "Your session expired or is invalid. Sign in again.",
+    "expired": "Access to this request was denied. Retry or check your permissions.",
     "forbidden": "You do not have permission to view this resource.",
     "notFound": "The requested resource was not found.",
     "conflict": "The request conflicts with the current resource state.",

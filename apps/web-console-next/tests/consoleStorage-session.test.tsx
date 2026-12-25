@@ -45,7 +45,11 @@ for (const section of ['buckets', 'usage', 'objects', 'metadata', 'presign', 'cr
     else if (section === 'presign') await screen.findByTestId('storage-presigned-result')
     else await screen.findByText(section === 'create' ? 'Bucket creado: media-assets.' : section === 'upload' ? 'Objeto subido: hello.txt (5 B).' : section === 'export' ? 'Exportados 1 objeto(s) (manifiesto manifest-synthetic).' : 'Bucket "media-assets" eliminado.')
   }
-  else { await screen.findByRole('heading', { name: 'synthetic-login' }); expect(readProtectedRouteIntent()).toBe('/console/storage') }
+  else if (outcome === 'replay-401') {
+    await waitFor(() => expect(attempts).toBe(2))
+    expect((await screen.findAllByRole('button', { name: 'Reintentar' })).length).toBeGreaterThan(0)
+    expect(readConsoleShellSession()).not.toBeNull()
+  } else { await screen.findByRole('heading', { name: 'synthetic-login' }); expect(readProtectedRouteIntent()).toBe('/console/storage') }
   await waitFor(() => expect(server.mock.mock.calls.filter(([path]) => path === refreshPath)).toHaveLength(1))
   const calls = server.mock.mock.calls.filter(([path]) => path === endpoint.path)
   expect(calls).toHaveLength(outcome === 'rejected' ? 1 : 2)
@@ -73,7 +77,12 @@ for (const action of ['create', 'upload', 'export', 'delete']) for (const outcom
   retryStarted = true; click('Reintentar', panel)
   const retry = panel.querySelector<HTMLButtonElement>('button[aria-busy="true"]')
   expect(retry?.disabled || retry?.getAttribute('aria-disabled') === 'true').toBe(true)
-  if (outcome !== 'ok') await screen.findByRole('heading', { name: 'synthetic-login' })
+  if (outcome === 'rejected') await screen.findByRole('heading', { name: 'synthetic-login' })
+  else if (outcome === 'replay-401') {
+    await waitFor(() => expect(attempts).toBe(2))
+    expect((await screen.findAllByRole('button', { name: 'Reintentar' })).length).toBeGreaterThan(0)
+    expect(readConsoleShellSession()).not.toBeNull()
+  }
   else if (action === 'create') await screen.findByText(/No se puede confirmar si el bucket se creó/)
   else await screen.findByText(action === 'upload' ? 'Objeto subido: hello.txt (5 B).' : action === 'export' ? 'Exportados 1 objeto(s) (manifiesto manifest-synthetic).' : 'Bucket "media-assets" eliminado.')
   await waitFor(() => expect(attempts).toBe(outcome === 'rejected' ? 1 : 2))

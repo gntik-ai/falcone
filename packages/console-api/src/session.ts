@@ -12,7 +12,6 @@ const CONSOLE_SESSION_INVALIDATED_EVENT = 'in-falcone:console-session-invalidate
 const ACCESS_TOKEN_REFRESH_WINDOW_MS = 60_000
 
 let inFlightSessionRefresh: Promise<ConsoleShellSession | null> | null = null
-let retryUnauthorizedHandler: (() => void) | null = null
 
 export interface ConsoleShellSession {
   sessionId: string
@@ -32,8 +31,6 @@ export interface ConsoleSessionRequestOptions {
   headers?: HeadersInit
   idempotent?: boolean
   signal?: AbortSignal
-  /** Keep a repeated 401 local to the caller after the single refresh and replay. */
-  suppressUnauthorizedInvalidation?: boolean
 }
 
 export function persistConsoleShellSession(session: ConsoleLoginSession, tenantId?: string): void {
@@ -88,11 +85,11 @@ export function readConsoleShellSession(): ConsoleShellSession | null {
 
 export function clearConsoleShellSession(): void {
   removeStorage(CONSOLE_SHELL_SESSION_STORAGE_KEY)
-}
-
-// Opt in at application bootstrap only; shared clients and the legacy console leave this unset.
-export function setConsoleSessionRetryUnauthorizedHandler(handler: (() => void) | null): void {
-  retryUnauthorizedHandler = handler
+  if (typeof window !== 'undefined') {
+    for (const key of Object.keys(window.sessionStorage)) {
+      if (key.startsWith('falcone:run-input:')) removeStorage(key)
+    }
+  }
 }
 
 export function invalidateConsoleShellSession(): void {
@@ -262,14 +259,7 @@ export async function requestConsoleSessionJson<T>(
       throw error
     }
 
-    try {
-      return await performAuthenticatedRequest<T>(url, options, refreshedAccessToken)
-    } catch (retryError) {
-      if ((retryError as ApiError).status === 401 && !options.suppressUnauthorizedInvalidation) {
-        retryUnauthorizedHandler?.()
-      }
-      throw retryError
-    }
+    return performAuthenticatedRequest<T>(url, options, refreshedAccessToken)
   }
 }
 

@@ -51,7 +51,7 @@ interface SectionFailureProps {
   backHref: string
 }
 // 403 and 404 replace only the failed section; every other failure keeps the status code and request id.
-// Realm sections offer Reintentar for transient errors only; applications always do (legacy parity).
+// Realm sections offer Reintentar for access and transient errors; applications always do.
 export function SectionFailure({ kind, section, testId, failure, onRetry, backHref }: SectionFailureProps) {
   const { t } = useCopy()
   const text = useFailureText()

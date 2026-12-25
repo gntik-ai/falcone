@@ -35,9 +35,10 @@ export interface FlowPublishResult {
   createdAt?: string
 }
 
-// A server-side semantic error entry as carried on a 422 FLOW_VALIDATION_FAILED envelope.
+// A validation error entry carried by a draft or publish rejection.
 export interface FlowServerError {
   code: string
+  path?: string
   nodeId?: string | null
   message: string
   params?: Record<string, unknown>
@@ -65,8 +66,7 @@ export function isFlowApiError(value: unknown): value is FlowApiError {
 }
 
 // Re-shape a raw ApiError into a FlowApiError, lifting the preserved top-level `errors` array
-// (see http.ts DV3) into `body.errors`. A non-422 / errors-less rejection still yields an
-// empty array so the caller can branch on `body.errors.length`.
+// (see http.ts DV3) into `body.errors`. The caller displays these entries for 400 and 422.
 function toFlowApiError(rawError: unknown): FlowApiError {
   const error = (rawError ?? {}) as Partial<ApiError> & { errors?: unknown }
   const rawErrors: unknown[] = Array.isArray(error.errors) ? (error.errors as unknown[]) : []
@@ -77,6 +77,7 @@ function toFlowApiError(rawError: unknown): FlowApiError {
     )
     .map((entry) => ({
       code: typeof entry.code === 'string' ? entry.code : 'FLW-EUNKNOWN',
+      ...(typeof entry.path === 'string' ? { path: entry.path } : {}),
       nodeId: typeof entry.nodeId === 'string' ? entry.nodeId : null,
       message: typeof entry.message === 'string' ? entry.message : 'Validation error',
       ...(typeof entry.params === 'object' && entry.params !== null && !Array.isArray(entry.params)
@@ -99,15 +100,19 @@ export function deleteFlow(workspaceId: string, flowId: string) {
   return requestConsoleSessionJson(`${flowsBase(workspaceId)}/${enc(flowId)}`, { method: 'DELETE' })
 }
 
-export function updateFlowDraft(
+export async function updateFlowDraft(
   workspaceId: string,
   flowId: string,
   input: { name?: string; definition: FlowDefinition }
 ): Promise<FlowDefinitionRecord> {
-  return requestConsoleSessionJson<FlowDefinitionRecord>(`${flowsBase(workspaceId)}/${enc(flowId)}`, {
-    method: 'PATCH',
-    body: { name: input.name, definition: input.definition } as unknown as JsonValue
-  })
+  try {
+    return await requestConsoleSessionJson<FlowDefinitionRecord>(`${flowsBase(workspaceId)}/${enc(flowId)}`, {
+      method: 'PATCH',
+      body: { name: input.name, definition: input.definition } as unknown as JsonValue
+    })
+  } catch (error) {
+    throw toFlowApiError(error)
+  }
 }
 
 export async function publishFlow(

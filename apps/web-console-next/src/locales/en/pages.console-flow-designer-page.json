@@ -89,7 +89,7 @@
   "closeToast": "Close notification",
   "notifications": "Notifications",
   "errors": {
-    "401": "Your session expired or is invalid. Sign in again.",
+    "401": "Access to this request was denied. Retry or check your permissions.",
     "403": "You do not have permission to view this resource.",
     "404": "The requested resource was not found.",
     "409": "The request conflicts with the current resource state.",

@@ -1,6 +1,6 @@
 import { Suspense, useEffect, type ComponentPropsWithRef } from 'react'
 import { ConsoleShell } from '@gntik-ai/templates'
-import { Breadcrumbs, LinkProvider, useThemeOptions, type NavGroup } from '@gntik-ai/ui'
+import { Alert, Button, Breadcrumbs, LinkProvider, useThemeOptions, type NavGroup } from '@gntik-ai/ui'
 import { Link, Outlet, useLocation, matchRoutes, type RouteObject } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { canManageWorkspaceSecrets } from '@in-falcone/console-api/workspace-secrets-access'
@@ -89,6 +89,8 @@ function ShellContent({ platformGlobal }: { platformGlobal: boolean }) {
       usage={null} helpHref={null}
       topbar={{ breadcrumb: <LinkProvider component={ContentLink}><Breadcrumbs items={breadcrumbs} /></LinkProvider>, environment: null, search: null, notifications: null, theme: 'cycle', themeOptions, user: null }}>
       <div className="p-4 sm:p-6">
+        {context.error?.status === 401 && <Alert tone="destructive" role="alert" title={t('states.forbidden.title')} description={t('shell.requestDenied')} icon={undefined} onDismiss={undefined} dismissLabel="" className="mb-4"
+          actions={<Button type="button" variant="secondary" disabled={context.loading} aria-busy={context.loading} onClick={() => void (context.tenantsError ? context.reloadTenants?.() : context.reloadWorkspaces?.())}>{t('shell.retry')}</Button>} />}
         <ShellErrorBoundary key={pathname}><Suspense fallback={<StatusPage state="loading" />}><LinkProvider component={ContentLink}><Outlet /></LinkProvider></Suspense></ShellErrorBoundary>
       </div>
     </ConsoleShell>
@@ -102,6 +104,6 @@ function ContextStatus() {
   const permissions = usePermissions()
   return <>
     {permissions.isReadOnly && <span>{t('shell.readOnly')}</span>}
-    {context.error && <p role="status">{context.error.status === 403 ? t('states.forbidden.body') : t('states.network.body')}</p>}
+    {context.error && <p role="status">{context.error.status === 401 ? t('states.forbidden.title') : context.error.status === 403 ? t('states.forbidden.body') : t('states.network.body')}</p>}
   </>
 }

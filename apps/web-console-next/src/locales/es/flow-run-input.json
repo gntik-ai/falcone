@@ -11,5 +11,6 @@
   "yes": "Sí",
   "no": "No",
   "requiredMark": " *",
-  "fieldError": "{name}: {message}"
+  "fieldError": "{name}: {message}",
+  "invalidInput": "Revisa los datos de entrada de la ejecución en su conjunto e inténtalo de nuevo."
 }

@@ -152,14 +152,17 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
       for (const variant of ['403', '500']) { await open(parity, variant); await screenshot(parity, info, variant); }
     });
     test('kit-conformance', async () => { await check.kitConformance(manifest); });
-    test('PATCH 422 remains raw; versions 422 decorates nodes and lists flow errors', async ({ parity }) => {
+    test('PATCH and versions 422 decorate nodes and list server validation messages', async ({ parity }) => {
       await open(parity); await ready(parity); parity.network.setVariants({ 'flows.patch': '422-node-errors' });
       const item = await palette(parity); await item.focus(); await parity.page.keyboard.press('Enter');
       await expect(parity.page.getByTestId('unsaved-changes-indicator')).toBeVisible();
       await parity.page.getByTestId('publish-button').click(); await expect(parity.page.getByTestId('designer-error-banner')).toBeVisible();
-      await expect(parity.page.getByTestId('flow-node-error-badge')).toHaveCount(0); expect(calls(parity).some(({ path }) => path === versionPath)).toBe(false);
+      await expect(parity.page.getByTestId('flow-node-error-badge')).toBeVisible(); expect(calls(parity).some(({ path }) => path === versionPath)).toBe(false);
+      await expect(parity.page.getByTestId('flow-problems-panel').getByText('Never display raw backend diagnostics', { exact: true })).toHaveCount(2);
       await expect(parity.page.getByTestId('unsaved-changes-indicator')).toBeVisible();
       parity.network.setVariants({ 'flows.patch': 'success', 'flows.versions.post': '422-node-errors' });
+      await parity.page.getByTestId('save-draft-button').click();
+      await expect(parity.page.getByTestId('saved-indicator')).toBeVisible();
       await parity.page.getByTestId('publish-button').click(); await expect(parity.page.getByTestId('flow-node-error-badge')).toBeVisible();
       await expect(parity.page.getByTestId('saved-indicator')).toBeVisible();
       await expect(parity.page.getByTestId('unsaved-changes-indicator')).toHaveCount(0);

@@ -79,6 +79,12 @@ test.each([['workspace-secrets.list.401-refresh-ok', 'ok'], ['workspace-secrets.
       expect(screen.getByLabelText('Current location').textContent).toBe('/console/workspace-secrets')
       expect(calls().filter(([url]) => url === secretsPath)).toHaveLength(2)
       expect(invalidations).toBe(0)
+    } else if (variant === 'after-refresh') {
+      expect(await screen.findByRole('button', { name: /Reintentar/ }, routeWait)).toBeVisible()
+      expect(screen.getByLabelText('Current location').textContent).toBe('/console/workspace-secrets')
+      expect(readConsoleShellSession()).not.toBeNull()
+      expect(invalidations).toBe(0)
+      expect(calls().filter(([url]) => url === secretsPath)).toHaveLength(2)
     } else {
       await screen.findByRole('heading', { name: 'Accede a In Falcone Console' }, routeWait)
       expect(screen.getByLabelText('Current location').textContent).toBe('/login')

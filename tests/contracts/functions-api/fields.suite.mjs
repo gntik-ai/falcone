@@ -263,3 +263,23 @@ test('status fixtures with the new fields are unknown to the inventory', () => {
   const validate = schemaValidator(inventory, 'FunctionProvisioningState');
   assert.equal(validate(readFixture('status/runtime-mode-oci')), false);
 });
+
+test('native call diagnostics and settings are validated by the current generated API and inventory', () => {
+  for (const document of [inventory, loadInventory('apps/control-plane-executor/openapi/control-plane.openapi.json')]) {
+    const execution = schemaValidator(document, 'FunctionActionExecutionConfiguration');
+    const configuration = { runtime: 'python:3.12', entrypoint: 'main', parameters: {}, limits: { timeoutMs: 1000, memoryMb: 64 }, environment: { COLOR: 'blue' } };
+    assert.equal(execution(configuration), true, JSON.stringify(execution.errors));
+    assert.equal(execution({ ...configuration, environment: { COLOR: 123 } }), false);
+    const activation = schemaValidator(document, 'FunctionActivation');
+    const call = {
+      activationId: 'act_abc123', resourceId: 'res_abc123', status: 'failed', startedAt: '2026-12-24T00:00:00Z',
+      durationMs: 12, triggerKind: 'manual', revisionId: 'revision-1', workerStatus: 'failure', outcome: 'user',
+      caller: { kind: 'service_account', id: 'service-account-1' }, error: { kind: 'user', type: 'ValueError', message: 'bad input', line: 2 },
+    };
+    assert.equal(activation(call), true, JSON.stringify(activation.errors));
+    const refused = { ...call, status: 'refused', outcome: 'refused' };
+    delete refused.workerStatus;
+    delete refused.error;
+    assert.equal(activation(refused), true, JSON.stringify(activation.errors));
+  }
+});

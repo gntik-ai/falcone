@@ -108,7 +108,9 @@ test.each(['rejected', 'after-refresh', 'refresh-ok'])('delegates 401 refresh an
   })
   open()
   if (variant === 'refresh-ok') await screen.findByTestId('console-tenant-inventory-summary')
-  else {
+  else if (variant === 'after-refresh') {
+    expect(await screen.findByRole('button', { name: /Reintentar/ })).toBeVisible()
+  } else {
     expect(await screen.findByRole('heading', { name: 'Accede a In Falcone Console' }, { timeout: 3000 })).toBeVisible()
     expect(readProtectedRouteIntent()).toBe('/console/overview')
   }

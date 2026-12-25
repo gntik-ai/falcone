@@ -33,4 +33,4 @@ export function validateLimit(draft: number | null): Validation {
 export const knownCodes = ['INVALID_LIMIT_VALUE', 'PLAN_LIMITS_FROZEN', 'PLAN_HAS_ASSIGNMENT_HISTORY', 'PLAN_HAS_ACTIVE_ASSIGNMENTS', 'PLAN_ACTIVE', 'INVALID_TRANSITION'] as const
 export const isKnownCode = (code?: string) => Boolean(code) && (knownCodes as readonly string[]).includes(code!)
 // A 5xx or a lost response can be sent again; other statuses are decisions of the backend.
-export const retryable = (failure: Failure) => failure.status === undefined || failure.status >= 500
+export const retryable = (failure: Failure) => failure.status === undefined || (failure.status === 401 && !failure.sessionRenewed) || failure.status >= 500

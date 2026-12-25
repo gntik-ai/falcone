@@ -1,6 +1,8 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
 import i18n from '../src/i18n'
+import { buildConsoleLoginSessionFixture } from '@in-falcone/console-api/fixtures'
+import { clearConsoleShellSession, persistConsoleShellSession, readConsoleShellSession } from '@in-falcone/console-api/session'
 
 export const declaredInputs = {
   title: { type: 'string', required: true, description: 'A useful description' },
@@ -11,8 +13,8 @@ export const declaredInputs = {
   items: { type: 'array', default: [1, 2] },
 }
 const expected = { title: 'Tester input', count: 3, enabled: false, mode: 'fast', settings: { nested: true }, items: [1, 2] }
-export function inputDialogCases(prepare: (inputs: unknown, failure?: boolean) => Promise<void>, submitted: () => unknown) {
-  async function dialog(inputs: unknown = declaredInputs, failure = false) {
+export function inputDialogCases(prepare: (inputs: unknown, failure?: boolean | 'whole') => Promise<void>, submitted: () => unknown) {
+  async function dialog(inputs: unknown = declaredInputs, failure: boolean | 'whole' = false) {
     await i18n.changeLanguage('en'); await prepare(inputs, failure)
     fireEvent.click(screen.getAllByRole('button', { name: /^Run now / }).find((button) => !button.hasAttribute('disabled'))!)
     const panel = await screen.findByRole('alertdialog')
@@ -114,9 +116,17 @@ export function inputDialogCases(prepare: (inputs: unknown, failure?: boolean) =
     fireEvent.change(screen.getByLabelText('title *'), { target: { value: 'Tester input' } })
     fireEvent.click(within(panel).getByRole('button', { name: 'Run now' }))
     await waitFor(() => expect(screen.getByLabelText('title *')).toHaveAttribute('aria-invalid', 'true'))
-    expect(screen.getByLabelText('title *')).toHaveFocus()
+    await waitFor(() => expect(screen.getByLabelText('title *')).toHaveFocus())
     expect(panel).toBeVisible(); expect(screen.getByLabelText('title *')).toHaveValue('Tester input')
     expect(document.body).not.toHaveTextContent('private server value')
+  })
+  test.each([{ inputs: {}, failure: true }, { inputs: { count: { type: 'number' } }, failure: 'whole' }] as const)('unmatched INVALID_INPUT is visible and focuses the whole-input message', async ({ inputs, failure }) => {
+    const panel = await dialog(inputs, failure)
+    fireEvent.click(within(panel).getByRole('button', { name: 'Run now' }))
+    const error = await within(panel).findByRole('alert')
+    expect(error).toHaveTextContent('Check the run input as a whole and try again.')
+    expect(error).toHaveFocus()
+    expect(panel).toBeVisible()
   })
   test('flows without inputs keep the short confirmation and send the existing empty body', async () => {
     const panel = await dialog({})
@@ -125,13 +135,27 @@ export function inputDialogCases(prepare: (inputs: unknown, failure?: boolean) =
     fireEvent.click(within(panel).getByRole('button', { name: 'Run now' }))
     await waitFor(() => expect(submitted()).toEqual({}))
   })
+  test('sign-out removes all saved run inputs and another user sees only defaults', async () => {
+    const panel = await dialog()
+    const session = readConsoleShellSession()!
+    fireEvent.change(screen.getByLabelText('title *'), { target: { value: 'User A private input' } })
+    sessionStorage.setItem('falcone:run-input:old-unscoped-entry', '{}')
+    fireEvent.click(within(panel).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    clearConsoleShellSession()
+    expect(Object.keys(sessionStorage).filter((key) => key.startsWith('falcone:run-input:'))).toEqual([])
+    persistConsoleShellSession({ ...buildConsoleLoginSessionFixture(), principal: { ...session.principal!, userId: 'user-b' } })
+    fireEvent.click(screen.getAllByRole('button', { name: /^Run now / }).find((button) => !button.hasAttribute('disabled'))!)
+    await waitFor(() => expect(screen.getByLabelText('title *')).toHaveValue(''))
+    expect(screen.getByLabelText('count')).toHaveValue(3)
+  })
   test('last input survives reopening in sessionStorage without writes to localStorage', async () => {
     const writes = vi.spyOn(Storage.prototype, 'setItem')
     const panel = await dialog()
     writes.mockClear()
     fireEvent.change(screen.getByLabelText('title *'), { target: { value: 'Tab input' } })
     expect(writes.mock.instances.every((storage) => storage === sessionStorage)).toBe(true)
-    expect(sessionStorage.getItem('falcone:run-input:synthetic-workspace:f1:1')).toContain('Tab input')
+    expect(sessionStorage.getItem('falcone:run-input:synthetic-user:synthetic-workspace:f1:1')).toContain('Tab input')
     fireEvent.click(within(panel).getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
     fireEvent.click(screen.getAllByRole('button', { name: /^Run now / }).find((button) => !button.hasAttribute('disabled'))!)

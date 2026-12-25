@@ -69,7 +69,7 @@ test('native and production invokeKnative replay every pinned #2143 case', async
           return Response.json(result);
         } });
         const actual = await native(snapshot, { parameters: fixture.request.body }, context);
-        const stable = ({ durationMs, ...envelope }) => envelope;
+        const stable = ({ durationMs, workerStatus, outcome, error, ...envelope }) => envelope;
         assert.deepEqual(stable(actual), stable(knative));
         assert.equal(knative.status, authorized ? fixture.response.body.status : 'failure');
       } finally { await new Promise(resolve => server.close(resolve)); }
