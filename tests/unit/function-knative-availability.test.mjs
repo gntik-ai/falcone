@@ -254,7 +254,8 @@ test('native Python metadata and unselected invocation do not read Knative statu
   const ctx = context({ params: { actionId: ACTION.resource_id, workspaceId: WS.id },
     runtime: { functionsEnabled: true, status() { assert.fail('Knative status read'); },
       canServeWorkloads() { assert.fail('Knative availability read'); } },
-    storeOverrides: { getFnAction: async () => row, listFnActions: async () => [row] },
+    storeOverrides: { getFnAction: async () => row, listFnActions: async () => [row],
+      insertFnActivation: async (_db, call) => { assert.equal(call.status, 'refused'); } },
     extra: { env: nativePythonEnv, pool: {
       connect: async () => ({ query: async () => ({ rows: [] }), release() {} }),
       query: async () => ({ rows: [] }),

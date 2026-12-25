@@ -58,3 +58,5 @@ kubeconfig*
 byok-*.key
 secrets.local*
 /.idea/
+
+.issue*.log

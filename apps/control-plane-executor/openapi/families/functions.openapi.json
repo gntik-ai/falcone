@@ -268,6 +268,11 @@
             "minLength": 3,
             "type": "string"
           },
+          "nativeEngine": {
+            "description": "Server-selected native engine. Native limits and plain settings apply only when true.",
+            "readOnly": true,
+            "type": "boolean"
+          },
           "packageName": {
             "pattern": "^[a-z][a-z0-9-]{1,62}$",
             "type": "string"
@@ -383,6 +388,13 @@
             "minLength": 1,
             "type": "string"
           },
+          "environment": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Plain settings compiled into native components. Not for secrets.",
+            "type": "object"
+          },
           "limits": {
             "$ref": "#/components/schemas/FunctionActionExecutionLimits"
           },
@@ -419,7 +431,7 @@
         "properties": {
           "memoryMb": {
             "maximum": 2048,
-            "minimum": 128,
+            "minimum": 64,
             "type": "integer"
           },
           "timeoutMs": {
@@ -523,10 +535,66 @@
             "pattern": "^(?:act_[0-9a-f]{8}-[0-9a-f]{3}|act_[0-9a-z]{1,64})$",
             "type": "string"
           },
+          "caller": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kind": {
+                "type": "string"
+              },
+              "flowId": {
+                "type": "string"
+              },
+              "runId": {
+                "type": "string"
+              },
+              "operationId": {
+                "type": "string"
+              },
+              "attemptId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "id"
+            ],
+            "type": "object"
+          },
           "durationMs": {
             "maximum": 900000,
             "minimum": 0,
             "type": "integer"
+          },
+          "error": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "line": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "message": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "worker": {
+                "type": "object"
+              }
+            },
+            "type": [
+              "object",
+              "null"
+            ]
           },
           "finishedAt": {
             "format": "date-time",
@@ -541,9 +609,25 @@
             "minimum": 128,
             "type": "integer"
           },
+          "outcome": {
+            "enum": [
+              "success",
+              "user",
+              "platform",
+              "timeout",
+              "refused"
+            ],
+            "type": "string"
+          },
           "resourceId": {
             "pattern": "^(?:fn_[0-9a-f]{8}-[0-9a-f]{3}|res_[0-9a-z]+)$",
             "type": "string"
+          },
+          "revisionId": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "startedAt": {
             "format": "date-time",
@@ -555,7 +639,8 @@
               "succeeded",
               "failed",
               "timed_out",
-              "cancelled"
+              "cancelled",
+              "refused"
             ],
             "type": "string"
           },
@@ -572,6 +657,13 @@
               "kafka",
               "storage",
               "cron"
+            ],
+            "type": "string"
+          },
+          "workerStatus": {
+            "enum": [
+              "success",
+              "failure"
             ],
             "type": "string"
           }
@@ -1237,7 +1329,7 @@
           },
           "memoryMb": {
             "maximum": 2048,
-            "minimum": 128,
+            "minimum": 64,
             "type": "integer"
           },
           "resultByteLimit": {
@@ -2054,6 +2146,11 @@
         "properties": {
           "acceptedAt": {
             "format": "date-time",
+            "type": "string"
+          },
+          "buildId": {
+            "description": "Native source build queued to restore this version; the current revision serves until publication.",
+            "pattern": "^bld_[0-9a-f]{24}$",
             "type": "string"
           },
           "correlationId": {

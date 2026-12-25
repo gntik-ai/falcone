@@ -270,7 +270,22 @@
     "resultLabel": "Resultado de la activación",
     "resultBinary": "El resultado no se puede mostrar en texto.",
     "resultNone": "Sin resultado disponible.",
-    "resultRunning": "La activación sigue en curso. El resultado puede no estar disponible aún."
+    "resultRunning": "La activación sigue en curso. El resultado puede no estar disponible aún.",
+    "revisionValue": "Revisión: {revision}",
+    "flowId": "Flujo",
+    "runId": "Ejecución",
+    "operationId": "Paso",
+    "attemptId": "Intento",
+    "flowRun": "Ejecución de flujo",
+    "callerValue": "Invocador: {kind} {id}",
+    "errorValue": "{type}: {message}",
+    "revision": "Revisión",
+    "caller": "Origen",
+    "userError": "Error de la función",
+    "platformError": "Error de la plataforma",
+    "refused": "Llamada rechazada",
+    "timeout": "Tiempo límite superado",
+    "line": "Línea"
   },
   "log": {
     "levelFilter": "Filtrar por nivel",
@@ -314,6 +329,7 @@
     "viewActivation": "Ver activación",
     "inlineResult": "Resultado de la invocación",
     "inlineLogs": "Registros de la invocación",
+    "denied": "Tu rol no permite invocar funciones en este espacio de trabajo.",
     "selectFirst": "Selecciona una función del inventario para invocarla."
   },
   "form": {
@@ -342,7 +358,14 @@
     "create": "Crear función",
     "update": "Actualizar función",
     "acceptedTitle": "Solicitud aceptada",
-    "resource": "Recurso {id}."
+    "resource": "Recurso {id}.",
+    "settings": "Ajustes simples (JSON)",
+    "settingsHelp": "Hasta 32 ajustes, 4 KiB en total. Los nombres usan mayúsculas, dígitos y guion bajo; se rechazan nombres que contengan SECRET, PASSWORD, TOKEN, KEY o CREDENTIAL. Los ajustes se incorporan a la Function y no deben contener secretos.",
+    "nativeTimeout": "Tiempo límite (segundos, 1–60)",
+    "nativeMemory": "Memoria (MiB, 64–512)",
+    "settingsInvalid": "Introduce un objeto JSON con hasta 32 ajustes cuyos valores sean cadenas de texto.",
+    "timeoutInvalid": "Introduce un límite de tiempo de 1 a 60 segundos.",
+    "memoryInvalid": "Introduce un número entero de 64 a 512 MiB. La memoria efectiva se limita a 256 MiB o al límite inferior de la instalación."
   },
   "status": {
     "active": "Activa",
@@ -367,7 +390,8 @@
     "inactive": "Inactiva",
     "unavailable": "No disponible",
     "deletion_pending": "Eliminación pendiente",
-    "disabled": "Deshabilitado"
+    "disabled": "Deshabilitado",
+    "refused": "Rechazada"
   },
   "toast": {
     "deployed": "Solicitud de despliegue aceptada.",

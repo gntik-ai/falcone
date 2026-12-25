@@ -192,3 +192,19 @@ test('function workspace denials preserve the uniform documented envelope', asyn
     });
   }
 });
+
+test('stored flow identity overrides the service caller in activation detail and history', async () => {
+  const ctx = serviceAccountContext();
+  const flow = { flowId: 'flow-1', runId: 'run-2', operationId: 'step-3', attemptId: 'attempt-4' };
+  const stored = { activation_id: 'act_test', resource_id: 'fn_prod', status: 'success', payload: { flow },
+    call_metadata: { revisionId: 'revision-1', caller: { kind: 'service_account', id: 'worker' } } };
+  ctx.body = { flow: { runId: 'untrusted' }, caller: { kind: 'flow_run' } };
+  ctx.store.getFnActivation = async () => stored;
+  ctx.store.listFnActivations = async () => [stored];
+  for (const activation of [(await FN_HANDLERS.fnActivation(ctx)).body, (await FN_HANDLERS.fnActivations(ctx)).body.items[0]]) {
+    assert.deepEqual(activation.caller, { kind: 'flow_run', id: null, ...flow });
+    assert.equal(activation.revisionId, 'revision-1');
+  }
+  delete stored.payload;
+  assert.deepEqual((await FN_HANDLERS.fnActivation(ctx)).body.caller, { kind: 'service_account', id: 'worker' });
+});

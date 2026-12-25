@@ -103,7 +103,12 @@ export async function createBuildJob(request, build, source, token, config) {
   const created = (await request('POST', base, spec)).body;
   const job = { ...spec, metadata: { ...spec.metadata, uid: created?.metadata?.uid } };
   try {
-    const requestJson = JSON.stringify({ version: 1, language: build.language, entrypoint: build.entrypoint, sourceDigest: build.source_digest });
+    const requestJson = JSON.stringify({
+      version: 1, language: build.language, entrypoint: build.entrypoint, sourceDigest: build.source_digest,
+      ...(build.timeout_ms != null && build.memory_mb != null
+        ? { limits: { timeoutMs: build.timeout_ms, memoryMb: build.memory_mb } } : {}),
+      ...(build.environment && Object.keys(build.environment).length ? { environment: build.environment } : {}),
+    });
     await request('POST', `/api/v1/namespaces/${enc(config.namespace)}/configmaps`,
       owned(job, 'ConfigMap', name, config.namespace, { data: { 'source.py': source, 'request.json': requestJson, 'ca.crt': config.caPem ?? '' } }));
     await request('POST', `/api/v1/namespaces/${enc(config.namespace)}/secrets`,

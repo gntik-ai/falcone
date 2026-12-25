@@ -67,7 +67,10 @@ function fixture(t, changes = {}) {
     const request = JSON.parse(options.body);
     calls.worker.push(request);
     assert.match(options.headers.authorization, /^Bearer /);
-    return Response.json(workerResult(request, { statusCode: 200, body: { answer: 42 } }));
+    const result = workerResult(request, { statusCode: 200, body: { answer: 42 } });
+    result.logs = ['before call'];
+    if (changes.workerFailure) Object.assign(result, { status: 'failure', class: changes.workerFailure.class ?? 'non_retryable', result: changes.workerFailure.result });
+    return Response.json(result);
   });
   const ctx = { env, pool: { query, connect: async () => ({ query, release() {} }) },
     identity: { tenantId: row.tenant_id, workspaceId: row.workspace_id, workspaceIds: [row.workspace_id],
@@ -370,7 +373,8 @@ test('Revision refusal records trusted scope and a closed audit code without cha
   assert.equal(rows[1].new_state.code, 'ACTION_NOT_FOUND');
   assert.equal(rows[1].new_state.resourceId, f.row.resource_id);
   assert.equal(rows[1].new_state.status, 404);
-  assert.equal(f.calls.worker.length + f.calls.knative.length + f.calls.readiness + f.calls.activations.length, 0);
+  assert.equal(f.calls.worker.length + f.calls.knative.length + f.calls.readiness, 0);
+  assert.equal(f.calls.activations[0].status, 'refused');
   assert.doesNotMatch(JSON.stringify(rows), /spoofed/);
   for (const [kind, code] of [['revision', 'GW_REVISION_UNAVAILABLE'], ['mode', 'GW_OCI_NOT_AUTHORIZED'], ['admission', 'GW_ADMISSION_UNAVAILABLE']]) {
     const event = auditEventForRoute(route, f.ctx, invokeRefusal(f.ctx, f.row, kind));
@@ -390,3 +394,75 @@ for (const maximumSeconds of [60, 180]) {
     assert.equal(Date.parse(f.calls.worker[0].deadline), started + Math.min(120000, maximumSeconds * 1000));
   });
 }
+
+for (const [kind, workerFailure] of [
+  ['success', null],
+  ['user', { result: { status: 500, code: 'execution_failed', message: 'ValueError: broken', detail: { reason: 'handler_failed' }, retryable: false } }],
+  ['timeout', { class: 'retryable', result: { status: 504, code: 'timeout', message: 'deadline', detail: { reason: 'deadline_exceeded' }, retryable: true } }],
+  ['refused', { class: 'retryable', result: { status: 503, code: 'busy', message: 'capacity', detail: { reason: 'at_capacity' }, retryable: true } }],
+]) {
+  test(`native ${kind} call stores logs, revision, worker error and caller`, async t => {
+    const f = fixture(t, { workerFailure });
+    const accepted = await FN_HANDLERS.fnInvoke(f.ctx);
+    assert.equal(accepted.statusCode, 202);
+    const call = f.calls.activations[0];
+    assert.deepEqual(call.logs, ['before call']);
+    assert.equal(call.callMetadata.revisionId, f.record.revision_id);
+    assert.equal(call.callMetadata.outcome, kind);
+    assert.deepEqual(call.callMetadata.caller, { kind: 'user', id: 'developer' });
+    if (workerFailure) assert.deepEqual(call.callMetadata.error.worker, workerFailure.result);
+    if (kind === 'refused') assert.equal(call.status, 'refused');
+  });
+}
+for (const [actorType, kind] of [['service_account', 'service_account']]) {
+  test(`native caller attribution preserves ${kind} from the verified identity`, async t => {
+    const f = fixture(t);
+    f.ctx.identity.actorType = actorType;
+    await FN_HANDLERS.fnInvoke(f.ctx);
+    assert.equal(f.calls.activations[0].callMetadata.caller.kind, kind);
+  });
+}
+test('native next call uses updated limits bounded by installation ceilings', async t => {
+  const f = fixture(t);
+  Object.assign(f.row, { plain_settings: {}, timeout_ms: 5000, memory_mb: 512 });
+  f.ctx.env.FUNCTIONS_NATIVE_MAX_TIMEOUT_MS = '3000';
+  f.ctx.env.FUNCTIONS_NATIVE_MAX_MEMORY_MB = '128';
+  await FN_HANDLERS.fnInvoke(f.ctx);
+  assert.equal(f.calls.worker[0].projection.budgets.timeout_ms, 3000);
+  assert.equal(f.calls.worker[0].projection.budgets.memory_bytes, 128 * 1048576);
+});
+
+test('a native Function without a ready revision records a refusal separately', async t => {
+  const f = fixture(t, { missingActive: true });
+  f.row.runtime = 'python:3.12';
+  const response = await FN_HANDLERS.fnInvoke(f.ctx);
+  assert.equal(response.body.code, 'GW_REVISION_UNAVAILABLE');
+  assert.equal(f.calls.worker.length, 0);
+  assert.equal(f.calls.activations[0].status, 'refused');
+  assert.equal(f.calls.activations[0].callMetadata.error.kind, 'refused');
+});
+
+for (const settings of [null, {}]) test(`a rolled back stored 120 second limit runs with the allowed limit with settings ${JSON.stringify(settings)}`, async t => {
+  const f = fixture(t);
+  Object.assign(f.row, { plain_settings: settings, timeout_ms: 120000, memory_mb: 256 });
+  assert.equal((await FN_HANDLERS.fnInvoke(f.ctx)).statusCode, 202);
+  assert.equal(f.calls.worker[0].projection.budgets.timeout_ms, 60000);
+});
+test('refusal insert failures preserve the original refusal', async t => {
+  const f = fixture(t, { missingActive: true });
+  f.row.runtime = 'python:3.12';
+  t.mock.method(console, 'warn', () => {});
+  f.ctx.store.insertFnActivation = async () => { throw new Error('insert unavailable'); };
+  assert.equal((await FN_HANDLERS.fnInvoke(f.ctx)).body.code, 'GW_REVISION_UNAVAILABLE');
+  assert.equal(console.warn.mock.callCount(), 1);
+  assert.equal(console.warn.mock.calls[0].arguments[1].message, 'insert unavailable');
+});
+test('dispatcher failures persist a readable platform error in the actual call record', async t => {
+  const f = fixture(t);
+  t.mock.method(globalThis, 'fetch', async () => { throw new Error('unreachable'); });
+  await FN_HANDLERS.fnInvoke(f.ctx);
+  const error = f.calls.activations[0].callMetadata.error;
+  assert.equal(error.kind, 'platform');
+  assert.equal(error.type, 'DISPATCHER_TOKEN_UNAVAILABLE');
+  assert.match(error.message, /dispatcher token unavailable/);
+});

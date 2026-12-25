@@ -56,16 +56,23 @@ export function DeployTab({ s }: { s: Fn }) {
     </FormSection>
     <FormSection title={t('form.limits')} description={t('form.limitsHelp')} headingLevel="h3" divided={true} actions={undefined} labels={{}} className="min-w-0">
       <div className="grid min-w-0 gap-4 md:grid-cols-2">
-        <Field invalid={false} disabled={false} className="min-w-0">
-          <FieldLabel htmlFor={FIELD_IDS.timeoutMs}>{t('form.timeout')}</FieldLabel>
-          <NumberInput id={FIELD_IDS.timeoutMs} value={numberOf(draft.timeoutMs)} onValueChange={(value) => set('timeoutMs')(value === null ? '' : String(value))} size="md" hideSteppers={true} className="w-full min-w-0" />
+        <Field invalid={invalid(FIELD_IDS.timeoutMs)} disabled={false} className="min-w-0">
+          <FieldLabel htmlFor={FIELD_IDS.timeoutMs}>{t((draft.nativeEngine && draft.runtime === 'python:3.12') ? 'form.nativeTimeout' : 'form.timeout')}</FieldLabel>
+          <NumberInput invalid={invalid(FIELD_IDS.timeoutMs)} id={FIELD_IDS.timeoutMs} value={(draft.nativeEngine && draft.runtime === 'python:3.12') && numberOf(draft.timeoutMs) !== null ? Number(draft.timeoutMs) / 1000 : numberOf(draft.timeoutMs)} onValueChange={(value) => set('timeoutMs')(value === null ? '' : String((draft.nativeEngine && draft.runtime === 'python:3.12') ? value * 1000 : value))} size="md" hideSteppers={true} className="w-full min-w-0" />
+          {invalid(FIELD_IDS.timeoutMs) && <FieldDescription>{t('form.timeoutInvalid')}</FieldDescription>}
         </Field>
-        <Field invalid={false} disabled={false} className="min-w-0">
-          <FieldLabel htmlFor={FIELD_IDS.memoryMb}>{t('form.memory')}</FieldLabel>
-          <NumberInput id={FIELD_IDS.memoryMb} value={numberOf(draft.memoryMb)} onValueChange={(value) => set('memoryMb')(value === null ? '' : String(value))} size="md" hideSteppers={true} className="w-full min-w-0" />
+        <Field invalid={invalid(FIELD_IDS.memoryMb)} disabled={false} className="min-w-0">
+          <FieldLabel htmlFor={FIELD_IDS.memoryMb}>{t((draft.nativeEngine && draft.runtime === 'python:3.12') ? 'form.nativeMemory' : 'form.memory')}</FieldLabel>
+          <NumberInput invalid={invalid(FIELD_IDS.memoryMb)} id={FIELD_IDS.memoryMb} value={numberOf(draft.memoryMb)} onValueChange={(value) => set('memoryMb')(value === null ? '' : String(value))} size="md" hideSteppers={true} className="w-full min-w-0" />
+          {invalid(FIELD_IDS.memoryMb) && <FieldDescription>{t('form.memoryInvalid')}</FieldDescription>}
         </Field>
       </div>
     </FormSection>
+    {(draft.nativeEngine && draft.runtime === 'python:3.12') && <Field invalid={invalid('functions-environment')} disabled={s.writeBlocked} className="min-w-0">
+      <FieldLabel htmlFor="functions-environment">{t('form.settings')}</FieldLabel>
+      <Textarea id="functions-environment" value={draft.environment ?? ''} onChange={(event) => set('environment')(event.target.value)} invalid={invalid('functions-environment')} disabled={s.writeBlocked} rows={4} resize="vertical" size="md" spellCheck={false} autoComplete="off" className="min-w-0 font-mono" />
+      <FieldDescription>{t('form.settingsHelp')}</FieldDescription>
+    </Field>}
     <FormSection title={t('form.code')} description={t('form.codeHelp')} headingLevel="h3" divided={true} actions={undefined} labels={{}} className="min-w-0">
       <Field invalid={false} disabled={false} className="min-w-0">
         <FieldLabel htmlFor={FIELD_IDS.inlineCode}>{t('form.inlineCode')}</FieldLabel>

@@ -27,10 +27,10 @@ test('registry, snapshots and rollback write only declared names and mappings at
   assert.equal(writes.length, 2);
   for (const write of writes) {
     assert.match(write.sql, /secret_refs/);
-    assert.equal(write.params.at(-1), '[{"name":"api-key","env":"API_KEY"}]');
+    assert.equal(write.params[write.sql.includes('INSERT INTO fn_action_versions') ? 16 : 12], '[{"name":"api-key","env":"API_KEY"}]');
   }
   await activateFnActionVersion(pool, row, { ...row, secret_refs: [{ ...refs[0], value: 'must-never-persist' }] });
-  assert.equal(statements.at(-1).params.at(-1), '[{"name":"api-key","env":"API_KEY"}]');
+  assert.equal(statements.at(-1).params[9], '[{"name":"api-key","env":"API_KEY"}]');
   assert.equal(JSON.stringify(statements).includes('must-never-persist'), false);
 });
 

@@ -280,6 +280,7 @@ export async function ensureSchema(pool) {
       created_by TEXT,
       UNIQUE (resource_id, version_number)
     )`);
+  await pool.query('ALTER TABLE fn_action_versions ADD COLUMN IF NOT EXISTS plain_settings JSONB');
   await pool.query("ALTER TABLE fn_action_versions ADD COLUMN IF NOT EXISTS secret_refs JSONB NOT NULL DEFAULT '[]'::jsonb");
   await pool.query('CREATE INDEX IF NOT EXISTS fn_action_versions_resource_idx ON fn_action_versions (resource_id, version_number DESC)');
   await pool.query('CREATE INDEX IF NOT EXISTS fn_action_versions_scope_idx ON fn_action_versions (tenant_id, workspace_id, resource_id)');
@@ -297,6 +298,7 @@ export async function ensureSchema(pool) {
       finished_at TIMESTAMPTZ
     )`);
   await pool.query('CREATE INDEX IF NOT EXISTS fn_activations_resource_started_idx ON fn_activations (resource_id, started_at DESC, activation_id DESC)');
+  await pool.query(readFileSync(new URL('./migrations/006-native-function-settings.sql', import.meta.url), 'utf8'));
   await pool.query("ALTER TABLE fn_activations ADD COLUMN IF NOT EXISTS backend TEXT CHECK (backend IN ('knative','native'))");
   await pool.query(readFileSync(new URL('./migrations/002-activation-acceptance.sql', import.meta.url), 'utf8'));
   // Durable runtime cleanup obligations are shared by Knative-backed capabilities. Function
@@ -525,9 +527,9 @@ async function snapshotFnActionVersion(pool, row, { createdBy = null, originType
     `INSERT INTO fn_action_versions (
        version_id, resource_id, workspace_id, tenant_id, action_name, version_number,
        status, origin_type, origin_version_id, runtime, entrypoint, source_code,
-       parameters, memory_mb, timeout_ms, ksvc_name, created_by, secret_refs
+       parameters, memory_mb, timeout_ms, ksvc_name, created_by, secret_refs, plain_settings
      )
-     VALUES ($1,$2,$3,$4,$5,$6,'historical',$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+     VALUES ($1,$2,$3,$4,$5,$6,'historical',$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
      ON CONFLICT (resource_id, version_number) DO UPDATE SET
        action_name=EXCLUDED.action_name,
        origin_type=EXCLUDED.origin_type,
@@ -538,7 +540,7 @@ async function snapshotFnActionVersion(pool, row, { createdBy = null, originType
        parameters=EXCLUDED.parameters,
        memory_mb=EXCLUDED.memory_mb,
        timeout_ms=EXCLUDED.timeout_ms,
-       ksvc_name=EXCLUDED.ksvc_name, secret_refs=EXCLUDED.secret_refs,
+       ksvc_name=EXCLUDED.ksvc_name, secret_refs=EXCLUDED.secret_refs, plain_settings=EXCLUDED.plain_settings,
        updated_at=NOW(),
        created_by=COALESCE(EXCLUDED.created_by, fn_action_versions.created_by)
      RETURNING *`,
@@ -559,7 +561,8 @@ async function snapshotFnActionVersion(pool, row, { createdBy = null, originType
       row.timeout_ms,
       row.ksvc_name ?? null,
       createdBy,
-      JSON.stringify(normalizeFunctionSecretRefs(row.secret_refs ?? []))
+      JSON.stringify(normalizeFunctionSecretRefs(row.secret_refs ?? [])),
+      row.plain_settings == null ? null : JSON.stringify(row.plain_settings)
     ]);
   const version = rows[0];
   if (!version) return null;
@@ -605,6 +608,11 @@ export async function upsertFnAction(pool, a) {
     [a.resourceId, a.workspaceId, a.tenantId, a.actionName, a.runtime, a.entrypoint, a.sourceCode,
      a.parameters ? JSON.stringify(a.parameters) : null, a.memoryMb, a.timeoutMs, ksvcName, a.createdBy, JSON.stringify(normalizeFunctionSecretRefs(secretRefs))]);
   const row = rows[0];
+  if (row && a.plainSettings !== undefined) {
+    await pool.query('UPDATE fn_actions SET plain_settings=$1 WHERE tenant_id=$2 AND workspace_id=$3 AND resource_id=$4',
+      [JSON.stringify(a.plainSettings), row.tenant_id, row.workspace_id, row.resource_id]);
+    row.plain_settings = a.plainSettings;
+  }
   if (row) await snapshotFnActionVersion(pool, row, { createdBy: a.createdBy, originType: 'publish' });
   return row;
 }
@@ -708,6 +716,7 @@ export async function activateFnActionVersion(pool, action, version) {
        timeout_ms=$8,
        ksvc_name=COALESCE($9, ksvc_name),
        secret_refs=$10,
+       plain_settings=$11,
        updated_at=NOW()
      WHERE resource_id=$1 AND tenant_id=$2
      RETURNING *`,
@@ -721,7 +730,8 @@ export async function activateFnActionVersion(pool, action, version) {
       activeVersion.memory_mb,
       activeVersion.timeout_ms,
       activeVersion.ksvc_name ?? null,
-      JSON.stringify(normalizeFunctionSecretRefs(activeVersion.secret_refs ?? []))
+      JSON.stringify(normalizeFunctionSecretRefs(activeVersion.secret_refs ?? [])),
+      activeVersion.plain_settings == null ? null : JSON.stringify(activeVersion.plain_settings)
     ]);
   return rows[0] ?? null;
 }
@@ -750,13 +760,14 @@ async function withFnActivationScope(pool, action, run) {
 export async function insertFnActivation(pool, a, action) {
   return withFnActivationScope(pool, action, async (db) => {
     const backend = a.backend === undefined ? [] : [a.backend];
+    const metadata = a.callMetadata === undefined ? [] : [JSON.stringify(a.callMetadata)];
     const { rows } = await db.query(
-      `INSERT INTO fn_activations (activation_id, resource_id, workspace_id, status, status_code, result, logs, duration_ms, started_at, finished_at${backend.length ? ', backend' : ''})
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10${backend.length ? ', $11' : ''})
+      `INSERT INTO fn_activations (activation_id, resource_id, workspace_id, status, status_code, result, logs, duration_ms, started_at, finished_at${backend.length ? ', backend' : ''}${metadata.length ? ', call_metadata' : ''})
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10${backend.length ? ', $11' : ''}${metadata.length ? `, $${11 + backend.length}` : ''})
        RETURNING *`,
       [a.activationId, action.resource_id, action.workspace_id, a.status, a.statusCode,
        a.result != null ? JSON.stringify(a.result) : null, a.logs != null ? JSON.stringify(a.logs) : null,
-       a.durationMs, a.startedAt, a.finishedAt, ...backend]);
+       a.durationMs, a.startedAt, a.finishedAt, ...backend, ...metadata]);
     return rows[0];
   });
 }

@@ -270,7 +270,22 @@
     "resultLabel": "Activation result",
     "resultBinary": "The result cannot be displayed as text.",
     "resultNone": "No result available.",
-    "resultRunning": "The activation is still running. The result may not be available yet."
+    "resultRunning": "The activation is still running. The result may not be available yet.",
+    "revisionValue": "Revision: {revision}",
+    "flowId": "Flow",
+    "runId": "Run",
+    "operationId": "Step",
+    "attemptId": "Attempt",
+    "flowRun": "Flow run",
+    "callerValue": "Caller: {kind} {id}",
+    "errorValue": "{type}: {message}",
+    "revision": "Revision",
+    "caller": "Caller",
+    "userError": "Function error",
+    "platformError": "Platform error",
+    "refused": "Call refused",
+    "timeout": "Time limit exceeded",
+    "line": "Line"
   },
   "log": {
     "levelFilter": "Filter by level",
@@ -314,6 +329,7 @@
     "viewActivation": "View activation",
     "inlineResult": "Invocation result",
     "inlineLogs": "Invocation logs",
+    "denied": "Your role does not allow invoking Functions in this workspace.",
     "selectFirst": "Select a function from the inventory to invoke it."
   },
   "form": {
@@ -342,7 +358,14 @@
     "create": "Create function",
     "update": "Update function",
     "acceptedTitle": "Request accepted",
-    "resource": "Resource {id}."
+    "resource": "Resource {id}.",
+    "settings": "Plain settings (JSON)",
+    "settingsHelp": "Up to 32 settings, 4 KiB total. Names use capital letters, digits and underscore; secret-like names (SECRET, PASSWORD, TOKEN, KEY, CREDENTIAL) are refused. Settings are built into the Function and are not for secrets.",
+    "nativeTimeout": "Time limit (seconds, 1–60)",
+    "nativeMemory": "Memory (MiB, 64–512)",
+    "settingsInvalid": "Enter a JSON object with at most 32 settings whose values are strings.",
+    "timeoutInvalid": "Enter a time limit from 1 to 60 seconds.",
+    "memoryInvalid": "Enter a whole number from 64 to 512 MiB. Effective memory is capped at 256 MiB or the lower installation ceiling."
   },
   "status": {
     "active": "Active",
@@ -367,7 +390,8 @@
     "inactive": "Inactive",
     "unavailable": "Unavailable",
     "deletion_pending": "Deletion pending",
-    "disabled": "Disabled"
+    "disabled": "Disabled",
+    "refused": "Refused"
   },
   "toast": {
     "deployed": "Deploy request accepted.",

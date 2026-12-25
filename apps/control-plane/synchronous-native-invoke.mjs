@@ -1,3 +1,4 @@
+import { nativeFunctionSettings } from './native-function-settings.mjs';
 import { nativeEligible } from './function-builds/mode.mjs';
 import { createPublicKey, randomUUID } from 'node:crypto';
 import { readSelection } from './functions-api/backend-selection/index.mjs';
@@ -70,6 +71,13 @@ export async function pinSynchronousInvoke(ctx, row) {
       }
       if (runtime.revision.runtime_mode !== 'wasm' || runtime.projection.runtime_mode !== 'wasm') {
         return { refusal: invokeRefusal(ctx, row, 'mode') };
+      }
+      const storedLimitsOutOfRange = (Number.isInteger(row.timeout_ms) && (row.timeout_ms < 1000 || row.timeout_ms > 60000))
+        || (Number.isInteger(row.memory_mb) && (row.memory_mb < 64 || row.memory_mb > 512));
+      if (row.plain_settings != null || storedLimitsOutOfRange) {
+        const limits = nativeFunctionSettings({}, row, env);
+        runtime.projection.budgets.timeout_ms = limits.timeoutMs;
+        runtime.projection.budgets.memory_bytes = limits.memoryMb * 1048576;
       }
       // Owned copy survives operator changes and caller mutation across awaits.
       return structuredClone({ backend: 'native', alphaEnabled: true, scope,
