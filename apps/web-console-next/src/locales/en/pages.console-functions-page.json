@@ -365,7 +365,8 @@
     "nativeMemory": "Memory (MiB, 64–512)",
     "settingsInvalid": "Enter a JSON object with at most 32 settings whose values are strings.",
     "timeoutInvalid": "Enter a time limit from 1 to 60 seconds.",
-    "memoryInvalid": "Enter a whole number from 64 to 512 MiB. Effective memory is capped at 256 MiB or the lower installation ceiling."
+    "memoryInvalid": "Enter a whole number from 64 to 512 MiB. Effective memory is capped at 256 MiB or the lower installation ceiling.",
+    "settingsAfterCreation": "After creating a native Python Function, edit it to add plain settings and configure native limits. Saving settings starts another build."
   },
   "status": {
     "active": "Active",

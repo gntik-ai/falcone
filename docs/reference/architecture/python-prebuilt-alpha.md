@@ -131,6 +131,33 @@ request headers or query parameters cannot override them. The response is
 foreign, non-Wasm and non-Python revisions never grant access. No presigned URL
 or unauthenticated bucket access is returned.
 
+### Beta workspace component synchronization (#2284)
+
+The falcone-charts synchronizing container can call
+`GET /v1/platform/functions/components` with the same worker service identity.
+Only its verified tenant and workspace are used; users, developers and other
+service identities are refused. This remains gated to the non-production alpha.
+The response is `{generation, components: [{action_id, revision_id, digest, size,
+active}], omitted}`. It lists each native-eligible Python Function's active
+revision followed by its previous distinct active revision, newest first.
+`FUNCTIONS_NATIVE_POOL_BYTES` limits the sum of listed sizes in bytes (default
+512 MiB); revisions that do not fit are skipped and counted in `omitted`.
+
+`generation` changes exactly when the returned components or omitted count
+changes. Its quoted value is the `ETag`; a matching `If-None-Match` returns 304.
+Signatures are stored per revision. Append `.signature.json` to the digest on
+the existing component fetch route to fetch a signature. When revisions share
+component bytes, that route returns the active revision's signature, allowing
+same-bytes redeploys.
+
+If the worker refuses an invocation only because its component is not loaded
+(`artifact_unavailable`), the API returns 503 `REVISION_STARTING` with
+`retryable: true` and `Retry-After: 2`. The platform makes no second worker call
+and records no failed user invocation. See the
+[refusal contract](../../contracts/serverless/functions-api/refusals.v1.3.md)
+for the response envelope. The synchronizing container and worker changes remain
+with their respective owners.
+
 After deployment on falcone-staging, build one standard-library-only example,
 deploy it, inspect the response and scoped revision read for source/artifact
 digests and profile `python`, then fetch the artifact using the worker identity
@@ -148,7 +175,7 @@ PYTHON_ALPHA_SOURCE_PATH=/operator/source.py \
 Without those files the real-component test visibly skips. It verifies the
 component against the imported owner's measured digest; no binary is downloaded.
 
-Named worker hand-over, outside this change: per-revision signing, placing the
+Named worker hand-over, outside this change: placing the
 component and runtime-manifest files in the worker pod-local directory, and
 mounting trust roots. Fetch does not launch a worker or claim end-to-end execution.
 

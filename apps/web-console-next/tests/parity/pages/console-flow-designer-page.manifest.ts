@@ -33,6 +33,8 @@ export function designerResponse(variant: string, success: unknown = flowRecord)
 }
 function fixtures(success: unknown) { return Object.fromEntries(variants.map((variant) => [variant, designerResponse(variant, success)])) }
 export const designerEndpoints: Record<string, PageEndpoint> = {
+  'flows.published.inputs': { method: 'GET', path: `${versionPath}/1`, fixtures: fixtures({ definition: {} }) },
+  'flows.published.inputs.v2': { method: 'GET', path: `${versionPath}/2`, fixtures: fixtures({ definition: {} }) },
   'flows.get': { method: 'GET', path: flowPath, fixtures: fixtures(flowRecord) },
   'flows.task-types': { method: 'GET', path: taskTypesPath, fixtures: fixtures({ items: taskTypes }) },
   'flows.patch': { method: 'PATCH', path: flowPath, fixtures: fixtures(flowRecord) },

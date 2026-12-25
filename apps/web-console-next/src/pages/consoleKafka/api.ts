@@ -30,3 +30,4 @@ export function failureOf(cause: unknown): Failure {
   const error = (cause && typeof cause === 'object' ? cause : {}) as Partial<ApiError>
   return { status: error.status, requestId: error.requestId ?? error.correlationId }
 }
+export const deleteTopic = (resourceId: string) => requestConsoleSessionJson(`/v1/events/topics/${encodeURIComponent(resourceId)}`, { method: 'DELETE', suppressUnauthorizedInvalidation: true })

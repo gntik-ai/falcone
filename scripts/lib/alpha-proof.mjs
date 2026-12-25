@@ -1,3 +1,4 @@
+import { NATIVE_NODE_KINDS } from '../../apps/control-plane-executor/src/runtime/native-flow-definition.mjs';
 import { pullAlphaProofComponent, deriveAlphaProofComponent } from './alpha-proof-component.mjs';
 import { flowNativeEvidence, nativeSteps, flowEvidence, flowRehearsalEvidence, rehearsalSteps, nativeRefusedCodes, requiredSteps as flowSteps } from '../../tests/support/flow-alpha-evidence.mjs';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -125,17 +126,54 @@ export async function seedAlphaProof(config, { api, workspaceApi, bao, kube, log
   const flowBase = `/v1/flows/workspaces/${workspaces.functions}/flows`;
   const task = nodeId => ({ id: nodeId, type: 'task', taskType: 'functions.invoke',
     input: { actionId: functions[0], params: workload.input } });
+  // The executor wires triggers before listening. Reconfirm a disabled answer after
+  // a grace period as well, so a transient boot response cannot upgrade the control.
+  let temporalEnabled;
+  const schedulesPath = `/v1/flows/workspaces/${workspaces.functions}/schedules`;
+  const probeTemporal = async () => {
+    try {
+      const schedules = await flowsApi(schedulesPath);
+      return Array.isArray(schedules?.items) ? true : undefined;
+    } catch (error) {
+      return error?.message === 'ALPHA_PROOF_API_FAILED:501:/v1/flows:FLOW_SCHEDULING_DISABLED' ? false : undefined;
+    }
+  };
+  temporalEnabled = await probeTemporal();
+  if (temporalEnabled === false) {
+    await wait(5000);
+    temporalEnabled = await probeTemporal();
+  }
+  if (temporalEnabled === undefined) log('ALPHA_SEED_CONTROL_SKIPPED:TEMPORAL_STATE_UNKNOWN\n');
   const flowIds = [];
   for (const [name, nodes] of [
     ['alpha-native-candidate', [{ id: 'root', type: 'sequence', steps: ['invoke'] }, task('invoke')]],
-    // Wait nodes only: the alpha engine refuses the parallel node, Temporal completes it.
+    // Temporal completes this control using waits without invoking a function.
     ['alpha-temporal-control', [{ id: 'root', type: 'parallel', branches: ['left', 'right'] },
       { id: 'left', type: 'wait', duration: 'PT1S' }, { id: 'right', type: 'wait', duration: 'PT1S' }]],
   ]) {
     const flowId = await ensure(flowBase, 'name', name, { name, definition: { apiVersion: 'v1.0', name, nodes } }, 'flowId', flowsApi);
     const versions = await flowsApi(`${flowBase}/${flowId}/versions`);
     if (!Array.isArray(versions?.items)) throw new Error('ALPHA_SEED_INVALID_COLLECTION');
-    if (!versions.items.length) await flowsApi(`${flowBase}/${flowId}/versions`, 'POST', {});
+    if (!versions.items.length) versions.items.push(await flowsApi(`${flowBase}/${flowId}/versions`, 'POST', {}));
+    // Unknown installation state preserves the wait-only Temporal control.
+    if (name === 'alpha-temporal-control' && temporalEnabled === false) {
+      const latest = versions.items.reduce((a, b) => Number(a.version) > Number(b.version) ? a : b);
+      const published = await flowsApi(`${flowBase}/${flowId}/versions/${latest.version}`);
+      if (!published.definition.nodes.some(node => !NATIVE_NODE_KINDS.includes(node.type))) {
+        const definition = structuredClone(published.definition);
+        const uniqueId = base => {
+          let candidate = base;
+          while (definition.nodes.some(node => node.id === candidate)) candidate += '-next';
+          return candidate;
+        };
+        const unsupportedId = uniqueId('native-unsupported');
+        definition.nodes.unshift({ id: uniqueId('native-control'), type: 'sequence', steps: [definition.nodes[0].id, unsupportedId] });
+        definition.nodes.push({ id: unsupportedId, type: 'sub-flow', flowId: flowIds[0], flowVersion: '1' });
+        await flowsApi(`${flowBase}/${flowId}`, 'PATCH', { definition });
+        await flowsApi(`${flowBase}/${flowId}/versions`, 'POST', {});
+        log('ALPHA_SEED_CONTROL_UPGRADED\n');
+      }
+    }
     flowIds.push(flowId);
   }
   const pulled = await pullAlphaProofComponent(config.componentDigest, config.componentRequest);
@@ -217,7 +255,9 @@ export async function runAlphaProof(config, { journey, kube, log = () => {}, fai
     const code = error?.message?.split(':');
     const refusal = rehearsal && state.firstStep === 'native-refused' && code?.length === 3
       && code[0] === 'FLOW_REHEARSAL_FAILED' && code[1] === 'native-refused' && nativeRefusedCodes.has(code[2]) ? `:${code[2]}` : '';
-    failure(`ALPHA_PROOF_FAILED:${state.firstStep}${refusal}\n`);
+    const control = nativeOnly && state.firstStep === 'refused' && error?.message === 'CONTROL_UNSUPPORTED_NODE_REQUIRED'
+      ? ':CONTROL_UNSUPPORTED_NODE_REQUIRED' : '';
+    failure(`ALPHA_PROOF_FAILED:${state.firstStep}${refusal}${control}\n`);
     throw new Error('ALPHA_PROOF_FAILED');
   }
 }

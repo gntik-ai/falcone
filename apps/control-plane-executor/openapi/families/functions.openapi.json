@@ -538,6 +538,12 @@
           "caller": {
             "additionalProperties": false,
             "properties": {
+              "attemptId": {
+                "type": "string"
+              },
+              "flowId": {
+                "type": "string"
+              },
               "id": {
                 "type": [
                   "string",
@@ -547,16 +553,10 @@
               "kind": {
                 "type": "string"
               },
-              "flowId": {
-                "type": "string"
-              },
-              "runId": {
-                "type": "string"
-              },
               "operationId": {
                 "type": "string"
               },
-              "attemptId": {
+              "runId": {
                 "type": "string"
               }
             },

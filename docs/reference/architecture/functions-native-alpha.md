@@ -103,7 +103,11 @@ Installation ceilings are `FUNCTIONS_NATIVE_MAX_TIMEOUT_MS` (default 60000) and
 pinned worker contract’s 256 MiB compatibility ceiling. Effective limits are capped before
 storage and again when a configured Function is pinned for its next invocation.
 The build policy receives the same limits. Existing rows without plain settings
-retain their revision's budgets.
+retain their revision's budgets unless either stored limit is outside the native
+range (1000–60000 ms, 64–512 MiB). In that case both budgets are recalculated
+from the stored limits and capped by installation and worker ceilings, even
+when plain settings are absent. For example, a legacy 120000 ms timeout is
+capped at 60000 ms.
 
 Native activation detail includes `revisionId`, `caller`, `workerStatus`, `outcome`
 and `error`. The error retains the worker envelope and distinguishes user,
@@ -112,11 +116,12 @@ revision and are recorded as refused, with empty logs and zero duration.
 
 Stored `payload.flow` identifies a trusted `flow_run` caller with `flowId`,
 `runId`, `operationId` (step), and `attemptId`; request bodies cannot set it.
-The Function page opens a scoped call at
+The native flow run step inspector lists its calls using a tenant- and
+workspace-scoped activation lookup. Each link opens the Function page at
 `/console/functions?function=<resourceId>&activation=<activationId>`.
 
-The flow run page’s step-to-call link moves to #2289 by the administrator’s decision of 25 December 2026.
-
+Rollback follows the selected backend: existing Knative Functions redeploy
+their Knative Service, including Python Functions with the alpha switch enabled.
 Native rollback queues a source build with the restored source, limits and plain
 settings, including an empty environment for versions without settings. The
 previous revision continues serving until that build succeeds. The console's

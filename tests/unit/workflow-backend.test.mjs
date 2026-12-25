@@ -80,6 +80,17 @@ test('WorkflowBackend native routing records survive adapter recreation', { skip
   const restored = await createNativeRunStore(pool).get(executionId);
   assert.deepEqual(restored, { tenantId: identity.tenantId, workspaceId: identity.workspaceId, flowId, version: 1, runId });
   assert.equal(await first.get("' OR true --"), undefined);
+  assert.deepEqual(await first.functionCalls(row), []);
+  await pool.query(`CREATE TABLE activation_rows (tenant_id text, workspace_id text, resource_id text, activation_id text, payload jsonb, started_at timestamptz DEFAULT now())`);
+  // A filtered view exercises the same session scope as activation RLS, even for a superuser test connection.
+  await pool.query(`CREATE VIEW fn_activations AS SELECT * FROM activation_rows WHERE tenant_id=NULLIF(current_setting('app.tenant_id', true), '') AND workspace_id=NULLIF(current_setting('app.workspace_id', true), '')`);
+  for (const [tenant, workspace, run, activation] of [
+    [identity.tenantId, identity.workspaceId, runId, 'act-owned'],
+    ['foreign', identity.workspaceId, runId, 'act-foreign'],
+    [identity.tenantId, 'sibling', runId, 'act-sibling'],
+    [identity.tenantId, identity.workspaceId, 'other-run', 'act-other-run'],
+  ]) await pool.query('INSERT INTO activation_rows VALUES ($1,$2,$3,$4,$5)', [tenant, workspace, 'fn-a', activation, { flow: { flowId, runId: run, operationId: 'invoke' } }]);
+  assert.deepEqual(await first.functionCalls(row), [{ nodeId: 'invoke', resourceId: 'fn-a', activationId: 'act-owned' }]);
 });
 
 test('WorkflowBackend locator ignores syntax and keeps native reads pinned with the switch off', async () => {
@@ -184,4 +195,25 @@ test('WorkflowBackend environment enables direct admission only for alpha with a
     if (address) assert.equal(listed, 'temporal-list');
     else assert.equal(listed.length, expected === 'native' ? 1 : 0);
   }
+});
+
+test('Native Function calls belong to their step and foreign tenant or sibling workspace gets 404', async t => {
+  const lookups = [];
+  const h = await harness(t, { functionCalls: async scope => {
+    lookups.push(scope);
+    return [{ nodeId: 'invoke', resourceId: 'fn-a', activationId: 'act-a' }, { nodeId: 'invoke', resourceId: 'fn-a', activationId: 'act-b' }];
+  } });
+  const started = await h.request('POST');
+  assert.equal(started.status, 201);
+  h.reply(200, { runId, acceptance: 'accepted', executionStatus: 'terminal', terminalOutcome: 'succeeded', output: {} });
+  const detail = await h.request('GET', '/' + encodeURIComponent(started.body.executionId));
+  assert.equal(detail.status, 200);
+  assert.deepEqual(detail.body.nodes, [{ nodeId: 'invoke', functionCalls: [{ resourceId: 'fn-a', activationId: 'act-a' }, { resourceId: 'fn-a', activationId: 'act-b' }] }]);
+  assert.equal(lookups[0].tenantId, identity.tenantId);
+  assert.equal(lookups[0].workspaceId, identity.workspaceId);
+  assert.equal(lookups[0].runId, runId);
+  for (const foreign of [{ ...identity, tenantId: 'other' }, { ...identity, workspaceId: 'sibling' }]) {
+    await assert.rejects(h.native.get({ operation: 'get_execution', identity: foreign, flowId, executionId: started.body.executionId }), error => error.statusCode === 404);
+  }
+  assert.equal(lookups.length, 1);
 });

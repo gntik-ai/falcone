@@ -196,5 +196,16 @@
   "engineUnavailable": "El motor de flujos de trabajo no está disponible.",
   "unsupportedStep": "Paso no compatible: {step}.",
   "nativeRejected": "El motor no admite el flujo publicado.",
-  "viewRun": "Ver ejecución"
+  "viewRun": "Ver ejecución",
+  "delete": "Eliminar",
+  "deleteNamed": "Eliminar flujo {name}",
+  "deleteTitle": "¿Eliminar el flujo {name}?",
+  "deleteImpact": "El flujo se elimina de forma permanente y sus disparadores se detienen. Su historial de ejecuciones desaparece con él: ya no podrás abrir las ejecuciones de este flujo en la consola. No se puede deshacer.",
+  "deleteTypedName": "Escribe {name} para confirmar",
+  "deleting": "Eliminando…",
+  "deleteActive": "Este flujo todavía tiene ejecuciones activas, así que no se ha eliminado. Espera a que terminen o cancélalas desde su historial de ejecuciones y vuelve a intentarlo.",
+  "deleteForbidden": "No tienes permiso para eliminar el flujo.",
+  "deleteMissing": "El flujo ya no existe.",
+  "deleteError": "No se pudo eliminar el flujo. Inténtalo de nuevo.",
+  "deleteCancel": "Cancelar"
 }

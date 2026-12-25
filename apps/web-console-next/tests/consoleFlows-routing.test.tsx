@@ -17,10 +17,11 @@ afterEach(() => requests?.verify())
 const routeWait = { timeout: 5000 }
 const calls = () => requests.mock.mock.calls
 function setup(roles = ['superadmin'], variant = 'success', action = 'GET') {
-  const initial = login(roles), fresh = buildConsoleRefreshSessionFixture(); fresh.principal = initial.principal
+  const initial = login(roles, ['synthetic-tenant']), fresh = buildConsoleRefreshSessionFixture(); fresh.principal = initial.principal
   let attempts = 0
   requests = strictFetch({
-    [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(),
+    [`GET ${flowsPath}/f1/versions/1`]: { definition: {} },
+    [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), 'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0], [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(),
     [`GET ${flowsPath}`]: () => action === 'GET' && (variant === 'repeat' || ++attempts === 1) && variant !== 'success' ? Response.json({}, { status: 401 }) : Response.json(flowRows),
     [`POST ${flowsPath}`]: () => action === 'POST' && (variant === 'repeat' || ++attempts === 1) && variant !== 'success' ? Response.json({}, { status: 401 }) : Response.json({ flowId: 'created/1' }),
     [`POST ${triggerPath}`]: () => action === 'RUN' ? Response.json({ code: 'UNAUTHENTICATED', message: 'Missing tenant identity' }, { status: 401 }) : Response.json({ executionId: 'synthetic-execution' }), [`GET ${historyPath}`]: firstPage,
@@ -42,7 +43,7 @@ test.each(['superadmin', 'tenant_viewer', 'workspace_viewer'])('flows has no rol
 test('run-now offers an in-router execution link', async () => {
   setup(); const assign = vi.spyOn(designerNavigation, 'assign'); open('/next'); await ready()
   fireEvent.click(screen.getByRole('button', { name: 'Ejecutar ahora Synthetic published flow' }))
-  fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: es.run }))
+  await screen.findByRole('alertdialog'); await waitFor(() => expect(within(screen.getByRole('alertdialog')).getByRole('button', { name: es.run })).toBeEnabled()); fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: es.run }))
   expect(await screen.findByRole('link', { name: es.viewRun })).toHaveAttribute('href', '/next/console/flows/f1/runs/synthetic-execution')
   expect(calls().filter(([url]) => url === triggerPath)).toHaveLength(1)
   expect(calls().find(([url]) => url === triggerPath)?.[1]?.method).toBe('POST')
@@ -95,7 +96,7 @@ test.each(['GET', 'POST'])('%s rejected refresh has no replay and redirects with
 
 test('workspace retry clears the error and fetches workspaces once, without tenants or flows', async () => {
   login(); let attempts = 0; const workspace = buildWorkspaceCollectionFixture().items[0]
-  requests = strictFetch({ [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), [`GET ${workspaceUrl('synthetic-tenant')}`]: () => ++attempts === 1 ? Response.json({}, { status: 500 }) : Response.json({ items: [workspace, { ...workspace, workspaceId: 'synthetic-other', displayName: 'Other workspace' }] }) })
+  requests = strictFetch({ [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), 'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0], [`GET ${workspaceUrl('synthetic-tenant')}`]: () => ++attempts === 1 ? Response.json({}, { status: 500 }) : Response.json({ items: [workspace, { ...workspace, workspaceId: 'synthetic-other', displayName: 'Other workspace' }] }) })
   open(); const heading = await screen.findByRole('heading', { name: es.workspaceError }, routeWait)
   fireEvent.click(within(heading.closest('section')!).getByRole('button', { name: es.retry }))
   await screen.findByRole('combobox', { name: es.workspaceLabel }, routeWait)
@@ -110,7 +111,7 @@ function ContextProbe() {
 }
 test('the provider exposes optional workspace retry and clears its error while the request is pending', async () => {
   const session = login(); let attempts = 0; let complete!: (response: Response) => void
-  requests = strictFetch({ [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), [`GET ${workspaceUrl('synthetic-tenant')}`]: () => ++attempts === 1 ? Response.json({}, { status: 500 }) : new Promise<Response>((resolve) => { complete = resolve }) })
+  requests = strictFetch({ [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), 'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0], [`GET ${workspaceUrl('synthetic-tenant')}`]: () => ++attempts === 1 ? Response.json({}, { status: 500 }) : new Promise<Response>((resolve) => { complete = resolve }) })
   render(<MemoryRouter><SessionProvider value={session}><ConsoleContextProvider><ContextProbe /></ConsoleContextProvider></SessionProvider></MemoryRouter>)
   await waitFor(() => expect(screen.getByTestId('context')).toHaveTextContent('"status":500'))
   fireEvent.click(screen.getByRole('button', { name: 'Reload workspaces' }))
@@ -133,7 +134,7 @@ test.each(['GET', 'POST', 'RUN'])('%s repeated endpoint 401 keeps the flows rout
       fireEvent.click(screen.getByRole('button', { name: es.create }))
     } else {
       fireEvent.click(screen.getByRole('button', { name: 'Ejecutar ahora Synthetic published flow' }))
-      fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: es.run }))
+      await screen.findByRole('alertdialog'); await waitFor(() => expect(within(screen.getByRole('alertdialog')).getByRole('button', { name: es.run })).toBeEnabled()); fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: es.run }))
     }
   }
   const path = action === 'RUN' ? triggerPath : flowsPath

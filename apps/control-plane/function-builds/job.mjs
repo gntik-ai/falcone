@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { BUILD_DEADLINE_SECONDS, jobNameFor } from './store.mjs';
 
 const enc = value => encodeURIComponent(String(value));
@@ -32,7 +33,18 @@ export function buildJobConfig(env = process.env, caPem = env.FUNCTIONS_BUILD_UP
   if (!/@sha256:[a-f0-9]{64}$/.test(image)) {
     throw Object.assign(new Error('FUNCTIONS_BUILDER_IMAGE must be pinned by digest'), { code: 'BUILD_CONFIG_INVALID' });
   }
-  return { namespace, image, uploadBase: uploadBase.replace(/\/+$/, ''), caPem: caPem ?? null };
+  const config = { namespace, image, uploadBase: uploadBase.replace(/\/+$/, ''), caPem: caPem ?? null };
+  // Optional: lets a pod without DNS reach the upload host. The URL keeps its host name, so TLS still checks it.
+  const hostIp = env.FUNCTIONS_BUILD_UPLOAD_HOST_IP;
+  if (hostIp !== undefined && hostIp !== '') {
+    let hostname;
+    try { hostname = new URL(config.uploadBase).hostname; } catch { hostname = ''; }
+    if (typeof hostIp !== 'string' || !isIP(hostIp) || !hostname) {
+      throw Object.assign(new Error('FUNCTIONS_BUILD_UPLOAD_HOST_IP must be an IPv4 or IPv6 address and FUNCTIONS_BUILD_UPLOAD_URL_BASE a valid URL'), { code: 'BUILD_CONFIG_INVALID' });
+    }
+    config.uploadHostAlias = { ip: hostIp, hostnames: [hostname] };
+  }
+  return config;
 }
 
 export const uploadPath = buildId => `/v1/internal/function-builds/${buildId}/result`;
@@ -55,6 +67,7 @@ export function buildJobSpec(build, config) {
           restartPolicy: 'Never',
           automountServiceAccountToken: false,
           enableServiceLinks: false,
+          ...(config.uploadHostAlias ? { hostAliases: [structuredClone(config.uploadHostAlias)] } : {}),
           securityContext: podSecurityContext,
           initContainers: [{
             ...common, name: 'build',

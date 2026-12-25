@@ -15,11 +15,11 @@ const calls = () => requests.mock.mock.calls
 // Route arrivals include lazy modules, shell bootstrap and (for 401) refresh/replay.
 const routeWait = { timeout: 5000 }
 function setup(variant = 'success', roles = ['superadmin']) {
-  const initial = login(roles)
+  const initial = login(roles, ['synthetic-tenant'])
   const fresh = buildConsoleRefreshSessionFixture(); fresh.principal = initial.principal
   let count = 0
   requests = strictFetch({
-    [`GET ${tenantUrl}`]: buildTenantCollectionFixture(),
+    [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), 'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0],
     [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(),
     [`GET ${historyPath}`]: () => ++count === 1 && variant !== 'success' || variant === 'repeat' || variant === 'rejected'
       ? Response.json({ code: 'UNAUTHORIZED' }, { status: 401 }) : Response.json(firstPage),
@@ -87,7 +87,7 @@ test('workspace retry recovers the shell bootstrap and waits for a picker before
   const workspace = buildWorkspaceCollectionFixture().items[0]
   let loads = 0
   requests = strictFetch({
-    [`GET ${tenantUrl}`]: buildTenantCollectionFixture(),
+    [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), 'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0],
     [`GET ${workspaceUrl('synthetic-tenant')}`]: () => ++loads === 1
       ? Response.json({}, { status: 500 })
       : Response.json({ items: [workspace, { ...workspace, workspaceId: 'synthetic-other', displayName: 'Other workspace' }], page: { after: null } }),

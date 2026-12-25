@@ -17,11 +17,11 @@ const calls = () => requests.mock.mock.calls
 const routeWait = { timeout: 5000 }
 // Variants: ok (401 once, then the run), rejected (every 401, refresh rejected), repeat (every 401, refresh ok).
 function setup(variant = 'success', roles = ['superadmin'], status: keyof typeof executionVariants = 'completed', events: () => Response = () => sseResponse()) {
-  const initial = login(roles)
+  const initial = login(roles, ['synthetic-tenant'])
   const fresh = buildConsoleRefreshSessionFixture(); fresh.principal = initial.principal
   let count = 0
   requests = strictFetch({
-    [`GET ${tenantUrl}`]: buildTenantCollectionFixture(),
+    [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), 'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0],
     [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(),
     [`GET ${flowPath}`]: flowRecord,
     [`GET ${executionPath}`]: () => ++count === 1 && variant !== 'success' || variant === 'repeat' || variant === 'rejected'
@@ -94,7 +94,7 @@ test('a refresh rejected on the stream sends no replay, redirects to login with 
   setup('rejected-stream', ['superadmin'], 'running', () => Response.json({ code: 'UNAUTHORIZED' }, { status: 401 }))
   // Only the stream request fails; the refresh is rejected.
   requests = strictFetch({
-    [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(),
+    [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), 'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0], [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(),
     [`GET ${flowPath}`]: flowRecord, [`GET ${executionPath}`]: executionVariants.running,
     [`GET ${eventsPath}`]: () => Response.json({ code: 'UNAUTHORIZED' }, { status: 401 }),
     'POST /v1/auth/login-sessions/synthetic-session/refresh': () => Response.json({ code: 'REFRESH_REJECTED' }, { status: 401 }),

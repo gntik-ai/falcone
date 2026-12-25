@@ -1,3 +1,4 @@
+import { FlowRunInput, useFlowRunInput } from './FlowRunInput'
 import { useEffect, useLayoutEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link as RouterLink } from 'react-router-dom'
@@ -10,6 +11,7 @@ import i18n from '../i18n'
 import es from '../locales/es/pages.console-flows-page.json'
 import en from '../locales/en/pages.console-flows-page.json'
 import { createFlowDraft, designerNavigation, listFlows, startFlowExecution, type FlowSummary } from './consoleFlows/api'
+import { DeleteFlow } from './consoleFlows/DeleteFlow'
 import './consoleFlows/page.css'
 import { executionPath, executionError } from './flowExecution'
 
@@ -75,15 +77,19 @@ function RunNow({ workspaceId, flow }: { workspaceId: string; flow: FlowSummary 
   const [error, setError] = useState('')
   const published = flow.publishedVersion != null
   const [executionId, setExecutionId] = useState('')
+  const runInput = useFlowRunInput(workspaceId, flow.flowId, flow.publishedVersion, open)
   const name = flow.name?.trim() || flow.flowId
   async function confirm() {
     if (inFlight.current || !published) return
+    const submission = runInput.validate()
+    if (!submission) return
     inFlight.current = true; setPending(true); setError(''); setExecutionId('')
     try {
-      const ack = await startFlowExecution(workspaceId, flow.flowId)
+      const ack = await startFlowExecution(workspaceId, flow.flowId, submission.input)
       setOpen(false)
       setExecutionId(ack.executionId)
     } catch (cause) {
+      if (runInput.reject(cause)) return
       const failure = executionError(cause)
       const text = failure ? t(failure.key, { step: failure.step }) : message(cause, 'triggerError')
       setOpen(false); setError(text); toast.add({ title: text, tone: 'destructive', priority: 'high' })
@@ -99,9 +105,10 @@ function RunNow({ workspaceId, flow }: { workspaceId: string; flow: FlowSummary 
     <AlertDialog open={open} onOpenChange={(value) => { if (!pending) setOpen(value) }}>
       <AlertDialogContent size="sm" container={undefined} finalFocus={trigger} className="min-w-0 wrap-anywhere">
         <AlertDialogHeader tone="info" icon={null}><AlertDialogTitle>{t('confirmTitle')}</AlertDialogTitle><AlertDialogDescription>{t('confirmDescription', { name })}</AlertDialogDescription></AlertDialogHeader>
+        <FlowRunInput state={runInput} pending={pending} />
         <AlertDialogFooter>
           <Button type="button" variant="secondary" size="md" disabled={pending} loading={false} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} onClick={() => setOpen(false)}>{t('cancel')}</Button>
-          <Button type="button" variant="primary" size="md" disabled={pending} loading={pending} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} onClick={() => void confirm()}>{t('run')}</Button>
+          <Button type="button" variant="primary" size="md" disabled={pending || !runInput.ready} loading={pending} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} onClick={() => void confirm()}>{t('run')}</Button>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -167,6 +174,9 @@ function Flows({ workspaceId }: { workspaceId: string }) {
       return <div role="group" aria-label={t('rowActions', { name: label })} className="flex min-w-0 flex-col items-stretch gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
         <Link render={<a href={`/console/flows/${id}`} />} tone="primary" underline="always" external={false} externalLabel="" aria-label={t('designerNamed', { name: label })} className={`whitespace-normal ${focus}`}>{t('designer')}</Link>
         <RunNow workspaceId={workspaceId} flow={flow} />
+        {canCreate && <DeleteFlow workspaceId={workspaceId} flow={flow} fallbackFocus={() => document.getElementById('new-flow-name')}
+          onDeleted={() => { toast.add({ title: t('deleted', { name: label }), tone: 'success', priority: 'low' }); setAttempt((current) => current + 1) }}
+          onStale={() => setAttempt((current) => current + 1)} />}
         <Link render={<RouterLink to={`/console/flows/${id}/runs`} />} tone="primary" underline="always" external={false} externalLabel="" aria-label={t('historyNamed', { name: label })} className={`whitespace-normal ${focus}`}><span className="sm:hidden">{t('historyShort')}</span><span className="hidden sm:inline">{t('history')}</span></Link>
       </div>
     } },

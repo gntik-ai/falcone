@@ -89,7 +89,7 @@ export function auditEventForRoute(route, ctx, result) {
       ? evidence.result : 'unavailable',
   } : null;
   return {
-    actionType, actorId: ctx.identity?.sub ?? 'unknown', tenantId, workspaceId,
+    actionType, actorId: result?.auditActor ?? ctx.identity?.sub ?? 'unknown', tenantId, workspaceId,
     outcome: outcomeFromStatus(status),
     newState: {
       method: route.method,
@@ -102,10 +102,14 @@ export function auditEventForRoute(route, ctx, result) {
         resourceId: result?.auditScope?.resourceId ?? ctx.params?.actionId,
         ...(ctx.identity?.isServiceAccount === true && ctx.identity?.clientId
           ? { serviceAccountClientId: ctx.identity.clientId } : {}),
-        ...(['GW_REVISION_UNAVAILABLE', 'GW_OCI_NOT_AUTHORIZED', 'GW_ADMISSION_UNAVAILABLE'].includes(result?.auditRefusalCode)
+        ...(['GW_REVISION_UNAVAILABLE', 'GW_OCI_NOT_AUTHORIZED', 'GW_ADMISSION_UNAVAILABLE', 'REVISION_STARTING'].includes(result?.auditRefusalCode)
           ? { code: result.auditRefusalCode }
           : result?.body?.code === 'ACTION_NOT_FOUND' ? { code: 'ACTION_NOT_FOUND' } : {}),
       } : {}),
+      // Identifiers only: the assertion and the Function input never reach the record.
+      ...(actionType === 'workspace.function.flow-invoke' && result?.flowAudit ? result.flowAudit : {}),
+      ...(['workspace.events.topic.delete', 'workspace.function.unregister'].includes(actionType) && result?.auditScope?.resourceId
+        ? { resourceId: result.auditScope.resourceId } : {}),
       ...(actionType === 'workspace.function.activation.rerun' && result?.auditScope?.resourceId
         ? { resourceId: result.auditScope.resourceId } : {}),
     }

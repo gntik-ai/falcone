@@ -637,6 +637,11 @@
     "privilege_domain": "structural_admin"
   },
   {
+    "method": "DELETE",
+    "path": "/v1/events/topics/{topicId}",
+    "privilege_domain": "structural_admin"
+  },
+  {
     "method": "POST",
     "path": "/v1/events/workspaces/{workspaceId}/topics/{topic}/publish",
     "privilege_domain": "data_access"
@@ -669,6 +674,11 @@
   {
     "method": "GET",
     "path": "/v1/workspaces/{workspaceId}/functions",
+    "privilege_domain": "structural_admin"
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/workspaces/{workspaceId}/functions/{functionId}",
     "privilege_domain": "structural_admin"
   },
   {

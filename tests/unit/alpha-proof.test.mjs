@@ -22,13 +22,33 @@ function harness() {
   const secrets = [randomBytes(32).toString('hex')];
   let sequence = 0;
   const components = new Map();
+  const installation = { temporalEnabled: false };
   const api = async (path, method = 'GET', body) => {
+    if (path.endsWith('/schedules')) {
+      if (installation.temporalEnabled) return { items: [] };
+      throw new Error('ALPHA_PROOF_API_FAILED:501:/v1/flows:FLOW_SCHEDULING_DISABLED');
+    }
     if (path.endsWith('/credential-issuance')) return { clientId: 'client', clientSecret: secrets[0], tokenEndpoint: 'https://issuer.example' };
     if (body?.prebuiltComponent) {
       assert.equal(body.actionName, 'json-transform');
       if (!components.has(path)) { components.set(path, body.prebuiltComponent); writes.push(path); }
       else assert.deepEqual(components.get(path), body.prebuiltComponent);
       return { revisionId: 'python-revision' };
+    }
+    const versionMatch = path.match(/^(.*\/flows\/[^/]+)\/versions(?:\/(\d+))?$/);
+    if (versionMatch) {
+      const [, base, version] = versionMatch;
+      if (method === 'GET' && version) return structuredClone((collections.get(`${base}/versions`) ?? []).find(row => row.version === Number(version)));
+      if (method === 'POST') {
+        const flow = [...collections.values()].flat().find(row => row.flowId === base.split('/').at(-1) && row.name);
+        const rows = collections.get(path) ?? [];
+        const row = { version: rows.length + 1, definition: structuredClone(flow.definition) };
+        collections.set(path, [...rows, row]); writes.push(path); return row;
+      }
+    }
+    if (method === 'PATCH' && path.includes('/flows/')) {
+      const flow = [...collections.values()].flat().find(row => row.flowId === path.split('/').at(-1) && row.name);
+      Object.assign(flow, body); writes.push(path); return flow;
     }
     if (method === 'GET') return { items: structuredClone(collections.get(path) ?? []) };
     if (body.alphaProofOperator || body.alphaProofInvoker || body.alphaProofFetcher) {
@@ -50,7 +70,7 @@ function harness() {
   const kube = { getConfigMap: async name => maps.get(name), createConfigMap: async (name, data) => {
     assert.equal(maps.has(name), false); maps.set(name, { data }); writes.push(name);
   }, replaceConfigMap: async (name, data) => { assert.equal(maps.has(name), true); maps.set(name, { data }); } };
-  return { api, workspaceApi: () => (...args) => api(...args), bao, kube, maps, values, writes, output, secrets, log: text => output.push(text), failure: text => output.push(text) };
+  return { installation, wait: async () => {}, api, workspaceApi: () => (...args) => api(...args), bao, kube, maps, values, writes, output, secrets, log: text => output.push(text), failure: text => output.push(text) };
 }
 const oci = recordedComponent();
 const seedConfig = { fetcherSecret: randomBytes(32).toString('hex'), componentDigest: oci.digest, componentRequest: oci.request, invokerSecret: randomBytes(32).toString('hex'), scope: 'falcone-staging', baoPath: 'secret/data/alpha', idsConfigMap: 'alpha-ids' };
@@ -78,6 +98,7 @@ test('seed reuses every tenant, workspace, credential and function without a sec
 
 test('seed waits for allow-list propagation and reuses the component without another write', async () => {
   const h = harness();
+  h.installation.temporalEnabled = true;
   let attempts = 0;
   const waits = [];
   const api = async (path, method, body) => {
@@ -102,6 +123,7 @@ test('seed waits for allow-list propagation and reuses the component without ano
 test('seed bounds propagation retries and does not retry other errors', async () => {
   for (const code of ['FUNCTION_NOT_ALLOWLISTED', 'FORBIDDEN']) {
     const h = harness();
+    h.installation.temporalEnabled = true;
     let elapsed = 0, attempts = 0;
     await assert.rejects(seedAlphaProof(seedConfig, {
       ...h, now: () => elapsed, wait: async ms => { elapsed += ms; },
@@ -257,50 +279,69 @@ test('in-memory orchestration creates no local evidence and reports the original
   assert.deepEqual(steps, requiredSteps);
 });
 
-test('seed command wires mounted credentials to HTTP APIs and never emits them', async () => {
-  const h = harness(); h.kube.namespace = 'in-falcone-staging';
-  const password = randomBytes(32).toString('hex'), token = randomBytes(32).toString('hex'), baoToken = randomBytes(32).toString('hex');
-  const env = { ALPHA_PROOF_SCOPE: 'falcone-staging', ALPHA_PROOF_IDS_CONFIGMAP: 'ids',
-    FUNCTIONS_MIGRATION_API_URL: 'https://falcone.example', ALPHA_PROOF_PLATFORM_CREDENTIAL_FILE: '/mounted/platform',
-    ALPHA_PROOF_FUNCTIONS_FETCH_SECRET_FILE: '/mounted/fetcher', ALPHA_PROOF_COMPONENT_OCI_DIGEST: oci.digest,
-    ALPHA_PROOF_WORKFLOW_INVOKE_SECRET_FILE: '/mounted/invoker', ALPHA_PROOF_BAO_URL: 'https://bao.example', ALPHA_PROOF_BAO_TOKEN_FILE: '/mounted/bao', ALPHA_PROOF_BAO_PATH: 'secret/data/alpha' };
-  const workspaceToken = randomBytes(32).toString('hex');
-  const services = { log: h.log, createKubernetesApi: async () => h.kube,
-    readFile: async path => path === '/mounted/fetcher' ? seedConfig.fetcherSecret : path === '/mounted/invoker' ? seedConfig.invokerSecret : path === '/mounted/platform' ? JSON.stringify({ username: 'admin', password }) : baoToken,
-    fetch: async (url, options) => {
-      if (new URL(url).host === 'ghcr.io') return oci.request(url, options);
-      if (new URL(url).host === 'issuer.example') {
-        const form = new URLSearchParams(options.body);
-        assert.equal(form.get('grant_type'), 'client_credentials');
-        assert.equal(form.get('client_secret'), h.secrets[0]);
-        return { ok: true, json: async () => ({ access_token: workspaceToken }) };
-      }
-      const target = new URL(url), body = options.body && JSON.parse(options.body);
-      let value;
-      if (target.host === 'bao.example') {
-        assert.equal(h.output.at(-1), 'ALPHA_SEED_PHASE:OPENBAO\n');
-        assert.equal(options.headers['X-Vault-Token'], baoToken);
-        const path = target.pathname.slice('/v1/'.length);
-        if (options.method === 'POST') { assert.equal(body.options.cas, 0); await h.bao.create(path, body.data); value = {}; }
-        else { const data = await h.bao.get(path); value = data ? { data: { data } } : null; }
-      } else if (target.pathname === '/v1/auth/login-sessions') {
-        assert.equal(h.output.at(-1), 'ALPHA_SEED_PHASE:OPERATOR_LOGIN\n');
-        assert.equal(body.password, password); value = { tokenSet: { accessToken: token } };
-      } else {
-        assert.equal(options.headers.authorization, `Bearer ${/^\/v1\/(functions|flows)\//.test(target.pathname) ? workspaceToken : token}`);
-        value = await h.api(target.pathname + target.search, options.method, body);
-      }
-      return { status: value === null ? 404 : 200, ok: true, json: async () => value };
-    } };
-  await main(['seed'], env, services);
-  for (const phase of ['KUBERNETES', 'OPERATOR_LOGIN', 'OPENBAO']) assert.ok(h.output.includes(`ALPHA_SEED_PHASE:${phase}\n`));
-  const writes = [...h.writes];
-  await main(['seed'], env, services);
-  assert.deepEqual(h.writes, writes);
-  for (const secret of [password, token, baoToken, ...h.secrets]) {
-    assert.equal((h.output.join('') + JSON.stringify([...h.maps])).includes(secret), false);
-  }
-});
+for (const temporalSetting of ['enabled', 'disabled', 'booting', 'unknown', 'wrong-status', 'wrong-code']) {
+  test(`seed command preserves credentials and handles Temporal state ${temporalSetting}`, async () => {
+    const h = harness(); h.kube.namespace = 'in-falcone-staging';
+    const password = randomBytes(32).toString('hex'), token = randomBytes(32).toString('hex'), baoToken = randomBytes(32).toString('hex');
+    const env = { ALPHA_PROOF_SCOPE: 'falcone-staging', ALPHA_PROOF_IDS_CONFIGMAP: 'ids',
+      FUNCTIONS_MIGRATION_API_URL: 'https://falcone.example', ALPHA_PROOF_PLATFORM_CREDENTIAL_FILE: '/mounted/platform',
+      ALPHA_PROOF_FUNCTIONS_FETCH_SECRET_FILE: '/mounted/fetcher', ALPHA_PROOF_COMPONENT_OCI_DIGEST: oci.digest,
+      ALPHA_PROOF_WORKFLOW_INVOKE_SECRET_FILE: '/mounted/invoker', ALPHA_PROOF_BAO_URL: 'https://bao.example', ALPHA_PROOF_BAO_TOKEN_FILE: '/mounted/bao', ALPHA_PROOF_BAO_PATH: 'secret/data/alpha' };
+    let probes = 0;
+    const workspaceToken = randomBytes(32).toString('hex');
+    const services = { log: h.log, createKubernetesApi: async () => h.kube,
+      readFile: async path => path === '/mounted/fetcher' ? seedConfig.fetcherSecret : path === '/mounted/invoker' ? seedConfig.invokerSecret : path === '/mounted/platform' ? JSON.stringify({ username: 'admin', password }) : baoToken,
+      fetch: async (url, options) => {
+        if (new URL(url).host === 'ghcr.io') return oci.request(url, options);
+        if (new URL(url).host === 'issuer.example') {
+          const form = new URLSearchParams(options.body);
+          assert.equal(form.get('grant_type'), 'client_credentials');
+          assert.equal(form.get('client_secret'), h.secrets[0]);
+          return { ok: true, json: async () => ({ access_token: workspaceToken }) };
+        }
+        const target = new URL(url), body = options.body && JSON.parse(options.body);
+        let value;
+        if (target.host === 'bao.example') {
+          assert.equal(h.output.at(-1), 'ALPHA_SEED_PHASE:OPENBAO\n');
+          assert.equal(options.headers['X-Vault-Token'], baoToken);
+          const path = target.pathname.slice('/v1/'.length);
+          if (options.method === 'POST') { assert.equal(body.options.cas, 0); await h.bao.create(path, body.data); value = {}; }
+          else { const data = await h.bao.get(path); value = data ? { data: { data } } : null; }
+        } else if (target.pathname === '/v1/auth/login-sessions') {
+          assert.equal(h.output.at(-1), 'ALPHA_SEED_PHASE:OPERATOR_LOGIN\n');
+          assert.equal(body.password, password); value = { tokenSet: { accessToken: token } };
+        } else {
+          assert.equal(options.headers.authorization, `Bearer ${/^\/v1\/(functions|flows)\//.test(target.pathname) ? workspaceToken : token}`);
+          if (target.pathname.endsWith('/schedules')) {
+            probes++;
+            if (temporalSetting === 'enabled' || (temporalSetting === 'booting' && probes > 1)) {
+              return { status: 200, ok: true, json: async () => ({ items: [] }) };
+            }
+            return { status: temporalSetting === 'wrong-status' ? 503 : 501, ok: false,
+              json: async () => ({ code: ['disabled', 'booting', 'wrong-status'].includes(temporalSetting) ? 'FLOW_SCHEDULING_DISABLED' : 'OTHER_ERROR' }) };
+          }
+          value = await h.api(target.pathname + target.search, options.method, body);
+        }
+        return { status: value === null ? 404 : 200, ok: true, json: async () => value };
+      } };
+    await main(['seed'], env, services);
+    for (const phase of ['KUBERNETES', 'OPERATOR_LOGIN', 'OPENBAO']) assert.ok(h.output.includes(`ALPHA_SEED_PHASE:${phase}\n`));
+    const ids = JSON.parse(h.maps.get('ids').data['ids.json']);
+    const base = `/v1/flows/workspaces/${ids.workspaceId}/flows`;
+    const versions = await h.api(`${base}/${ids.flows.refusedFlowId}/versions`);
+    assert.equal(versions.items.length, temporalSetting === 'disabled' ? 2 : 1);
+    assert.equal(versions.items.at(-1).definition.nodes.some(node => node.type === 'sub-flow'), temporalSetting === 'disabled');
+    assert.equal((await h.api(base)).items.length, 2);
+    assert.equal(h.output.includes('ALPHA_SEED_CONTROL_UPGRADED\n'), temporalSetting === 'disabled');
+    assert.equal(h.output.includes('ALPHA_SEED_CONTROL_SKIPPED:TEMPORAL_STATE_UNKNOWN\n'), ['unknown', 'wrong-status', 'wrong-code'].includes(temporalSetting));
+    const writes = [...h.writes];
+    await main(['seed'], env, services);
+    assert.deepEqual(h.writes, writes);
+    for (const secret of [password, token, baoToken, ...h.secrets]) {
+      assert.equal((h.output.join('') + JSON.stringify([...h.maps])).includes(secret), false);
+    }
+  });
+}
 
 test('runner command consumes ids and mounted credentials and publishes only safe evidence', async () => {
   const h = harness(); h.kube.namespace = 'in-falcone-staging';
@@ -478,7 +519,7 @@ test('seed publishes the native and refused control shapes bound to a dedicated 
   assert.deepEqual(definitions[1][2].definition.nodes.map(node => node.type), ['parallel', 'wait', 'wait']);
   assert.deepEqual(definitions[1][2].definition.nodes[0].branches, ['left', 'right']);
   assert.equal(JSON.stringify(definitions[1][2].definition).includes('functions.invoke'), false);
-  assert.equal(calls.filter(([path, method]) => path.endsWith('/versions') && method === 'POST').length, 2);
+  assert.equal(calls.filter(([path, method]) => path.endsWith('/versions') && method === 'POST').length, 3);
   assert.equal(ids.allowList.includes(ids.flows.functionId), true);
   assert.ok(calls.some(([path, , body]) => body?.alphaProofInvoker && path === `/v1/workspaces/${ids.flowsWorkspaceId}/service-accounts`));
   assert.equal(ids.flowsWorkspaceId, ids.workspaceId);
@@ -698,13 +739,13 @@ test('seed binds every Function deployment and prebuilt update and every flow wr
       bindings.set(result.resourceId, workspaceId);
       return result;
     }
-    if (method === 'PATCH') assert.equal(bindings.get(path.split('/').at(-1)), workspaceId);
+    if (method === 'PATCH' && path.startsWith('/v1/functions/')) assert.equal(bindings.get(path.split('/').at(-1)), workspaceId);
     else assert.equal(path.split('/')[4], workspaceId);
     return h.api(path, method, body);
   } });
   assert.equal(calls.filter(call => call.path === '/v1/functions/actions' && call.method === 'POST').length, 2);
-  assert.equal(calls.filter(call => call.method === 'PATCH').length, 1);
-  assert.equal(calls.filter(call => call.path.startsWith('/v1/flows/') && call.method === 'POST').length, 4);
+  assert.equal(calls.filter(call => call.method === 'PATCH').length, 2);
+  assert.equal(calls.filter(call => call.path.startsWith('/v1/flows/') && call.method === 'POST').length, 5);
 });
 
 test('seed creates no account, OpenBao record or credential for alpha-flows and keeps functions credentials working', async () => {
@@ -753,4 +794,50 @@ test('seed refuses to replace an IDs ConfigMap whose unrelated identities differ
   const foreign = { ...current, flowsWorkspaceId: 'old-flows-workspace', tenantId: 'another-tenant' };
   h.maps.set(seedConfig.idsConfigMap, { data: { 'ids.json': JSON.stringify(foreign) } });
   await assert.rejects(seedAlphaProof(seedConfig, h), /ALPHA_SEED_IDS_CONFIGMAP_CONFLICT/);
+});
+
+test('Seed upgrades a supported control once and its published control fails real translation', async () => {
+  const h = harness();
+  const calls = [];
+  const dependencies = { ...h, workspaceApi: () => async (...args) => { calls.push(args); return h.api(...args); } };
+  // An existing Temporal installation has the two original published flows.
+  h.installation.temporalEnabled = true;
+  await seedAlphaProof(seedConfig, dependencies);
+  assert.equal(calls.filter(([path, method]) => path.startsWith('/v1/flows/') && method === 'PATCH').length, 0);
+  const before = [...h.writes];
+  h.installation.temporalEnabled = true;
+  await seedAlphaProof(seedConfig, dependencies);
+  assert.deepEqual(h.writes, before);
+  calls.length = 0;
+  h.installation.temporalEnabled = false;
+  await seedAlphaProof(seedConfig, dependencies);
+  const ids = JSON.parse(h.maps.get(seedConfig.idsConfigMap).data['ids.json']);
+  const base = `/v1/flows/workspaces/${ids.workspaceId}/flows`;
+  const flows = await h.api(base);
+  assert.equal(flows.items.length, 2);
+  const versions = await h.api(`${base}/${ids.flows.refusedFlowId}/versions`);
+  assert.equal(versions.items.length, 2);
+  const { validateFlowDefinitionSchema } = await import('../../packages/internal-contracts/src/flow-definition-schema-validator.mjs');
+  const { validateFlowDefinition } = await import('../../packages/internal-contracts/src/flow-definition-validator.mjs');
+  assert.deepEqual(validateFlowDefinitionSchema(versions.items[1].definition), { ok: true, errors: [] });
+  assert.deepEqual(validateFlowDefinition(versions.items[1].definition, { resolveSubFlow: ref => ref.flowId === ids.flows.nativeFlowId && ref.flowVersion === '1' }), { ok: true, errors: [] });
+  const { translateNativeDefinition } = await import('../../apps/control-plane-executor/src/runtime/native-flow-definition.mjs');
+  assert.throws(() => translateNativeDefinition({ flowId: ids.flows.refusedFlowId, version: 2, definition: versions.items[1].definition }),
+    { code: 'NATIVE_DEFINITION_REJECTED', message: 'Unsupported node: native-unsupported' });
+  assert.equal(calls.filter(([path, method]) => path.startsWith('/v1/flows/') && method === 'PATCH').length, 1);
+  calls.length = 0;
+  h.installation.temporalEnabled = false;
+  await seedAlphaProof(seedConfig, dependencies);
+  assert.equal(calls.filter(([path, method]) => path.startsWith('/v1/flows/') && (method === 'PATCH' || method === 'POST')).length, 0);
+});
+
+
+test('native proof reports the fixed missing unsupported control code without exposing other errors', async () => {
+  for (const message of ['CONTROL_UNSUPPORTED_NODE_REQUIRED', 'private response']) {
+    const h = harness();
+    await assert.rejects(runAlphaProof({ ...runConfig, journey: 'flows-native' }, { ...h,
+      journey: async onStep => { onStep('refused'); throw new Error(message); },
+    }), /ALPHA_PROOF_FAILED/);
+    assert.equal(h.output.at(-1), `ALPHA_PROOF_FAILED:refused${message === 'CONTROL_UNSUPPORTED_NODE_REQUIRED' ? `:${message}` : ''}\n`);
+  }
 });

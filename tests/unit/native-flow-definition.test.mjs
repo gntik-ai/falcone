@@ -28,22 +28,15 @@ test('Native translation preserves sequence order, IDs, targets, literals and st
 });
 
 const unsupported = [
-  ...['parallel', 'wait', 'approval', 'branch', 'sub-flow', 'map'].map(type => [type, d => { d.nodes[1].type = type; }]),
+  ...['approval', 'sub-flow', 'map'].map(type => [type, d => { d.nodes[1].type = type; }]),
   ['v1.1 map', d => { d.apiVersion = 'v1.1'; d.nodes[1].type = 'map'; }],
-  ['other task', d => { d.nodes[1].taskType = 'http.request'; }],
-  ['expression input', d => { d.nodes[1].input.params = { nested: ['${input.value}'] }; }],
-  ['non-literal input', d => { d.nodes[1].input = { kind: 'previous_output' }; }],
-  ['expression target', d => { d.nodes[1].input.actionId = '${input.target}'; }],
-  ['retryPolicy', d => { d.nodes[1].retryPolicy = { maxAttempts: 2 }; }],
+  ['other task', d => { d.nodes[1].taskType = 'shell.exec'; }],
   ['retry', d => { d.nodes[1].retry = { maxAttempts: 2 }; }],
   ['timeout', d => { d.nodes[1].timeout = '1s'; }],
-  ['next edge', d => { d.nodes[1].next = 'b'; }],
   ['unreachable node', d => { d.nodes.push(task('unreachable')); }],
   ['duplicate ID', d => { d.nodes.push(task('a')); }],
   ['missing reference', d => { d.nodes[0].steps.push('missing'); }],
   ['cycle', d => { d.nodes[0].steps.push('root'); }],
-  ['duplicate execution', d => { d.nodes[0].steps.push('a'); }],
-  ['top-level inputs', d => { d.inputs = { value: { type: 'string' } }; }],
 ];
 for (const [name, mutate] of unsupported) test(`Native publication refuses ${name} with 422 and publishes nothing`, async t => {
   const d = definition(); mutate(d);
@@ -51,7 +44,7 @@ for (const [name, mutate] of unsupported) test(`Native publication refuses ${nam
   try { translateNativeDefinition(body(d)); } catch (error) { refusal = error; }
   assert.equal(refusal?.statusCode, 422);
   assert.equal(refusal.code, 'NATIVE_DEFINITION_REJECTED');
-  const namedNode = ({ 'unreachable node': 'unreachable', 'missing reference': 'missing', cycle: 'root', 'duplicate execution': 'a', 'top-level inputs': 'root' })[name] ?? 'a';
+  const namedNode = ({ 'unreachable node': 'unreachable', 'missing reference': 'missing', cycle: 'root' })[name] ?? 'a';
   assert.equal(refusal.message, `Unsupported node: ${namedNode}`);
   let calls = 0;
   const cohort = createNativeCohort({ definitions: { getVersion: async () => ({ definition: d }) }, acceptDefinition: async () => { calls++; } });
@@ -73,4 +66,77 @@ test('Native backend posts a definition accepted by the pinned engine compiler',
   await h.native.acceptDefinition(identity, body({ apiVersion: 'v1.0', nodes: [task('invoke')] }));
   const publication = compileDefinition(scope, h.calls[0].body);
   assert.equal(publication.plan.nodes[0].target, 'json-transform');
+});
+
+const legacyHash = d => compileDefinition(scope, translateNativeDefinition(body(d))).compiledPlanHash;
+const refusalOf = d => { try { translateNativeDefinition(body(d)); } catch (error) { return error; } };
+
+test('Old-form definitions keep the old form and the same compiledPlanHash', () => {
+  const t = translateNativeDefinition(body(definition()));
+  assert.ok(t.definition.sequence && !t.definition.graph);
+  assert.equal(JSON.stringify(t), '{"flowRef":"flow","definitionVersion":"12","definition":{"apiVersion":"v1.0","sequence":[{"id":"b","type":"functions.invoke","target":"json-transform","input":{"kind":"literal","value":{"value":"b"}}},{"id":"a","type":"functions.invoke","target":"json-transform","input":{"kind":"literal","value":{"value":"a"}}}]}}');
+  // Hash computed with the translation as it was before graph support.
+  assert.equal(legacyHash(definition()), 'sha256:73ef92a675da5f06894bc39f66e2ca61d90f6626ca0523be6f9e31de7348c2f3');
+});
+
+const graphTask = (id, extra = {}) => ({ id, type: 'task', taskType: 'functions.invoke', input: { actionId: 'f', params: { v: '${input.x}' } }, ...extra });
+test('Graph form passes task, sequence, branch, parallel and nested nodes through unchanged', () => {
+  const nodes = [
+    { id: 'seq', type: 'sequence', steps: ['pick', 'par'], next: 'last' },
+    { id: 'pick', type: 'branch', arms: [{ when: 'input.x > 1', next: 'a' }], default: 'b' },
+    graphTask('a'), graphTask('b'),
+    { id: 'par', type: 'parallel', branches: ['p1', 'p2'] },
+    graphTask('p1'), graphTask('p2'), graphTask('last', { taskType: 'http.request', input: { url: 'x' } }),
+  ];
+  const inputs = { x: { type: 'number', required: true } };
+  const t = translateNativeDefinition(body({ apiVersion: 'v1.0', name: 'n', inputs, nodes }));
+  assert.deepEqual(t, { flowRef: 'flow', definitionVersion: '12', definition: { apiVersion: 'v1.0', graph: { inputs, nodes } } });
+});
+
+for (const [name, mutate, node] of [
+  ['unknown task type', d => { d.nodes[0].taskType = 'shell.exec'; }, 'a'],
+  ['unknown node kind', d => { d.nodes[0].type = 'loop'; }, 'a'],
+  ['unknown field', d => { d.nodes[0].retry = 1; }, 'a'],
+]) test(`Graph form refuses ${name} naming the node`, () => {
+  const d = { apiVersion: 'v1.0', nodes: [graphTask('a', { next: 'b' }), graphTask('b')] }; mutate(d);
+  const error = refusalOf(d);
+  assert.equal(error.code, 'NATIVE_DEFINITION_REJECTED');
+  assert.equal(error.message, `Unsupported node: ${node}`);
+});
+
+test('Engine refusal is passed on with node id and reason', async t => {
+  const h = await harness(t);
+  h.reply(422, { reason: 'unsupported_node', node: 'a' });
+  await assert.rejects(h.native.acceptDefinition(identity, body({ apiVersion: 'v1.0', nodes: [graphTask('a')] })), { code: 'NATIVE_DEFINITION_REJECTED', message: 'Unsupported node: a (unsupported_node)' });
+});
+
+const retryPolicy = { maxAttempts: 3, initialInterval: 'PT1S', backoffCoefficient: 2, maximumInterval: 'PT5S', timeouts: { startToClose: 'PT10S', scheduleToClose: 'PT30S', heartbeat: 'PT2S' } };
+const wait = (id, extra = {}) => ({ id, type: 'wait', name: 'Pause', description: 'Wait before proceeding', duration: 'PT1S', ...extra });
+for (const [name, nodes] of [
+  ['wait next reachability', [wait('pause', { next: 'task' }), graphTask('task')]],
+  ['retry policy and timeouts', [graphTask('task', { retryPolicy })]],
+  ['parallel waits and retries', [{ id: 'root', type: 'parallel', branches: ['pause', 'task'] }, wait('pause'), graphTask('task', { retryPolicy })]],
+  ['branch waits and retries', [{ id: 'root', type: 'branch', arms: [{ when: 'input.x', next: 'pause' }], default: 'task' }, wait('pause'), graphTask('task', { retryPolicy })]],
+]) test(`Graph passes ${name} through unchanged`, () => {
+  const result = translateNativeDefinition(body({ apiVersion: 'v1.0', nodes }));
+  assert.equal(JSON.stringify(result.definition), JSON.stringify({ apiVersion: 'v1.0', graph: { nodes } }));
+});
+for (const node of [wait('pause', { unknown: true }), graphTask('task', { retryPolicy, unknown: true })]) {
+  test(`Unknown field on ${node.type} is refused by node id`, () => {
+    assert.throws(() => translateNativeDefinition(body({ apiVersion: 'v1.0', nodes: [node] })),
+      { code: 'NATIVE_DEFINITION_REJECTED', message: `Unsupported node: ${node.id}` });
+  });
+}
+test('Engine validates wait durations and retry policy values and returns its reason', async t => {
+  const h = await harness(t);
+  for (const node of [wait('pause', { duration: 'invalid' }), graphTask('task', { retryPolicy: { maxAttempts: -1 } })]) {
+    h.reply(422, { reason: 'invalid_value', node: node.id });
+    await assert.rejects(h.native.acceptDefinition(identity, body({ apiVersion: 'v1.0', nodes: [node] })),
+      { code: 'NATIVE_DEFINITION_REJECTED', message: `Unsupported node: ${node.id} (invalid_value)` });
+  }
+});
+
+test('Wait next must reference an existing reachable node', () => {
+  assert.throws(() => translateNativeDefinition(body({ apiVersion: 'v1.0', nodes: [wait('pause', { next: 'missing' })] })),
+    { code: 'NATIVE_DEFINITION_REJECTED', message: 'Unsupported node: missing' });
 });

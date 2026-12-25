@@ -1,4 +1,5 @@
 import manifest, { activationPath, counts, createPath, functions3, inventoryPath } from './console-functions-page.manifest.ts';
+import { runEndpoints, runRoute, executionPath, executionVariants } from './console-flow-run-page.manifest.ts';
 import { test, expect } from '../harness.mjs';
 import * as check from '../checks.mjs';
 import { activationsPath, button, calls, copy, detailPath, functionCalls, get, openTab, pane, radio, ready, screenshot, select, surface, tab, trackKeys, versionsPath, failureText } from './console-functions-page.support.mjs';
@@ -98,7 +99,7 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
     test('error-empty', { tag: '@legacy-parity' }, async ({ parity }) => {
       const c = copy(parity);
       await parity.open(manifest.route, { workspaces: 'empty' }); await expect(surface(parity).getByRole('heading', { name: c.gate.title, exact: true })).toBeVisible(); await expect(surface(parity).getByText(c.gate.description, { exact: true })).toBeVisible(); expect(functionCalls(parity)).toHaveLength(0);
-      await parity.open(manifest.route, { tenants: 'empty' }); expect(functionCalls(parity)).toHaveLength(0);
+      await parity.open(manifest.route, { tenants: 'empty', tenant: 'empty' }); expect(functionCalls(parity)).toHaveLength(0);
       await parity.open(manifest.route, { 'functions-inventory': 'empty' }); await expect(surface(parity).getByText(c.inventory.empty, { exact: true })).toBeVisible(); await expect(surface(parity).getByText(c.detail.empty, { exact: true })).toBeVisible();
       await parity.open(manifest.route, { 'functions-versions': 'empty', 'functions-activations': 'empty', 'functions-detail': 'success' }); await select(parity, 'synthetic-hello', { history: false });
       await openTab(parity, 'versions'); await expect(surface(parity).getByText(c.versions.empty, { exact: true })).toBeVisible();
@@ -373,7 +374,7 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
 }
 
 test.describe('native Function settings and call diagnostics', () => {
-  test.use({ role: 'workspace_admin', locale: 'en', viewport: { width: 1280, height: 900 }, pageEndpoints: manifest.endpoints });
+  test.use({ role: 'workspace_admin', locale: 'en', viewport: { width: 1280, height: 900 }, pageEndpoints: { ...manifest.endpoints, ...runEndpoints } });
   test('sets a limit and plain setting, invokes and distinguishes user and platform errors', { tag: '@migration-behavior' }, async ({ parity }, info) => {
     const c = copy(parity);
     await parity.open(manifest.route, { 'functions-detail': 'python-detail', 'functions-builds': 'build-succeeded', 'functions-update': 'update-accepted-build' });
@@ -411,11 +412,17 @@ test.describe('native Function settings and call diagnostics', () => {
     await expect(surface(parity).getByTestId('functions-activation-detail')).toContainText('python-synthetic-3');
     await expect(surface(parity).getByTestId('functions-activation-detail')).toContainText(c.activations.callerValue.replace('{kind}', 'user').replace('{id}', 'synthetic-user'));
     await expect(surface(parity).getByTestId('functions-activation-logs')).toContainText('synthetic log line one');
-    caller = { kind: 'flow_run', id: null, flowId: 'flow-1', runId: 'run-2', operationId: 'step-3' };
-    await parity.page.goto(`${parity.page.url().split('?')[0]}?function=synthetic-function-1&activation=synthetic-activation-1`);
+    caller = { kind: 'flow_run', id: null, flowId: 'f1', runId: 'engine-run-1', operationId: 'start' };
+    await parity.page.route(`**${executionPath}`, route => route.fulfill({ json: {
+      ...executionVariants.completed, nodes: [{ nodeId: 'start', status: 'completed', functionCalls: [{ resourceId: 'synthetic-function-1', activationId: 'synthetic-activation-1' }] }],
+    } }));
+    await parity.open(runRoute);
+    await parity.page.locator('.react-flow__node[data-id="start"]').click();
+    await parity.page.getByRole('link', { name: 'View Function call synthetic-activation-1' }).click();
+    await expect(parity.page).toHaveURL(/function=synthetic-function-1&activation=synthetic-activation-1/);
     await expect(surface(parity).getByTestId('functions-activation-detail')).toContainText('python-synthetic-3');
     await expect(surface(parity).getByTestId('functions-activation-logs')).toContainText('synthetic log line one');
-    for (const id of ['flow-1', 'run-2', 'step-3']) await expect(surface(parity).getByTestId('functions-activation-detail')).toContainText(id);
+    for (const id of ['f1', 'engine-run-1', 'start']) await expect(surface(parity).getByTestId('functions-activation-detail')).toContainText(id);
     errorKind = 'platform';
     await parity.page.reload();
     await expect(surface(parity).getByRole('status', { name: c.activations.platformError })).toBeVisible();

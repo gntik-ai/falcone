@@ -8,8 +8,59 @@ const literal = value => {
   return value && typeof value === 'object' && Object.values(value).every(literal);
 };
 
+// One Falcone list of task types. A newer engine feature needs only a new entry here.
+export const NATIVE_TASK_TYPES = Object.freeze(['functions.invoke', 'http.request', 'db.query', 'storage.put', 'storage.get', 'events.publish', 'email.send', 'llm.complete']);
+export const NATIVE_NODE_KINDS = Object.freeze(['task', 'sequence', 'branch', 'parallel', 'wait']);
+const SHARED = ['id', 'type', 'name', 'description'];
+const FIELDS = { wait: [...SHARED, 'duration', 'next'], task: [...SHARED, 'taskType', 'input', 'retryPolicy', 'next'], sequence: [...SHARED, 'steps', 'next'], parallel: [...SHARED, 'branches', 'next'], branch: [...SHARED, 'arms', 'default'] };
+const text = v => typeof v === 'string' && v.length > 0;
+
+// Graph form: nodes pass through unchanged; only shape, kind, task type and field names are checked here.
+// Expression and reachability rules stay with the engine, whose refusal is passed on with node id and reason.
+function translateGraph(d) {
+  const inputsOk = d.inputs === undefined || (d.inputs && typeof d.inputs === 'object' && !Array.isArray(d.inputs));
+  if (!Array.isArray(d.nodes) || !d.nodes.length) refuse('definition');
+  if (!inputsOk) refuse('inputs');
+  const ids = new Set();
+  for (const node of d.nodes) {
+    if (!node || typeof node !== 'object' || !text(node.id) || ids.has(node.id)) refuse(node?.id);
+    ids.add(node.id);
+    if (!NATIVE_NODE_KINDS.includes(node.type) || !only(node, FIELDS[node.type])) refuse(node.id);
+    if (node.type === 'task' && !NATIVE_TASK_TYPES.includes(node.taskType)) refuse(node.id);
+    const refs = node.type === 'sequence' ? node.steps : node.type === 'parallel' ? node.branches : null;
+    if (refs && (!Array.isArray(refs) || !refs.length || !refs.every(text))) refuse(node.id);
+    if (node.next !== undefined && !text(node.next)) refuse(node.id);
+    if (node.type === 'branch' && (!Array.isArray(node.arms) || !node.arms.every(a => a && typeof a === 'object' && only(a, ['when', 'next']) && text(a.when) && text(a.next)) || (node.default !== undefined && !text(node.default)))) refuse(node.id);
+  }
+  // Shape of the reference graph: every reference exists, no cycle, every node reachable from the first.
+  const byId = new Map(d.nodes.map(n => [n.id, n]));
+  const reached = new Set(), active = new Set();
+  const walk = id => {
+    const node = byId.get(id);
+    if (!node) refuse(id);
+    if (active.has(id)) refuse(id);
+    if (reached.has(id)) return;
+    reached.add(id); active.add(id);
+    for (const child of [...(node.steps ?? []), ...(node.branches ?? []), ...(node.arms ?? []).map(a => a.next), ...(node.default ? [node.default] : []), ...(node.next ? [node.next] : [])]) walk(child);
+    active.delete(id);
+  };
+  walk(d.nodes[0].id);
+  for (const node of d.nodes) if (!reached.has(node.id)) refuse(node.id);
+  const graph = { ...(d.inputs === undefined ? {} : { inputs: d.inputs }), nodes: d.nodes };
+  return { apiVersion: 'v1.0', graph };
+}
+
 // Translate only semantics the alpha interpreter can preserve exactly.
-export function translateNativeDefinition({ flowId, version, definition: d }) {
+export function translateNativeDefinition(body) {
+  try { return translateLegacy(body); } catch (error) {
+    if (error?.code !== 'NATIVE_DEFINITION_REJECTED') throw error;
+    const { flowId, version, definition: d } = body;
+    if (!d || d.apiVersion !== 'v1.0' || !only(d, ['apiVersion', 'name', 'description', 'canvasMetadata', 'inputs', 'nodes'])) throw error;
+    return { flowRef: flowId, definitionVersion: String(version), definition: translateGraph(d) };
+  }
+}
+
+function translateLegacy({ flowId, version, definition: d }) {
   if (!d || !Array.isArray(d.nodes) || !d.nodes.length) refuse('definition');
   const nodes = new Map();
   for (const node of d.nodes) {

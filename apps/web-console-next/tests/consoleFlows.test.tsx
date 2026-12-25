@@ -1,3 +1,4 @@
+import { inputDialogCases } from './flowRunInput-cases'
 import frozenRequests from './frozen-legacy/flow-requests.json'
 import { StrictMode } from 'react'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -16,11 +17,11 @@ vi.mock('../src/shell/context', () => ({ useConsoleContext: () => context.value 
 vi.mock('../src/shell/permissions', () => ({ usePermissions: () => getConsolePermissions(context.roles) }))
 let requests: ReturnType<typeof strictFetch>
 const calls = () => requests.mock.mock.calls.map(([url, init]) => ({ method: init?.method, path: String(url), body: init?.body ? JSON.parse(String(init.body)) : undefined }))
-function setup(routes: Record<string, unknown> = {}) { requests = strictFetch({ [`GET ${flowsPath}`]: flowRows, ...routes }) }
+function setup(routes: Record<string, unknown> = {}) { requests = strictFetch({ [`GET ${flowsPath}/f1/versions/1`]: { definition: {} }, [`GET ${flowsPath}`]: flowRows, ...routes }) }
 function Probe() { const location = useLocation(); return <output data-testid="location">{JSON.stringify(location)}</output> }
 function open() { return render(<StrictMode><MemoryRouter initialEntries={['/console/flows']}><ConsoleFlowsPage /><Probe /></MemoryRouter></StrictMode>) }
 async function ready() { await screen.findByTitle(flowRows.items[0].name) }
-async function confirm() { fireEvent.click(screen.getByRole('button', { name: 'Ejecutar ahora Synthetic published flow' })); const dialog = await screen.findByRole('alertdialog'); fireEvent.click(within(dialog).getByRole('button', { name: es.run })) }
+async function confirm() { fireEvent.click(screen.getByRole('button', { name: 'Ejecutar ahora Synthetic published flow' })); const dialog = await screen.findByRole('alertdialog'); await waitFor(() => expect(within(dialog).getByRole('button', { name: es.run })).toBeEnabled()); fireEvent.click(within(dialog).getByRole('button', { name: es.run })) }
 beforeEach(() => { login(); context.roles = ['superadmin']; context.value = { activeWorkspaceId: 'synthetic-workspace', loading: false, error: null, workspaces: [], selectWorkspace: vi.fn(), reloadWorkspaces: vi.fn() } })
 afterEach(() => requests?.verify())
 
@@ -129,10 +130,10 @@ test('run-now describes draft disablement, confirms once and offers the executio
   expect(draft).toBeDisabled(); expect(draft).toHaveAttribute('title', es.disabledReason)
   expect(document.getElementById(draft.getAttribute('aria-describedby')!)).toHaveTextContent(es.disabledReason)
   fireEvent.click(screen.getByRole('button', { name: 'Ejecutar ahora Synthetic published flow' }))
-  expect(calls()).toHaveLength(1)
-  const dialog = await screen.findByRole('alertdialog'); fireEvent.click(within(dialog).getByRole('button', { name: es.run })); fireEvent.click(within(dialog).getByRole('button', { name: es.run }))
+  expect(calls().filter(({ method }) => method === 'POST')).toHaveLength(0)
+  const dialog = await screen.findByRole('alertdialog'); await waitFor(() => expect(within(dialog).getByRole('button', { name: es.run })).toBeEnabled()); fireEvent.click(within(dialog).getByRole('button', { name: es.run })); fireEvent.click(within(dialog).getByRole('button', { name: es.run }))
   expect(await screen.findByRole('link', { name: es.viewRun })).toHaveAttribute('href', '/console/flows/f1/runs/synthetic-execution')
-  expect(calls()[1]).toEqual({ method: 'POST', path: triggerPath, body: {} }); expect(calls()).toHaveLength(2)
+  expect(calls().filter(({ method }) => method === 'POST')).toEqual([{ method: 'POST', path: triggerPath, body: {} }]); expect(calls()).toHaveLength(3)
   expect(calls().some(({ path }) => path.includes('/schedule/trigger'))).toBe(false)
 })
 
@@ -140,7 +141,7 @@ test('cancel restores focus to the run button without triggering', async () => {
   setup(); open(); await ready()
   const trigger = screen.getByRole('button', { name: 'Ejecutar ahora Synthetic published flow' }); trigger.focus(); fireEvent.click(trigger)
   fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: es.cancel }))
-  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull()); await waitFor(() => expect(trigger).toHaveFocus()); expect(calls()).toHaveLength(1)
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull()); await waitFor(() => expect(trigger).toHaveFocus()); expect(calls().filter(({ method }) => method === 'POST')).toHaveLength(0)
 })
 
 test.each(['server', 'fallback', 'network'])('trigger %s failure stays inline and is announced', async (variant) => {
@@ -201,3 +202,12 @@ test('a flow without a published version cannot start even with a legacy publish
   expect(calls().filter(({ method }) => method === 'POST')).toEqual([]);
   expect(calls().some(({ path }) => path.includes('/schedule/trigger'))).toBe(false);
 });
+
+inputDialogCases(async (inputs, failure) => {
+  sessionStorage.removeItem('falcone:run-input:synthetic-workspace:f1:1')
+  setup({
+    [`GET ${flowsPath}/f1/versions/1`]: { definition: { inputs } },
+    [`POST ${triggerPath}`]: failure ? () => Response.json({ code: 'INVALID_INPUT', reason: 'Invalid run input: title', message: 'private server value' }, { status: 422 }) : { executionId: 'input-run' },
+  })
+  open(); await ready()
+}, () => calls().find(({ method }) => method === 'POST')?.body)

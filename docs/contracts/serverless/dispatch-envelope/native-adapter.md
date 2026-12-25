@@ -76,7 +76,9 @@ An issuer refusal or unreachable issuer returns the adapter failure shape
 with zero worker calls. It does not use the worker codes `worker_lost` or `busy`.
 Configuration refusals remain `INVALID_DISPATCHER_CONFIGURATION`, non-retryable,
 with no issuer or worker calls. Issuer timeouts retain the existing
-`NATIVE_DISPATCH_FAILED` response with status 504 and no retry marker.
+`NATIVE_DISPATCH_FAILED` response with status 504 and no retry marker. A token-acquisition failure
+(other than a configuration or issued-token refusal) also carries a non-enumerable `notDispatched`
+property, so an in-process caller can tell that no worker call was made.
 
 ### Needed from gntik-ai/falcone-charts (not done here)
 

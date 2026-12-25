@@ -20,6 +20,7 @@ export type NodeStatus = 'scheduled' | 'started' | 'retrying' | 'completed' | 'f
 export interface ExecutionAttempt { status: NodeStatus; attemptNumber?: number; startedAt?: string | null; completedAt?: string | null }
 export interface ExecutionNodeDetail {
   nodeId: string
+  functionCalls?: Array<{ resourceId: string; activationId: string }>
   status?: NodeStatus | null
   input?: JsonValue | null
   output?: JsonValue | null
@@ -61,4 +62,8 @@ export function retryExecution(workspaceId: string, flowId: string, executionId:
 export function sendApprovalSignal(workspaceId: string, flowId: string, executionId: string, signalName: string, decision: { approved: boolean; nodeId?: string }): Promise<{ executionId: string; signal: string; delivered: boolean }> {
   return requestConsoleSessionJson(`${flowsBase(workspaceId)}/${enc(flowId)}/executions/${enc(executionId)}/signals/${enc(signalName)}`,
     { method: 'POST', body: { approved: decision.approved, nodeId: decision.nodeId } as unknown as JsonValue })
+}
+
+export function getVersionInputs(workspaceId: string, flowId: string, version: string | number): Promise<{ definition?: { inputs?: Record<string, unknown> } }> {
+  return requestConsoleSessionJson(`${flowsBase(workspaceId)}/${enc(flowId)}/versions/${enc(String(version))}`)
 }

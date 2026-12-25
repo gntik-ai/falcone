@@ -14,9 +14,9 @@ let requests: ReturnType<typeof strictFetch>
 afterEach(() => requests?.verify())
 const cases = ['es', 'en'].flatMap((locale) => ['superadmin', 'tenant_viewer', 'workspace_viewer'].flatMap((role) => ['', '/srv_1'].map((suffix) => ({ locale, role, suffix }))))
 test.each(cases)('MCP navigation stays current and available on $suffix for $role in $locale', async ({ locale, role, suffix }) => {
-  await i18n.changeLanguage(locale); login([role])
+  await i18n.changeLanguage(locale); login([role], ['synthetic-tenant'])
   requests = strictFetch({
-    [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(),
+    [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), 'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0], [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(),
     'GET /v1/mcp/workspaces/synthetic-workspace/servers': { items: [] }, [`GET ${detailPath}`]: server,
   })
   render(<MemoryRouter initialEntries={[`/console/mcp/servers${suffix}`]}><App /></MemoryRouter>)

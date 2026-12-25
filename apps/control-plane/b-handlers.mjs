@@ -30,6 +30,7 @@ import { PG_HANDLERS } from './pg-handlers.mjs';
 import { KAFKA_HANDLERS } from './kafka-handlers.mjs';
 import { FN_HANDLERS } from './fn-handlers.mjs';
 import { fnBuildUpload } from './function-builds/upload.mjs';
+import { fnFlowInvoke } from './flow-function-invoke.mjs';
 import { WEBHOOK_HANDLERS } from './webhook-handlers.mjs';
 import { REALTIME_HANDLERS } from './realtime-handlers.mjs';
 import { APPLICATION_HANDLERS } from './application-handlers.mjs';
@@ -1614,6 +1615,19 @@ async function listFunctionsHandler(ctx) {
   return ok(200, await store.listFunctions(ctx.pool, r.ws.id));
 }
 
+// DELETE /v1/workspaces/{workspaceId}/functions/{functionId} — remove a registered function.
+async function unregisterFunction(ctx) {
+  const st = ctx.store ?? store;
+  const r = await resolveWorkspaceForManage(ctx);
+  const scoped = (result) => (r.ws
+    ? { ...result, auditScope: { tenantId: r.ws.tenant_id, workspaceId: r.ws.id, resourceId: ctx.params.functionId } }
+    : result);
+  if (r.error) return scoped(r.error);
+  const removed = await st.deleteFunction(ctx.pool, { id: ctx.params.functionId, workspaceId: r.ws.id, tenantId: r.ws.tenant_id });
+  if (!removed) return scoped(err(404, 'FUNCTION_NOT_FOUND', `function ${ctx.params.functionId} not found`));
+  return scoped(ok(200, { functionId: removed.id, name: removed.name, deleted: true }));
+}
+
 // ---- fine-grained IAM: role assignment + group membership ------------------
 async function iamListUserRoles(ctx) {
   const kc = ctx.kcAdmin ?? kcAdmin;
@@ -1821,7 +1835,7 @@ export const LOCAL_HANDLERS = {
   createWorkspaceIamClient,
   createServiceAccount, getServiceAccount, listServiceAccounts: listServiceAccountsHandler,
   issueCredential, rotateCredential, revokeCredential, deleteServiceAccount,
-  provisionDatabase, provisionDatabaseGeneric, deleteDatabase, getDatabase, getDatabaseHistory, rotateDatabaseCredential, registerFunction, listFunctions: listFunctionsHandler,
+  provisionDatabase, provisionDatabaseGeneric, deleteDatabase, getDatabase, getDatabaseHistory, rotateDatabaseCredential, registerFunction, listFunctions: listFunctionsHandler, unregisterFunction,
   iamListUsers, iamGetUser, iamCreateUser, iamDeleteUser, iamSetUserStatus, iamListRoles, iamListScopes, iamGetRole, iamDeleteRole, iamCreateRole, iamListGroups, iamCreateGroup, iamListClients,
   iamListRealms, iamGetRealm, iamUpdateRealm,
   iamListUserRoles, iamAssignUserRoles, iamRemoveUserRoles,
@@ -1833,7 +1847,7 @@ export const LOCAL_HANDLERS = {
   ...PG_HANDLERS,
   ...KAFKA_HANDLERS,
   ...FN_HANDLERS,
-  fnBuildUpload,
+  fnFlowInvoke, fnBuildUpload,
   ...WEBHOOK_HANDLERS,
   ...REALTIME_HANDLERS,
   ...APPLICATION_HANDLERS,

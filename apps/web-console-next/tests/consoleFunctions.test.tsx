@@ -347,6 +347,14 @@ test('the runtime select keeps the localized empty choice so a chosen runtime ca
   fireEvent.click(screen.getByRole('button', { name: es.form.create })); expect(await screen.findByText(es.form.validationTitle)).toBeVisible(); expect(writes()).toEqual([])
 })
 
+test('Python creation explains when native settings can be configured', async () => {
+  setup(); open(); await ready()
+  fireEvent.click(screen.getAllByRole('button', { name: es.deploy })[0])
+  fireEvent.click(await screen.findByRole('combobox', { name: es.form.runtime }))
+  await chooseOption('python:3.12')
+  expect(screen.getByText(es.form.settingsAfterCreation)).toBeVisible()
+})
+
 test('create with a runtime sends POST /v1/functions/actions with the identity and inline source', async () => {
   const created = { ...accepted(), resourceId: 'synthetic-function-4' }
   setup({ [`POST ${createPath}`]: created, [`GET ${actionPath(4)}`]: action(4, 'synthetic-new'), [`GET ${actionPath(4)}/versions${query}`]: { items: [] }, [`GET ${inventoryPath}`]: sequence(Response.json(inventory()), Response.json({ ...inventory(), actions: [...functions3, action(4, 'synthetic-new')] })) })

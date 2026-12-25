@@ -210,7 +210,7 @@ test('route param wins over a stored workspace selection', async () => {
   }))
   requests = strictFetch({
     [`GET ${path}`]: consumption,
-    [`GET ${tenantUrl}`]: { items: [{ tenantId: 'synthetic-tenant', displayName: 'Synthetic tenant' }] },
+    'GET /v1/tenants/synthetic-tenant': { tenantId: 'synthetic-tenant', displayName: 'Synthetic tenant' },
     [`GET ${workspaceUrl('synthetic-tenant')}`]: { items: [
       { workspaceId: 'synthetic-workspace', tenantId: 'synthetic-tenant', displayName: 'Route workspace' },
       { workspaceId: 'stored-workspace', tenantId: 'synthetic-tenant', displayName: 'Stored workspace' },

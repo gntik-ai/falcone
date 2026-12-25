@@ -9,7 +9,7 @@ import frozenRequest from './frozen-legacy/own-plan-request.json'
 import { getEffectiveEntitlements } from '../src/pages/consoleTenantPlanOverview/api'
 import { ProtectedRoute } from '../src/shell/session'
 import { Shell } from '../src/shell/Shell'
-import { login, renderWithSession, strictFetch, tenantUrl } from './shell-support'
+import { login, renderWithSession, strictFetch, tenantUrl, workspaceUrl } from './shell-support'
 // @ts-expect-error Browser helpers intentionally use native JavaScript modules.
 import { installSession } from './browser-session.mjs'
 import { myPlanMixed, myPlanUrl } from './parity/pages/console-tenant-plan-overview-page.manifest'
@@ -126,7 +126,7 @@ test.each(['superadmin', 'platform_admin', 'platform_operator'])('tenantless %s 
 
 test.each(['/', '/next'])('tenant viewer reaches the migrated router without a guard denial under %s', async (base) => {
   login(['tenant_viewer'], ['synthetic-tenant'])
-  requests = strictFetch({ [`GET ${myPlanUrl}`]: myPlanMixed, [`GET ${tenantUrl}`]: { items: [] } })
+  requests = strictFetch({ [`GET ${myPlanUrl}`]: myPlanMixed, 'GET /v1/tenants/synthetic-tenant': { tenantId: 'synthetic-tenant', displayName: 'Synthetic Tenant' }, [`GET ${workspaceUrl('synthetic-tenant')}`]: { items: [] } })
   render(<MemoryRouter basename={base} initialEntries={[`${base === '/' ? '' : base}/console/my-plan`]}><App /></MemoryRouter>)
   await screen.findByRole('table', {}, { timeout: 5000 })
   expect(calls()).toHaveLength(1)

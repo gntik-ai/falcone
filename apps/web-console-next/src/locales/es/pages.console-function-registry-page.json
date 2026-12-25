@@ -45,5 +45,17 @@
   "workspaceDenied": "Esta organización todavía no tiene áreas de trabajo. Pide a un propietario o administrador de la organización (o del área de trabajo) que cree la primera.",
   "notifications": "Notificaciones",
   "closeToast": "Cerrar notificación",
-  "category": "Funciones"
+  "category": "Funciones",
+  "actions": "Acciones",
+  "delete": "Eliminar",
+  "deleteNamed": "Eliminar función {name}",
+  "deleteTitle": "¿Eliminar la función {name}?",
+  "deleteImpact": "La función se elimina del registro de esta área de trabajo. No se puede deshacer.",
+  "deleteTypedName": "Escribe {name} para confirmar",
+  "deleting": "Eliminando…",
+  "cancel": "Cancelar",
+  "deleted": "Función {name} eliminada.",
+  "deleteForbidden": "No tienes permiso para eliminar la función.",
+  "deleteMissing": "La función ya no existe.",
+  "deleteError": "No se pudo eliminar la función. Inténtalo de nuevo."
 }

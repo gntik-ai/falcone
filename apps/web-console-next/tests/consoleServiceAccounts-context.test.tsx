@@ -161,11 +161,8 @@ test('with no active workspace the picker activates the chosen workspace and loa
 
 test.each([['tenant_owner', 'link'], ['tenant_viewer', 'text']] as const)('with no workspaces %s sees the %s variant', async (role, variant) => {
   const route = { [`GET ${workspaceUrl('synthetic-tenant')}`]: { items: [], page: { after: null } } }
-  if (role === 'tenant_owner') {
-    // Tenant operators read their own tenant singularly.
-    const tenant = buildTenantCollectionFixture().items[0]
-    ;({ requests } = open({ roles: [role], tenantIds: ['synthetic-tenant'], routes: { ...route, 'GET /v1/tenants/synthetic-tenant': { tenant } } }))
-  } else ({ requests } = open({ roles: [role], routes: route }))
+  const tenant = buildTenantCollectionFixture().items[0]
+  ;({ requests } = open({ roles: [role], tenantIds: ['synthetic-tenant'], routes: { ...route, 'GET /v1/tenants/synthetic-tenant': { tenant } } }))
   expect(await screen.findByRole('heading', { name: copy.es.states.workspaceRequired })).toBeVisible()
   if (variant === 'link') expect(screen.getByRole('link', { name: copy.es.states.createWorkspace })).toHaveAttribute('href', '/console/workspaces')
   else expect(screen.getByText(copy.es.states.workspaceDenied)).toBeVisible()

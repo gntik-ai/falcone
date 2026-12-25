@@ -15,9 +15,9 @@ let requests: ReturnType<typeof strictFetch>
 afterEach(() => requests?.verify())
 test('the migrated list reads once and its encoded row link opens the existing detail without a document reload', async () => {
   expect(isMigratedRoute('/console/mcp/servers')).toBe(true)
-  login(['tenant_viewer'])
+  login(['tenant_viewer'], ['synthetic-tenant'])
   requests = strictFetch({
-    [`GET ${tenantUrl}`]: buildTenantCollectionFixture(),
+    [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), 'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0],
     [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(),
     'GET /v1/mcp/workspaces/synthetic-workspace/servers': { items: [
       { serverId: 'srv/1', name: 'Orders', status: 'published', lifecycleStatus: 'active', version: 'v3' },
@@ -43,9 +43,9 @@ test('the migrated list reads once and its encoded row link opens the existing d
 function CurrentLocation() { return <output aria-label="Current location">{useLocation().pathname}</output> }
 test.each(['es', 'en'])('repeated endpoint 401 renders the page state in %s and preserves the session and route', async (locale) => {
   await i18n.changeLanguage(locale)
-  const session = login(['tenant_viewer']), copy = locale === 'es' ? es : en
+  const session = login(['tenant_viewer'], ['synthetic-tenant']), copy = locale === 'es' ? es : en
   requests = strictFetch({
-    [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(),
+    [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), 'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0], [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(),
     'GET /v1/mcp/workspaces/synthetic-workspace/servers': () => Response.json({}, { status: 401 }),
     'POST /v1/auth/login-sessions/synthetic-session/refresh': session,
   })

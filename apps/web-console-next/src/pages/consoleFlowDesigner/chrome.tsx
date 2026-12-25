@@ -1,3 +1,4 @@
+import { FlowRunInput, useFlowRunInput } from '../FlowRunInput'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { DragEvent } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
@@ -107,11 +108,14 @@ export function FlowRunTriggerButton({ workspaceId, flowId, flowName, publishedV
   const trigger = useRef<HTMLButtonElement>(null), inFlight = useRef(false)
   const canRun = publishedVersion !== null
   const [executionId, setExecutionId] = useState('')
+  const runInput = useFlowRunInput(workspaceId, flowId, publishedVersion, open)
   async function confirm() {
     if (inFlight.current || !canRun) return
+    const submission = runInput.validate()
+    if (!submission) return
     inFlight.current = true; setPending(true); setError(''); setExecutionId('')
-    try { const ack = await startFlowExecution(workspaceId, flowId); notify(t('runStarted')); setOpen(false); setExecutionId(ack.executionId) }
-    catch (cause) { const failure = executionError(cause); const text = failure ? t(failure.key, { step: failure.step }) : message(cause, 'runError'); setError(text); notify(text, true); setOpen(false) }
+    try { const ack = await startFlowExecution(workspaceId, flowId, submission.input); notify(t('runStarted')); setOpen(false); setExecutionId(ack.executionId) }
+    catch (cause) { if (runInput.reject(cause)) return; const failure = executionError(cause); const text = failure ? t(failure.key, { step: failure.step }) : message(cause, 'runError'); setError(text); notify(text, true); setOpen(false) }
     finally { setPending(false); inFlight.current = false }
   }
   return <><Button ref={trigger} variant="primary" disabled={!canRun || pending} title={!canRun ? t('runBlocked') : undefined} aria-label={t(canRun ? 'runNamed' : 'runDisabled', { name: flowName, reason: t('runBlocked') })} data-testid="flow-run-now-button" onClick={() => setOpen(true)}>{t(pending ? 'running' : 'run')}</Button>
@@ -120,6 +124,7 @@ export function FlowRunTriggerButton({ workspaceId, flowId, flowName, publishedV
     {error && <Text variant="supporting" tone="destructive" data-testid="flow-run-now-error">{error}</Text>}
     <AlertDialog open={open} onOpenChange={(next) => { if (!pending) setOpen(next) }}><AlertDialogContent size="sm" container={undefined} finalFocus={trigger} className="min-w-0 wrap-anywhere" data-testid="confirm-action-dialog">
       <AlertDialogHeader tone="info" icon={null}><AlertDialogTitle>{t('runTitle')}</AlertDialogTitle><AlertDialogDescription>{t('runDescription', { name: flowName })}</AlertDialogDescription></AlertDialogHeader>
-      <AlertDialogFooter><Button variant="secondary" disabled={pending} data-testid="confirm-action-cancel" onClick={() => setOpen(false)}>{t('cancel')}</Button><Button disabled={pending} data-testid="confirm-action-confirm" onClick={() => void confirm()}>{t(pending ? 'running' : 'run')}</Button></AlertDialogFooter>
+      <FlowRunInput state={runInput} pending={pending} />
+      <AlertDialogFooter><Button variant="secondary" disabled={pending} data-testid="confirm-action-cancel" onClick={() => setOpen(false)}>{t('cancel')}</Button><Button disabled={pending || !runInput.ready} data-testid="confirm-action-confirm" onClick={() => void confirm()}>{t(pending ? 'running' : 'run')}</Button></AlertDialogFooter>
     </AlertDialogContent></AlertDialog></>
 }

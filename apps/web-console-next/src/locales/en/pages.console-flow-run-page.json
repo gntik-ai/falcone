@@ -1,4 +1,5 @@
 {
+  "functionCall": "View Function call {id}",
   "title": "Flow run",
   "flows": "Flows",
   "runs": "Runs",
@@ -107,7 +108,7 @@
   "payloadEmpty": "{name}: no data",
   "actions": {
     "cancel": "Cancel",
-    "retry": "Retry",
+    "retry": "Run again",
     "approve": "Approve",
     "reject": "Reject"
   },
@@ -119,9 +120,10 @@
       "dismiss": "Keep running"
     },
     "retry": {
-      "title": "Retry run",
-      "description": "This starts a new run with the same flow version and the original trigger input. The original run does not change.",
-      "confirm": "Start retry",
+      "title": "Run again",
+      "description": "The same input and flow version are used for the new run.",
+      "unknownInputDescription": "Start a new attempt of this run? Its original input is unavailable.",
+      "confirm": "Run again",
       "dismiss": "Cancel"
     },
     "approve": {
@@ -152,5 +154,9 @@
     "server": "The server could not complete the action."
   },
   "notifications": "Notifications",
-  "closeToast": "Close notification"
+  "closeToast": "Close notification",
+  "runData": {
+    "input": "Run input",
+    "result": "Run result"
+  }
 }

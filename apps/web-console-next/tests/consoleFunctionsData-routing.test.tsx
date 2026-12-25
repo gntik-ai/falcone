@@ -26,9 +26,9 @@ function Probe() {
 }
 function open(route = '/console/functions/data') { return render(<MemoryRouter basename="/next" initialEntries={[`/next${route}`]}><App /><Probe /></MemoryRouter>) }
 function setup(variant = 'success', role = 'superadmin', routes: Record<string, unknown> = {}) {
-  const initial = login([role]), fresh = buildConsoleRefreshSessionFixture(); fresh.principal = initial.principal
+  const initial = login([role], ['synthetic-tenant']), fresh = buildConsoleRefreshSessionFixture(); fresh.principal = initial.principal
   let attempt = 0
-  requests = strictFetch({ [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(),
+  requests = strictFetch({ [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), 'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0], [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(),
     [`GET ${actionsPath}`]: () => ++attempt === 1 && variant !== 'success' ? Response.json({}, { status: 401 }) : Response.json(actions2),
     'POST /v1/auth/login-sessions/synthetic-session/refresh': () => variant === 'rejected' ? Response.json({}, { status: 401 }) : Response.json(fresh),
     'GET /v1/auth/signups/policy': buildConsoleSignupPolicyFixture(),
@@ -89,7 +89,7 @@ test('a deploy inside the routed app keeps the legacy request order and focus', 
 
 test('workspace error retry reloads only shell workspaces and the picker activates a workspace', async () => {
   login(); let attempt = 0; const workspace = buildWorkspaceCollectionFixture().items[0]
-  requests = strictFetch({ [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), [`GET ${workspaceUrl('synthetic-tenant')}`]: () => ++attempt === 1 ? Response.json({}, { status: 500 }) : Response.json({ items: [workspace, { ...workspace, workspaceId: 'synthetic-other', displayName: 'Other workspace' }] }), [`GET ${actionsPath}`]: actions2 })
+  requests = strictFetch({ [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), 'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0], [`GET ${workspaceUrl('synthetic-tenant')}`]: () => ++attempt === 1 ? Response.json({}, { status: 500 }) : Response.json({ items: [workspace, { ...workspace, workspaceId: 'synthetic-other', displayName: 'Other workspace' }] }), [`GET ${actionsPath}`]: actions2 })
   open(); const heading = await screen.findByRole('heading', { name: es.workspaceError }, timeout)
   expect(functionCalls()).toHaveLength(0)
   fireEvent.click(within(heading.closest('section') ?? document.body).getByRole('button', { name: es.retry }))

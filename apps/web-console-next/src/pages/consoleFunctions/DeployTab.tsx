@@ -34,6 +34,7 @@ export function DeployTab({ s }: { s: Fn }) {
     : <Loading label={t('detail.loading')} rows={4} columns={2} />
   const errors = issues.map((issue) => ({ fieldId: issue.fieldId, label: '', message: t(`form.${issue.message}`) }))
   return <form noValidate onSubmit={(event) => { event.preventDefault(); void s.submitDeploy() }} className="min-w-0 space-y-6" data-testid="functions-deploy" aria-label={t('form.title')}>
+    {creating && draft.runtime === 'python:3.12' && <Text variant="supporting" tone="muted">{t('form.settingsAfterCreation')}</Text>}
     {errors.length > 0 && <ValidationSummary errors={errors} submitCount={s.submitCount} title={t('form.validationTitle')} labels={{ title: () => t('form.validationTitle') }} className="min-w-0" />}
     <FormSection title={t('form.identity')} description={t('form.identityHelp')} headingLevel="h3" divided={false} actions={undefined} labels={{}} className="min-w-0">
       <div className="grid min-w-0 gap-4 md:grid-cols-2">

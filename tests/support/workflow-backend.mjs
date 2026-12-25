@@ -9,7 +9,7 @@ export const identity = { tenantId: 'tenant-a', workspaceId: 'workspace-a', acto
 export const flowId = 'order';
 export const runId = 'c9693c60-9cc3-4ad0-87db-415f952665df';
 const listen = async server => { await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); return `http://127.0.0.1:${server.address().port}`; };
-export async function harness(t, { nativeAlpha = true, temporalClient, cohort = () => true, proxy = false, idempotencyPool, pool, temporalAvailable = true } = {}) {
+export async function harness(t, { nativeAlpha = true, temporalClient, cohort = () => true, proxy = false, idempotencyPool, pool, temporalAvailable = true, functionCalls } = {}) {
   const calls = [];
   let response = { status: 201, body: { runId, acceptance: 'accepted' } };
   const keys = generateKeyPairSync('ed25519');
@@ -28,6 +28,7 @@ export async function harness(t, { nativeAlpha = true, temporalClient, cohort = 
   const baseUrl = await listen(engine);
   t.after(() => new Promise(resolve => { engine.closeAllConnections(); engine.close(resolve); }));
   const runStore = pool ? createNativeRunStore(pool) : new Map();
+  if (functionCalls) runStore.functionCalls = functionCalls;
   await runStore.ensureSchema?.();
   const locator = createBackendLocator(pool);
   await locator.ensureSchema();

@@ -1,0 +1,15 @@
+{
+  "jsonMode": "Editar toda la entrada como JSON",
+  "allInput": "Entrada de ejecución (JSON)",
+  "invalidJson": "Introduce un objeto o una lista JSON válida.",
+  "required": "Este campo es obligatorio.",
+  "invalidField": "Revisa este valor de entrada.",
+  "loadError": "No se pudieron cargar las entradas publicadas.",
+  "retry": "Reintentar",
+  "loading": "Cargando entradas publicadas…",
+  "unset": "Sin definir",
+  "yes": "Sí",
+  "no": "No",
+  "requiredMark": " *",
+  "fieldError": "{name}: {message}"
+}

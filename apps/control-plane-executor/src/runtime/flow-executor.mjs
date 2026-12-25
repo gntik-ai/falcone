@@ -1471,8 +1471,7 @@ export function createFlowExecutor({
     const dispatch = workflowBackend[method] ?? workflowBackend.execute;
     if (!dispatch) return executeTemporalFlows(params);
     return dispatch.call(workflowBackend, params, executeTemporalFlows, {
-      async prepareNativeStart({ identity, flowId, version, input }) {
-        if (input !== undefined) throw clientError('Native workflow input is not supported', 400, 'UNKNOWN_OPERATION');
+      async prepareNativeStart({ identity, flowId, version }) {
         const pinned = await resolvePinnedVersion({ identity, flowId, requestedVersion: version });
         await enforceStartQuotas(identity);
         const workflowId = buildWorkflowId(identity.tenantId, identity.workspaceId, flowId, `native-${randomUUID()}`);

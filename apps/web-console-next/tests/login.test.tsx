@@ -181,7 +181,7 @@ for (const locale of ['es', 'en'] as const) describe(`login legacy cases in ${lo
     }
     expect(screen.getByLabelText(copy.labels.password, { selector: 'input' })).toHaveFocus()
     expect(screen.getByText(copy.credentialMessage)).toBeVisible()
-    expect(screen.getByText('RAW_SERVER_MESSAGE')).not.toBeVisible()
+    expect(screen.queryByText('RAW_SERVER_MESSAGE')).not.toBeInTheDocument()
     expect(document.getElementById('login-feedback')).not.toHaveTextContent('RAW_SERVER_MESSAGE')
   })
   test('keeps operational 503 separate from credential feedback', async () => {
@@ -245,9 +245,9 @@ for (const locale of ['es', 'en'] as const) describe(`login legacy cases in ${lo
     expect(screen.getByText(code === 403 ? copy.deniedMessage : copy.credentialMessage)).toBeVisible()
     expect(screen.getByRole('alert')).toHaveAttribute('aria-live', 'assertive')
     expect(screen.getByLabelText(copy.labels.password, { selector: 'input' })).toHaveFocus()
-    expect(screen.getByText('RAW_SERVER_MESSAGE')).not.toBeVisible()
+    expect(screen.queryByText('RAW_SERVER_MESSAGE')).not.toBeInTheDocument()
     expect(document.getElementById('login-feedback')).not.toHaveTextContent('RAW_SERVER_MESSAGE')
-    fireEvent.click(screen.getByText(copy.details)); expect(screen.getByText('RAW_SERVER_MESSAGE')).toBeVisible()
+    expect(screen.queryByText(copy.details)).not.toBeInTheDocument()
   })
   test.each([401, 403, 404, 500, 0])('keeps the form usable when public policy fails with %s', async (code) => {
     install({ [policyPath]: () => code ? failure(code, code === 500 ? 'policy-request-id' : undefined) : Promise.reject(new TypeError('Network failure')) })
@@ -468,4 +468,31 @@ test.each(['account_suspended', 'credentials_expired', 'password_recovery', 'unk
     expect(screen.getByText(es.statuses[id as keyof typeof es.statuses].title)).toBeVisible()
   }
   expect(screen.queryByText('RAW_TITLE')).toBeNull(); expect(screen.queryByText('RAW_MESSAGE')).toBeNull(); expect(screen.queryByText('RAW_LABEL')).toBeNull()
+})
+
+test('organization field signs in from plain login and remembers the organization for the browser', async () => {
+  install({ [loginPath]: () => response(201, session()) })
+  const page = open(); await ready()
+  fireEvent.change(screen.getByLabelText(es.organization), { target: { value: '  alpha  ' } })
+  fill(); submit()
+  await screen.findByRole('heading', { name: 'Protected destination' })
+  assertRequest(loginPath, 'POST', { username: 'operations', password: 'Abcd1234', rememberMe: false, tenantId: 'alpha' })
+  expect(readConsoleShellSession()?.tenantId).toBe('alpha')
+  page.unmount(); sessionStorage.clear()
+  open(); await ready()
+  expect(screen.getByLabelText(es.organization)).toHaveValue('alpha')
+})
+
+test.each([
+  ['/login?tenantId=explicit', 'tab', 'browser', 'explicit'],
+  ['/login?tenant=alias', 'tab', 'browser', 'alias'],
+  ['/login', 'tab', 'browser', 'tab'],
+  ['/login', '', 'browser', ''],
+  ['/login', null, 'browser', 'browser'],
+] as const)('organization preference for %s with tab value %s', async (entry, tab, browser, expected) => {
+  const key = 'in-falcone.console-login-organization'
+  if (tab !== null) sessionStorage.setItem(key, tab)
+  localStorage.setItem(key, browser)
+  install(); open(entry); await ready()
+  expect(screen.getByLabelText(es.organization)).toHaveValue(expected)
 })

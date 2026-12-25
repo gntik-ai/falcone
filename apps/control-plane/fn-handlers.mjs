@@ -1,4 +1,6 @@
+import { readSelection } from './functions-api/backend-selection/index.mjs';
 import { nativeFunctionSettings } from './native-function-settings.mjs';
+import { listPythonComponents } from './functions-api/revisions/component-list.mjs';
 import { nativeAlphaFetchIdentity } from './native-alpha-fetch-identity.mjs';
 // Console Functions page (/console/functions) handlers — REAL execution.
 //
@@ -760,21 +762,21 @@ async function fnDelete(ctx) {
     acceptedAt: new Date().toISOString()
   }, deleted);
 }
-function nativeCaller(identity) {
+function nativeCallCaller(identity) {
   const kind = identity?.isServiceAccount || identity?.actorType === 'service_account'
       || identity?.roles?.some(role => ['service_account', 'workspace_service_account'].includes(role)) ? 'service_account' : 'user';
   return { kind, id: identity?.sub ?? null };
 }
 
-async function recordNativeRefusal(ctx, st, row, refusal) {
+async function recordNativeRefusal(ctx, st, row, refusal, caller = nativeCallCaller(ctx.identity), payload) {
   if (!nativeAlphaPython(ctx, row.runtime)) return refusal;
   const at = new Date().toISOString();
   try {
     await st.insertFnActivation(ctx.pool, {
       activationId: `act_${randomUUID().slice(0, 12)}`, resourceId: row.resource_id, workspaceId: row.workspace_id,
       status: 'refused', statusCode: refusal.statusCode, result: refusal.body, logs: [], durationMs: 0,
-      startedAt: at, finishedAt: at, backend: 'native', callMetadata: { outcome: 'refused', revisionId: null,
-        caller: nativeCaller(ctx.identity), error: { kind: 'refused', type: refusal.body.code, message: refusal.body.message } },
+      startedAt: at, finishedAt: at, backend: 'native', ...(payload ? { payload } : {}), callMetadata: { outcome: 'refused', revisionId: null,
+        caller, error: { kind: 'refused', type: refusal.body.code, message: refusal.body.message } },
     }, row);
   } catch (error) {
     console.warn('Unable to record native refusal', { code: error.code ?? 'ACTIVATION_INSERT_FAILED', message: error.message });
@@ -782,43 +784,37 @@ async function recordNativeRefusal(ctx, st, row, refusal) {
   return refusal;
 }
 
-// POST /v1/functions/actions/{actionId}/invocations  — REAL execution
-async function fnInvoke(ctx) {
+// Runs a Function whose caller has ALREADY been authorized for it: pin, native or Knative
+// dispatch, time limit and activation record. Shared by the public invoke route and the flow-run
+// route; `caller` is decided by the control plane and `payload` is stored on the activation.
+// Knative always receives `caller`, in signed claims; a native Function only with `nativeCaller`.
+export async function runAuthorizedFunction(ctx, r, { params, caller, payload, nativeCaller = false }) {
   const st = ctx.store ?? store;
-  const r = await st.getFnAction(ctx.pool, ctx.params.actionId, callerTenantId(ctx.identity));
-  if (!functionVisible(ctx, r, 'invoke')) return err(404, 'ACTION_NOT_FOUND', `action ${ctx.params.actionId} not found`);
+  const callCaller = payload?.flow ? { kind: 'flow_run', id: payload.flow.runId, ...payload.flow }
+    : { ...nativeCallCaller({ ...ctx.identity, ...caller }), id: caller?.principal ?? ctx.identity?.sub ?? null };
   const pinned = await pinSynchronousInvoke(ctx, r);
-  if (pinned.refusal) return recordNativeRefusal(ctx, st, r, pinned.refusal);
+  if (pinned.refusal) return { refusal: await recordNativeRefusal(ctx, st, r, pinned.refusal, callCaller, payload) };
   const awaitingNativeRevision = pinned.backend !== 'native' && !r.ksvc_name && nativeAlphaPython(ctx, r.runtime);
   const dependencyError = functionDependencyGate(ctx, 'invoke', {
     tenantId: r.tenant_id, workspaceId: r.workspace_id, resourceId: r.resource_id,
   }, pinned.backend !== 'native' && !awaitingNativeRevision);
-  if (dependencyError) return dependencyError;
+  if (dependencyError) return { refusal: dependencyError };
   // Registration precedes the prebuilt revision and backend selection.
-  if (awaitingNativeRevision) return recordNativeRefusal(ctx, st, r, invokeRefusal(ctx, r, 'revision'));
-  const params = invocationInput(ctx.body);
+  if (awaitingNativeRevision) return { refusal: await recordNativeRefusal(ctx, st, r, invokeRefusal(ctx, r, 'revision'), callCaller, payload) };
   const startedAt = new Date().toISOString();
   let activationId;
   let run;
   if (pinned.backend === 'native') {
     activationId = `act_${randomUUID().slice(0, 12)}`;
     const native = await dispatchPinnedNative(ctx, r, pinned, activationId);
-    if (native.refusal) return recordNativeRefusal(ctx, st, r, native.refusal);
-    run = await native.invoke(params);
+    if (native.refusal) return { refusal: await recordNativeRefusal(ctx, st, r, native.refusal, callCaller, payload) };
+    run = await native.invoke(params, nativeCaller ? caller : undefined);
+    if (run.revisionStarting) return { refusal: await recordNativeRefusal(ctx, st, r, {
+      ...invokeRefusal(ctx, r, 'starting'), headers: { 'Retry-After': '2' },
+    }, callCaller, payload) };
   } else if (!r.ksvc_name) {
     run = { status: 'failure', result: { error: 'function has no Knative service (redeploy it)' }, logs: [], durationMs: 0, statusCode: 502 };
   } else {
-    // Verified caller context (#639): tenant/principal/roles from the JWT-verified
-    // ctx.identity; workspace from the resolved function row (the resource being
-    // invoked), falling back to the caller's ambient workspace. Delivered to the
-    // function in signed invocation claims — never from the user-controlled body.
-    const caller = {
-      tenantId: ctx.identity?.tenantId ?? null,
-      workspaceId: r.workspace_id ?? ctx.identity?.workspaceId ?? null,
-      principal: ctx.identity?.sub ?? null,
-      actorType: ctx.identity?.actorType ?? null,
-      roles: ctx.identity?.roles ?? [],
-    };
     // Cold start: the cluster-local DNS only resolves once the ksvc is Ready.
     const ready = await (ctx.waitKsvcReady ?? waitKsvcReady)(r.ksvc_name, 90000);
     run = ready
@@ -836,8 +832,31 @@ async function fnInvoke(ctx) {
     ...(pinned.alphaEnabled ? { backend: pinned.backend } : {}),
     ...(pinned.backend === 'native' ? { callMetadata: { revisionId: pinned.snapshot.revision.revision_id,
       workerStatus: run.workerStatus, outcome: run.outcome ?? 'platform', error: run.error ?? (run.status === 'failure' ? { kind: 'platform', message: run.result?.error } : null),
-      caller: nativeCaller(ctx.identity) } } : {})
+      caller: callCaller } } : {}),
+    ...(payload ? { payload } : {})
   }, r);
+  return { activationId, run, startedAt, backend: pinned.backend };
+}
+
+// POST /v1/functions/actions/{actionId}/invocations  — REAL execution
+async function fnInvoke(ctx) {
+  const st = ctx.store ?? store;
+  const r = await st.getFnAction(ctx.pool, ctx.params.actionId, callerTenantId(ctx.identity));
+  if (!functionVisible(ctx, r, 'invoke')) return err(404, 'ACTION_NOT_FOUND', `action ${ctx.params.actionId} not found`);
+  // Verified caller context (#639): tenant/principal/roles from the JWT-verified
+  // ctx.identity; workspace from the resolved function row (the resource being
+  // invoked), falling back to the caller's ambient workspace. Delivered to the
+  // function in signed invocation claims — never from the user-controlled body.
+  const caller = {
+    tenantId: ctx.identity?.tenantId ?? null,
+    workspaceId: r.workspace_id ?? ctx.identity?.workspaceId ?? null,
+    principal: ctx.identity?.sub ?? null,
+    actorType: ctx.identity?.actorType ?? null,
+    roles: ctx.identity?.roles ?? [],
+  };
+  const outcome = await runAuthorizedFunction(ctx, r, { params: invocationInput(ctx.body), caller });
+  if (outcome.refusal) return outcome.refusal;
+  const { activationId, run, startedAt } = outcome;
   return auditedFunctionOk(202, {
     invocationId: activationId, resourceId: r.resource_id,
     status: run.status === 'success' ? 'completed' : 'failed', acceptedAt: startedAt
@@ -947,7 +966,8 @@ async function fnRollback(ctx) {
   if (!canMutateFunctionWorkspace(ctx.identity, { id: r.workspace_id, tenant_id: r.tenant_id })) {
     return err(403, 'FORBIDDEN', 'requires a write-capable role bound to this workspace');
   }
-  const native = nativeAlphaPython(ctx, r.runtime);
+  const selection = await readSelection(ctx.pool, { tenantId: r.tenant_id, workspaceId: r.workspace_id, resourceId: r.resource_id }, ctx.env ?? process.env);
+  const native = selection.backend === 'native';
   const dependencyError = functionDependencyGate(ctx, 'rollback', {
     tenantId: r.tenant_id, workspaceId: r.workspace_id, resourceId: r.resource_id,
   }, !native);
@@ -1327,6 +1347,25 @@ async function fnPythonComponent(ctx, res) {
   }
 }
 
+async function fnPythonComponents(ctx, res) {
+  try {
+    const answer = await listPythonComponents(ctx.pool, ctx.identity, {
+      env: ctx.env ?? process.env, clock: ctx.pythonAlphaClock, objects: ctx.pythonComponentObjects,
+    });
+    const etag = `"${answer.generation}"`;
+    const headers = { etag, 'cache-control': 'no-cache', 'content-type': 'application/json' };
+    const condition = ctx.req?.headers?.['if-none-match'];
+    if (condition?.split(',').some(value => value.trim().replace(/^W\//, '') === etag || value.trim() === '*')) {
+      res.writeHead(304, headers); res.end(); return;
+    }
+    res.writeHead(200, headers); res.end(JSON.stringify(answer));
+  } catch (error) {
+    const denied = ['ARTIFACT_NOT_FOUND', 'PYTHON_ALPHA_REFUSED'].includes(error.code);
+    res.writeHead(denied ? 404 : 502, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ code: denied ? 'ARTIFACT_NOT_FOUND' : 'ARTIFACT_FETCH_FAILED' }));
+  }
+}
+
 // GET /v1/functions/actions/{actionId}/builds (last 20) and /builds/{buildId}
 async function fnBuilds(ctx) {
   const st = ctx.store ?? store;
@@ -1345,7 +1384,7 @@ async function fnBuilds(ctx) {
 }
 
 export const FN_HANDLERS = {
-  fnBuilds, fnPythonComponent, fnDeploy, fnInventory, fnListActions, fnActionDetail, fnDelete, fnInvoke,
+  fnBuilds, fnPythonComponents, fnPythonComponent, fnDeploy, fnInventory, fnListActions, fnActionDetail, fnDelete, fnInvoke,
   fnActivations, fnActivation, fnActivationLogs, fnActivationResult, fnActivationRerun, fnVersions, fnRollback,
   secretSet, secretReplace, secretList, secretGet, secretDelete,
   fnDefinitionExport, fnPackageDefinitionExport, fnDefinitionImport, fnPackageDefinitionImport

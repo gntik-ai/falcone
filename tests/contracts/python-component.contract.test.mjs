@@ -42,8 +42,8 @@ test('Python prebuilt round trip, immutable identity, scoped worker fetch and ve
   const objects = memoryObjects();
   const options = { env, clock, objects, readSigningKey };
   const first = await deployPythonComponent(db, scope, input, options);
-  assert.equal(objects.entries.size, 3);
-  assert.equal([...objects.entries.keys()].filter(key => key.endsWith('.signature.json')).length, 1);
+  assert.equal(objects.entries.size, 4);
+  assert.equal([...objects.entries.keys()].filter(key => key.endsWith('.signature.json')).length, 2);
   const firstWrites = objects.writes.length;
   const again = await deployPythonComponent(db, scope, input, options);
   assert.deepEqual(again, first);
@@ -86,7 +86,7 @@ test('Python prebuilt round trip, immutable identity, scoped worker fetch and ve
   const record = (await db.query('SELECT record FROM function_revisions')).rows[0].record;
   assert.equal(record.code_digest, hash(source));
   assert.equal(record.artifact_digest, input.artifactDigest);
-  const evidence = [...objects.entries.values()].map(bytes => { try { return JSON.parse(bytes); } catch { return null; } }).find(Boolean);
+  const evidence = [...objects.entries.values()].map(bytes => { try { return JSON.parse(bytes); } catch { return null; } }).find(value => value?.allowance);
   assert.equal(evidence.allowance.sourceCommit, readPythonOwnerImport().provenance.commit);
   assert.equal(evidence.build.compilerImage, readPythonOwnerImport().allowance.compiler.image);
   assert.equal(evidence.productionQualified, false);
@@ -117,6 +117,9 @@ test('Python prebuilt round trip, immutable identity, scoped worker fetch and ve
   const newSource = await deployPythonComponent(db, scope, updated, options);
   assert.notEqual(newSource.revision.revision_id, first.revision.revision_id);
   assert.equal((await db.query('SELECT count(*) FROM function_revisions')).rows[0].count, '4');
+  const activeSignature = JSON.parse(await fetchPythonComponent(db, worker, scope, `${input.artifactDigest}.signature.json`, options));
+  assert.equal(activeSignature.provenance.revision, newSource.revision.revision_id);
+  assert.equal(activeSignature.provenance.source_digest, updated.sourceDigest);
 }));
 
 test('operator-supplied real pinned Python component is accepted by digest', {

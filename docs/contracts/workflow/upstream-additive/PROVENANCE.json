@@ -1,0 +1,32 @@
+{
+  "sourceRepository": "gntik-ai/falcone-workflow",
+  "sourceCommit": "ca990cbb0c292e2b5a636cf50f456ad0b17d2638",
+  "sourcePullRequest": 465,
+  "note": "Additive beta contracts copied from engine main after #462 (wait nodes, retries and step time limits) and #465. Contract files remain byte-identical to #460: schema.json still describes the earlier graph subset; the engine's graph validator implements waits, retryPolicy and the eight task types. The pinned copies under ../upstream are unchanged.",
+  "files": [
+    {
+      "path": "packages/engine-api/contracts/engine-definition-v1/README.md",
+      "sha256": "e868a0619fa91b8ae31aec116bb8f6e044d9b54005bc4f18f60004a01193c78c"
+    },
+    {
+      "path": "packages/engine-api/contracts/engine-definition-v1/contract.mjs",
+      "sha256": "8238e63a3c31c464855b02ffacf79c56d8eb2de27c67b07d5ca6b663a2a9beaf"
+    },
+    {
+      "path": "packages/engine-api/contracts/engine-definition-v1/fixtures.json",
+      "sha256": "f804a4a3e75a1a18854cd1336e16a6d400ed05c1f477e612b943c67720288db2"
+    },
+    {
+      "path": "packages/engine-api/contracts/engine-definition-v1/manifest.json",
+      "sha256": "ae35e989da8b4e05e1b6f146a77c118567be382f09c6c6d59f0295abf99316df"
+    },
+    {
+      "path": "packages/engine-api/contracts/engine-definition-v1/schema.json",
+      "sha256": "806c5a4f771608866306e26b2b54fe9cc81fbe555e2cd10103e0d4a4bd821825"
+    },
+    {
+      "path": "packages/engine-api/contracts/engine-run-v1-alpha2/schema.json",
+      "sha256": "c9f8379144885398fdb7bfabd90ad74aa38a255bbd02265a35cfecef84ab819f"
+    }
+  ]
+}

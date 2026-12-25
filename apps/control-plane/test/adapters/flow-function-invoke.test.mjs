@@ -1,0 +1,359 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pg from 'pg';
+import { fnFlowInvoke, invocationAnswer } from '../../flow-function-invoke.mjs';
+import * as tenantStore from '../../tenant-store.mjs';
+import { applyGovernanceSchema } from '../../governance-schema.mjs';
+import { recordRouteAudit } from '../../audit-writer.mjs';
+import { routes } from '../../routes.mjs';
+import { createNativeRunStore, createNativeWorkflowBackend } from '../../../control-plane-executor/src/runtime/workflow-backend.mjs';
+import { createExecutionCredentialStore, newExecutionCredential } from '../../../../packages/internal-contracts/src/flow-execution-credentials.mjs';
+import { request } from '../../../../tests/helpers/http-request.mjs';
+
+const route = routes.find(candidate => candidate.localHandler === 'fnFlowInvoke');
+const INPUT = 'private-input-value';
+const keys = generateKeyPairSync('ed25519');
+const directory = mkdtempSync(join(tmpdir(), 'flow-invoke-'));
+const publicKeyFile = join(directory, 'public.pem');
+writeFileSync(publicKeyFile, keys.publicKey.export({ type: 'spki', format: 'pem' }));
+test.after(() => rmSync(directory, { recursive: true, force: true }));
+
+const settings = {
+  FUNCTIONS_INSTALLATION_SCOPE: 'non-production',
+  FLOW_FUNCTIONS_ISSUER: 'flow-worker-issuer',
+  FLOW_FUNCTIONS_AUDIENCE: 'falcone-flow-functions',
+  FLOW_FUNCTIONS_CALLER: 'falcone-flow-worker',
+  FLOW_FUNCTIONS_KEY_ID: 'kid-1',
+  FLOW_FUNCTIONS_PUBLIC_KEY_FILE: publicKeyFile,
+};
+const now = () => Math.floor(Date.now() / 1000);
+const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+const sha256 = value => createHash('sha256').update(value).digest('hex');
+
+function assertion({ body, runId = 'run-a', header = {}, claims = {}, key = keys.privateKey }) {
+  const iat = now();
+  const unsigned = `${encode({ alg: 'EdDSA', typ: 'JWT', kid: 'kid-1', ...header })}.${encode({
+    iss: settings.FLOW_FUNCTIONS_ISSUER, aud: settings.FLOW_FUNCTIONS_AUDIENCE, sub: settings.FLOW_FUNCTIONS_CALLER,
+    tenantId: 'tenant-a', workspaceId: 'ws-a', runId, iat, nbf: iat, exp: iat + 60, jti: randomUUID(),
+    bodySha256: sha256(body), ...claims,
+  })}`;
+  return `${unsigned}.${sign(null, Buffer.from(unsigned), key).toString('base64url')}`;
+}
+
+const payload = (actionId = 'fn-a', extra = {}) => JSON.stringify({ operationId: 'op-1', attemptId: 'attempt-1', actionId, params: { secret: INPUT }, ...extra });
+
+async function withDatabase(run) {
+  const name = `flow_invoke_${randomUUID().replaceAll('-', '')}`;
+  const admin = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  await admin.connect();
+  let pool;
+  try {
+    await admin.query(`CREATE DATABASE ${name}`);
+    const url = new URL(process.env.DATABASE_URL);
+    url.pathname = `/${name}`;
+    pool = new pg.Pool({ connectionString: url.href });
+    await tenantStore.ensureSchema(pool);
+    await applyGovernanceSchema(pool, { repoRoot: process.cwd(), log: {} });
+    const runs = createNativeRunStore(pool);
+    await runs.ensureSchema();
+    const credentials = createExecutionCredentialStore({ pool });
+    await credentials.ensureSchema();
+    await seed(pool, runs, credentials);
+    await run({ pool, url: url.href });
+  } finally {
+    await pool?.end();
+    await dropDatabase(admin, name);
+    await admin.end();
+  }
+}
+
+// The imported dispatcher keeps its own pool; wait for its idle connections instead of killing them.
+async function dropDatabase(admin, name) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await admin.query(`DROP DATABASE IF EXISTS ${name}`); }
+    catch (error) {
+      if (error.code !== '55006' || attempt > 60) throw error;
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+  }
+}
+
+async function seed(pool, runs, credentials) {
+  for (const [id, tenantId] of [['ws-a', 'tenant-a'], ['ws-a2', 'tenant-a'], ['ws-b', 'tenant-b']]) {
+    await tenantStore.insertWorkspace(pool, { id, tenantId, slug: id, displayName: id, createdBy: 'test' });
+  }
+  for (const [resourceId, workspaceId, tenantId, ksvcName] of [
+    ['fn-a', 'ws-a', 'tenant-a', 'ksvc-fn-a'], ['fn-undeployed', 'ws-a', 'tenant-a', null],
+    ['fn-a2', 'ws-a2', 'tenant-a', 'ksvc-fn-a2'], ['fn-b', 'ws-b', 'tenant-b', 'ksvc-fn-b'],
+  ]) {
+    await pool.query(`INSERT INTO fn_actions (resource_id, workspace_id, tenant_id, action_name, source_code, runtime, ksvc_name, timeout_ms)
+      VALUES ($1,$2,$3,$1,'',
+        'nodejs:22',$4,5000)`, [resourceId, workspaceId, tenantId, ksvcName]);
+  }
+  for (const [runId, tenantId, workspaceId, expiresIn] of [
+    ['run-a', 'tenant-a', 'ws-a', 600_000], ['run-b', 'tenant-b', 'ws-b', 600_000], ['run-ended', 'tenant-a', 'ws-a', -1000],
+  ]) {
+    const executionId = `exec-${runId}`;
+    await runs.set(executionId, { tenantId, workspaceId, flowId: `flow-${runId}`, version: 1, runId });
+    const token = `${encode({ expiresAt: new Date(Date.now() + expiresIn).toISOString() })}.signature`;
+    await credentials.insert(newExecutionCredential({ tenantId, workspaceId, workflowId: executionId, runId, token }).row);
+  }
+  // A routing row whose credential is gone.
+  await runs.set('exec-no-credential', { tenantId: 'tenant-a', workspaceId: 'ws-a', flowId: 'flow-x', version: 1, runId: 'run-no-credential' });
+}
+
+const knativeRuntime = { functionsEnabled: true, status: () => ({ mode: 'managed', state: 'ready' }), canServeWorkloads: () => true };
+
+async function call(pool, { body = payload(), runId = 'run-a', token, env = settings, ...overrides } = {}) {
+  const invocations = [];
+  const ctx = {
+    pool, env, params: { runId }, rawBody: Buffer.from(body), knativeRuntime, callerContext: null, identity: null,
+    req: { method: 'POST', headers: { authorization: `Bearer ${token ?? assertion({ body, runId })}` } },
+    waitKsvcReady: async () => true,
+    invokeKnative: async (host, params, options) => {
+      invocations.push({ host, params, options });
+      return { status: 'success', statusCode: 200, result: { answer: 42 }, logs: [], durationMs: 3 };
+    },
+    ...overrides,
+  };
+  return { ...(await fnFlowInvoke(ctx)), ctx, invocations };
+}
+
+const database = (name, run) => test(name, { skip: !process.env.DATABASE_URL && 'PostgreSQL unavailable' }, () => withDatabase(run));
+
+database('a flow step calls its workspace Function; the control plane decides the caller and records the run', async ({ pool }) => {
+  const logged = [];
+  const originals = {};
+  for (const level of ['log', 'info', 'warn', 'error']) {
+    originals[level] = console[level];
+    console[level] = (...args) => logged.push(args);
+  }
+  let answer, token;
+  try {
+    const body = payload();
+    token = assertion({ body });
+    answer = await call(pool, { body, token });
+    await recordRouteAudit(pool, route, answer.ctx, answer, 'corr-1');
+  } finally { Object.assign(console, originals); }
+
+  assert.equal(answer.statusCode, 200);
+  assert.deepEqual(answer.body, { status: 'success', activationId: answer.body.activationId, result: { answer: 42 }, error: null });
+  assert.equal(answer.invocations.length, 1);
+  const [{ params, options }] = answer.invocations;
+  assert.deepEqual(params, { secret: INPUT });
+  assert.deepEqual(options.caller, { tenantId: 'tenant-a', workspaceId: 'ws-a', principal: 'flow:flow-run-a',
+    actorType: 'service_account', roles: ['workspace_service_account'] });
+  assert.equal(options.timeoutMs, 35000);
+
+  const activation = (await pool.query('SELECT * FROM fn_activations WHERE activation_id=$1', [answer.body.activationId])).rows[0];
+  const flow = { flowId: 'flow-run-a', runId: 'run-a', operationId: 'op-1', attemptId: 'attempt-1' };
+  assert.deepEqual(activation.payload, { flow });
+  assert.equal(activation.tenant_id, 'tenant-a');
+  assert.equal(activation.workspace_id, 'ws-a');
+  const audit = (await pool.query("SELECT * FROM plan_audit_events WHERE action_type='workspace.function.flow-invoke'")).rows;
+  assert.equal(audit.length, 1);
+  assert.equal(audit[0].actor_id, 'flow:flow-run-a');
+  assert.equal(audit[0].tenant_id, 'tenant-a');
+  for (const [key, value] of Object.entries({ ...flow, resourceId: 'fn-a', activationId: answer.body.activationId, workspaceId: 'ws-a' })) {
+    assert.equal(audit[0].new_state[key], value, key);
+  }
+  const records = JSON.stringify([activation, audit, logged]);
+  assert.ok(!records.includes(INPUT));
+  assert.ok(!records.includes(token.split('.')[2]));
+});
+
+database('a run reaches only the Functions of its own tenant and workspace', async ({ pool }) => {
+  for (const actionId of ['fn-b', 'fn-a2', 'fn-missing']) {
+    const answer = await call(pool, { body: payload(actionId) });
+    assert.equal(answer.statusCode, 404, actionId);
+    assert.equal(answer.body.code, 'ACTION_NOT_FOUND');
+    assert.equal(answer.body.retryable, false);
+    assert.equal(answer.invocations.length, 0);
+  }
+  // Forged claims: a validly signed assertion naming a scope the run does not have.
+  const refusals = [];
+  for (const [runId, claims] of [
+    ['run-a', { tenantId: 'tenant-b', workspaceId: 'ws-b' }], ['run-a', { workspaceId: 'ws-a2' }],
+    ['run-b', {}], ['run-unknown', {}],
+  ]) {
+    const actionId = claims.tenantId === 'tenant-b' ? 'fn-b' : 'fn-a';
+    const body = payload(actionId);
+    const answer = await call(pool, { body, runId, token: assertion({ body, runId, claims }) });
+    assert.equal(answer.statusCode, 403);
+    assert.equal(answer.invocations.length, 0);
+    assert.equal(answer.auditScope, undefined);
+    refusals.push(answer.body);
+  }
+  for (const body of refusals) {
+    assert.deepEqual(body, { code: 'FLOW_RUN_NOT_ACTIVE', message: 'The flow run is not active.', retryable: false });
+  }
+  // The body cannot name a scope.
+  const forged = await call(pool, { body: payload('fn-b', { tenantId: 'tenant-b' }) });
+  assert.equal(forged.statusCode, 400);
+  assert.equal(forged.invocations.length, 0);
+});
+
+database('an ended run or one without a credential is refused', async ({ pool }) => {
+  for (const runId of ['run-ended', 'run-no-credential']) {
+    const answer = await call(pool, { runId });
+    assert.equal(answer.statusCode, 403, runId);
+    assert.equal(answer.body.code, 'FLOW_RUN_NOT_ACTIVE');
+    assert.equal(answer.invocations.length, 0);
+  }
+});
+
+database('every invalid assertion gets the same 401 and invokes nothing', async ({ pool }) => {
+  const body = payload();
+  const iat = now();
+  const cases = {
+    'wrong signature': assertion({ body, key: generateKeyPairSync('ed25519').privateKey }),
+    algorithm: assertion({ body, header: { alg: 'HS256' } }),
+    type: assertion({ body, header: { typ: 'at+jwt' } }),
+    kid: assertion({ body, header: { kid: 'kid-2' } }),
+    issuer: assertion({ body, claims: { iss: 'other' } }),
+    audience: assertion({ body, claims: { aud: 'other' } }),
+    caller: assertion({ body, claims: { sub: 'other' } }),
+    'lifetime over 60 s': assertion({ body, claims: { exp: iat + 61 } }),
+    expired: assertion({ body, claims: { iat: iat - 60, nbf: iat - 60, exp: iat - 1 } }),
+    'not yet valid': assertion({ body, claims: { iat: iat + 30, nbf: iat + 30, exp: iat + 60 } }),
+    'body hash': assertion({ body: payload('fn-undeployed') }),
+    'another run': assertion({ body, runId: 'run-b' }),
+    'missing jti': assertion({ body, claims: { jti: undefined } }),
+    'missing expiry': assertion({ body, claims: { exp: undefined } }),
+    'not a token': 'abc.def',
+  };
+  for (const [name, token] of Object.entries(cases)) {
+    const answer = await call(pool, { body, token });
+    assert.equal(answer.statusCode, 401, name);
+    assert.deepEqual(answer.body, { code: 'INVALID_FLOW_ASSERTION', message: 'The flow run assertion is not valid.', retryable: false }, name);
+    assert.equal(answer.invocations.length, 0, name);
+  }
+});
+
+database('timeouts, failures and refusals keep their meaning', async ({ pool }) => {
+  const answerFor = async run => call(pool, { invokeKnative: async () => ({ logs: [], durationMs: 1, ...run }) });
+  const timeout = await answerFor({ status: 'failure', statusCode: 504, result: { error: 'invocation timed out' } });
+  assert.deepEqual([timeout.statusCode, timeout.body.status, timeout.body.result, timeout.body.error],
+    [200, 'timeout', null, { error: 'invocation timed out' }]);
+  const failure = await answerFor({ status: 'failure', statusCode: 502, result: { code: 'busy', error: 'boom' } });
+  assert.deepEqual([failure.statusCode, failure.body.status, failure.body.error], [200, 'error', { code: 'busy', error: 'boom' }]);
+  assert.equal((await pool.query('SELECT status_code FROM fn_activations WHERE activation_id=$1', [timeout.body.activationId])).rows[0].status_code, 504);
+  const undeployed = await call(pool, { body: payload('fn-undeployed') });
+  assert.equal(undeployed.body.status, 'error');
+
+  const disabled = await call(pool, { knativeRuntime: { ...knativeRuntime, functionsEnabled: false } });
+  assert.deepEqual([disabled.statusCode, disabled.body.code, disabled.body.retryable], [501, 'FUNCTIONS_DISABLED', false]);
+  const unavailable = await call(pool, { knativeRuntime: { ...knativeRuntime, canServeWorkloads: () => false },
+    recordKnativeDependencyEvent() {} });
+  assert.deepEqual([unavailable.statusCode, unavailable.body.code, unavailable.body.retryable], [503, 'KNATIVE_UNAVAILABLE', true]);
+  // Native alpha without its selection tables: admission is unavailable, which is retryable.
+  const admission = await call(pool, { env: { ...settings, FUNCTIONS_NATIVE_ALPHA: 'true' },
+    pool: { query: pool.query.bind(pool), connect: async () => { throw new Error('unavailable'); } } });
+  assert.deepEqual([admission.body.code, admission.body.retryable], ['GW_ADMISSION_UNAVAILABLE', true]);
+  assert.equal(admission.invocations.length, 0);
+});
+
+database('a step that runs before its start is recorded waits for the run; other unknown runs are refused', async ({ pool }) => {
+  const runs = createNativeRunStore(pool);
+  const credentials = createExecutionCredentialStore({ pool });
+  let early;
+  // The engine runs the first step before POST /runs has answered the control plane.
+  const backend = createNativeWorkflowBackend({
+    baseUrl: 'http://127.0.0.1:1', issuer: 'i', audience: 'a', caller: 'c', keyId: 'k', runStore: runs,
+    privateKey: keys.privateKey.export({ type: 'pkcs8', format: 'pem' }),
+    plans: [{ tenantId: 'tenant-a', workspaceId: 'ws-a', flowId: 'flow-new', version: 1, compiledPlanHash: `sha256:${'a'.repeat(64)}` }],
+    fetchImpl: async () => {
+      early = call(pool, { runId: 'run-new' });
+      await new Promise(resolve => setTimeout(resolve, 300));
+      return Response.json({ runId: 'run-new', acceptance: 'accepted' }, { status: 201 });
+    },
+  });
+  const executionId = 'tenant-a:ws-a:flow-new:native-1';
+  const token = `${encode({ expiresAt: new Date(Date.now() + 600_000).toISOString() })}.signature`;
+  const credential = newExecutionCredential({ tenantId: 'tenant-a', workspaceId: 'ws-a', workflowId: executionId, token });
+  await backend.execute({ operation: 'start_execution', flowId: 'flow-new',
+    identity: { tenantId: 'tenant-a', workspaceId: 'ws-a', actorId: 'developer' } }, null, {
+    prepareNativeStart: async () => { await credentials.insert(credential.row); return { version: 1, workflowId: executionId }; },
+    acceptNativeStart: async (_prepared, runId) => { await credentials.claim(credential.row.ref_hash, runId); },
+  });
+  const answer = await early;
+  assert.equal(answer.statusCode, 200);
+  assert.equal(answer.invocations[0].options.caller.principal, 'flow:flow-new');
+
+  // A start that never completes does not turn an unknown run into an active or retryable one.
+  await credentials.insert(newExecutionCredential({ tenantId: 'tenant-a', workspaceId: 'ws-a',
+    workflowId: 'tenant-a:ws-a:flow-new:native-2', token }).row);
+  const unknown = await call(pool, { runId: 'run-unknown', flowStartWaitMs: 250 });
+  assert.deepEqual([unknown.statusCode, unknown.body.code, unknown.body.retryable], [403, 'FLOW_RUN_NOT_ACTIVE', false]);
+  assert.equal(unknown.invocations.length, 0);
+});
+
+test('native worker results map to timeout, error and retryable refusals', () => {
+  const answer = (result, statusCode = 502) => invocationAnswer({ activationId: 'act_1', backend: 'native',
+    run: { status: 'failure', result, statusCode } });
+  assert.equal(answer({ code: 'timeout' }).body.status, 'timeout');
+  assert.equal(answer({ code: 'execution_failed', detail: { reason: 'max_runtime_exceeded' } }).body.status, 'timeout');
+  assert.equal(answer({ error: 'NATIVE_DISPATCH_FAILED' }, 504).body.status, 'timeout');
+  assert.equal(answer({ error: 'handler failed' }).body.status, 'error');
+  const full = answer({ code: 'busy' });
+  assert.deepEqual([full.statusCode, full.body.code, full.body.retryable], [503, 'POOL_AT_CAPACITY', true]);
+  const token = invocationAnswer({ activationId: 'act_1', backend: 'native',
+    run: { status: 'failure', result: { error: 'NATIVE_DISPATCH_FAILED' }, statusCode: 504, notDispatched: true } });
+  assert.deepEqual([token.statusCode, token.body.code, token.body.retryable], [503, 'GW_ADMISSION_UNAVAILABLE', true]);
+});
+
+database('the dispatcher serves the route without a user token only when every setting is present', async ({ pool, url }) => {
+  const names = [...Object.keys(settings), 'DB_URL'];
+  const saved = Object.fromEntries(names.map(name => [name, process.env[name]]));
+  process.env.DB_URL = url;
+  try {
+    const module = await import('../../server.mjs');
+    const { server } = module;
+    module.loadRoutes([route]);
+    const post = (body = payload('fn-undeployed'), runId = 'run-a', authorization) => request(server, {
+      path: `/v1/internal/flow-runs/${runId}/function-invocations`, body,
+      headers: { authorization: authorization ?? `Bearer ${assertion({ body, runId })}`, 'idempotency-key': 'flow-key-1234' },
+    });
+    const unmapped = { code: 'NO_ROUTE', message: 'No action mapped for POST /v1/internal/flow-runs/run-a/function-invocations' };
+    for (const missing of Object.keys(settings)) {
+      Object.assign(process.env, settings);
+      delete process.env[missing];
+      const answer = await post();
+      assert.deepEqual([answer.status, answer.body], [404, unmapped], missing);
+    }
+    Object.assign(process.env, settings, { FUNCTIONS_INSTALLATION_SCOPE: 'production' });
+    assert.deepEqual((await post()).body, unmapped);
+
+    Object.assign(process.env, settings);
+    const rejected = await post(undefined, 'run-a', 'Bearer not-an-assertion');
+    assert.deepEqual([rejected.status, rejected.body.code], [401, 'INVALID_FLOW_ASSERTION']);
+    const inactive = await post(undefined, 'run-ended');
+    assert.deepEqual([inactive.status, inactive.body.code], [403, 'FLOW_RUN_NOT_ACTIVE']);
+    // The route authenticates the raw bytes before anything parses them.
+    for (const body of ['{}', '{', '[]']) {
+      const answer = await post(body, 'run-a', 'Bearer not-an-assertion');
+      assert.deepEqual([answer.status, answer.body], [401, rejected.body], body);
+    }
+    const altered = await post('{', 'run-a', `Bearer ${assertion({ body: payload() })}`);
+    assert.deepEqual([altered.status, altered.body], [401, rejected.body]);
+    for (const body of ['{', '[]', 'null', '']) {
+      const answer = await post(body);
+      assert.deepEqual([answer.status, answer.body.code, answer.body.retryable], [400, 'INVALID_REQUEST', false], body);
+    }
+    const foreign = await post(payload('fn-b'));
+    assert.deepEqual([foreign.status, foreign.body.code], [404, 'ACTION_NOT_FOUND']);
+    // No Knative runtime is configured in this process: a retryable refusal, not an invocation.
+    const refused = await post(payload('fn-a'));
+    assert.equal(typeof refused.body.retryable, 'boolean');
+    assert.ok(refused.status === 501 || refused.status === 503, String(refused.status));
+  } finally {
+    for (const name of names) {
+      if (saved[name] === undefined) delete process.env[name];
+      else process.env[name] = saved[name];
+    }
+  }
+});

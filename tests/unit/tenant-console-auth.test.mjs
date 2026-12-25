@@ -105,3 +105,20 @@ test('refresh after tenant logout rejects the revoked token', async () => {
   assert.equal(result.body.code, 'REFRESH_FAILED');
   assert.equal(result.body.tokenSet, undefined);
 });
+
+test('tenant login accepts the organization slug', async () => {
+  const { ctx, calls, lookups } = context({ username: 'alice', password: 'example', tenantId: tenant.slug });
+  assert.equal((await AUTH_HANDLERS.login(ctx)).statusCode, 201);
+  assert.deepEqual(lookups, [tenant.slug]);
+  assert.match(calls[0].url, /\/realms\/realm%2Fa\/protocol\/openid-connect\/token$/);
+});
+
+test('unknown organization, unknown account and wrong password have identical public failures', async () => {
+  const unknownOrganization = context({ username: 'alice', password: 'example', tenantId: 'unknown' }, null);
+  const expected = await AUTH_HANDLERS.login(unknownOrganization.ctx);
+  for (const reason of ['User not found', 'Incorrect password']) {
+    const { ctx } = context({ username: 'alice', password: 'example', tenantId: tenant.id });
+    ctx._fetch = async () => ({ ok: false, async json() { return { error_description: reason }; } });
+    assert.deepEqual(await AUTH_HANDLERS.login(ctx), expected);
+  }
+});

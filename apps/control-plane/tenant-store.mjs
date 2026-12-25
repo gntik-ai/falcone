@@ -759,15 +759,18 @@ async function withFnActivationScope(pool, action, run) {
 
 export async function insertFnActivation(pool, a, action) {
   return withFnActivationScope(pool, action, async (db) => {
-    const backend = a.backend === undefined ? [] : [a.backend];
-    const metadata = a.callMetadata === undefined ? [] : [JSON.stringify(a.callMetadata)];
+    const optional = Object.entries({
+      backend: a.backend,
+      call_metadata: a.callMetadata === undefined ? undefined : JSON.stringify(a.callMetadata),
+      payload: a.payload === undefined ? undefined : JSON.stringify(a.payload),
+    }).filter(([, value]) => value !== undefined);
     const { rows } = await db.query(
-      `INSERT INTO fn_activations (activation_id, resource_id, workspace_id, status, status_code, result, logs, duration_ms, started_at, finished_at${backend.length ? ', backend' : ''}${metadata.length ? ', call_metadata' : ''})
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10${backend.length ? ', $11' : ''}${metadata.length ? `, $${11 + backend.length}` : ''})
+      `INSERT INTO fn_activations (activation_id, resource_id, workspace_id, status, status_code, result, logs, duration_ms, started_at, finished_at${optional.map(([column]) => `, ${column}`).join('')})
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10${optional.map((_, i) => `, $${11 + i}`).join('')})
        RETURNING *`,
       [a.activationId, action.resource_id, action.workspace_id, a.status, a.statusCode,
        a.result != null ? JSON.stringify(a.result) : null, a.logs != null ? JSON.stringify(a.logs) : null,
-       a.durationMs, a.startedAt, a.finishedAt, ...backend, ...metadata]);
+       a.durationMs, a.startedAt, a.finishedAt, ...optional.map(([, value]) => value)]);
     return rows[0];
   });
 }
@@ -982,7 +985,19 @@ export async function getTopicByResourceId(pool, resourceId) {
   return rows[0] ?? null;
 }
 
+export async function deleteTopicRecord(pool, { id, workspaceId, tenantId }) {
+  const { rowCount } = await pool.query(
+    'DELETE FROM workspace_topics WHERE id=$1 AND workspace_id=$2 AND tenant_id=$3', [id, workspaceId, tenantId]);
+  return rowCount > 0;
+}
+
 // ---- workspace functions (registry) ----------------------------------------
+export async function deleteFunction(pool, { id, workspaceId, tenantId }) {
+  const { rows } = await pool.query(
+    'DELETE FROM workspace_functions WHERE id=$1 AND workspace_id=$2 AND tenant_id=$3 RETURNING id, name',
+    [id, workspaceId, tenantId]);
+  return rows[0] ?? null;
+}
 export async function functionNameTaken(pool, workspaceId, name) {
   const { rows } = await pool.query('SELECT 1 FROM workspace_functions WHERE workspace_id=$1 AND name=$2 LIMIT 1', [workspaceId, name]);
   return rows.length > 0;

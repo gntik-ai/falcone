@@ -255,5 +255,16 @@
   "separator": "·",
   "colon": ":",
   "copyPath": "Copiar ruta",
-  "copyValue": "Copiar valor"
+  "copyValue": "Copiar valor",
+  "actions": "Acciones",
+  "deleteTopic": "Eliminar",
+  "deleteNamed": "Eliminar topic {name}",
+  "deleteTitle": "¿Eliminar el topic {name}?",
+  "deleteImpact": "El topic se elimina de Kafka junto con todos sus mensajes. Las aplicaciones que publican o leen en él se verán afectadas. No se puede deshacer.",
+  "deleteTypedName": "Escribe {name} para confirmar",
+  "deleting": "Eliminando…",
+  "topicDeleted": "Topic {name} eliminado.",
+  "deleteForbidden": "No tienes permiso para eliminar el topic.",
+  "deleteMissing": "El topic ya no existe.",
+  "deleteError": "No se pudo eliminar el topic. Inténtalo de nuevo."
 }

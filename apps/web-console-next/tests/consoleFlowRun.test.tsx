@@ -257,3 +257,45 @@ test('both catalogs expose the same keys and the Spanish copy is the default', (
   expect(keys(es).sort()).toEqual(keys(en).sort())
   expect(i18n.getFixedT('es', 'pages.console-flow-run-page')('actions.cancel')).toBe('Cancelar')
 })
+
+test('run page shows input and result and explains that running again uses the same input', async () => {
+  await i18n.changeLanguage('en')
+  setup('completed', { [`GET ${executionPath}`]: { ...executionVariants.completed, input: { title: 'Tester input' }, result: { answer: 42 } }, [`POST ${flowPath}/executions`]: { executionId: 'again' }, [`GET ${flowPath}/executions/again`]: { ...executionVariants.completed, executionId: 'again' } })
+  open(); await ready()
+  expect(screen.getByTestId('run-input')).toHaveTextContent('Tester input')
+  expect(screen.getByTestId('run-result')).toHaveTextContent('42')
+  fireEvent.click(screen.getByTestId('run-retry-button'))
+  expect(await screen.findByRole('alertdialog')).toHaveTextContent('The same input and flow version are used')
+  fireEvent.click(screen.getByTestId('confirm-action-confirm'))
+  await waitFor(() => expect(calls().filter(({ method }) => method === 'POST')).toEqual([{ method: 'POST', path: `${flowPath}/executions`, body: { input: { title: 'Tester input' }, version: 1 } }]))
+  await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/runs/again'))
+})
+
+test.each([{}, null])('running again preserves an empty native input %j with its original published version', async (input) => {
+  await i18n.changeLanguage('en')
+  setup('completed', { [`GET ${flowPath}/versions/2`]: { definition: { inputs: {} } }, [`GET ${executionPath}`]: { ...executionVariants.completed, version: '2', input, result: null }, [`POST ${flowPath}/executions`]: { executionId: 'again' }, [`GET ${flowPath}/executions/again`]: { ...executionVariants.completed, executionId: 'again' } })
+  open(); await ready()
+  fireEvent.click(screen.getByTestId('run-retry-button'))
+  expect(await screen.findByRole('alertdialog')).toHaveTextContent('The same input and flow version are used')
+  fireEvent.click(await screen.findByTestId('confirm-action-confirm'))
+  await waitFor(() => expect(calls().filter(({ method }) => method === 'POST')).toEqual([{ method: 'POST', path: `${flowPath}/executions`, body: { input: {}, version: 2 } }]))
+  await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/runs/again'))
+})
+
+test('unknown Temporal input keeps the retry route without promising the same input', async () => {
+  await i18n.changeLanguage('en')
+  setup('completed', { [`GET ${flowPath}/versions/2`]: { definition: { inputs: { title: { type: 'string' } } } }, [`GET ${executionPath}`]: { ...executionVariants.completed, version: '2', input: null }, [`POST ${retryPath}`]: { executionId: 'again' }, [`GET ${flowPath}/executions/again`]: { ...executionVariants.completed, executionId: 'again' } })
+  open(); await ready()
+  fireEvent.click(screen.getByTestId('run-retry-button'))
+  expect(await screen.findByRole('alertdialog')).not.toHaveTextContent('The same input and flow version are used')
+  fireEvent.click(screen.getByTestId('confirm-action-confirm'))
+  await waitFor(() => expect(calls().filter(({ method }) => method === 'POST')).toEqual([{ method: 'POST', path: retryPath, body: undefined }]))
+})
+
+test('Function steps link to the matching call and encode both identifiers', async () => {
+  await i18n.changeLanguage('en')
+  setup('completed', { [`GET ${executionPath}`]: { ...executionVariants.completed, nodes: [{ nodeId: 'start', functionCalls: [{ resourceId: 'fn/a', activationId: 'act&b' }] }] } })
+  open(); await ready()
+  fireEvent.click(node('start'))
+  expect(await screen.findByRole('link', { name: 'View Function call act&b' })).toHaveAttribute('href', '/console/functions?function=fn%2Fa&activation=act%26b')
+})

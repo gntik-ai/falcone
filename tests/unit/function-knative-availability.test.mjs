@@ -295,3 +295,20 @@ for (const [configuration, runtime] of [[{}, 'python:3.12'], [nativePythonEnv, '
     assert.equal(deploys, 1);
   });
 }
+
+test('Python rollback uses the selected Knative backend with native alpha enabled and source builds disabled', async () => {
+  const action = { ...ACTION, runtime: 'python:3.12', version: 2 };
+  let deployments = 0;
+  const result = await FN_HANDLERS.fnRollback(context({
+    params: { actionId: ACTION.resource_id }, body: { versionId: 'fnv_old' },
+    runtime: { functionsEnabled: true, canServeWorkloads: () => true, status: () => ({ state: 'ready' }) },
+    storeOverrides: { getFnAction: async () => action,
+      listFnActionVersions: async () => [{ ...action, version_id: 'fnv_current', version_number: 2, status: 'active' }, { ...action, version_id: 'fnv_old', version_number: 1, status: 'retained' }],
+      activateFnActionVersion: async () => action },
+    extra: { env: nativePythonEnv, functionSecretLockHeld: true,
+      pool: { connect: async () => ({ query: async () => ({ rows: [] }), release() {} }) },
+      deployKnativeService: async name => { assert.equal(name, ACTION.ksvc_name); deployments++; } },
+  }));
+  assert.equal(result.statusCode, 202);
+  assert.equal(deployments, 1);
+});

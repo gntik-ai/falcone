@@ -17,6 +17,8 @@ export const tenants = { items: [...buildTenantCollectionFixture().items, { tena
 // Single tenant and workspace by default; `multi` adds a second tenant and workspace and stores the selection.
 export const shellRoutes = (multi: boolean): Record<string, unknown> => ({
   [`GET ${tenantUrl}`]: multi ? tenants : buildTenantCollectionFixture(),
+  'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0],
+  'GET /v1/tenants/synthetic-tenant-b': tenants.items[1],
   [`GET ${workspaceUrl('synthetic-tenant')}`]: { items: multi ? workspaces : [workspaces[0]], page: { after: null } },
   [`GET ${workspaceUrl('synthetic-tenant-b')}`]: { items: [], page: { after: null } },
 })
@@ -27,7 +29,7 @@ export function SwitchControls() {
   const context = useConsoleContext()
   return <><button onClick={() => context.selectWorkspace(otherWorkspaceId)}>switch-workspace</button><button onClick={() => context.selectTenant('synthetic-tenant-b')}>switch-tenant</button></>
 }
-export function open({ roles = ['superadmin'], routes = {}, controls = true, multi = false, tenantIds = [] }: { roles?: string[]; routes?: Record<string, unknown>; controls?: boolean; multi?: boolean; tenantIds?: string[] } = {}) {
+export function open({ roles = ['superadmin'], routes = {}, controls = true, multi = false, tenantIds = multi ? ['synthetic-tenant', 'synthetic-tenant-b'] : ['synthetic-tenant'] }: { roles?: string[]; routes?: Record<string, unknown>; controls?: boolean; multi?: boolean; tenantIds?: string[] } = {}) {
   login(roles, tenantIds)
   if (multi) localStorage.setItem('in-falcone.console-active-context', JSON.stringify({ userId: 'synthetic-user', tenantId: 'synthetic-tenant', workspaceId, updatedAt: '2026-06-01T00:00:00Z' }))
   const requests = strictFetch({ ...shellRoutes(multi), [`GET ${base()}`]: list(mixed), [`GET ${base(otherWorkspaceId)}`]: list(other), ...routes })
