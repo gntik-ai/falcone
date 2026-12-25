@@ -46,6 +46,7 @@ export function createExecutionCredentialStore({ pool } = {}) {
           ref_hash text PRIMARY KEY, tenant_id text NOT NULL, workspace_id text NOT NULL,
           workflow_id text NOT NULL, attempt_id text NOT NULL, token text NOT NULL, run_id text,
           expires_at timestamptz NOT NULL, created_at timestamptz NOT NULL DEFAULT now())`);
+        await client.query('CREATE INDEX IF NOT EXISTS flow_execution_credentials_run_scope_idx ON public.flow_execution_credentials (run_id, tenant_id, workspace_id)');
         await client.query('CREATE INDEX IF NOT EXISTS flow_execution_credentials_expiry_idx ON public.flow_execution_credentials (expires_at)');
         await client.query('CREATE INDEX IF NOT EXISTS flow_execution_credentials_unbound_idx ON public.flow_execution_credentials (run_id) WHERE run_id IS NULL');
         await client.query('REVOKE ALL ON TABLE public.flow_execution_credentials FROM PUBLIC');

@@ -163,8 +163,9 @@ export async function wireActivityDeps(opts = {}) {
     // for the worker (it only reads routing records, never writes schema).
     const pg = pgModule.default ?? pgModule;
     keyPool = new pg.Pool(withPostgresSsl({ connectionString: dsn, max: 2 }));
+    if (typeof opts.onPoolError === 'function') keyPool.on('error', opts.onPoolError);
     const resolveConnection = createWorkspaceDsnResolver({ pool: keyPool, baseDsn: dsn });
-    registry = createConnectionRegistry({ resolveConnection });
+    registry = createConnectionRegistry({ resolveConnection, onPoolError: opts.onPoolError });
 
     // BYOK LLM completion executor for the llm.complete activity (change #640). Binds the provider
     // config + usage stores to the worker pool — mirrors the control-plane executor. The
