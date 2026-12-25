@@ -58,7 +58,7 @@ test('OCI HTTP personas: raw access is superadmin only; effective view is tenant
     assert.equal((await server.request(rawPath, { bearer: forged, method: 'PUT', body: none })).status, 403);
   }
   const bound = server.token({ realm_access: { roles: ['tenant_admin'] }, workspace_id: 'workspace-a' });
-  assert.equal((await server.request(effectivePath, { bearer: bound })).status, 403);
+  assert.equal((await server.request(effectivePath, { bearer: bound })).status, 200);
 });
 
 test('OCI refuses enabling without the current risk version and validates persisted workspace scope', async () => {
@@ -96,4 +96,13 @@ test('OCI registers only public signing keys and redacts raw state from the effe
   const emptyRisk = database();
   emptyRisk.state.setting = setting;
   assert.equal((await handlers.getEffectiveOciAuthorization({ pool: emptyRisk.pool, identity: { tenantId: TENANT, roles: ['tenant_admin'] } })).body.mode, 'none');
+});
+
+
+for (const role of ['tenant_owner', 'tenant_admin']) test(`${role} retains the effective OCI view with a workspace grant`, async () => {
+  const { pool } = database();
+  const result = await handlers.getEffectiveOciAuthorization({ pool, params: {}, query: {}, identity: {
+    sub: 'actor', actorType: role, tenantId: TENANT, workspaceId: 'workspace-a', workspaceIds: ['workspace-a'], roles: [role, 'workspace_developer']
+  } });
+  assert.equal(result.statusCode, 200);
 });

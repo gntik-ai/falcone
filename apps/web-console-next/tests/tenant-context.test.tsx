@@ -30,7 +30,8 @@ test.each(roles)('%s loads its own organization without the platform collection'
   routes(); mount()
   await screen.findByText('t1:null')
   expect(screen.getByLabelText('Available workspaces')).toHaveTextContent('w1,w2')
-  expect(screen.getByLabelText('Available workspaces')).not.toHaveTextContent('unassigned')
+  if (['tenant_owner', 'tenant_admin'].includes(role)) expect(screen.getByLabelText('Available workspaces')).toHaveTextContent('unassigned')
+  else expect(screen.getByLabelText('Available workspaces')).not.toHaveTextContent('unassigned')
   fireEvent.click(screen.getByText('Switch workspace'))
   await screen.findByText('t1:w2')
   expect(requests.mock.mock.calls.map(([url]) => url)).toEqual(['/v1/tenants/t1', workspaceUrl('t1')])
@@ -106,4 +107,14 @@ test.each([true, false])('route precedence and stored fallback with deliberate t
   }
   view.rerender(content())
   await screen.findByText(switchTenant ? 't2:null' : 't2:b2')
+})
+
+
+test.each(['tenant_owner', 'tenant_admin'])('%s keeps every workspace with a workspace developer grant', async role => {
+  login([role, 'workspace_developer'], ['t1'], ['w1'])
+  routes(); mount()
+  await screen.findByText('t1:null')
+  expect(screen.getByLabelText('Available workspaces')).toHaveTextContent('w1,w2,unassigned')
+  fireEvent.click(screen.getByText('Switch workspace'))
+  await screen.findByText('t1:w2')
 })

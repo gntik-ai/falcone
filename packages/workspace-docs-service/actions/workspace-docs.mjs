@@ -51,8 +51,8 @@ function normalizeAuth(auth = {}, params = {}) {
   }
 }
 
-function ensureContext(auth) {
-  if (auth?.workspaceMismatch) {
+function ensureContext(auth, allowTenantRead = false) {
+  if (auth?.workspaceMismatch && !allowTenantRead) {
     return response(403, { code: 'FORBIDDEN', message: 'Credential workspace does not match requested workspace' })
   }
   if (!auth?.tenantId || !auth?.workspaceId || !auth?.actorId) {
@@ -147,7 +147,13 @@ export async function main(params, overrides = {}) {
   const resolvedInternalClient = params.internalClient ?? overrides.internalClient ?? internalClient
 
   const authContext = normalizeAuth(auth, params)
-  const contextError = ensureContext(authContext)
+  const tenantRead = method === 'GET' && /\/docs$/.test(path)
+    && !authContext.isServiceAccount && authContext.actorType !== 'service_account'
+    && [undefined, 'user', 'tenant_owner', 'tenant_admin'].includes(authContext.actorType)
+    && !authContext.roles.includes('workspace_service_account')
+    && authContext.roles.some((role) => role === 'tenant_owner' || role === 'tenant_admin')
+  const crossWorkspaceRead = tenantRead && authContext.workspaceMismatch
+  const contextError = ensureContext(authContext, crossWorkspaceRead)
   if (contextError) return contextError
 
   const versionError = ensureVersion(headers)
@@ -166,6 +172,15 @@ export async function main(params, overrides = {}) {
   const docsInternalClient = resolveInternalClient(resolvedInternalClient, headers)
 
   try {
+    if (crossWorkspaceRead) {
+      const workspace = await db.query(
+        'SELECT id FROM workspaces WHERE id = $1 AND tenant_id = $2',
+        [ctx.workspaceId, ctx.tenantId]
+      )
+      if (!workspace.rows[0]) {
+        return scopedResponse(404, { code: 'WORKSPACE_NOT_FOUND', message: 'Workspace not found or inaccessible' })
+      }
+    }
     if (method === 'GET' && /\/docs$/.test(path)) {
       if (!hasRole(ctx.roles, VIEWER_ROLES)) {
         return scopedResponse(403, { code: 'FORBIDDEN', message: 'Insufficient workspace access' }, { 'X-Correlation-Id': correlationId })

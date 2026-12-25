@@ -9,7 +9,7 @@ import ConsoleMembersPage from '../src/pages/consoleMembers'
 import { useConsoleContext } from '../src/shell/context'
 import { usePermissions } from '../src/shell/permissions'
 import { login, strictFetch } from './shell-support'
-import { accepted, collection, firstUsers, invitationsPath, manyUsers, nextUsers, pending, proof, realmId, roles, rolesGet, tenant, tenantId, users, workspaceId } from './parity/pages/console-members-page.manifest'
+import { accepted, collection, firstUsers, invitationsPath, manyUsers, nextUsers, pending, proof, realmId, roles, rolesGet, tenant, tenantId, users, workspace, workspaceId } from './parity/pages/console-members-page.manifest'
 import es from '../src/locales/es/pages.console-members-page.json'
 import en from '../src/locales/en/pages.console-members-page.json'
 import i18n from '../src/i18n'
@@ -23,7 +23,7 @@ const calls = () => requests.mock.mock.calls.map(([path, init]) => ({ path: Stri
 const writes = () => calls().filter(({ method }) => method === 'POST')
 const failure = (status: number) => () => Response.json({ code: 'OTHER_CODE', message: 'synthetic-raw-message', requestId: 'synthetic-request' }, { status })
 function setup(overrides: Record<string, unknown> = {}) {
-  requests = strictFetch({ [`GET ${firstUsers}`]: collection(users), [`GET ${rolesGet}`]: collection(roles), [`GET ${invitationsPath}`]: { items: [pending, accepted] }, [`POST ${invitationsPath}`]: proof, [`POST /v1/tenants/${tenantId}/users`]: {}, ...Object.fromEntries(metrics.map((path) => [`GET ${path}`, { dimensions: [] }])), ...overrides })
+  requests = strictFetch({ [`GET /v1/tenants/${tenantId}/users?max=100`]: { items: [] }, [`GET ${firstUsers}`]: collection(users), [`GET ${rolesGet}`]: collection(roles), [`GET ${invitationsPath}`]: { items: [pending, accepted] }, [`POST ${invitationsPath}`]: proof, [`POST /v1/tenants/${tenantId}/users`]: {}, ...Object.fromEntries(metrics.map((path) => [`GET ${path}`, { dimensions: [] }])), ...overrides })
 }
 const open = () => render(<StrictMode><MemoryRouter><ConsoleMembersPage /></MemoryRouter></StrictMode>)
 const ready = () => screen.findByRole('table', { name: es.usersTable })
@@ -47,7 +47,7 @@ test.each(['es', 'en'] as const)('ports legacy users, roles and invitation rows 
   expect(screen.getAllByRole('button', { name: c.revokeNamed.replace('{id}', pending.id) })).toHaveLength(1)
   expect(screen.queryByRole('button', { name: c.revokeNamed.replace('{id}', accepted.id) })).toBeNull()
   expect(screen.queryByRole('button', { name: c.resendNamed.replace('{id}', accepted.id) })).toBeNull()
-  expect(calls().map(({ path }) => path).sort()).toEqual([firstUsers, rolesGet, invitationsPath].sort())
+  expect(calls().map(({ path }) => path).sort()).toEqual([firstUsers, rolesGet, invitationsPath, `/v1/tenants/${tenantId}/users?max=100`].sort())
 })
 test.each(['tenant', 'realm'])('renders the legacy empty state with no page calls when %s is absent', async (kind) => {
   vi.mocked(useConsoleContext).mockReturnValue({ ...context(), ...(kind === 'tenant' ? { activeTenantId: null } : { tenants: [{ ...tenant, identityContext: {} }] }) })
@@ -59,14 +59,14 @@ test('holds every users row until continuation completes, preserves roles, and d
   setup({ [`GET ${firstUsers}`]: collection(manyUsers.slice(0, 100), 'synthetic-cursor'), [`GET ${nextUsers}`]: async () => { await pendingPage; return Response.json(collection(manyUsers.slice(99))) } })
   open(); await screen.findByRole('table', { name: es.rolesTable }); expect(screen.getByRole('status', { name: es.usersLoading })).toBeVisible(); expect(screen.queryByText('synthetic-user-0')).toBeNull()
   release(); const table = await ready(); expect(within(table).getAllByRole('row')).toHaveLength(151)
-  expect(calls().filter(({ path }) => path.includes('/users')).map(({ path }) => path)).toEqual([firstUsers, nextUsers])
+  expect(calls().filter(({ path }) => path.startsWith(`/v1/iam/realms/${realmId}/users`)).map(({ path }) => path)).toEqual([firstUsers, nextUsers])
 })
 test.each(['500', 'network', 'repeated'])('discards partial users on %s continuation and retries from the first page only', async (kind) => {
   let attempt = 0
   setup({ [`GET ${firstUsers}`]: () => Response.json(++attempt === 1 ? collection(manyUsers.slice(0, 100), 'synthetic-cursor') : collection(users)), [`GET ${nextUsers}`]: kind === '500' ? failure(500) : kind === 'network' ? () => { throw new TypeError('synthetic-network') } : collection(users, 'synthetic-cursor') })
   open(); await screen.findByRole('button', { name: es.usersRetry }); expect(screen.queryByText('synthetic-user-0')).toBeNull(); expect(screen.getByRole('table', { name: es.rolesTable })).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: es.usersRetry })); await ready()
-  expect(calls().filter(({ path }) => path.includes('/users')).map(({ path }) => path)).toEqual([firstUsers, nextUsers, firstUsers])
+  expect(calls().filter(({ path }) => path.startsWith(`/v1/iam/realms/${realmId}/users`)).map(({ path }) => path)).toEqual([firstUsers, nextUsers, firstUsers])
 })
 test.each(['users', 'roles'] as const)('isolates %s 403 and maps any 404 to an overview link', async (section) => {
   const path = section === 'users' ? firstUsers : rolesGet
@@ -84,7 +84,7 @@ test.each(['users', 'roles'] as const)('maps %s 500 separately from network fail
 test('a tenant switch during loading never exposes the previous rows', async () => {
   let release!: () => void
   const delayed = new Promise<void>((resolve) => { release = resolve })
-  setup({ [`GET ${firstUsers}`]: async () => { await delayed; return Response.json(collection(users)) }, 'GET /v1/iam/realms/synthetic-other-realm/users?page%5Bsize%5D=100': collection([]), 'GET /v1/iam/realms/synthetic-other-realm/roles?page%5Bsize%5D=100': collection([]), 'GET /v1/tenants/synthetic-other/invitations': { items: [] } })
+  setup({ [`GET ${firstUsers}`]: async () => { await delayed; return Response.json(collection(users)) }, 'GET /v1/iam/realms/synthetic-other-realm/users?page%5Bsize%5D=100': collection([]), 'GET /v1/iam/realms/synthetic-other-realm/roles?page%5Bsize%5D=100': collection([]), 'GET /v1/tenants/synthetic-other/users?max=100': { items: [] }, 'GET /v1/tenants/synthetic-other/invitations': { items: [] } })
   const view = open(); await screen.findByRole('table', { name: es.rolesTable })
   vi.mocked(useConsoleContext).mockReturnValue({ ...context(), activeTenantId: 'synthetic-other', tenants: [{ ...tenant, tenantId: 'synthetic-other', identityContext: { consoleUserRealm: 'synthetic-other-realm' } }] })
   view.rerender(<MemoryRouter><ConsoleMembersPage /></MemoryRouter>); release(); await screen.findByRole('heading', { name: es.usersEmpty }); expect(screen.queryByText('alice')).toBeNull()
@@ -251,4 +251,42 @@ test.each(['revoke', 'resend'])('clears a failed %s error when closing the wizar
   await screen.findByRole('table', { name: es.invitations })
   expect(screen.queryByRole('alert')).toBeNull()
   expect(calls().filter(({ path, method }) => path === invitationsPath && method === 'GET')).toHaveLength(2)
+})
+
+
+test('shows workspace membership and refreshes it after a grant from the user table', async () => {
+  vi.mocked(useConsoleContext).mockReturnValue({ ...context(), workspaces: [workspace] })
+  let granted = false
+  const accessPath = `/v1/tenants/${tenantId}/users/${users[0].userId}/workspace-access`
+  setup({
+    [`GET /v1/tenants/${tenantId}/users?max=100`]: () => Response.json({ items: [{ id: users[0].userId, workspaceId: granted ? workspaceId : null, workspaceRole: granted ? 'workspace_developer' : null }] }),
+    [`PUT ${accessPath}`]: () => { granted = true; return Response.json({}) },
+  })
+  open(); await ready()
+  fireEvent.click(screen.getByRole('button', { name: es.giveWorkspaceAccessNamed.replace('{user}', users[0].username) }))
+  fireEvent.click(screen.getByRole('combobox', { name: es.workspace }))
+  const option = await screen.findByRole('option', { name: workspace.displayName }); fireEvent.pointerDown(option); fireEvent.click(option)
+  fireEvent.click(screen.getByRole('button', { name: es.saveWorkspaceAccess }))
+  await screen.findByRole('button', { name: es.removeWorkspaceAccessNamed.replace('{user}', users[0].username) })
+  expect(screen.getByRole('table', { name: es.usersTable })).toHaveTextContent(es.workspaceRoles.workspace_developer)
+  expect(screen.getByRole('table', { name: es.usersTable })).toHaveTextContent(workspace.displayName)
+  expect(screen.getByRole('button', { name: es.removeWorkspaceAccessNamed.replace('{user}', users[0].username) })).toBeVisible()
+  expect(screen.getByText(`${es.workspaceAccessSaved} ${es.signInAgain}`)).toBeVisible()
+})
+
+test('membership read errors prevent editing and can be retried', async () => {
+  let failed = true
+  setup({ [`GET /v1/tenants/${tenantId}/users?max=100`]: () => failed ? failure(500)() : Response.json({ items: [] }) })
+  open(); await screen.findByRole('button', { name: es.usersRetry })
+  expect(screen.queryByRole('button', { name: es.giveWorkspaceAccessNamed.replace('{user}', users[0].username) })).toBeNull()
+  failed = false; fireEvent.click(screen.getByRole('button', { name: es.usersRetry })); await ready()
+  expect(screen.getByRole('button', { name: es.giveWorkspaceAccessNamed.replace('{user}', users[0].username) })).toBeVisible()
+})
+
+
+test('workspace administrators cannot see workspace access actions', async () => {
+  vi.mocked(usePermissions).mockReturnValue(getConsolePermissions(['workspace_admin']))
+  setup(); open(); await ready()
+  expect(screen.queryByRole('button', { name: es.giveWorkspaceAccessNamed.replace('{user}', users[0].username) })).toBeNull()
+  expect(calls().some(({ path }) => path === `/v1/tenants/${tenantId}/users?max=100`)).toBe(false)
 })

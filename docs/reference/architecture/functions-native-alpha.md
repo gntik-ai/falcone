@@ -62,6 +62,32 @@ no request can supply these settings. Missing configuration refuses before worke
 transport. Issuer outages retain #2201's retryable 503 activation result; this
 synchronous path schedules no retries and never falls back to another adapter.
 
+## Functions pools for named workspaces (beta, non-production)
+
+`NATIVE_WORKER_POOLS_FILE` optionally names a JSON array, mounted by the chart, of at most 8
+`{tenantId, workspaceId, workerUrl, audience, poolProfile}` entries (exactly these non-empty
+strings). `workerUrl` is HTTPS, or HTTP when its host ends in `.svc` or `.svc.cluster.local` (cluster-internal);
+HTTP to any other host is refused, and so are credentials in the address. `audience` may equal `NATIVE_WORKER_AUDIENCE`; forbidden and reserved audiences are
+refused. A workspace or a `workerUrl` may appear once. The `NATIVE_WORKER_URL` address and the
+workspace it serves (below) count too: an entry naming either one is refused. With the alpha switch on, the file is read at
+startup and a wrong one stops the start; restart the control plane to apply a change. Unset, or with
+the switch off, nothing changes.
+
+With a file, a native call goes as follows, and never to another workspace's pool:
+
+- a listed tenant and workspace use that entry's `workerUrl`, `audience` and `poolProfile`;
+- the workspace named by `tenantId` and `workspaceId` in the `FUNCTIONS_NATIVE_ALPHA_IDS_FILE`
+  file keeps using `NATIVE_WORKER_URL`, `NATIVE_WORKER_AUDIENCE` and
+  `NATIVE_EXECUTION_POOL_PROFILE`. If that file is unset or unreadable, no workspace does. If it
+  changes after startup to name a listed workspace, that workspace has no pool until the conflict
+  is removed;
+- any other workspace receives `409 NO_FUNCTIONS_POOL`
+  ([refusal mapping 1.4.0](../../contracts/serverless/functions-api/refusals.v1.4.md)). Its source builds still succeed, and the
+  builds API adds `noFunctionsPool: true` and a `notice`.
+
+Each pool fetches components with its own `sa-alpha-proof-fetcher-<workspaceId>` identity, which
+reaches only the tenant and workspace in its token claims.
+
 Apply `apps/control-plane/migrations/003-function-backend-selection.sql` through
 the existing control-plane schema startup. For staging verification, snapshot the
 public function read, GET its selection, PUT native with that generation, GET the

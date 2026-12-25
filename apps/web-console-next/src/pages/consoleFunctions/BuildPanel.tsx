@@ -28,6 +28,7 @@ export function BuildPanel({ s }: { s: Fn }) {
     <h3 className="text-sm font-medium text-foreground">{t('builds.title')}</h3>
     <Alert tone={toneOf(latest)} title={latest.status === 'failed' ? t('builds.failedTitle', { code: latest.code ?? 'BUILD_FAILED' }) : t(`builds.state.${latest.status}`)}
       actions={undefined} icon={undefined} onDismiss={undefined} dismissLabel="" description={detail} />
+    {latest.noFunctionsPool && <Text as="p" variant="body" tone="muted" data-testid="functions-build-no-pool">{t('builds.noPool')}</Text>}
     {items.length > 1 && <ul aria-label={t('builds.recent')} className="list-disc space-y-1 pl-5 text-sm text-muted-foreground" data-testid="functions-build-recent">
       {items.slice(1, 6).map((build) => <li key={build.buildId}><Text as="span" variant="supporting" tone="muted">{t(`builds.state.${build.status}`)}{build.code ? ` · ${build.code}` : ''}{build.createdAt ? ` · ${build.createdAt}` : ''}</Text></li>)}
     </ul>}

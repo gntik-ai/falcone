@@ -255,7 +255,7 @@ for (const scenario of cases) {
       const denials = [
         { options: { credential: null }, status: 401, code: 'UNAUTHENTICATED' },
         { options: { foreignTenant: true }, status: 403, code: 'CROSS_TENANT_VIOLATION' },
-        { options: { boundWorkspace: 'ws_other' }, status: 403, code: 'FORBIDDEN' },
+        { options: { credential: 'workspace_admin', boundWorkspace: 'ws_other' }, status: 403, code: 'FORBIDDEN' },
       ];
       if ([6, 17, 40, 41, 42, 43].includes(row.n)) denials.push({ options: { credential: 'tenant_developer' }, status: 403, code: 'FORBIDDEN' });
       if ([41, 42, 43].includes(row.n)) denials.push({ options: { credential: '' }, status: 403, code: 'FORBIDDEN' });
@@ -279,7 +279,8 @@ for (const scenario of cases) {
       const h = await harness();
       try {
         const url = path.replace(/\{([^}]+)\}/g, (_, name) => encodeURIComponent(h.values[name]));
-        const result = await h.request(row.method, url, scenario.body, { credential });
+        const result = await h.request(row.method, url, scenario.body, { credential,
+          ...(['tenant_owner', 'tenant_admin'].includes(credential) ? { boundWorkspace: 'ws_other' } : {}) });
         assert.equal(result.status, scenario.status, `row ${row.n}: ${credential}`);
       } finally { await h.close(); }
     }

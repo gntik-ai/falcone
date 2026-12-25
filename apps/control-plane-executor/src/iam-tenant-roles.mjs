@@ -155,11 +155,13 @@ function canManageCustomRoles(identity) {
     && roles.some(role => ['workspace_owner', 'workspace_admin'].includes(role));
 }
 
+function tenantAdministrator(identity) {
+  return identity.roles?.some(role => ['tenant_owner', 'tenant_admin'].includes(role));
+}
+
 function roleInScope(row, identity) {
-  // Even tenant administrators using a workspace-bound token stay in that
-  // workspace. Unbound tenant administrators may manage any role in the tenant.
   return row?.tenant_id === identity.tenantId
-    && (!identity.workspaceId || row.workspace_id === identity.workspaceId);
+    && (tenantAdministrator(identity) || !identity.workspaceId || row.workspace_id === identity.workspaceId);
 }
 
 function serializeRole(row) {
@@ -281,7 +283,7 @@ export async function createTenantCustomRole(params = {}, overrides = {}) {
   }
 
   // Conflict: an active role with the same name already exists in scope.
-  const existing = (await db.listByScope(identity.tenantId, identity.workspaceId))
+  const existing = (await db.listByScope(identity.tenantId, tenantAdministrator(identity) ? null : identity.workspaceId))
     .find((row) => row.role_name === roleName);
   if (existing) {
     return { statusCode: 409, body: errorBody('ROLE_EXISTS', `A custom role named ${roleName} already exists in this scope.`) };
@@ -289,7 +291,7 @@ export async function createTenantCustomRole(params = {}, overrides = {}) {
 
   const row = await db.insert({
     tenant_id: identity.tenantId,
-    workspace_id: identity.workspaceId,
+    workspace_id: tenantAdministrator(identity) ? null : identity.workspaceId,
     role_name: roleName,
     allowed_actions: validation.allowed_actions,
     created_by: identity.actorId
@@ -315,7 +317,7 @@ export async function listTenantCustomRoles(params = {}, overrides = {}) {
   }
 
   db = tenantRoleStorage(db, identity);
-  const rows = await db.listByScope(identity.tenantId, identity.workspaceId);
+  const rows = await db.listByScope(identity.tenantId, tenantAdministrator(identity) ? undefined : identity.workspaceId);
   return { statusCode: 200, body: { items: rows.map(serializeRole) } };
 }
 
@@ -429,7 +431,7 @@ async function triggerRecalculate(overrides, identity, row) {
   await trigger({
     action: RECALCULATE_ACTION,
     tenant_id: identity.tenantId,
-    workspace_id: identity.workspaceId,
+    workspace_id: row.workspace_id ?? null,
     role_id: row.id,
     role_name: row.role_name
   });

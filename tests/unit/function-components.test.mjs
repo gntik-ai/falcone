@@ -180,3 +180,67 @@ test('component list includes Functions built from source exactly as nativeEligi
       }
     }
   });
+
+// Functions pools: each pool fetches with its own client, bound to one tenant and workspace.
+const poolScopes = [{ tenantId: 'tenant-a', workspaceId: 'workspace-a' }, { tenantId: 'tenant-b', workspaceId: 'workspace-b' }];
+const poolEnv = { ...env, FUNCTIONS_NATIVE_WORKER_SUBJECT: undefined, ALPHA_PROOF_SCOPE: 'falcone-staging' };
+const poolIdentity = ({ tenantId, workspaceId }, overrides = {}) => ({ sub: `subject-${workspaceId}`, isServiceAccount: true,
+  trustKind: 'platform', clientId: `sa-alpha-proof-fetcher-${workspaceId}`, tenantId, workspaceId, workspaceIds: [workspaceId], ...overrides });
+
+function poolStore() {
+  const published = poolScopes.map(({ tenantId, workspaceId }) => {
+    const bytes = Buffer.from(`component of ${workspaceId}`);
+    const evidence = Buffer.from(JSON.stringify({ componentSize: bytes.length }));
+    const record = { tenant_id: tenantId, workspace_id: workspaceId, function_id: `fn-${workspaceId}`, revision_id: `rev-${workspaceId}`,
+      runtime_mode: 'wasm', profile: 'python', artifact_digest: hash(bytes) };
+    const manifest = { ...fixture(bytes).manifest, provenance: { ref: `artifact://evidence-${workspaceId}`, digest: hash(evidence) } };
+    return { record, runtime_manifest: manifest, bytes, evidence };
+  });
+  const pool = { async query(sql, args) {
+    const rows = published.filter(({ record }) => record.tenant_id === args[0] && record.workspace_id === args[1]);
+    if (sql.includes('function_route_generations')) return { rows: rows.map(row => ({ ...row, active: true })) };
+    return { rows: rows.filter(({ record }) => record.function_id === args[2] && record.artifact_digest === args[3]) };
+  } };
+  const objects = { async get(key) {
+    const row = published.find(({ record }) => key.includes(`evidence-${record.workspace_id}`)
+      || key.includes(Buffer.from(record.workspace_id).toString('hex')));
+    if (key.startsWith('evidence-')) return row.evidence;
+    return key.endsWith('.signature.json') ? Buffer.from(`signature of ${row.record.workspace_id}`) : row.bytes;
+  } };
+  return { pool, objects, published };
+}
+
+async function route(handler, store, identity, params = {}) {
+  const response = { writeHead(status) { this.status = status; }, end(body) { this.body = body; } };
+  await FN_HANDLERS[handler]({ env: poolEnv, identity, params, pool: store.pool, pythonComponentObjects: store.objects,
+    pythonAlphaClock: clock }, response);
+  return response;
+}
+
+test('each pool identity lists and fetches only its own tenant and workspace', async () => {
+  const store = poolStore();
+  for (const [index, scoped] of poolScopes.entries()) {
+    const own = store.published[index];
+    const other = store.published[1 - index];
+    const identity = poolIdentity(scoped);
+    const listed = await route('fnPythonComponents', store, identity);
+    assert.equal(listed.status, 200);
+    assert.deepEqual(JSON.parse(listed.body).components.map(c => c.action_id), [own.record.function_id]);
+    for (const suffix of ['', '.signature.json']) {
+      const mine = { actionId: own.record.function_id, digest: own.record.artifact_digest + suffix };
+      const theirs = { actionId: other.record.function_id, digest: other.record.artifact_digest + suffix };
+      assert.equal((await route('fnPythonComponent', store, identity, mine)).status, 200);
+      assert.equal((await route('fnPythonComponent', store, identity, theirs)).status, 404);
+      // Claiming the other workspace, or the other tenant, with this pool's client is refused too.
+      for (const claims of [{ workspaceId: other.record.workspace_id, workspaceIds: [other.record.workspace_id], tenantId: other.record.tenant_id },
+        { tenantId: other.record.tenant_id }]) {
+        assert.equal((await route('fnPythonComponent', store, poolIdentity(scoped, claims), theirs)).status, 404);
+        assert.equal((await route('fnPythonComponent', store, poolIdentity(scoped, claims), mine)).status, 404);
+      }
+    }
+    const foreignWorkspace = poolIdentity(scoped, { workspaceId: other.record.workspace_id, workspaceIds: [other.record.workspace_id] });
+    assert.equal((await route('fnPythonComponents', store, foreignWorkspace)).status, 404);
+    const foreignTenant = await route('fnPythonComponents', store, poolIdentity(scoped, { tenantId: other.record.tenant_id }));
+    assert.deepEqual(JSON.parse(foreignTenant.body).components, []);
+  }
+});

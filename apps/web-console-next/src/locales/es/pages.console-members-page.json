@@ -172,5 +172,17 @@
   "inviteSessionExpired": "Tu sesión ha expirado. Vuelve a iniciar sesión.",
   "inviteDenied": "No tienes permisos para completar esta operación.",
   "inviteConflict": "El recurso ya existe o entra en conflicto con otro.",
-  "inviteInvalid": "Los datos enviados no son válidos."
+  "inviteInvalid": "Los datos enviados no son válidos.",
+  "workspaceRole": "Rol del espacio de trabajo",
+  "giveWorkspaceAccess": "Dar acceso al espacio de trabajo",
+  "removeWorkspaceAccess": "Quitar acceso al espacio de trabajo",
+  "giveWorkspaceAccessNamed": "Dar acceso al espacio de trabajo a {user}",
+  "removeWorkspaceAccessNamed": "Quitar acceso al espacio de trabajo a {user}",
+  "workspaceAccessFailure": "No se pudo actualizar el acceso al espacio de trabajo. Inténtalo de nuevo.",
+  "workspaceAccessSaved": "Acceso al espacio de trabajo actualizado.",
+  "signInAgain": "El usuario debe volver a iniciar sesión para que este cambio tenga efecto.",
+  "removeWorkspaceAccessConfirm": "¿Quitar el acceso al espacio de trabajo a {user}?",
+  "confirmRemoval": "Confirmar eliminación",
+  "saveWorkspaceAccess": "Guardar acceso al espacio de trabajo",
+  "selectWorkspace": "Seleccionar espacio de trabajo"
 }

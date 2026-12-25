@@ -66,8 +66,8 @@ test('low-privilege tenant users and service accounts cannot mutate custom roles
   }
 });
 
-test('workspace-bound administrators cannot read or mutate sibling-workspace or tenant-wide roles', async t => {
-  for (const role of ['workspace_admin', 'workspace_owner', 'tenant_admin', 'tenant_owner']) {
+test('workspace administrators cannot read or mutate sibling-workspace or tenant-wide roles', async t => {
+  for (const role of ['workspace_admin', 'workspace_owner']) {
     for (const target of ['role-b', 'role-tenant']) {
       for (const method of ['GET', 'PUT', 'DELETE']) {
         await t.test(`${role}: ${method} ${target}`, async () => {
@@ -107,6 +107,8 @@ test('authorized administrators retain custom-role CRUD within their verified sc
   for (const claims of [
     { realm_access: { roles: ['tenant_owner'] } },
     { realm_access: { roles: ['tenant_admin'] } },
+    { realm_access: { roles: ['tenant_admin', 'workspace_developer'] }, workspace_id: 'workspace-a' },
+    { realm_access: { roles: ['tenant_owner', 'workspace_developer'] }, workspace_id: 'workspace-a' },
     { realm_access: { roles: ['workspace_admin'] }, workspace_id: 'workspace-a' },
     { realm_access: { roles: ['workspace_owner'] }, workspace_id: 'workspace-a' },
     { iss: 'http://fixture/realms/platform', tenant_id: TENANT, realm_access: { roles: ['platform_admin'] } },
@@ -119,7 +121,7 @@ test('authorized administrators retain custom-role CRUD within their verified sc
         body: { role_name: 'custom:new', allowed_actions: ['workspace.read'], workspaceId: 'workspace-b' } });
       assert.equal(created.status, 201);
       assert.equal(JSON.parse(created.body).tenant_id, TENANT);
-      assert.equal(JSON.parse(created.body).workspace_id, claims.workspace_id ?? null);
+      assert.equal(JSON.parse(created.body).workspace_id, claims.realm_access.roles.some(role => role.startsWith('tenant_')) ? null : claims.workspace_id ?? null);
       const updated = await server.request('/v1/iam/tenant-roles/role-new', { ...options, method: 'PUT',
         body: { role_name: 'custom:updated', allowed_actions: ['workspace.read'] } });
       assert.equal(updated.status, 200);
@@ -129,5 +131,20 @@ test('authorized administrators retain custom-role CRUD within their verified sc
       assert.equal((await server.request('/v1/iam/tenant-roles/role-new', { ...options, method: 'DELETE' })).status, 204);
       assert.equal((await server.request('/v1/iam/tenant-roles/role-new', options)).status, 404);
     });
+  }
+});
+
+for (const role of ['tenant_owner', 'tenant_admin']) test(`${role} with a binding retains all custom role scopes`, async () => {
+  const server = await roleServer();
+  const options = { bearer: server.token({ realm_access: { roles: [role, 'workspace_developer'] }, workspace_id: 'workspace-a' }) };
+  const listed = await server.request('/v1/iam/tenant-roles', options);
+  assert.equal(listed.status, 200);
+  assert.equal(JSON.parse(listed.body).items.length, 3);
+  const conflict = await server.request('/v1/iam/tenant-roles', { ...options, method: 'POST', body: { role_name: 'custom:tenant-reader', allowed_actions: ['workspace.read'] } });
+  assert.equal(conflict.status, 409);
+  for (const target of ['role-b', 'role-tenant']) {
+    assert.equal((await server.request(`/v1/iam/tenant-roles/${target}`, options)).status, 200);
+    assert.equal((await server.request(`/v1/iam/tenant-roles/${target}`, { ...options, method: 'PUT', body: { allowed_actions: ['workspace.read'] } })).status, 200);
+    assert.equal((await server.request(`/v1/iam/tenant-roles/${target}`, { ...options, method: 'DELETE' })).status, 204);
   }
 });

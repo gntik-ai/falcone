@@ -300,6 +300,20 @@ test.each([
   if (hint) expect(screen.getByText(es.errors.limitsHint)).toBeVisible(); else expect(screen.queryByText(es.errors.limitsHint)).toBeNull()
 })
 
+test.each([['es', 'Invocar', es], ['en', 'Invoke', en]] as const)('invoke in a workspace without a Functions pool shows that message in %s', async (language, tabName, copy) => {
+  await i18n.changeLanguage(language)
+  setup({ [`POST ${detailPath}/invocations`]: failure(409, { code: 'NO_FUNCTIONS_POOL' }) }); open(); await select(); await openTab(tabName); fireEvent.click(button(copy.invoke.action))
+  const panel = await screen.findByRole('alert'); expect(panel).toHaveTextContent(copy.errors.noFunctionsPool); expect(panel).not.toHaveTextContent(copy.errors['409'])
+})
+
+test.each([[true], [false]])('the build panel says nothing runs the function when its workspace has no pool: %s', async (noPool) => {
+  const build = { buildId: 'bld_synthetic', status: 'succeeded', revisionId: 'python-synthetic', ...(noPool ? { noFunctionsPool: true } : {}) }
+  setup({ [`GET ${detailPath}`]: { ...action(1, 'synthetic-hello'), execution: { ...action(1, 'synthetic-hello').execution, runtime: 'python:3.12' } }, [`GET ${detailPath}/builds`]: { items: [build] } })
+  open(); await ready(); pick('synthetic-hello'); await screen.findByTestId('functions-builds')
+  if (noPool) expect(screen.getByTestId('functions-build-no-pool')).toHaveTextContent(es.builds.noPool)
+  else expect(screen.queryByTestId('functions-build-no-pool')).toBeNull()
+})
+
 // The kit select highlights an option on hover before a click selects it, as a pointer does.
 const chooseOption = async (name: string) => { const option = await screen.findByRole('option', { name }); fireEvent.pointerMove(option); fireEvent.mouseMove(option); fireEvent.click(option) }
 const field = (name: string) => screen.getByLabelText(name) as HTMLInputElement
