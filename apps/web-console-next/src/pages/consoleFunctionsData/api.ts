@@ -8,8 +8,12 @@ const enc = encodeURIComponent
 type JsonObject = Record<string, JsonValue>
 
 export interface FunctionRecord {
+  nativeEngine?: boolean
   resourceId: string
   actionName: string
+  activeVersionId?: string | null
+  servingRevisionId?: string | null
+  latestBuild?: { status?: 'queued' | 'building' | 'succeeded' | 'failed'; previousVersionServing?: boolean } | null
   execution?: { runtime?: string } & Record<string, JsonValue | undefined>
 }
 

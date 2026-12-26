@@ -917,3 +917,20 @@ test('a deploy 403 displays the API reason and offers no retry', async () => {
   expect(panel).toHaveTextContent('requires a write-capable role bound to this workspace')
   expect(within(panel).queryByRole('button', { name: es.retry })).toBeNull()
 })
+
+
+test('advanced provisioning state agrees with the header when the raw state is stale', async () => {
+  await i18n.changeLanguage('en')
+  const latestBuild = { buildId: 'failed-build', status: 'failed', previousVersionServing: false }
+  const fn = { ...pythonAction, activeVersionId: null, servingRevisionId: null, provisioning: { state: 'building' }, latestBuild }
+  setup({
+    [`GET ${inventoryPath}`]: { workspaceId: fn.workspaceId, actions: [fn] },
+    [`GET ${detailPath}`]: fn,
+    [`GET ${detailPath}/builds`]: { servingRevisionId: null, items: [latestBuild] },
+  })
+  open(); await select()
+  const label = screen.getByText(en.advanced.provisioningState)
+  expect(label.closest('dl')).toHaveTextContent(en.status.build_failed)
+  expect(label.closest('dl')).not.toHaveTextContent(en.status.building)
+  expect(within(screen.getByTestId('functions-detail')).getAllByText(en.status.build_failed).length).toBeGreaterThan(1)
+})

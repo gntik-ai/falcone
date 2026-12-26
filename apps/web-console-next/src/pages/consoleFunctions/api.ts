@@ -160,7 +160,7 @@ export interface FunctionBuild {
   noFunctionsPool?: boolean
 }
 export interface BuildCollection { items: FunctionBuild[]; servingRevisionId?: string | null }
-export const isSourceRuntime = (action?: Pick<FunctionAction, 'execution' | 'nativeEngine'> | null) => /^python(?:[:\-]|$)/.test(action?.execution?.runtime ?? '') || action?.nativeEngine === true
+export const isSourceRuntime = (action?: Partial<Pick<FunctionAction, 'execution' | 'nativeEngine'>> | null) => /^python(?:[:\-]|$)/.test(action?.execution?.runtime ?? '') || action?.nativeEngine === true
 export const isPythonRuntime = (action?: Pick<FunctionAction, 'execution'> | null) => /^python(?:[:\-]|$)/.test(action?.execution?.runtime ?? '')
 export const buildInProgress = (build?: FunctionBuild | null) => build?.status === 'queued' || build?.status === 'building'
 export const listBuilds = (resourceId: string, signal?: AbortSignal) => requestConsoleSessionJson<BuildCollection>(`${actionBase(resourceId)}/builds`, { signal })
@@ -234,8 +234,9 @@ export function functionState(action: FunctionAction, builds?: BuildCollection |
   return state
 }
 
-export function hasNoServingVersion(action: FunctionAction, builds?: BuildCollection | null) {
-  if (!isSourceRuntime(action)) return false
+export function hasNoServingVersion(action: Partial<Pick<FunctionAction, 'execution' | 'nativeEngine' | 'activeVersionId' | 'servingRevisionId'>> & { latestBuild?: Pick<FunctionBuild, 'previousVersionServing'> | null }, builds?: BuildCollection | null) {
+  // Explicit build metadata also identifies source Functions when nativeEngine is omitted.
+  if (!isSourceRuntime(action) && action.servingRevisionId === undefined && action.latestBuild === undefined) return false
   const latest = builds?.items[0] ?? action.latestBuild
   if (latest?.previousVersionServing || (!latest && action.activeVersionId != null)) return false
   const serving = builds ? builds.servingRevisionId : action.servingRevisionId

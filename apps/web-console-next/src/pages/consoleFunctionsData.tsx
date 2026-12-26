@@ -9,6 +9,7 @@ import { usePermissions, useFunctionPermissions } from '../shell/permissions'
 import i18n from '../i18n'
 import es from '../locales/es/pages.console-functions-data-page.json'
 import en from '../locales/en/pages.console-functions-data-page.json'
+import { hasNoServingVersion } from './consoleFunctions/api'
 import { deployFunction, invokeFunction, listActivations, listFunctions, type ActivationRecord, type FunctionRecord } from './consoleFunctionsData/api'
 import './consoleFunctionsData/page.css'
 
@@ -107,10 +108,10 @@ function FunctionsConsole({ tenantId, workspaceId }: { tenantId: string; workspa
   const [result, setResult] = useState<Stamped<JsonValue> | null>(null)
   const [activations, setActivations] = useState<Stamped<ActivationRecord[]> | null>(null)
 
-  const reload = useCallback(async (pending?: ReturnType<typeof listFunctions>) => {
+  const reload = useCallback(async (pending?: ReturnType<typeof listFunctions>, background = false) => {
     const token = ++sequence.current
-    setListLoading(true); setListError(null)
-    if (!pending || announcedInitial.current !== pending) { feedback.current.announce(feedback.current.t('listLoading'), 'polite'); announcedInitial.current = pending ?? null }
+    if (!background) { setListLoading(true); setListError(null) }
+    if (!background && (!pending || announcedInitial.current !== pending)) { feedback.current.announce(feedback.current.t('listLoading'), 'polite'); announcedInitial.current = pending ?? null }
     try {
       const res = await (pending ?? listFunctions(workspaceId))
       if (!mounted.current || token !== sequence.current) return
@@ -118,10 +119,10 @@ function FunctionsConsole({ tenantId, workspaceId }: { tenantId: string; workspa
       setItems(next)
       setSelected((current) => next.some((fn) => fn.resourceId === current) ? current : '')
     } catch (cause) {
-      if (mounted.current && token === sequence.current) {
+      if (!background && mounted.current && token === sequence.current) {
         setItems([]); setListError(failureFrom(cause)); feedback.current.announce(feedback.current.t('listError'), 'assertive')
       }
-    } finally { if (mounted.current && token === sequence.current) setListLoading(false) }
+    } finally { if (!background && mounted.current && token === sequence.current) setListLoading(false) }
   }, [workspaceId])
   useEffect(() => {
     mounted.current = true
@@ -153,6 +154,19 @@ function FunctionsConsole({ tenantId, workspaceId }: { tenantId: string; workspa
   const retryList = () => { focusAfterList.current = true; void reload() }
 
   const selectedFunction = items.find((fn) => fn.resourceId === selected) ?? null
+  const selectedBuildStatus = selectedFunction?.latestBuild?.status
+  useEffect(() => {
+    if (listLoading || (selectedBuildStatus !== 'queued' && selectedBuildStatus !== 'building')) return
+    let cancelled = false
+    let timer: ReturnType<typeof setTimeout>
+    const poll = async () => {
+      await reload(undefined, true)
+      if (!cancelled) timer = setTimeout(poll, 3000)
+    }
+    timer = setTimeout(poll, 3000)
+    return () => { cancelled = true; clearTimeout(timer) }
+  }, [selected, selectedBuildStatus, listLoading, reload])
+  const invokeUnavailable = !!selectedFunction && hasNoServingVersion(selectedFunction)
   const busy = operation !== null
   const failureAnnounce = (key: string) => feedback.current.announce(feedback.current.t(key), 'assertive')
   const succeeded = (key: string) => {
@@ -199,7 +213,7 @@ function FunctionsConsole({ tenantId, workspaceId }: { tenantId: string; workspa
     })
   }
   async function invoke(viaRetry = false) {
-    if (!canInvoke) return
+    if (!canInvoke || invokeUnavailable) return
     if (inFlight.current) return
     if (selected === '') { setInvokeValidation('selectToInvoke'); return }
     let payload: JsonValue
@@ -307,10 +321,11 @@ function FunctionsConsole({ tenantId, workspaceId }: { tenantId: string; workspa
             <FieldDescription className="sr-only">{t('inputHelp')}</FieldDescription>
           </Field>
           <div className="flex min-w-0 flex-wrap gap-2">
-            <Button aria-describedby={!canInvoke ? 'functions-data-invoke-denied' : undefined} ref={invokeButton} type="button" variant="primary" size="md" loading={false} disabled={busy || !canInvoke} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} onClick={() => void invoke()}>{operation === 'invoke' ? t('invoking') : t('invoke')}</Button>
+            <Button aria-describedby={!canInvoke ? 'functions-data-invoke-denied' : invokeUnavailable ? 'functions-data-invoke-unavailable' : undefined} ref={invokeButton} type="button" variant="primary" size="md" loading={false} disabled={busy || !canInvoke || invokeUnavailable} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} onClick={() => void invoke()}>{operation === 'invoke' ? t('invoking') : t('invoke')}</Button>
             <Button ref={activationsButton} type="button" variant="secondary" size="md" loading={false} disabled={busy} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} onClick={() => void viewActivations()}>{operation === 'activations' ? t('loadingActivationsButton') : t('viewActivations')}</Button>
             <Button type="button" variant="secondary" size="md" loading={false} disabled={busy} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} onClick={formatInput}>{t('format')}</Button>
           </div>
+          {invokeUnavailable && <Text id="functions-data-invoke-unavailable">{t('invokeUnavailable')}</Text>}
           {!canInvoke && <Text id="functions-data-invoke-denied">{t('invokeRoleRequired')}</Text>}
           <Validations validation={invokeValidation} id="functions-data-invoke-validation" />
         </section>
