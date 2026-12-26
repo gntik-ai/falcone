@@ -10,9 +10,9 @@ import i18n from '../src/i18n'
 import es from '../src/locales/es/pages.console-functions-page.json'
 import en from '../src/locales/en/pages.console-functions-page.json'
 
-const context = vi.hoisted(() => ({ value: {} as Record<string, unknown> }))
+const context = vi.hoisted(() => ({ roles: ['workspace_admin'], value: {} as Record<string, unknown> }))
 vi.mock('../src/shell/context', () => ({ useConsoleContext: () => context.value }))
-vi.mock('../src/shell/permissions', () => ({ usePermissions: () => getConsolePermissions(['superadmin']) }))
+vi.mock('../src/shell/permissions', () => ({ usePermissions: () => getConsolePermissions(context.roles) }))
 
 const detailPath = actionPath(1)
 const versionsPath = `${detailPath}/versions${query}`
@@ -49,6 +49,7 @@ const kpi = (label: string) => document.querySelector(`dl[aria-label="${label}"]
 const within_ = (id: string) => within(screen.getByTestId(id))
 
 beforeEach(async () => {
+  context.roles = ['workspace_admin']
   await i18n.changeLanguage('es'); login()
   context.value = { activeTenantId: 'synthetic-tenant', activeWorkspaceId: 'synthetic-workspace', loading: false, error: null, workspaces: [{ workspaceId: 'synthetic-workspace', displayName: 'Workspace one' }], selectWorkspace: vi.fn(), reloadWorkspaces: vi.fn() }
 })
@@ -299,6 +300,20 @@ test.each([
   if (hint) expect(screen.getByText(es.errors.limitsHint)).toBeVisible(); else expect(screen.queryByText(es.errors.limitsHint)).toBeNull()
 })
 
+test.each([['es', 'Invocar', es], ['en', 'Invoke', en]] as const)('invoke in a workspace without a Functions pool shows that message in %s', async (language, tabName, copy) => {
+  await i18n.changeLanguage(language)
+  setup({ [`POST ${detailPath}/invocations`]: failure(409, { code: 'NO_FUNCTIONS_POOL' }) }); open(); await select(); await openTab(tabName); fireEvent.click(button(copy.invoke.action))
+  const panel = await screen.findByRole('alert'); expect(panel).toHaveTextContent(copy.errors.noFunctionsPool); expect(panel).not.toHaveTextContent(copy.errors['409'])
+})
+
+test.each([[true], [false]])('the build panel says nothing runs the function when its workspace has no pool: %s', async (noPool) => {
+  const build = { buildId: 'bld_synthetic', status: 'succeeded', revisionId: 'python-synthetic', ...(noPool ? { noFunctionsPool: true } : {}) }
+  setup({ [`GET ${detailPath}`]: { ...action(1, 'synthetic-hello'), execution: { ...action(1, 'synthetic-hello').execution, runtime: 'python:3.12' } }, [`GET ${detailPath}/builds`]: { items: [build] } })
+  open(); await ready(); pick('synthetic-hello'); await screen.findByTestId('functions-builds')
+  if (noPool) expect(screen.getByTestId('functions-build-no-pool')).toHaveTextContent(es.builds.noPool)
+  else expect(screen.queryByTestId('functions-build-no-pool')).toBeNull()
+})
+
 // The kit select highlights an option on hover before a click selects it, as a pointer does.
 const chooseOption = async (name: string) => { const option = await screen.findByRole('option', { name }); fireEvent.pointerMove(option); fireEvent.mouseMove(option); fireEvent.click(option) }
 const field = (name: string) => screen.getByLabelText(name) as HTMLInputElement
@@ -344,6 +359,14 @@ test('the runtime select keeps the localized empty choice so a chosen runtime ca
   await waitFor(() => expect(screen.getByRole('combobox', { name: es.form.runtime })).toHaveTextContent(es.form.runtimePlaceholder))
   fireEvent.change(field(es.form.actionName), { target: { value: 'synthetic-new' } }); fireEvent.change(field(es.form.entrypoint), { target: { value: 'main' } })
   fireEvent.click(screen.getByRole('button', { name: es.form.create })); expect(await screen.findByText(es.form.validationTitle)).toBeVisible(); expect(writes()).toEqual([])
+})
+
+test('Python creation explains when native settings can be configured', async () => {
+  setup(); open(); await ready()
+  fireEvent.click(screen.getAllByRole('button', { name: es.deploy })[0])
+  fireEvent.click(await screen.findByRole('combobox', { name: es.form.runtime }))
+  await chooseOption('python:3.12')
+  expect(screen.getByText(es.form.settingsAfterCreation)).toBeVisible()
 })
 
 test('create with a runtime sends POST /v1/functions/actions with the identity and inline source', async () => {
@@ -634,4 +657,118 @@ test('a detail response from another tenant never reaches the detail view', asyn
   await screen.findByText(es.errors['404'])
   expect(document.body).not.toHaveTextContent('foreign-detail')
   expect(document.body).not.toHaveTextContent('foreign-tenant')
+})
+
+test.each(['superadmin', 'workspace_admin'])('Invoke follows workspace permission for %s without a rejected request', async (role) => {
+  context.roles = [role]
+  setup({ [`POST ${detailPath}/invocations`]: invocation }); open(); await select(); await openTab('Invocar')
+  const invoke = button(es.invoke.action)
+  if (role === 'superadmin') {
+    expect(invoke).toBeDisabled()
+    expect(screen.getByText(es.invoke.denied)).toBeVisible()
+    fireEvent.click(invoke)
+    expect(writes()).toHaveLength(0)
+  } else {
+    expect(invoke).toBeEnabled()
+    fireEvent.click(invoke)
+    await waitFor(() => expect(writes()).toHaveLength(1))
+  }
+})
+
+test('native controls require the server engine signal for Python', async () => {
+  const legacy = { ...action(1, 'synthetic-hello'), execution: { runtime: 'python:3.12', entrypoint: 'main', limits: { timeoutMs: 120000, memoryMb: 1024 } } }
+  setup({ [`GET ${detailPath}`]: legacy, [`GET ${detailPath}/builds`]: { items: [] }, [`PATCH ${detailPath}`]: accepted() })
+  open(); await select(); await openTab(copyNow().tabs.deploy)
+  expect(screen.queryByLabelText(copyNow().form.settings)).toBeNull()
+  expect(screen.queryByLabelText(copyNow().form.nativeTimeout)).toBeNull()
+  expect(screen.getByLabelText(copyNow().form.timeout)).toBeVisible()
+  type(copyNow().form.inlineCode, 'def main(params): return params')
+  fireEvent.click(button(copyNow().form.update))
+  await screen.findByTestId('functions-deploy-result')
+  expect(writes().at(-1)?.body.execution).toMatchObject({ limits: { timeoutMs: 120000, memoryMb: 1024 } })
+  expect(writes().at(-1)?.body.execution).not.toHaveProperty('environment')
+})
+
+test('an activation address loads its call, trusted flow identity and version History without selecting a row', async () => {
+  setup({ [`GET ${activationPath()}`]: { ...activationDetail, caller: { kind: 'flow_run', flowId: 'flow-1', runId: 'run-2', operationId: 'step-3' } } })
+  render(<MemoryRouter initialEntries={['/console/functions?function=synthetic-function-1&activation=synthetic-activation-1']}><ConsoleFunctionsPage /></MemoryRouter>)
+  await waitFor(() => expect(screen.getByTestId('functions-activation-detail')).toHaveTextContent('step-3'))
+  expect(screen.getByTestId('functions-activation-logs')).toHaveTextContent('synthetic log line one')
+  await openTab(copyNow().tabs.detail)
+  await waitFor(() => expect(screen.getByTestId('functions-history')).toHaveTextContent(versions3.items[0].versionId))
+  expect(screen.getByTestId('functions-history').querySelector('[aria-busy="true"]')).toBeNull()
+})
+
+test.each([{ workspaceId: 'sibling' }, { tenantId: 'another-tenant' }])('an activation address cannot load a call outside its scope: %j', async (scope) => {
+  setup({ [`GET ${detailPath}`]: { ...action(1, 'foreign'), ...scope } })
+  render(<MemoryRouter initialEntries={['/console/functions?function=synthetic-function-1&activation=synthetic-activation-1']}><ConsoleFunctionsPage /></MemoryRouter>)
+  await waitFor(() => expect(screen.getByTestId('functions-detail-pane')).toHaveTextContent(copyNow().notFound.title))
+  expect(calls().some(call => call.path === activationPath())).toBe(false)
+})
+
+for (const locale of ['en', 'es']) test(`native source language choices provide examples and the TypeScript notice in ${locale}`, async () => {
+  await act(() => i18n.changeLanguage(locale))
+  const languages = [
+    { runtimeIds: ['python:3.12'], language: 'python', entryPoint: 'main', plainSettings: true, starterExample: 'def main(params): return params' },
+    { runtimeIds: ['nodejs:20', 'nodejs:18'], language: 'javascript', entryPoint: 'main', plainSettings: false, starterExample: 'export function main(params) { return params; }' },
+    { runtimeIds: ['typescript'], language: 'typescript', entryPoint: 'main', plainSettings: false, starterExample: 'export function main(params: unknown) { return params; }' },
+  ]
+  setup({ [`GET ${inventoryPath}`]: { ...inventory(), sourceLanguages: languages } })
+  open(); await ready()
+  const c = copyNow()
+  fireEvent.click(screen.getAllByRole('button', { name: c.deploy })[0]!)
+  for (const language of languages) {
+    fireEvent.click(screen.getByRole('combobox', { name: c.form.runtime }))
+    await chooseOption(`${c.form.languages[language.language as keyof typeof c.form.languages]} (${language.runtimeIds[0]})`)
+    expect(textbox(c.form.inlineCode).value).toBe(language.starterExample)
+    expect(textbox(c.form.entrypoint).value).toBe('main')
+    if (language.language === 'python') expect(screen.queryByText(c.form.settingsAfterCreation)).toBeNull()
+  }
+  expect(screen.getByText(c.form.typescriptNotChecked)).toBeVisible()
+  expect(screen.queryByRole('textbox', { name: c.form.settings })).toBeNull()
+})
+
+test('custom code and entry point survive initial runtime selection and language changes', async () => {
+  const languages = [
+    { runtimeIds: ['nodejs:20', 'nodejs:18'], language: 'javascript', entryPoint: 'main', plainSettings: false, starterExample: 'export function main(params) { return params; }' },
+    { runtimeIds: ['typescript'], language: 'typescript', entryPoint: 'main', plainSettings: false, starterExample: 'export function main(params: unknown) { return params; }' },
+  ]
+  setup({ [`GET ${inventoryPath}`]: { ...inventory(), sourceLanguages: languages } })
+  open(); await ready()
+  const c = copyNow()
+  fireEvent.click(screen.getAllByRole('button', { name: c.deploy })[0]!)
+  fireEvent.change(textbox(c.form.inlineCode), { target: { value: 'MY OWN CODE' } })
+  fireEvent.change(textbox(c.form.entrypoint), { target: { value: 'customHandler' } })
+  for (const [language, runtime] of [['javascript', 'nodejs:20'], ['javascript', 'nodejs:18'], ['typescript', 'typescript']] as const) {
+    fireEvent.click(screen.getByRole('combobox', { name: c.form.runtime }))
+    await chooseOption(`${c.form.languages[language]} (${runtime})`)
+    expect(textbox(c.form.inlineCode).value).toBe('MY OWN CODE')
+    expect(textbox(c.form.entrypoint).value).toBe('customHandler')
+  }
+})
+
+for (const [language, runtime, entryPoint, label] of [['go', 'go:1.26', 'Main', 'Go'], ['java', 'java:21', 'main', 'Java'], ['dotnet', 'dotnet:10', 'Main', '.NET']] as const)
+for (const locale of ['en', 'es']) test(`${label} states its limits and fixes the entry point, keeping the written code, in ${locale}`, async () => {
+  await act(() => i18n.changeLanguage(locale))
+  const languages = [
+    { runtimeIds: ['python:3.12'], language: 'python', entryPoint: 'main', plainSettings: true, starterExample: 'def main(params): return params' },
+    { runtimeIds: [runtime], language, entryPoint, fixedEntryPoint: true, plainSettings: false, starterExample: 'example' },
+  ]
+  setup({ [`GET ${inventoryPath}`]: { ...inventory(), sourceLanguages: languages } })
+  open(); await ready()
+  const c = copyNow()
+  fireEvent.click(screen.getAllByRole('button', { name: c.deploy })[0]!)
+  fireEvent.change(textbox(c.form.inlineCode), { target: { value: 'MY OWN CODE' } })
+  fireEvent.change(textbox(c.form.entrypoint), { target: { value: 'customHandler' } })
+  fireEvent.click(screen.getByRole('combobox', { name: c.form.runtime }))
+  await chooseOption(`${label} (${runtime})`)
+  expect(textbox(c.form.inlineCode).value).toBe('MY OWN CODE')
+  expect(textbox(c.form.entrypoint).value).toBe(entryPoint)
+  expect(textbox(c.form.entrypoint)).toHaveAttribute('readonly')
+  expect(screen.getByText(c.form.languageNotes[language])).toBeVisible()
+  fireEvent.click(screen.getByRole('combobox', { name: c.form.runtime }))
+  await chooseOption('Python (python:3.12)')
+  expect(textbox(c.form.entrypoint).value).toBe('main')
+  expect(textbox(c.form.entrypoint)).not.toHaveAttribute('readonly')
+  expect(screen.queryByText(c.form.languageNotes[language])).toBeNull()
 })

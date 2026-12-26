@@ -23,12 +23,10 @@ export function FailurePanel({ failure, section, retry, busy, close, back, backL
   const root = useRef<HTMLDivElement>(null)
   const label = t(({ presign: 'presigned' } as Record<string, string>)[section] ?? section)
   useEffect(() => { if (autoFocus && !busy) (() => { const target = root.current?.querySelector<HTMLElement>('button:not(:disabled), h3'); if (target) { if (target.tagName === 'H3') target.tabIndex = -1; target.focus() } })() }, [failure, autoFocus, busy])
-  const terminal = failure.status === 403 || failure.status === 404 || failure.status === 401
   const title = t(failure.status === 403 ? 'noAccess' : failure.status === 404 ? 'notFound' : 'failed', { section: label })
   return <div ref={root} className="min-w-0 space-y-3" data-testid={`storage-failure-${section}`} aria-busy={busy}>
     {failure.status === 403 ? <NoAccessEmpty resource={label} owner="" onRequestAccess={undefined} showRequestAccess={false} action={undefined} defaultRequested={false} titleAs="h3" bordered={false} className="min-w-0" labels={{ title: () => title, description: () => t('noAccessDescription'), request: '', requested: '', sent: '' }} />
       : failure.status === 404 ? <NotFoundEmpty icon={undefined} title={title} description={t('notFoundDescription')} action={back ? <Action onClick={back}>{backLabel}</Action> : null} titleAs="h3" bordered={false} className="min-w-0" />
-      : terminal ? <Empty title={title} description={t('sessionExpired')} />
       : <ErrorPanel title={title} message={t(failure.status == null ? 'networkError' : 'serverError')} code={failure.status ?? null} requestId={failure.requestId ?? ''} details="" secondaryAction={null} titleAs="h3" announce={true} onRetry={async () => { retry() }} retrying={busy || retryDisabled} retryLabel={t('retry')} className="min-w-0"
         labels={{ title, message: t('serverError'), support: t('support'), retry: t('retry'), retrying: t('retrying'), retryingStatus: t('retrying'), requestId: t('requestId'), copyRequestId: t('copyRequestId'), copied: t('copied'), requestIdCopied: t('copied'), details: t('details') }} />}
     {close && <Action disabled={busy} onClick={close}>{t('close')}</Action>}

@@ -17,7 +17,7 @@ production or security-qualification claim.
 
 ## Flow
 
-1. `POST`/`PATCH /v1/functions/actions` with a `python:3.12` Function saves the source as before and queues a row
+1. `POST`/`PATCH /v1/functions/actions` with a `python:3.12`, `nodejs:18`, `nodejs:20`, `nodejs:22`, `typescript` or `go:1.26` Function saves the source as before and queues a row
    in `function_builds`; the `202` carries `buildId`. A newer deploy supersedes an unfinished build (`SUPERSEDED`,
    its Job is deleted, its upload is refused). The last published revision keeps serving.
 2. The runner (control plane, every 5 s and after each deploy) starts queued builds: at most 2 at once and 1 per
@@ -29,7 +29,7 @@ production or security-qualification claim.
 3. `POST /v1/internal/function-builds/{buildId}/result` is authenticated only by the build's one-time token
    (compared in constant time, accepted once, expiring with the deadline). A repeat of an upload, even one that
    already succeeded, is refused with `401` because the token is spent. A user error is stored with code, message and line. On success the control plane
-   fills scope, grants, budgets and configuration itself, runs `deployPythonComponent` with its checks unchanged,
+   fills scope, grants, budgets and configuration itself, runs the component checks for the selected profile (all Python checks remain enforced),
    activates the revision and selects the native engine in one transaction.
 4. A Job that disappears or ends without a result becomes `failed` with `BUILDER_LOST`. The runner decides from the
    database and the cluster only, so a control-plane restart loses nothing.
@@ -46,3 +46,49 @@ eligible without being listed. Everything else is refused as before.
 Set `FUNCTIONS_SOURCE_BUILD` off. Built revisions stay stored.
 
 These routes are served but deliberately not part of the published, frozen functions contract.
+
+## Language policy
+
+`apps/control-plane/function-builds/languages.mjs` is the server-side language table. It supplies runtime ids,
+builder language, source filename, entry point, matrix profile and allowance, settings support and starter example.
+The beta inventory response supplies these choices to the console. TypeScript uses the JavaScript profile;
+it is transpiled without type checking. JavaScript and TypeScript do not support plain settings; their native
+limits use the same validation and installation ceilings as Python. Their input files are `source.js` and
+`source.ts`; Python continues using `source.py`. No npm packages are supported.
+
+Go (`go:1.26`, input `source.go`) is one more table entry, with profile `go-wasi-v1` and the owner's
+`goBuildAllowance` (same window and non-production scope). The entry point is always `Main`
+(`func Main(params map[string]any) (any, error)`); another one is refused. Plain settings are refused and the
+time and memory limits are the ones above. One source file, standard library only, no network, no real clock.
+A refused import such as `net/http` fails the build with the builder's code and line.
+Two component checks differ from JavaScript because the Go builder differs: its result carries no `language` or
+`engine` claim and reports `typeChecked: true`, and its imports are any subset of the allowance (JavaScript and
+Python must still carry exactly theirs). A published Go revision gets `maxHostCalls: 1024`, the builder's figure,
+because the runtime draws `wasi:random` and each log line is a host call; Python and JavaScript keep 1.
+
+Java (`java:21`) and .NET (`dotnet:10`) use this same path. Java reads `Function.java` with fixed
+`Function.main(Map<String, Object>)`; it supports a subset of Java 21 without Maven libraries.
+.NET reads `Function.cs` with fixed `Function.Main(JsonObject)` using preview build tools and no NuGet
+packages. Both allow one source file, no network and no real clock. The console offers working examples
+and displays builder failure codes, messages and source lines. Java uses 220,000,000 fuel and 201 host
+calls; .NET uses 500,000,000 fuel and 1024 host calls. The other language budgets stay unchanged.
+The .NET language profile is exactly `dotnet@0.8.0-preview00011`. Its catalog base version is the pinned
+SDK version `10.0.403`, since the frozen worker catalog contract requires a stable three-part version;
+the base digest still authenticates the complete preview compiler record.
+
+The revision 11 owner matrix is imported byte-for-byte at
+`68fdc50d019811108b9bddab2d44857a94f342b6` into `docs/contracts/language-profile-matrix.*`.
+`language-profile-provenance.json` records its hashes and Git blobs. Reproduce the import with
+`node scripts/import-language-profiles.mjs OWNER_CHECKOUT 68fdc50d019811108b9bddab2d44857a94f342b6`.
+The earlier frozen Python import and its regression tests stay intact; the contract test also checks that
+revision 11 retains exactly the same Python policy. JavaScript, TypeScript and Go authenticate the updated
+recipe and compiler digests in this matrix. Java and .NET keep the same beta switch, named testers,
+non-production scope and window (2026-12-23 through 2027-01-31) as Python; no production enablement occurs.
+
+Existing Functions keep their stored runtime and backend selection until their owner redeploys.
+Nothing migrates at startup or on reads. A failed redeployment leaves the previous published revision serving.
+Staging must pin a builder image built from this owner commit, with exactly matching compiler identities,
+in the **same falcone-charts staging sync** as this change. An older builder is refused with
+`COMPILER_DIGEST_MISMATCH`. After sync, a named tester must verify console, API and flow calls on staging
+for both examples, and verify a syntax error reports its source line while the previous revision serves.
+Revert this merge and both image pins to roll back; built revisions remain stored.

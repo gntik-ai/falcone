@@ -459,6 +459,7 @@ test('an expired session on the lifecycle POST refreshes once and never replays 
   await waitFor(() => expect(count(`POST ${refreshUrl}`)).toBe(1))
   await wait(); await wait()
   expect(count(`POST ${lifecycleUrl}`)).toBe(1)
+  await waitFor(() => expect(screen.getByTestId('mutation-feedback')).toHaveFocus())
   expect(screen.queryByText(/ahora está/)).toBeNull()
   void buildConsoleSignupPolicyFixture
 })
@@ -553,4 +554,13 @@ test('while loading, the header and the body are skeletons behind one labelled s
   await act(async () => { release(json(profile)) })
   expect(await ready()).toBeVisible()
   expect(screen.queryByTestId('header-skeleton')).toBeNull()
+})
+
+
+test('a repeated load 401 focuses the visible request error and offers Retry', async () => {
+  setup({ [`GET ${base}`]: () => fail(401), [`POST ${refreshUrl}`]: buildConsoleRefreshSessionFixture() })
+  open()
+  await screen.findByTestId('load-error')
+  await waitFor(() => expect(screen.getByTestId('load-error')).toHaveFocus())
+  expect(screen.getByRole('button', { name: es.retry })).toBeVisible()
 })

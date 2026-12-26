@@ -135,6 +135,26 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
       expect(p.network.requests).toContainEqual({ method: 'POST', path: `${invitationsPath}/${pending.id}/revocation`, body: {} }); expect(p.network.requests).toContainEqual({ method: 'POST', path: `${invitationsPath}/${pending.id}/resend`, body: { email: 'guest@example.test' } });
       expect(p.network.requests.filter(({ path }) => path.startsWith('/v1/metrics/'))).toHaveLength(4);
     });
+    test('workspace access actions', async ({ parity: p }, info) => {
+      await open(p); await ready(p); const c = copy(p);
+      await p.page.getByRole('button', { name: c.giveWorkspaceAccessNamed.replace('{user}', 'alice') }).click();
+      await check.assertAccessibility(p); await screenshot(p, info, 'members-workspace-access-grant');
+      await p.page.getByRole('form', { name: c.giveWorkspaceAccess, exact: true }).getByRole('combobox', { name: c.workspace, exact: true }).click();
+      await p.page.getByRole('option', { name: workspace.displayName, exact: true }).click();
+      await action(p, 'saveWorkspaceAccess').click();
+      await expect(p.page.getByRole('status').filter({ hasText: c.workspaceAccessSaved })).toContainText(c.signInAgain);
+      expect(p.network.requests).toContainEqual({ method: 'PUT', path: endpoints.membersGrantWorkspaceAccess.path, body: { workspaceId: workspace.workspaceId, role: 'workspace_developer' } });
+      await p.page.getByRole('button', { name: c.removeWorkspaceAccessNamed.replace('{user}', 'bob') }).click();
+      await expect(p.page.getByText(c.removeWorkspaceAccessConfirm.replace('{user}', 'bob'), { exact: true })).toBeVisible();
+      await check.assertAccessibility(p); await screenshot(p, info, 'members-workspace-access-removal');
+      const removals = () => p.network.requests.filter(({ method }) => method === 'DELETE');
+      expect(removals()).toHaveLength(0);
+      await action(p, 'cancel').click(); expect(removals()).toHaveLength(0);
+      await p.page.getByRole('button', { name: c.removeWorkspaceAccessNamed.replace('{user}', 'bob') }).click();
+      await action(p, 'confirmRemoval').click(); await ready(p);
+      expect(removals()).toContainEqual({ method: 'DELETE', path: endpoints.membersRemoveWorkspaceAccess.path, body: undefined });
+      await assertMembersLocale(p);
+    });
     test('error-empty', async ({ parity: p, server }) => {
       const c = copy(p);
       for (const [name, variant, text] of [
@@ -170,15 +190,15 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
       await p.page.getByRole('textbox', { name: c.resendEmail }).fill('guest@example.test'); await action(p, 'generateLink').click();
       await expect(surface(p).getByRole('alert')).toHaveText(c.resendFailure);
       await expect(surface(p).getByRole('table', { name: c.invitations })).toContainText(pending.id);
-      // A successful refresh followed by another users 401 must stop at login.
+      // A successful refresh followed by another users 401 stays on the page with Retry.
       p.network.setVariants({ membersUsers: 'members:users-401' });
       const beforeUnauthorized = p.network.requests.length;
       await p.page.goto(server.url(manifest.route.slice(1)));
-      await expect(p.page).toHaveURL(/\/login$/);
+      await expect(p.page.getByRole('button', { name: /Reintentar|Retry/ }).first()).toBeVisible();
       const unauthorized = p.network.requests.slice(beforeUnauthorized);
       expect(unauthorized.filter(({ path }) => path === firstUsers)).toHaveLength(2);
       expect(unauthorized.filter(({ method, path }) => method === 'POST' && path === '/v1/auth/login-sessions/synthetic-session/refresh')).toHaveLength(1);
-      expect(await p.page.evaluate(() => JSON.parse(sessionStorage.getItem('in-falcone.console-protected-route')))).toBe(new URL(server.url(manifest.route.slice(1))).pathname);
+      expect(await p.page.evaluate(() => Boolean(sessionStorage.getItem('in-falcone.console-shell-session')))).toBe(true);
     });
     test('accessibility', async ({ parity: p }) => {
       const c = copy(p);

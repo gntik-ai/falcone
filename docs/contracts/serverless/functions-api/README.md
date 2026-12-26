@@ -9,6 +9,11 @@ fields; nothing is removed, narrowed or widened.
 
 No runtime component consumes this contract yet. The facade and CLI tasks pin major version 1 when they do.
 
+The source family also contains the later native beta call/settings extensions from
+issue #2292. The frozen v1 parity suites use the explicit legacy inventory view in
+`tests/contracts/functions-api/support.mjs`; current native fields and the 64 MiB
+minimum are verified separately in `tests/unit/native-function-settings.test.mjs`.
+
 ## What v1 adds
 
 | Where | Addition |
@@ -107,3 +112,8 @@ missing and cross-scope revision responses for #2198. #2162 pins 1.3.0 after
 reviewed publication and administrator acceptance. `openapi.v1.3.yaml` preserves
 the 1.2.0 schemas and operations; `refusals.v1.3.json` retains the 1.1.0 catalog
 fixtures and adds the two revision refusal fixtures.
+
+## Functions pool refusal revision
+
+[Synchronous invoke refusals 1.4.0](refusals.v1.4.md) adds `409 NO_FUNCTIONS_POOL` on the invocation
+route in `openapi.v1.4.yaml` for #2294. It preserves the 1.3.0 operations and refusal fixtures.

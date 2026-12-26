@@ -37,7 +37,7 @@
   "copyAnnouncement": "Copiado al portapapeles",
   "details": "Detalles",
   "errors": {
-    "401": "Tu sesión expiró o no es válida. Vuelve a iniciar sesión.",
+    "401": "Se denegó el acceso a esta solicitud. Reintenta o comprueba tus permisos.",
     "409": "La solicitud entra en conflicto con el estado actual del recurso.",
     "429": "Se alcanzó el límite de solicitudes; inténtalo de nuevo en unos momentos.",
     "server": "El servicio no está disponible en este momento."

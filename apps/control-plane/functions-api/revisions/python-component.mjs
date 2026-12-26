@@ -1,3 +1,4 @@
+import { componentProfiles, languageForBuild, languageForRuntime, languageProvenance, componentLimit } from '../../function-builds/languages.mjs';
 import { nativeAlphaFetchIdentity } from '../../native-alpha-fetch-identity.mjs';
 import { nativeAlphaAllowList } from '../../native-alpha-allowlist.mjs';
 import { sourceBuildEnabled } from '../../function-builds/mode.mjs';
@@ -15,7 +16,7 @@ const owner = readPythonOwnerImport();
 const profile = owner.matrix.profiles.python;
 const allowance = owner.allowance;
 // The owner measured a real Python component; allow growth up to the next MiB.
-export const PYTHON_COMPONENT_LIMIT = Math.ceil(allowance.compiler.componentSize / 1048576) * 1048576;
+export const PYTHON_COMPONENT_LIMIT = componentLimit('python');
 export const PYTHON_DEPLOY_BODY_LIMIT = Math.ceil(PYTHON_COMPONENT_LIMIT / 3) * 4 + 1048576;
 const refuse = (code, message = code) => { throw Object.assign(new Error(message), { code }); };
 const canonical = value => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object'
@@ -84,8 +85,23 @@ export function requirePythonAlpha(env = process.env, clock = () => new Date()) 
 
 // db must be a transaction-bound client. The caller owns commit/rollback.
 // Scope comes from function authorization, never from component metadata.
-export async function deployPythonComponent(db, scope, input, { env = process.env, clock, objects, readSigningKey = readFile, allowSourceBuild = false } = {}) {
-  requirePythonAlpha(env, clock);
+export async function deployPythonComponent(db, scope, input, { env = process.env, clock, objects, readSigningKey = readFile, allowSourceBuild = false, expectedLanguage } = {}) {
+  const language = languageForBuild(expectedLanguage ?? 'python');
+  if (!language) refuse('WRONG_PROFILE');
+  const policy = language.componentPolicy;
+  if (!['python', 'javascript', 'toolchain'].includes(policy.checkVariant)) refuse('WRONG_PROFILE');
+  // Every language except Python is admitted by its own toolchain compiler record.
+  const isToolchain = policy.checkVariant !== 'python';
+  const profileName = language.matrixProfile;
+  const profile = language.profile;
+  const allowance = language.allowance;
+  const provenance = isToolchain ? languageProvenance : owner.provenance;
+  const limit = componentLimit(profileName);
+  if (isToolchain) {
+    const date = (clock?.() ?? new Date()).toISOString().slice(0, 10);
+    if (!allowSourceBuild || !sourceBuildEnabled(env) || allowance.readiness !== 'pinned'
+      || date < allowance.windowStart || date >= allowance.windowEndExclusive) refuse(policy.refusalCode);
+  } else requirePythonAlpha(env, clock);
   const args = scopeArgs(scope);
   // A source build is the one caller that needs no allow-list entry: the control plane produced the
   // component from the Function's own source. Every other check below stays the same.
@@ -93,15 +109,25 @@ export async function deployPythonComponent(db, scope, input, { env = process.en
   if (!input || typeof input !== 'object' || Array.isArray(input)) refuse('INVALID_COMPONENT_REQUEST');
   const payload = structuredClone(input);
   const { build, manifest } = payload;
-  if (payload.runtimeMode !== 'wasm' || payload.profile !== 'python' || build?.profile !== profile.id
-    || manifest?.languageProfile?.name !== 'python' || manifest.languageProfile.version !== profile.toolchainVersion) refuse('WRONG_PROFILE');
-  if (build.compilerImage !== allowance.compiler.image) refuse('COMPILER_DIGEST_MISMATCH');
-  if (build.componentizePy !== allowance.componentizePy || build.cpython !== allowance.cpython
+  if (payload.runtimeMode !== 'wasm' || payload.profile !== profileName || build?.profile !== profile.id
+    || manifest?.languageProfile?.name !== profileName || manifest.languageProfile.version !== profile.toolchainVersion) refuse('WRONG_PROFILE');
+  if (isToolchain) {
+    if (!isDeepStrictEqual(build.compiler, allowance.compiler)) refuse('COMPILER_DIGEST_MISMATCH');
+    if (Object.entries(policy.buildClaims).some(([claim, value]) => build[claim] !== value)
+      || build.wasmtimeVersion !== profile.wasmtimeVersion || build.wasmTools !== policy.wasmToolsVersion) refuse('TOOLCHAIN_MISMATCH');
+  } else {
+    if (build.compilerImage !== allowance.compiler.image) refuse('COMPILER_DIGEST_MISMATCH');
+    if (build.componentizePy !== allowance.componentizePy || build.cpython !== allowance.cpython
     || build.wasmtimeVersion !== profile.wasmtimeVersion) refuse('TOOLCHAIN_MISMATCH');
+  }
   if (build.entryPoint !== allowance.entryPoint) refuse('ENTRY_POINT_MISMATCH');
-  if (build.wrapper !== null && (!build.wrapper || typeof build.wrapper.originalEntryPoint !== 'string'
-    || !/^[A-Za-z_]\w*$/.test(build.wrapper.originalEntryPoint) || !/^sha256:[a-f0-9]{64}$/.test(build.wrapper.digest))) refuse('INVALID_WRAPPER_EVIDENCE');
-  if (!Array.isArray(manifest.imports) || !isDeepStrictEqual([...manifest.imports].sort(), [...allowance.imports].sort())) refuse('UNSUPPORTED_IMPORTS');
+  if ((isToolchain && build.wrapper === null) || (build.wrapper !== null && (!build.wrapper || typeof build.wrapper.originalEntryPoint !== 'string'
+    || !(isToolchain ? /^[A-Za-z_$][A-Za-z0-9_$]*$/ : /^[A-Za-z_]\w*$/).test(build.wrapper.originalEntryPoint) || !/^sha256:[a-f0-9]{64}$/.test(build.wrapper.digest)))) refuse('INVALID_WRAPPER_EVIDENCE');
+  // Exact-import profiles carry the whole allowance; subset profiles list what they use, never more.
+  const imports = manifest.imports;
+  if (!Array.isArray(imports) || (isToolchain && !policy.exactImports
+    ? new Set(imports).size !== imports.length || imports.some(name => !allowance.imports.includes(name))
+    : !isDeepStrictEqual([...imports].sort(), [...allowance.imports].sort()))) refuse('UNSUPPORTED_IMPORTS');
   if (manifest.engineVersion !== profile.wasmtimeVersion || manifest.wasiVersion !== profile.wasiVersion
     || manifest.interfaceVersion !== '0.2.0') refuse('TOOLCHAIN_MISMATCH');
   // Four grant families exist in the pinned schema; the other host interfaces need none.
@@ -109,9 +135,9 @@ export async function deployPythonComponent(db, scope, input, { env = process.en
     if (!manifest.grants?.some(grant => grant.family === family && grant.interface === `falcone:host/${name}@0.2.0`)) refuse('HOST_GRANT_REQUIRED', `Nonempty ${family} grant required`);
   }
   if (typeof payload.componentBase64 !== 'string') refuse('COMPONENT_BYTES_MISSING');
-  if (payload.componentBase64.length > Math.ceil(PYTHON_COMPONENT_LIMIT / 3) * 4) refuse('COMPONENT_TOO_LARGE', `Component limit is ${PYTHON_COMPONENT_LIMIT} bytes`);
+  if (payload.componentBase64.length > Math.ceil(limit / 3) * 4) refuse('COMPONENT_TOO_LARGE', `Component limit is ${limit} bytes`);
   const bytes = Buffer.from(payload.componentBase64, 'base64');
-  if (bytes.length > PYTHON_COMPONENT_LIMIT) refuse('COMPONENT_TOO_LARGE', `Component limit is ${PYTHON_COMPONENT_LIMIT} bytes`);
+  if (bytes.length > limit) refuse('COMPONENT_TOO_LARGE', `Component limit is ${limit} bytes`);
   if (!bytes.length || bytes.toString('base64') !== payload.componentBase64) refuse('INVALID_COMPONENT_ENCODING');
   if (digest(bytes) !== payload.artifactDigest) refuse('COMPONENT_DIGEST_MISMATCH');
   if (!bytes.subarray(0, 8).equals(Buffer.from([0, 97, 115, 109, 13, 0, 1, 0]))) refuse('INVALID_COMPONENT');
@@ -121,26 +147,26 @@ export async function deployPythonComponent(db, scope, input, { env = process.en
     WHERE tenant_id=$1 AND workspace_id=$2 AND resource_id=$3 FOR UPDATE`, args);
   const fn = rows[0];
   if (!fn) refuse('ACTION_NOT_FOUND');
-  if (!/^python(?:[:\-]|$)/.test(fn.runtime ?? '')) refuse('FUNCTION_NOT_PYTHON');
+  if (isToolchain ? languageForRuntime(fn.runtime)?.builderLanguage !== language.builderLanguage : !/^python(?:[:\-]|$)/.test(fn.runtime ?? '')) refuse(isToolchain ? 'WRONG_PROFILE' : 'FUNCTION_NOT_PYTHON');
   if (digest(Buffer.from(fn.source_code, 'utf8')) !== payload.sourceDigest) refuse('STALE_SOURCE_DIGEST');
   if ((build.wrapper?.originalEntryPoint ?? 'handle') !== fn.entrypoint) refuse('ENTRY_POINT_MISMATCH');
   const evidence = { build, producerProvenance: manifest.provenance, sourceDigest: payload.sourceDigest, artifactDigest: payload.artifactDigest,
-    componentSize: bytes.length, allowance: { ...allowance, sourceCommit: owner.provenance.commit,
-      importedDigests: owner.provenance.files }, productionQualified: false, securityQualified: false };
+    componentSize: bytes.length, allowance: { ...allowance, sourceCommit: provenance.commit,
+      importedDigests: provenance.files }, productionQualified: false, securityQualified: false };
   const evidenceBytes = json(evidence);
   const evidenceDigest = digest(evidenceBytes);
   const evidenceKey = objectKey(scope, evidenceDigest);
   // Producer provenance is retained inside build evidence; this reference binds the revision to it.
   const runtimeManifest = { ...manifest, provenance: { ref: `artifact://${evidenceKey}`, digest: evidenceDigest } };
-  const record = { ...scope, revision_id: 'pending', runtime_mode: 'wasm', profile: 'python',
+  const record = { ...scope, revision_id: 'pending', runtime_mode: 'wasm', profile: profileName,
     code_digest: payload.sourceDigest, artifact_digest: payload.artifactDigest,
     engine_version: manifest.engineVersion, wasi_version: manifest.wasiVersion, interface_version: manifest.interfaceVersion,
     effective_config: manifest.effectiveConfiguration,
-    base: { kind: 'catalog', id: `${profile.id}@${profile.toolchainVersion}`, digest: allowance.compiler.image.split('@')[1] },
+    base: { kind: 'catalog', id: `${profile.id}@${language.catalogVersion ?? profile.toolchainVersion}`, digest: isToolchain ? allowance.compiler.digest : allowance.compiler.image.split('@')[1] },
     sbom_ref: manifest.sbom.ref, provenance_ref: runtimeManifest.provenance.ref };
   // Separate alpha identity includes artifact + source, without changing #2147's frozen identity algorithm.
   const identity = digest(json({ record, runtimeManifest })).slice(7);
-  record.revision_id = `python-${identity}`;
+  record.revision_id = `${profileName}-${identity}`;
   validateRevisionRecord(record);
   validateRuntimeManifest(record, runtimeManifest);
   // Validate the actual reader mapping before any object or revision write.
@@ -177,9 +203,9 @@ export async function deployPythonComponent(db, scope, input, { env = process.en
   return projected;
 }
 
-async function verifiedObject(objects, key, expected) {
+async function verifiedObject(objects, key, expected, limit = PYTHON_COMPONENT_LIMIT) {
   const bytes = Buffer.from(await objects.get(key));
-  if (bytes.length > PYTHON_COMPONENT_LIMIT) refuse('COMPONENT_TOO_LARGE', `Component limit is ${PYTHON_COMPONENT_LIMIT} bytes`);
+  if (bytes.length > limit) refuse('COMPONENT_TOO_LARGE', `Component limit is ${limit} bytes`);
   if (digest(bytes) !== expected) refuse('COMPONENT_DIGEST_MISMATCH');
   return bytes;
 }
@@ -194,8 +220,9 @@ export async function fetchPythonComponent(db, identity, scope, artifactDigest, 
   if (!/^sha256:[a-f0-9]{64}$/.test(artifactDigest)) refuse('ARTIFACT_NOT_FOUND');
   const { rows } = await db.query(`SELECT record,runtime_manifest FROM function_revisions
     WHERE tenant_id=$1 AND workspace_id=$2 AND function_id=$3 AND record->>'artifact_digest'=$4`, [...scopeArgs(scope), artifactDigest]);
-  const matches = rows.filter(row => row.record.runtime_mode === 'wasm' && row.record.profile === 'python'
-    && row.runtime_manifest?.languageProfile?.name === 'python');
+  const matches = rows.filter(row => row.record.runtime_mode === 'wasm' && componentProfiles(sourceBuildEnabled(env)).includes(row.record.profile)
+    && row.runtime_manifest?.languageProfile?.name === row.record.profile);
+  const fetchLimit = componentLimit(matches[0]?.record.profile);
   if (!matches.length) refuse('ARTIFACT_NOT_FOUND');
   for (const row of matches) validateRuntimeManifest(row.record, row.runtime_manifest);
   objects ??= pythonComponentObjects(env);
@@ -210,9 +237,9 @@ export async function fetchPythonComponent(db, identity, scope, artifactDigest, 
       return bytes;
     }
   }
-  try { return await verifiedObject(objects, artifactKey(scope, artifactDigest), artifactDigest); }
+  try { return await verifiedObject(objects, artifactKey(scope, artifactDigest), artifactDigest, fetchLimit); }
   catch (error) {
     if (error.code !== 'NoSuchKey' && error.status !== 404 && error.statusCode !== 404) throw error;
-    return verifiedObject(objects, objectKey(scope, artifactDigest), artifactDigest);
+    return verifiedObject(objects, objectKey(scope, artifactDigest), artifactDigest, fetchLimit);
   }
 }

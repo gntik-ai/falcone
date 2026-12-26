@@ -1,4 +1,5 @@
 import manifest, { activationPath, counts, createPath, functions3, inventoryPath } from './console-functions-page.manifest.ts';
+import { runEndpoints, runRoute, executionPath, executionVariants } from './console-flow-run-page.manifest.ts';
 import { test, expect } from '../harness.mjs';
 import * as check from '../checks.mjs';
 import { activationsPath, button, calls, copy, detailPath, functionCalls, get, openTab, pane, radio, ready, screenshot, select, surface, tab, trackKeys, versionsPath, failureText } from './console-functions-page.support.mjs';
@@ -12,8 +13,8 @@ const selectActivation = async (parity) => { await openTab(parity, 'activations'
 const alertWith = (parity, text) => surface(parity).getByRole('alert').filter({ hasText: text });
 
 for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
-  test.describe(`console-functions-page | superadmin | ${locale} | ${width}`, () => {
-    test.use({ role: 'superadmin', locale, viewport: { width, height: 900 }, pageEndpoints: manifest.endpoints });
+  test.describe(`console-functions-page | workspace_admin | ${locale} | ${width}`, () => {
+    test.use({ role: 'workspace_admin', locale, viewport: { width, height: 900 }, pageEndpoints: manifest.endpoints });
 
     test('unavailable runtime retry supports Tab, Enter and Space', async ({ parity }) => {
       const c = copy(parity);
@@ -98,7 +99,7 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
     test('error-empty', { tag: '@legacy-parity' }, async ({ parity }) => {
       const c = copy(parity);
       await parity.open(manifest.route, { workspaces: 'empty' }); await expect(surface(parity).getByRole('heading', { name: c.gate.title, exact: true })).toBeVisible(); await expect(surface(parity).getByText(c.gate.description, { exact: true })).toBeVisible(); expect(functionCalls(parity)).toHaveLength(0);
-      await parity.open(manifest.route, { tenants: 'empty' }); expect(functionCalls(parity)).toHaveLength(0);
+      await parity.open(manifest.route, { tenants: 'empty', tenant: 'empty' }); expect(functionCalls(parity)).toHaveLength(0);
       await parity.open(manifest.route, { 'functions-inventory': 'empty' }); await expect(surface(parity).getByText(c.inventory.empty, { exact: true })).toBeVisible(); await expect(surface(parity).getByText(c.detail.empty, { exact: true })).toBeVisible();
       await parity.open(manifest.route, { 'functions-versions': 'empty', 'functions-activations': 'empty', 'functions-detail': 'success' }); await select(parity, 'synthetic-hello', { history: false });
       await openTab(parity, 'versions'); await expect(surface(parity).getByText(c.versions.empty, { exact: true })).toBeVisible();
@@ -274,7 +275,7 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
 
   // Supplemental behaviour cases are outside the eight-check report group.
   test.describe(`console-functions-page supplemental ${locale} ${width}`, () => {
-    test.use({ role: 'superadmin', locale, viewport: { width, height: 900 }, pageEndpoints: manifest.endpoints });
+    test.use({ role: 'workspace_admin', locale, viewport: { width, height: 900 }, pageEndpoints: manifest.endpoints });
 
     // Each write: a failed attempt (HTTP 500, then no response) is retried with the same Idempotency-Key, and the next
     // submit after the success gets a new one.
@@ -371,3 +372,75 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
     });
   });
 }
+
+test.describe('native Function settings and call diagnostics', () => {
+  test.use({ role: 'workspace_admin', locale: 'en', viewport: { width: 1280, height: 900 }, pageEndpoints: { ...manifest.endpoints, ...runEndpoints } });
+  test('sets a limit and plain setting, invokes and distinguishes user and platform errors', { tag: '@migration-behavior' }, async ({ parity }, info) => {
+    const c = copy(parity);
+    await parity.open(manifest.route, { 'functions-detail': 'python-detail', 'functions-builds': 'build-succeeded', 'functions-update': 'update-accepted-build' });
+    await select(parity); await openTab(parity, 'deploy');
+    await surface(parity).getByLabel(c.form.nativeTimeout, { exact: true }).fill('3');
+    await surface(parity).getByLabel(c.form.settings, { exact: true }).fill('{"COLOR":"blue"}');
+    await expect(surface(parity).getByText(c.form.settingsHelp, { exact: true })).toBeVisible();
+    await screenshot(parity, info, 'native-settings');
+    await surface(parity).getByLabel(c.form.nativeTimeout, { exact: true }).fill('61');
+    await button(parity, c.form.update).click();
+    await expect(surface(parity).getByText(c.form.timeoutInvalid, { exact: true }).first()).toBeVisible();
+    expect(calls(parity).filter(({ method }) => method === 'PATCH')).toHaveLength(0);
+    await surface(parity).getByLabel(c.form.nativeTimeout, { exact: true }).fill('3');
+    await button(parity, c.form.update).click();
+    await expect(surface(parity).getByTestId('functions-deploy-result')).toBeVisible();
+    const patch = calls(parity).find(({ method, path }) => method === 'PATCH' && path === detailPath);
+    expect(patch.body.execution).toMatchObject({ limits: { timeoutMs: 3000 }, environment: { COLOR: 'blue' } });
+    await surface(parity).getByLabel(c.form.nativeTimeout, { exact: true }).fill('4');
+    await surface(parity).getByLabel(c.form.settings, { exact: true }).fill('');
+    await button(parity, c.form.update).click();
+    await expect.poll(() => calls(parity).filter(({ method, path }) => method === 'PATCH' && path === detailPath).length).toBe(2);
+    expect(calls(parity).filter(({ method, path }) => method === 'PATCH' && path === detailPath).at(-1).body.execution.environment).toEqual({});
+    let errorKind = 'user';
+    let caller = { kind: 'user', id: 'synthetic-user' };
+    await parity.page.route(`**${activationPath()}`, route => route.fulfill({ json: {
+      activationId: 'synthetic-activation-1', resourceId: 'synthetic-function-1', status: 'failed',
+      startedAt: '2026-06-01T11:59:00Z', durationMs: 12, triggerKind: 'manual', revisionId: 'python-synthetic-3',
+      caller, error: { kind: errorKind, type: 'ValueError', message: 'synthetic failure', line: 2 },
+    } }));
+    await openTab(parity, 'invoke'); await button(parity, c.invoke.action).click();
+    await openTab(parity, 'activations');
+    await surface(parity).getByTestId('functions-activations').getByRole('radio').first().check();
+    await expect(surface(parity).getByRole('status', { name: c.activations.userError })).toContainText('ValueError');
+    await expect(surface(parity).getByRole('status', { name: c.activations.userError })).toContainText(`${c.activations.line}: 2`);
+    await expect(surface(parity).getByTestId('functions-activation-detail')).toContainText('python-synthetic-3');
+    await expect(surface(parity).getByTestId('functions-activation-detail')).toContainText(c.activations.callerValue.replace('{kind}', 'user').replace('{id}', 'synthetic-user'));
+    await expect(surface(parity).getByTestId('functions-activation-logs')).toContainText('synthetic log line one');
+    caller = { kind: 'flow_run', id: null, flowId: 'f1', runId: 'engine-run-1', operationId: 'start' };
+    await parity.page.route(`**${executionPath}`, route => route.fulfill({ json: {
+      ...executionVariants.completed, nodes: [{ nodeId: 'start', status: 'completed', functionCall: { resourceId: 'synthetic-function-1', activationId: 'synthetic-activation-1' } }],
+    } }));
+    await parity.open(runRoute);
+    await parity.page.locator('.react-flow__node[data-id="start"]').click();
+    await parity.page.getByRole('link', { name: 'Open Function call' }).click();
+    await expect(parity.page).toHaveURL(/function=synthetic-function-1&activation=synthetic-activation-1/);
+    await expect(surface(parity).getByTestId('functions-activation-detail')).toContainText('python-synthetic-3');
+    await expect(surface(parity).getByTestId('functions-activation-logs')).toContainText('synthetic log line one');
+    for (const id of ['f1', 'engine-run-1', 'start']) await expect(surface(parity).getByTestId('functions-activation-detail')).toContainText(id);
+    errorKind = 'platform';
+    await parity.page.reload();
+    await expect(surface(parity).getByRole('status', { name: c.activations.platformError })).toBeVisible();
+    await check.assertAccessibility(parity);
+    await check.assertResponsive(parity, 1280);
+    await screenshot(parity, info, 'native-call');
+  });
+});
+
+test.describe('platform Function invocation permission', () => {
+  test.use({ role: 'superadmin', locale: 'en', viewport: { width: 1280, height: 900 }, pageEndpoints: manifest.endpoints });
+  test('disables Invoke with a reason before sending a request', { tag: '@migration-behavior' }, async ({ parity }) => {
+    await parity.open(manifest.route); await select(parity); await openTab(parity, 'invoke');
+    const c = copy(parity);
+    await expect(button(parity, c.invoke.action)).toBeDisabled();
+    await expect(surface(parity).getByText(c.invoke.denied, { exact: true })).toBeVisible();
+    expect(calls(parity).filter(({ method }) => method === 'POST')).toEqual([]);
+    await check.assertAccessibility(parity);
+    await check.assertResponsive(parity, 1280);
+  });
+});

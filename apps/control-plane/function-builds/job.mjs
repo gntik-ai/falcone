@@ -1,3 +1,4 @@
+import { languageForBuild } from './languages.mjs';
 import { isIP } from 'node:net';
 import { BUILD_DEADLINE_SECONDS, jobNameFor } from './store.mjs';
 
@@ -53,6 +54,9 @@ export function buildJobSpec(build, config) {
   const name = jobNameFor(build.build_id);
   const labels = { 'app.kubernetes.io/managed-by': 'falcone-control-plane', 'app.kubernetes.io/component': 'function-build', [LABEL]: build.build_id };
   const podSecurityContext = { runAsNonRoot: true, runAsUser: NON_ROOT_USER, runAsGroup: NON_ROOT_USER, fsGroup: NON_ROOT_USER, seccompProfile: { type: 'RuntimeDefault' } };
+  // The builder refuses symbolic links, which is what a ConfigMap mounted as a folder shows: each input
+  // gets its own subPath mount, so it is a regular file.
+  const inputs = [languageForBuild(build.language).sourceFile, 'request.json'];
   const common = { image: config.image, imagePullPolicy: 'IfNotPresent', securityContext: structuredClone(containerSecurity) };
   return {
     apiVersion: 'batch/v1', kind: 'Job',
@@ -73,7 +77,7 @@ export function buildJobSpec(build, config) {
             ...common, name: 'build',
             args: ['build', '--language', build.language, '--in', '/in', '--out', '/out'],
             resources: structuredClone(buildResources),
-            volumeMounts: [{ name: 'source', mountPath: '/in', readOnly: true }, { name: 'out', mountPath: '/out' }, { name: 'work', mountPath: '/work' }, { name: 'tmp', mountPath: '/tmp' }],
+            volumeMounts: [...inputs.map(file => ({ name: 'source', mountPath: `/in/${file}`, subPath: file, readOnly: true })), { name: 'out', mountPath: '/out' }, { name: 'work', mountPath: '/work' }, { name: 'tmp', mountPath: '/tmp' }],
           }],
           containers: [{
             ...common, name: 'upload',
@@ -84,7 +88,7 @@ export function buildJobSpec(build, config) {
               { name: 'ca', mountPath: '/upload/ca.crt', subPath: 'ca.crt', readOnly: true }, { name: 'upload-tmp', mountPath: '/tmp' }],
           }],
           volumes: [
-            { name: 'source', configMap: { name, items: [{ key: 'source.py', path: 'source.py' }, { key: 'request.json', path: 'request.json' }] } },
+            { name: 'source', configMap: { name, items: inputs.map(file => ({ key: file, path: file })) } },
             { name: 'ca', configMap: { name, items: [{ key: 'ca.crt', path: 'ca.crt' }] } },
             { name: 'token', secret: { secretName: name, defaultMode: 0o400, items: [{ key: 'token', path: 'token' }] } },
             { name: 'out', emptyDir: { sizeLimit: '64Mi' } },
@@ -116,9 +120,14 @@ export async function createBuildJob(request, build, source, token, config) {
   const created = (await request('POST', base, spec)).body;
   const job = { ...spec, metadata: { ...spec.metadata, uid: created?.metadata?.uid } };
   try {
-    const requestJson = JSON.stringify({ version: 1, language: build.language, entrypoint: build.entrypoint, sourceDigest: build.source_digest });
+    const requestJson = JSON.stringify({
+      version: 1, language: build.language, entrypoint: build.entrypoint, sourceDigest: build.source_digest,
+      ...(build.timeout_ms != null && build.memory_mb != null
+        ? { limits: { timeoutMs: build.timeout_ms, memoryMb: build.memory_mb } } : {}),
+      ...(build.environment && Object.keys(build.environment).length ? { environment: build.environment } : {}),
+    });
     await request('POST', `/api/v1/namespaces/${enc(config.namespace)}/configmaps`,
-      owned(job, 'ConfigMap', name, config.namespace, { data: { 'source.py': source, 'request.json': requestJson, 'ca.crt': config.caPem ?? '' } }));
+      owned(job, 'ConfigMap', name, config.namespace, { data: { [languageForBuild(build.language).sourceFile]: source, 'request.json': requestJson, 'ca.crt': config.caPem ?? '' } }));
     await request('POST', `/api/v1/namespaces/${enc(config.namespace)}/secrets`,
       owned(job, 'Secret', name, config.namespace, { type: 'Opaque', stringData: { token } }));
   } catch (error) {

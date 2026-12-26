@@ -141,7 +141,9 @@ test('capability catalog and secret history respond through real HTTP dispatch f
   const catalog = await server.request('/v1/workspaces/workspace-a/capability-catalog', { bearer });
   assert.equal(catalog.status, 200);
   assert.equal(JSON.parse(catalog.body).workspaceId, 'workspace-a');
-  assert.equal((await server.request('/v1/workspaces/workspace-b/capability-catalog', { bearer })).status, 403);
+  assert.equal((await server.request('/v1/workspaces/workspace-b/capability-catalog', { bearer })).status, 200);
+  const workspaceOnly = server.token({ realm_access: { roles: ['workspace_admin'] }, workspace_ids: ['workspace-a'] });
+  assert.equal((await server.request('/v1/workspaces/workspace-b/capability-catalog', { bearer: workspaceOnly })).status, 403);
   const history = await server.request('/v1/platform/secrets/tenant/key/history', { bearer });
   assert.equal(history.status, 200);
   assert.equal(JSON.parse(history.body).items[0].event_type, 'initiated');

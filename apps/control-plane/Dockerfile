@@ -25,7 +25,7 @@ RUN npm install --omit=dev --no-audit --no-fund \
   && ln -sfn /app/node_modules /node_modules
 
 COPY apps/control-plane/serverless-native-dispatch.mjs ./
-COPY apps/control-plane/synchronous-native-invoke.mjs ./
+COPY apps/control-plane/synchronous-native-invoke.mjs apps/control-plane/native-function-settings.mjs ./
 COPY apps/control-plane/native-alpha-allowlist.mjs apps/control-plane/native-alpha-fetch-identity.mjs ./
 COPY apps/control-plane/serverless/credentials/ ./serverless/credentials/
 COPY docs/contracts/serverless/dispatch-envelope/ /docs/contracts/serverless/dispatch-envelope/
@@ -40,6 +40,8 @@ COPY docs/contracts/worker-execution-api-dependencies/ /docs/contracts/worker-ex
 
 COPY apps/control-plane/python-wasm-preflight.mjs ./
 COPY docs/contracts/python-wasm/ /docs/contracts/python-wasm/
+COPY docs/contracts/language-profile-matrix.json docs/contracts/language-profile-matrix.schema.json \
+     docs/contracts/language-profile-matrix.md docs/contracts/language-profile-provenance.json /docs/contracts/
 COPY apps/control-plane/functions-api/ ./functions-api/
 COPY apps/control-plane/function-builds/ ./function-builds/
 COPY apps/control-plane/oci-authorization.mjs ./

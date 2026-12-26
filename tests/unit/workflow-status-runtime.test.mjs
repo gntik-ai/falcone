@@ -47,3 +47,15 @@ test('tenant workflow route returns own saga and maps absent sagas to 404', asyn
   assert.equal((await invokeRoute(route, getSagaStatus, { tenantId: 'tenant-a', jobRef: 'absent' }, context, identity, { async query() { return { rows: [] }; } })).statusCode, 404);
   assert.equal((await invokeRoute(route, getSagaStatus, {}, null, null, db)).statusCode, 401);
 });
+
+
+for (const actorType of ['tenant_owner', 'tenant_admin']) test(`${actorType} retains workflow access outside its workspace binding`, async () => {
+  const result = await invokeRoute({ invoke: 'workflow-status' }, getSagaStatus,
+    { workspaceId: 'workspace-a', jobRef: 'saga-a' }, context,
+    { ...identity, actorType, roles: [actorType, 'workspace_developer'], workspaceId: 'workspace-b', workspaceIds: ['workspace-b'] }, db);
+  assert.equal(result.statusCode, 200);
+  const foreign = await invokeRoute({ invoke: 'workflow-status' }, getSagaStatus,
+    { tenantId: 'tenant-b', workspaceId: 'workspace-a', jobRef: 'saga-a' }, context,
+    { ...identity, actorType, roles: [actorType, 'workspace_developer'] }, db);
+  assert.equal(foreign.statusCode, 403);
+});

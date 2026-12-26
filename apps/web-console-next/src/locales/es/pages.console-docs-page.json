@@ -46,7 +46,7 @@
   "createError": "No se pudo agregar la nota. Inténtalo de nuevo.",
   "updateError": "No se pudo guardar la nota. Inténtalo de nuevo.",
   "deleteError": "No se pudo completar la operación.",
-  "delete401": "Tu sesión ha expirado. Vuelve a iniciar sesión.",
+  "delete401": "Se denegó el acceso a esta solicitud. Reintenta o comprueba tus permisos.",
   "delete403": "No tienes permiso para ver este recurso.",
   "delete404": "El recurso ya no existe o ha sido eliminado.",
   "delete409": "La solicitud entra en conflicto con el estado actual del recurso.",

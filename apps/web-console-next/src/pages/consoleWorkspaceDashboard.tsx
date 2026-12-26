@@ -56,12 +56,12 @@ function WorkspaceDashboard({ workspaceId }: { workspaceId: string }) {
   }, [workspaceId, attempt])
   useLayoutEffect(() => {
     if (loading || !retryRequested.current) return
-    if (failure && ![401, 403, 404].includes(failure.status ?? 0)) retry.current?.focus()
+    if (failure && ![403, 404].includes(failure.status ?? 0)) retry.current?.focus()
     else heading.current?.focus()
     retryRequested.current = false
   }, [loading, failure])
   const back = <Link href="/console/my-plan" underline="always">{t('myPlan')}</Link>
-  const retryable = failure && ![401, 403, 404].includes(failure.status ?? 0)
+  const retryable = failure && ![403, 404].includes(failure.status ?? 0)
   const message = t(failure?.status ? 'errorDescription' : 'networkDescription')
   const empty = (kind: 'dimensionsEmpty' | 'capabilitiesEmpty') => <NoResultsEmpty query="" filterCount={0} entity={t(kind)}
     onClearFilters={undefined} onClearSearch={undefined} titleAs="h3" bordered={false} className="min-w-0"
@@ -90,7 +90,7 @@ function WorkspaceDashboard({ workspaceId }: { workspaceId: string }) {
           <Button ref={retry} type="button" variant="secondary" aria-disabled={loading} aria-busy={loading}
             onClick={() => { if (inFlight.current) return; inFlight.current = true; retryRequested.current = true; setAttempt((value) => value + 1) }}>{t(loading ? 'retrying' : 'retry')}</Button>
         </div>
-      </div> : loading || failure?.status === 401 ? <section role="status" aria-label={t('loading')} aria-busy={true} className="min-w-0 space-y-4">
+      </div> : loading ? <section role="status" aria-label={t('loading')} aria-busy={true} className="min-w-0 space-y-4">
         <Text>{t('loadingDescription', { workspaceId })}</Text>
         <div aria-hidden={true} className="min-w-0 space-y-4">
           <PageSkeleton stats={0} rows={0} label={t('loading')} className="min-w-0" />

@@ -1,12 +1,28 @@
+import { nativeFunctionSettings } from './native-function-settings.mjs';
 import { nativeEligible } from './function-builds/mode.mjs';
 import { createPublicKey, randomUUID } from 'node:crypto';
 import { readSelection } from './functions-api/backend-selection/index.mjs';
 import { createActiveRevisionBinding } from './functions-api/revisions/active-binding.mjs';
 import { createRevisionRuntimeReader } from './revision-runtime-manifest.mjs';
 import { createRevisionRouteStore } from './revision-route-store.mjs';
-import { createNativeDispatcherFromEnv } from './serverless-native-dispatch.mjs';
+import { createNativeDispatcherFromEnv, legacyWorkspace, readNativeWorkerPools } from './serverless-native-dispatch.mjs';
 import { createNativeAttemptContext } from './serverless/credentials/native-attempt.mjs';
 import { createMountedKeySource } from './serverless/credentials/key-source.mjs';
+
+export { readNativeWorkerPools };
+
+// Which pool runs this workspace's Functions: a listed pool; {} for the NATIVE_WORKER_URL settings
+// (always, without a pools file); or null, when no pool serves it. Never another workspace's pool.
+export async function functionsPoolFor(env, { tenantId, workspaceId }) {
+  const pools = readNativeWorkerPools(env);
+  if (!pools) return {};
+  const served = legacyWorkspace(env);
+  const listed = pools.filter(pool => pool.workspaceId === workspaceId);
+  // The ids file can change after the start validated the pools: a workspace claimed by both gets none.
+  if (served?.workspaceId === workspaceId) return !listed.length && served.tenantId === tenantId ? {} : null;
+  // A listed workspace id under another tenant gets no pool.
+  return listed.find(pool => pool.tenantId === tenantId) ?? null;
+}
 
 export function invokeRefusal(ctx, row, kind) {
   const errors = {
@@ -15,6 +31,7 @@ export function invokeRefusal(ctx, row, kind) {
     mode: [403, 'GW_OCI_NOT_AUTHORIZED', 'OCI execution is not authorized for this workspace.', 'oci_not_authorized'],
     // Admission failures retain the existing default ErrorResponse.
     admission: [500, 'GW_ADMISSION_UNAVAILABLE', 'Activation admission is unavailable.', null],
+    pool: [409, 'NO_FUNCTIONS_POOL', 'No Functions pool serves this workspace, so the function cannot run here yet.', null],
   };
   const [status, code, message, reason] = errors[kind];
   const requestId = randomUUID();
@@ -45,6 +62,8 @@ export async function pinSynchronousInvoke(ctx, row) {
         || !(await nativeEligible(db, env, scope))) {
         return { refusal: invokeRefusal(ctx, row, 'mode') };
       }
+      const target = await functionsPoolFor(env, scope);
+      if (!target) return { refusal: invokeRefusal(ctx, row, 'pool') };
       const revisionScope = { tenant_id: scope.tenantId, workspace_id: scope.workspaceId, function_id: scope.resourceId };
       let runtime;
       try {
@@ -71,8 +90,16 @@ export async function pinSynchronousInvoke(ctx, row) {
       if (runtime.revision.runtime_mode !== 'wasm' || runtime.projection.runtime_mode !== 'wasm') {
         return { refusal: invokeRefusal(ctx, row, 'mode') };
       }
+      const storedLimitsOutOfRange = (Number.isInteger(row.timeout_ms) && (row.timeout_ms < 1000 || row.timeout_ms > 60000))
+        || (Number.isInteger(row.memory_mb) && (row.memory_mb < 64 || row.memory_mb > 512));
+      if (row.plain_settings != null || storedLimitsOutOfRange) {
+        const limits = nativeFunctionSettings({}, row, env);
+        runtime.projection.budgets.timeout_ms = limits.timeoutMs;
+        runtime.projection.budgets.memory_bytes = limits.memoryMb * 1048576;
+      }
       // Owned copy survives operator changes and caller mutation across awaits.
       return structuredClone({ backend: 'native', alphaEnabled: true, scope,
+        ...(target.workerUrl ? { pool: target } : {}),
         snapshot: { ...runtime, selection_generation: selection.generation } });
     });
   } catch { return { refusal: invokeRefusal(ctx, row, 'admission') }; }
@@ -81,10 +108,10 @@ export async function pinSynchronousInvoke(ctx, row) {
 export async function dispatchPinnedNative(ctx, row, pinned, activationId) {
   const env = ctx.env ?? process.env;
   try {
-    const dispatcher = createNativeDispatcherFromEnv(env);
+    const dispatcher = createNativeDispatcherFromEnv(env, {}, pinned.pool);
     const kid = env.NATIVE_EXECUTION_KEY_ID;
     const path = env.NATIVE_EXECUTION_KEY_PATH;
-    const pool_profile = env.NATIVE_EXECUTION_POOL_PROFILE;
+    const pool_profile = pinned.pool?.poolProfile ?? env.NATIVE_EXECUTION_POOL_PROFILE;
     const maxLifetimeSeconds = Number(env.NATIVE_EXECUTION_MAX_LIFETIME_SECONDS);
     if (!dispatcher || !kid || !path?.startsWith('/') || !pool_profile
       || !Number.isFinite(maxLifetimeSeconds) || maxLifetimeSeconds <= 0) throw new Error('Missing execution configuration');
@@ -96,7 +123,7 @@ export async function dispatchPinnedNative(ctx, row, pinned, activationId) {
       activation_id: activationId, attempt_id: randomUUID(), deadline,
       invocation: { invocation_key: activationId } }, {
       env, keySource: { getSigningKey: async () => signingKey }, keySet, maxLifetimeSeconds,
-      audience: env.NATIVE_WORKER_AUDIENCE,
+      audience: pinned.pool?.audience ?? env.NATIVE_WORKER_AUDIENCE,
     });
     if (issued.verdict !== 'accept') throw new Error('Execution credential refused');
     return { invoke: (parameters, caller) => dispatcher(pinned.snapshot, { parameters, caller }, issued.context) };

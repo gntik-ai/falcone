@@ -366,3 +366,40 @@ reads nor removes it.
   unscoped lookup and its other callers still resolve `id = $1 OR slug = $1` with no tenant predicate
   and no ordering.
 - **Workspace `status`.** Neither lookup consults it, so an archived workspace still yields a binding.
+
+## Existing member workspace access (#2319)
+
+Organization owners and administrators can give an existing user one workspace role
+from Members. PUT `/v1/tenants/{tenantId}/users/{userId}/workspace-access` accepts
+`workspaceId` and one of `workspace_viewer`, `workspace_developer`, or
+`workspace_admin`. DELETE removes this binding and these roles. Other attributes
+and roles remain intact. Remove an existing binding before selecting a different
+workspace; otherwise the API returns `409 USER_BOUND_TO_OTHER_WORKSPACE`.
+Removal also clears bindings to workspaces that have been deleted.
+The user must sign in again to receive updated claims. IAM or audit failures
+restore the previous attributes and workspace roles and return an error.
+
+Tenant owners and administrators retain organization scope even with a workspace
+binding. The narrowing filters corrected in this change are:
+
+- `deploy/gateway-config/plugins/scope-enforcement.lua`: the access-phase workspace
+  scope gate reads verified realm roles and exempts human tenant owners and administrators.
+  Service accounts remain workspace-bound; tenant ownership is checked upstream.
+- `apps/control-plane-executor/src/runtime/server.mjs`: credential and hosted MCP workspace
+  gates exempt tenant user administrators, retain tenant ownership checks, and use the path workspace
+  for executor identity. API keys and service accounts retain their credential scope.
+- `apps/control-plane-executor/src/iam-tenant-roles.mjs`: tenant administrators retain access
+  to all tenant custom roles and create tenant-wide roles despite a workspace binding.
+- `apps/web-console-next/src/shell/context.tsx`: workspace selection inventory.
+- `packages/workspace-docs-service/actions/workspace-docs.mjs`: human tenant owners and
+  administrators can read another workspace's docs after a database tenant-ownership check.
+  Note POST/PUT/DELETE retain the credential workspace binding and require workspace admin
+  or owner; service accounts and workspace-only users remain bound for reads too.
+  `apps/control-plane/route-invoke.mjs` forwards verified service-account identity to the action.
+- `apps/control-plane/route-invoke.mjs`: workspace workflow status authorization.
+- `apps/control-plane/oci-authorization.mjs`: effective tenant OCI settings view.
+- `packages/provisioning-orchestrator/src/actions/workspace-capability-catalog.mjs`:
+  capability catalog authorization, still checked against persisted tenant ownership.
+
+The Function mutation predicate still requires a write-capable workspace role and
+a binding to the target workspace.

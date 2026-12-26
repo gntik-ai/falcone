@@ -127,9 +127,9 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
       await open(parity, 'loading');
       await expect(parity.page.getByRole('status', { name: copy(parity).loading, exact: true })).toBeVisible(); await ready(parity);
       await open(parity, '401');
-      await expect(parity.page).toHaveURL(server.url('login'));
+      await expect(parity.page.getByRole('button', { name: /Reintentar|Retry/ }).first()).toBeVisible();
       expect(parity.network.requests.filter((request) => request.path.endsWith('/refresh'))).toHaveLength(1);
-      expect(await parity.page.evaluate(() => JSON.parse(sessionStorage.getItem('in-falcone.console-protected-route')))).toBe(new URL(server.url('console/plans')).pathname);
+      await expect(parity.page).toHaveURL(server.url('console/plans'));
     });
     test('accessibility', async ({ parity }) => {
       await open(parity); await ready(parity); await check.assertAccessibility(parity);

@@ -62,6 +62,32 @@ no request can supply these settings. Missing configuration refuses before worke
 transport. Issuer outages retain #2201's retryable 503 activation result; this
 synchronous path schedules no retries and never falls back to another adapter.
 
+## Functions pools for named workspaces (beta, non-production)
+
+`NATIVE_WORKER_POOLS_FILE` optionally names a JSON array, mounted by the chart, of at most 8
+`{tenantId, workspaceId, workerUrl, audience, poolProfile}` entries (exactly these non-empty
+strings). `workerUrl` is HTTPS, or HTTP when its host ends in `.svc` or `.svc.cluster.local` (cluster-internal);
+HTTP to any other host is refused, and so are credentials in the address. `audience` may equal `NATIVE_WORKER_AUDIENCE`; forbidden and reserved audiences are
+refused. A workspace or a `workerUrl` may appear once. The `NATIVE_WORKER_URL` address and the
+workspace it serves (below) count too: an entry naming either one is refused. With the alpha switch on, the file is read at
+startup and a wrong one stops the start; restart the control plane to apply a change. Unset, or with
+the switch off, nothing changes.
+
+With a file, a native call goes as follows, and never to another workspace's pool:
+
+- a listed tenant and workspace use that entry's `workerUrl`, `audience` and `poolProfile`;
+- the workspace named by `tenantId` and `workspaceId` in the `FUNCTIONS_NATIVE_ALPHA_IDS_FILE`
+  file keeps using `NATIVE_WORKER_URL`, `NATIVE_WORKER_AUDIENCE` and
+  `NATIVE_EXECUTION_POOL_PROFILE`. If that file is unset or unreadable, no workspace does. If it
+  changes after startup to name a listed workspace, that workspace has no pool until the conflict
+  is removed;
+- any other workspace receives `409 NO_FUNCTIONS_POOL`
+  ([refusal mapping 1.4.0](../../contracts/serverless/functions-api/refusals.v1.4.md)). Its source builds still succeed, and the
+  builds API adds `noFunctionsPool: true` and a `notice`.
+
+Each pool fetches components with its own `sa-alpha-proof-fetcher-<workspaceId>` identity, which
+reaches only the tenant and workspace in its token claims.
+
 Apply `apps/control-plane/migrations/003-function-backend-selection.sql` through
 the existing control-plane schema startup. For staging verification, snapshot the
 public function read, GET its selection, PUT native with that generation, GET the
@@ -81,3 +107,48 @@ Rollback by disabling the switch: the API returns 404 before authentication and
 selection reads return Knative without querying the table. To revert the merge,
 apply `003-function-backend-selection.down.sql`; no other record depends on the
 selection table.
+
+## Beta call records and plain settings
+
+Function reads advertise `nativeEngine: true` only for the installation's native
+Python path. The console uses that server signal for native ranges, units and
+plain settings. Knative Functions retain their existing limit editor and reject
+nonempty plain settings with `SETTINGS_REQUIRE_NATIVE_ENGINE` instead of silently
+discarding them.
+
+In the non-production native Python path, `execution.environment` accepts up to
+32 plain string settings (4 KiB total). Settings are compiled into the component
+and are **not for secrets**. Names use capital letters, digits and underscore;
+names containing SECRET, PASSWORD, TOKEN, KEY or CREDENTIAL are refused.
+Redeploying settings queues a source build; the active revision continues serving
+its compiled settings until the new build succeeds.
+
+`execution.limits.timeoutMs` accepts 1000–60000 and `memoryMb` accepts 64–512.
+Installation ceilings are `FUNCTIONS_NATIVE_MAX_TIMEOUT_MS` (default 60000) and
+`FUNCTIONS_NATIVE_MAX_MEMORY_MB` (default 256). Memory is also capped at the
+pinned worker contract’s 256 MiB compatibility ceiling. Effective limits are capped before
+storage and again when a configured Function is pinned for its next invocation.
+The build policy receives the same limits. Existing rows without plain settings
+retain their revision's budgets unless either stored limit is outside the native
+range (1000–60000 ms, 64–512 MiB). In that case both budgets are recalculated
+from the stored limits and capped by installation and worker ceilings, even
+when plain settings are absent. For example, a legacy 120000 ms timeout is
+capped at 60000 ms.
+
+Native activation detail includes `revisionId`, `caller`, `workerStatus`, `outcome`
+and `error`. The error retains the worker envelope and distinguishes user,
+platform, timeout and refused outcomes. Refusals before worker execution have no
+revision and are recorded as refused, with empty logs and zero duration.
+
+Stored `payload.flow` identifies a trusted `flow_run` caller with `flowId`,
+`runId`, `operationId` (step), and `attemptId`; request bodies cannot set it.
+The native flow run step inspector links to its latest matching call using a
+tenant- and workspace-scoped activation lookup. The link opens the Function page at
+`/console/functions?function=<resourceId>&activation=<activationId>`.
+
+Rollback follows the selected backend: existing Knative Functions redeploy
+their Knative Service, including Python Functions with the alpha switch enabled.
+Native rollback queues a source build with the restored source, limits and plain
+settings, including an empty environment for versions without settings. The
+previous revision continues serving until that build succeeds. The console's
+settings describe the requested build until publication, as with deployment.

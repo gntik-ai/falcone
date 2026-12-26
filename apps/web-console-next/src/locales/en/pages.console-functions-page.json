@@ -31,7 +31,7 @@
     "details": "Technical details"
   },
   "errors": {
-    "401": "Your session expired or is not valid. Sign in again.",
+    "401": "Access to this request was denied. Retry or check your permissions.",
     "403": "You do not have permission to view this resource.",
     "404": "The requested resource was not found.",
     "409": "The request conflicts with the current state of the resource.",
@@ -48,6 +48,7 @@
     "deploy": "Could not deploy the function.",
     "rollback": "Could not request the rollback.",
     "delete": "Could not delete the function.",
+    "noFunctionsPool": "No Functions pool serves this workspace, so the function cannot run here yet. Ask the administrator to add one.",
     "activationGone": "This activation is no longer available.",
     "logsForbidden": "You do not have permission to view the logs for this activation.",
     "limitsHint": "Review limits or limit enforcement before retrying.",
@@ -270,7 +271,22 @@
     "resultLabel": "Activation result",
     "resultBinary": "The result cannot be displayed as text.",
     "resultNone": "No result available.",
-    "resultRunning": "The activation is still running. The result may not be available yet."
+    "resultRunning": "The activation is still running. The result may not be available yet.",
+    "revisionValue": "Revision: {revision}",
+    "flowId": "Flow",
+    "runId": "Run",
+    "operationId": "Step",
+    "attemptId": "Attempt",
+    "flowRun": "Flow run",
+    "callerValue": "Caller: {kind} {id}",
+    "errorValue": "{type}: {message}",
+    "revision": "Revision",
+    "caller": "Caller",
+    "userError": "Function error",
+    "platformError": "Platform error",
+    "refused": "Call refused",
+    "timeout": "Time limit exceeded",
+    "line": "Line"
   },
   "log": {
     "levelFilter": "Filter by level",
@@ -314,6 +330,7 @@
     "viewActivation": "View activation",
     "inlineResult": "Invocation result",
     "inlineLogs": "Invocation logs",
+    "denied": "Your role does not allow invoking Functions in this workspace.",
     "selectFirst": "Select a function from the inventory to invoke it."
   },
   "form": {
@@ -342,7 +359,18 @@
     "create": "Create function",
     "update": "Update function",
     "acceptedTitle": "Request accepted",
-    "resource": "Resource {id}."
+    "resource": "Resource {id}.",
+    "settings": "Plain settings (JSON)",
+    "settingsHelp": "Up to 32 settings, 4 KiB total. Names use capital letters, digits and underscore; secret-like names (SECRET, PASSWORD, TOKEN, KEY, CREDENTIAL) are refused. Settings are built into the Function and are not for secrets.",
+    "nativeTimeout": "Time limit (seconds, 1–60)",
+    "nativeMemory": "Memory (MiB, 64–512)",
+    "settingsInvalid": "Enter a JSON object with at most 32 settings whose values are strings.",
+    "timeoutInvalid": "Enter a time limit from 1 to 60 seconds.",
+    "memoryInvalid": "Enter a whole number from 64 to 512 MiB. Effective memory is capped at 256 MiB or the lower installation ceiling.",
+    "languages": { "python": "Python", "javascript": "JavaScript", "typescript": "TypeScript", "go": "Go", "java": "Java", "dotnet": ".NET" },
+    "languageNotes": { "go": "Go: standard library only, no network, no real clock, one source file. The entry point is func Main(params) (result, error) and cannot be renamed. A failed build shows its code, message and source line under Source build.", "java": "Java: a subset of Java 21 without Maven libraries, no network, no real clock, one source file (Function.java). The entry point is Function.main(Map<String, Object>) and cannot be renamed.", "dotnet": ".NET: preview build tools, no NuGet packages, no network, no real clock, one source file (Function.cs). The entry point is Function.Main(JsonObject) and cannot be renamed." },
+    "typescriptNotChecked": "TypeScript is not type-checked.",
+    "settingsAfterCreation": "After creating a native Python Function, edit it to add plain settings and configure native limits. Saving settings starts another build."
   },
   "status": {
     "active": "Active",
@@ -367,7 +395,8 @@
     "inactive": "Inactive",
     "unavailable": "Unavailable",
     "deletion_pending": "Deletion pending",
-    "disabled": "Disabled"
+    "disabled": "Disabled",
+    "refused": "Refused"
   },
   "toast": {
     "deployed": "Deploy request accepted.",
@@ -388,6 +417,7 @@
     "title": "Source build",
     "noMessage": "The build reported no message.",
     "line": "Line {line}",
+    "noPool": "No Functions pool serves this workspace, so nothing runs this function yet.",
     "previousServes": "The previous version still serves.",
     "nothingServes": "No version is serving yet.",
     "failedTitle": "Build failed ({code})",

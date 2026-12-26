@@ -154,7 +154,7 @@
   "rejectedResult": "Node {node} rejected.",
   "actionFailed": "The action failed.",
   "errors": {
-    "401": "Your session has expired.",
+    "401": "Access to this request was denied. Retry or check your permissions.",
     "403": "You do not have permission for this action.",
     "404": "The run no longer exists.",
     "409": "The run changed state.",

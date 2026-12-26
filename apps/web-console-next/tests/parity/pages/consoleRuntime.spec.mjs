@@ -263,11 +263,14 @@ for (const variant of ['knative-401', 'knative-401-refresh-ok', 'knative-401-aft
       if (variant === 'knative-401-refresh-ok') {
         await expect(status(parity, 'ready')).toBeVisible();
         await expect(parity.page).toHaveURL(url);
+      } else if (variant === 'knative-401-after-refresh') {
+        await expect(parity.page.getByRole('button', { name: copy(parity).retry })).toBeVisible();
+        await expect(parity.page).toHaveURL(url);
       } else {
         await expect(parity.page).toHaveURL(/\/login$/);
         expect(await parity.page.evaluate(() => JSON.parse(sessionStorage.getItem('in-falcone.console-protected-route')))).toBe(new URL(url).pathname);
       }
-      await expect(parity.page.getByRole('heading', { name: copy(parity).errorTitle })).toHaveCount(0);
+      if (variant !== 'knative-401-after-refresh') await expect(parity.page.getByRole('heading', { name: copy(parity).errorTitle })).toHaveCount(0);
       expect(runtimeRequests(parity)).toHaveLength(variant === 'knative-401' ? 1 : 2);
       expect(parity.network.requests.filter((request) => request.path.endsWith('/refresh'))).toHaveLength(1);
     });

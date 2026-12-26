@@ -38,3 +38,15 @@ test('PostgreSQL role storage scopes every CRUD operation to the verified tenant
   await store.update({ id: 'role-a', role_name: 'custom:reader', allowed_actions: ['workspace.read'], updated_at: '2026-01-01' });
   await store.softDelete({ id: 'role-a', deleted_at: '2026-01-01' });
 });
+
+test('PostgreSQL role listing distinguishes all tenant scopes from the tenant-wide creation scope', async () => {
+  const { tenantRoleStorage } = await import('../../apps/control-plane-executor/src/tenant-role-storage.mjs');
+  const calls = [];
+  const store = tenantRoleStorage({ async query(sql, values) { calls.push({ sql, values }); return { rows: [] }; } }, { tenantId: 'tenant-a' });
+  await store.listByScope('tenant-a', undefined);
+  assert.doesNotMatch(calls[0].sql, /workspace_id/);
+  assert.deepEqual(calls[0].values, ['tenant-a']);
+  await store.listByScope('tenant-a', null);
+  assert.match(calls[1].sql, /workspace_id IS NOT DISTINCT FROM/);
+  assert.deepEqual(calls[1].values, ['tenant-a', null]);
+});

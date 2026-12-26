@@ -160,7 +160,7 @@ test('idle polling backs off to two seconds and excludes functions without inter
   } });
   await until(() => times.length >= 7, 6500); worker.stop(); await worker.done;
   assert.ok(times[6] - times[5] >= 1900);
-  assert.ok(types.every(list => list.length === 7 && !list.includes('functions.invoke')));
+  assert.ok(types.every(list => list.length === 6 && !list.includes('functions.invoke') && !list.includes('email.send')));
 });
 
 test('database outage stops claiming, loses readiness, and recovers without logging secrets', async () => {

@@ -158,6 +158,9 @@ function identityFromHeaders(headers, pathWorkspaceId) {
     // verified header names workspace B from addressing workspace A through any hosted MCP route.
     ...(credentialWorkspaceId ? { credentialWorkspaceId } : {}),
     actorId: headers['x-auth-subject'],
+    ...((['service_account', 'workspace_service_account'].includes(headers['x-actor-type'])
+      || Boolean(headers['x-auth-subject']?.startsWith('service-account-'))
+      || Boolean(roles?.includes('workspace_service_account'))) ? { serviceAccount: true } : {}),
     roleName: headers['x-pg-role'] || 'falcone_app',
     ...(scopes ? { scopes } : {}),
     ...(roles ? { roles } : {}),
@@ -412,7 +415,7 @@ function isStructuralWriteRequest(method, pathname) {
   if (/^\/v1\/mcp\/workspaces\/[^/]+\/servers\/[^/]+\/versions\/[^/]+\/approval$/.test(pathname)) return method === 'POST';
   if (/^\/v1\/flows\/workspaces\/[^/]+\/flows$/.test(pathname)) return method === 'POST';
   if (/^\/v1\/flows\/workspaces\/[^/]+\/flows\/[^/]+$/.test(pathname)) return method === 'PATCH' || method === 'DELETE';
-  if (/^\/v1\/flows\/workspaces\/[^/]+\/flows\/[^/]+\/versions$/.test(pathname)) return method === 'POST';
+  if (/^\/v1\/(flows\/workspaces\/[^/]+\/flows\/[^/]+\/versions|postgres\/databases\/[^/]+\/schemas\/[^/]+\/tables)$/.test(pathname)) return method === 'POST';
   return false;
 }
 
@@ -619,7 +622,7 @@ function buildRoutes(registry, apiKeyStore, mongoExecutor, eventsExecutor, funct
     ['POST', new RegExp(`${ddl}$`), templates.ddl, ([db], c) =>
       runDdl(registry, 'schema', { databaseName: db, schemaName: c.body.schemaName ?? c.body.name }, c)],
     ['POST', new RegExp(`${ddl}/([^/]+)/tables$`), `${templates.ddl}/{schema}/tables`, ([db, s], c) =>
-      runDdl(registry, 'table', { databaseName: db, schemaName: s, ...c.body }, c)],
+      runDdl(registry, 'table', { ...c.body, databaseName: db, schemaName: s }, c), { databaseOwnerScoped: true }], // path wins over body
     ['POST', new RegExp(`${ddl}/([^/]+)/tables/([^/]+)/columns$`), `${templates.ddl}/{schema}/tables/{table}/columns`, ([db, s, t], c) =>
       runDdl(registry, 'column', { databaseName: db, schemaName: s, tableName: t, ...c.body }, c)],
     ['POST', new RegExp(`${ddl}/([^/]+)/tables/([^/]+)/indexes$`), `${templates.ddl}/{schema}/tables/{table}/indexes`, ([db, s, t], c) =>
@@ -1475,7 +1478,7 @@ async function runEmbeddingMapping(mappingStore, action, params, successStatus) 
   return { status: successStatus, body: result };
 }
 
-export function createControlPlaneServer({ registry, apiKeyStore, mongoExecutor, eventsExecutor, functionsExecutor, realtimeExecutor, pgRealtimeExecutor, embeddingExecutor, llmExecutor, mappingStore, flowExecutor, workflowBackend, flowMonitoringExecutor, mcpEngine, controlPlaneUpstream, mcpSelfBaseUrl, mcpConfig = mcpConfigStore, jwtVerifier, gatewaySharedSecret, resolveWorkspaceTenant, workspaceDocsDb, knativeRuntime, mcpRuntimeCleaner, idempotencyPool, logger = console } = {}) {
+export function createControlPlaneServer({ registry, apiKeyStore, mongoExecutor, eventsExecutor, functionsExecutor, realtimeExecutor, pgRealtimeExecutor, embeddingExecutor, llmExecutor, mappingStore, flowExecutor, workflowBackend, flowMonitoringExecutor, mcpEngine, controlPlaneUpstream, mcpSelfBaseUrl, mcpConfig = mcpConfigStore, jwtVerifier, gatewaySharedSecret, resolveWorkspaceTenant, resolveDatabaseOwner, workspaceDocsDb, knativeRuntime, mcpRuntimeCleaner, idempotencyPool, logger = console } = {}) {
   if (!registry) throw new TypeError('createControlPlaneServer requires a connection registry');
   if (embeddingExecutor?.store) mappingStore?.bindProviderStore?.(embeddingExecutor.store);
   // Parse + validate the upstream at startup (fail-fast). Host/port are fixed here so the
@@ -1557,6 +1560,24 @@ export function createControlPlaneServer({ registry, apiKeyStore, mongoExecutor,
         }
         identity.tenantId = owningTenantId;
       }
+      // Database-scoped table creation (#2326): the workspace comes from the database's owner
+      // record, never from the caller. Unknown and foreign databases get the same answer. The
+      // caller is checked first, so a refused role or API key never reaches the lookup.
+      let databaseWorkspaceId;
+      if (opts?.databaseOwnerScoped && resolveDatabaseOwner && (identity.tenantId || identity.platformCaller)) {
+        const denied = structuralWriteDenyMessage(identity);
+        if (denied) return sendJson(res, 403, { code: 'FORBIDDEN', message: denied });
+        const owner = await resolveDatabaseOwner(groups[0]);
+        if (!owner || (identity.tenantId && owner.tenantId !== identity.tenantId)) {
+          return sendJson(res, 404, { code: 'PG_DATABASE_NOT_FOUND', message: 'Database not found' });
+        }
+        identity.tenantId = owner.tenantId;
+        identity.workspaceId = databaseWorkspaceId = owner.workspaceId;
+        // Same binding rule as for a workspace named in the path.
+        if (identity.credentialWorkspaceId && identity.credentialWorkspaceId !== databaseWorkspaceId) {
+          return sendJson(res, 403, { code: 'FORBIDDEN', message: 'Credential workspace does not match the requested workspace' });
+        }
+      }
       metric.tenantId = identity.tenantId ?? '';
       if (!opts?.noAuth && !identity.tenantId) {
         return sendJson(res, 401, { code: 'UNAUTHENTICATED', message: 'Missing tenant identity' });
@@ -1564,6 +1585,12 @@ export function createControlPlaneServer({ registry, apiKeyStore, mongoExecutor,
       if (!opts?.noAuth && identity.invalidWorkspaceBinding) {
         return sendJson(res, 403, { code: 'FORBIDDEN', message: 'Invalid workspace binding' });
       }
+      const tenantAdministrator = !identity.dbRole && !identity.keyId && !identity.serviceAccount
+        && !['service_account', 'workspace_service_account'].includes(identity.actorType)
+        && !identity.roles?.includes('workspace_service_account')
+        && identity.roles?.some(role => ['tenant_owner', 'tenant_admin'].includes(role));
+      // Tenant user administrators retain organization scope; ownership is checked below.
+      if (tenantAdministrator && workspaceInPath) identity.workspaceId = workspaceInPath;
       const structuralWrite = !opts?.noAuth && isStructuralWriteRequest(method, url.pathname);
       // Credential workspace binding check: when the authenticated credential explicitly
       // binds a workspace (identity.credentialWorkspaceId is set — from an API key or a JWT
@@ -1571,8 +1598,9 @@ export function createControlPlaneServer({ registry, apiKeyStore, mongoExecutor,
       // means the caller is using a credential bound to workspace B to access workspace A's
       // resources — cross-tenant/cross-workspace IDOR — and is rejected with 403 before any
       // handler or executor runs. Credentials without a workspace binding (tenant-only JWTs,
-      // gateway-injected identity headers) are not subject to this check.
-      if (!opts?.noAuth && identity.credentialWorkspaceId) {
+      // gateway-injected identity headers) are not subject to this check. Tenant user
+      // administrators retain tenant scope, subject to the ownership check below.
+      if (!opts?.noAuth && !tenantAdministrator && identity.credentialWorkspaceId) {
         if (workspaceInPath && workspaceInPath !== identity.credentialWorkspaceId) {
           if (isHostedMcpRpcRequest(url.pathname)) {
             identity.hostedMcpWorkspaceBindingDenied = true;
@@ -1584,7 +1612,7 @@ export function createControlPlaneServer({ registry, apiKeyStore, mongoExecutor,
       // Hosted MCP has both read and dispatch routes whose dependency status and stored metadata are
       // sensitive. A verified plural workspace claim therefore binds every hosted MCP route, not
       // just structural writes, and is enforced before the handler can inspect runtime readiness.
-      if (!opts?.noAuth && workspaceInPath && isHostedMcpWorkspaceRequest(url.pathname)
+      if (!opts?.noAuth && !tenantAdministrator && workspaceInPath && isHostedMcpWorkspaceRequest(url.pathname)
           && Array.isArray(identity.workspaceIds) && !identity.workspaceIds.includes(workspaceInPath)) {
         return sendJson(res, 403, { code: 'FORBIDDEN', message: 'Caller workspace scope does not include the requested workspace' });
       }
@@ -1633,7 +1661,7 @@ export function createControlPlaneServer({ registry, apiKeyStore, mongoExecutor,
       if (structuralDenyMessage) {
         return sendJson(res, 403, { code: 'FORBIDDEN', message: structuralDenyMessage });
       }
-      if (structuralWrite && workspaceScopeDeniesStructuralWrite(identity, workspaceInPath)) {
+      if (structuralWrite && workspaceScopeDeniesStructuralWrite(identity, workspaceInPath ?? databaseWorkspaceId)) {
         return sendJson(res, 403, { code: 'FORBIDDEN', message: 'Caller workspace scope does not include the requested workspace' });
       }
       if (structuralWrite && resolveWorkspaceTenant && workspaceToCheck && checkedWorkspaceTenant && !owningTenantId) {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createWorkspaceCapabilityCatalogAction } from '../../packages/provisioning-orchestrator/src/actions/workspace-capability-catalog.mjs';
+import { main as runtimeCatalog, createWorkspaceCapabilityCatalogAction } from '../../packages/provisioning-orchestrator/src/actions/workspace-capability-catalog.mjs';
 
 const baseClaims = {
   workspaceId: 'ws-123',
@@ -129,4 +129,19 @@ test('Kafka publish failure does not fail the request', async () => {
   assert.equal(response.statusCode, 200);
   assert.equal(warnings.length, 1);
   assert.equal(warnings[0].message, 'audit-publish-failed');
+});
+
+
+for (const role of ['tenant_owner', 'tenant_admin']) test(`${role} retains the capability catalog outside its workspace binding`, async () => {
+  let reads = 0;
+  const db = { async query(sql, values) {
+    reads++;
+    assert.deepEqual(values, ['ws-other', 'ten-123']);
+    return { rows: sql.includes('SELECT id, tenant_id FROM workspaces') ? [{ id: 'ws-other', tenant_id: 'ten-123' }] : rows };
+  } };
+  const auth = { ...baseClaims, roles: [role, 'workspace_developer'], workspaceIds: ['ws-123'] };
+  assert.equal((await runtimeCatalog({ workspaceId: 'ws-other', auth }, { db })).statusCode, 200);
+  assert.equal(reads, 2);
+  assert.equal((await runtimeCatalog({ workspaceId: 'ws-other', auth: { ...auth, roles: ['workspace_admin'] } }, { db })).statusCode, 403);
+  assert.equal((await runtimeCatalog({ workspaceId: 'ws-foreign', auth }, { db: { async query() { return { rows: [] }; } } })).statusCode, 404);
 });

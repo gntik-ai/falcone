@@ -298,15 +298,14 @@ test('the next shell honors the route workspace over stored selection, renders o
   expect(network.mock.mock.calls.filter(([path]) => String(path).includes('/docs')).map(([path]) => path)).toEqual([url])
 }, 15_000)
 
-test('the shell refreshes a docs 401 once then preserves the next return path', async () => {
+test('the shell refreshes a docs 401 once then shows the local error with Retry', async () => {
   const session = login(['workspace_admin'])
   network = strictFetch({ [`GET ${url}`]: () => Response.json({ code: 'HTTP_401', message: 'Synthetic unauthorized docs' }, { status: 401 }),
     [`GET ${tenantUrl}`]: { items: [] }, 'GET /v1/auth/signups/policy': buildConsoleSignupPolicyFixture(),
     'POST /v1/auth/login-sessions/synthetic-session/refresh': session,
   })
   render(<MemoryRouter basename="/next" initialEntries={['/next/console/workspaces/wrk-1/docs']}><App /></MemoryRouter>)
-  expect(await screen.findByRole('heading', { name: 'Accede a In Falcone Console' })).toBeVisible()
-  await waitFor(() => expect(JSON.parse(sessionStorage.getItem('in-falcone.console-protected-route')!)).toBe('/next/console/workspaces/wrk-1/docs'))
+  expect(await screen.findByRole('button', { name: es.retry })).toBeVisible()
   expect(network.mock.mock.calls.filter(([path]) => String(path).endsWith('/refresh'))).toHaveLength(1)
   expect(network.mock.mock.calls.filter(([path]) => path === url)).toHaveLength(2)
 })

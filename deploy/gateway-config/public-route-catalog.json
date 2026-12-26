@@ -765,5 +765,20 @@
     "method": "DELETE",
     "path": "/v1/workspaces/{id}/embedding-providers/{connectionId}",
     "privilege_domain": "structural_admin"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/tenants/{tenantId}/users",
+    "privilege_domain": "structural_admin"
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/tenants/{tenantId}/users/{userId}/workspace-access",
+    "privilege_domain": "structural_admin"
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/tenants/{tenantId}/users/{userId}/workspace-access",
+    "privilege_domain": "structural_admin"
   }
 ]

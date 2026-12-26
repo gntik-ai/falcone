@@ -12,7 +12,7 @@ let requests: ReturnType<typeof strictFetch>
 afterEach(() => requests?.verify())
 function setup(overrides = {}) {
   login(['tenant_owner'], [tenantId])
-  requests = strictFetch({ [`GET /v1/tenants/${tenantId}`]: { tenant }, [`GET ${workspaceUrl(tenantId)}`]: { items: [workspace] }, [`GET ${firstUsers}`]: collection(users), [`GET ${rolesGet}`]: collection(roles), [`GET ${invitationsPath}`]: { items: [] }, ...overrides })
+  requests = strictFetch({ [`GET /v1/tenants/${tenantId}/users?max=100`]: { items: [] }, [`GET /v1/tenants/${tenantId}`]: { tenant }, [`GET ${workspaceUrl(tenantId)}`]: { items: [workspace] }, [`GET ${firstUsers}`]: collection(users), [`GET ${rolesGet}`]: collection(roles), [`GET ${invitationsPath}`]: { items: [] }, ...overrides })
 }
 test('navigates client-side through the shell members link under /next and loads only the page request list', async () => {
   setup()
@@ -21,17 +21,17 @@ test('navigates client-side through the shell members link under /next and loads
   fireEvent.click(links[0]); await screen.findByRole('table', { name: es.usersTable }, { timeout: 5000 })
   const sent = requests.mock.mock.calls.map(([url]) => String(url))
   const shellReads = new Set([`/v1/tenants/${tenantId}`, workspaceUrl(tenantId)])
-  expect(sent.filter((url) => !shellReads.has(url)).sort()).toEqual([firstUsers, rolesGet, invitationsPath].sort())
+  expect(sent.filter((url) => !shellReads.has(url)).sort()).toEqual([firstUsers, rolesGet, invitationsPath, `/v1/tenants/${tenantId}/users?max=100`].sort())
   for (const [, init] of requests.mock.mock.calls) {
     expect(init?.method ?? 'GET').toBe('GET'); expect(init?.body).toBeUndefined()
   }
   view.unmount()
 })
-test('IAM 401 refreshes once then clears the session and redirects to login with members return intent', async () => {
+test('IAM 401 refreshes once then keeps the session and offers Retry', async () => {
   let refreshes = 0
   setup({ [`GET ${firstUsers}`]: () => Response.json({ code: 'UNAUTHORIZED' }, { status: 401 }), 'POST /v1/auth/login-sessions/synthetic-session/refresh': () => { refreshes++; return Response.json(buildConsoleRefreshSessionFixture()) }, 'GET /v1/auth/signups/policy': { selfServiceEnabled: false, mode: 'invitation' } })
   render(<MemoryRouter initialEntries={['/console/members']}><App /></MemoryRouter>)
-  await screen.findByLabelText('Usuario', {}, { timeout: 5000 })
-  expect(refreshes).toBe(1); expect(readProtectedRouteIntent()).toBe('/console/members')
+  expect((await screen.findAllByRole('button', { name: /Reintentar|Volver a intentar/ }, { timeout: 5000 })).length).toBeGreaterThan(0)
+  expect(refreshes).toBe(1); expect(readProtectedRouteIntent()).toBeNull()
   expect(requests.mock.mock.calls.filter(([url]) => url === firstUsers)).toHaveLength(2)
 })

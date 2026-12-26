@@ -63,7 +63,7 @@
   "unknownReason": "Your session has no recognized role with write permissions. Contact a tenant or workspace owner or administrator if you need this access.",
   "genericReason": "Your role does not allow this action. Contact a tenant or workspace owner or administrator if you need this access.",
   "errors": {
-    "401": "Your session has expired or is invalid. Sign in again.",
+    "401": "Access to this request was denied. Retry or check your permissions.",
     "403": "You do not have permission to view this resource.",
     "404": "The requested resource could not be found.",
     "409": "The request conflicts with the resource’s current state.",

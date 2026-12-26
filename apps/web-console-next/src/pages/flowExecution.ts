@@ -5,7 +5,7 @@ export interface FlowExecutionAck { executionId: string }
 
 export function startFlowExecution(workspaceId: string, flowId: string, input?: Record<string, JsonValue>, version?: number | string) {
   return requestConsoleSessionJson<FlowExecutionAck>(`/v1/flows/workspaces/${encodeURIComponent(workspaceId)}/flows/${encodeURIComponent(flowId)}/executions`, {
-    method: 'POST', body: { ...(input === undefined ? {} : { input }), ...(version == null ? {} : { version: Number(version) }) }, suppressUnauthorizedInvalidation: true
+    method: 'POST', body: { ...(input === undefined ? {} : { input }), ...(version == null ? {} : { version: Number(version) }) }
   })
 }
 

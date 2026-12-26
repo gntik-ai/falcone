@@ -92,10 +92,10 @@ function PlanDetail({ routeId }: { routeId: string }) {
     if (load.phase === 'ready' && recovering.current) { recovering.current = false; heading.current?.focus() }
   }, [load.phase])
   useEffect(() => {
-    if (load.phase === 'error' && load.failure.status !== 401) loadErrorBox.current?.focus()
+    if (load.phase === 'error') loadErrorBox.current?.focus()
   }, [load])
   useLayoutEffect(() => {
-    if (feedback && feedback.failure.status !== 401) feedbackBox.current?.focus()
+    if (feedback) feedbackBox.current?.focus()
   }, [feedback])
 
   const locked = denied || busy !== null
@@ -230,7 +230,7 @@ function PlanDetail({ routeId }: { routeId: string }) {
   }
 
   const back = <RouterLink to="/console/plans" state={{ focusMainHeading: true }} className={`underline ${focus}`}>{t('back')}</RouterLink>
-  const loadingNow = load.phase === 'loading' || (load.phase === 'error' && load.failure.status === 401 && !reloading)
+  const loadingNow = load.phase === 'loading'
   // While loading, the header is a skeleton too; the labelled status in the body announces the load once.
   const header = loadingNow ? <div aria-hidden={true} data-testid="header-skeleton" className="min-w-0"><ListSkeleton rows={1} label={t('load.loading')} className="min-w-0" /></div> : <PageHeader as="div" wrapTitle={true} titleRef={heading} title={plan?.displayName ?? t('pageTitle')} description={t('description')} breadcrumbs={null}
     status={plan?.status ?? ''} statuses={statuses} meta={plan ? [{ label: t('slug'), value: plan.slug, mono: true }] : []} actions={[]} tabs={null}

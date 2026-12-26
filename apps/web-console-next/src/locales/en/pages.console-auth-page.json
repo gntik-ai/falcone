@@ -265,7 +265,7 @@
     "detachFailed": "The provider could not be detached."
   },
   "errors": {
-    "session": "Your session expired or is not valid. Sign in again.",
+    "session": "Access to this request was denied. Retry or check your permissions.",
     "noAccess": "You do not have permission to view this resource.",
     "notFound": "The requested resource was not found.",
     "conflict": "The request conflicts with the current state of the resource.",

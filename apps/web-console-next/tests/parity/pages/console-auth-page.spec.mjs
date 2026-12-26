@@ -213,11 +213,11 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
       // Wizard failure keeps its values and offers Reintentar.
       await open(p, { authIamClient: 'iam-clients.post.500' }); await ready(p); await toReview(p); await button(p, c.wizard.confirm).click();
       await expect(wizard(p).getByRole('button', { name: c.failure.retry })).toBeVisible(); await expect(wizard(p)).toContainText('new-client');
-      // A repeated 401 refreshes once, then stops at login.
+      // A repeated 401 refreshes once, then shows the section error with Retry.
       p.network.setVariants({ authUsers: 'iam.realm.users.401' });
       const beforeUnauthorized = p.network.requests.length;
       await p.page.goto(server.url(manifest.route.slice(1)));
-      await expect(p.page).toHaveURL(/\/login$/);
+      await expect(surface(p).getByTestId('auth-section-users-error').getByRole('button', { name: c.failure.retry })).toBeVisible();
       const unauthorized = p.network.requests.slice(beforeUnauthorized);
       expect(unauthorized.filter(({ method, path }) => method === 'POST' && path === '/v1/auth/login-sessions/synthetic-session/refresh')).toHaveLength(1);
     });
@@ -262,6 +262,8 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
       await link.click();
       await expect(p.page).toHaveURL(/\/console\/members$/);
       await expect(p.page.getByRole('heading', { level: 1, name: members(p).title })).toBeVisible();
+      await expect(p.page.getByRole('table', { name: members(p).usersTable })).toContainText('synthetic-user-1');
+      expect(reads(p, `/v1/tenants/${tenantId}/users?max=100`)).toHaveLength(1);
       await check.assertRuntimeHealth(p);
     });
 

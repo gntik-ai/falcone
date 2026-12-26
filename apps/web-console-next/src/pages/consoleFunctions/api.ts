@@ -18,6 +18,10 @@ export interface FunctionExecution {
 export interface FunctionSource { kind?: string; inlineCode?: string; artifactRef?: string; imageRef?: string; entryFile?: string; digest?: string }
 export interface ActivationPolicy { mode?: string; retentionDays?: number; logsRetained?: boolean; resultRetained?: boolean }
 export interface FunctionActivation {
+  revisionId?: string
+  outcome?: string
+  caller?: { kind: string; id?: string | null; flowId?: string; runId?: string; operationId?: string; attemptId?: string }
+  error?: { kind: string; type?: string; message?: string; line?: number } | null
   activationId: string
   resourceId: string
   status: string
@@ -31,6 +35,7 @@ export interface FunctionActivation {
   policy?: ActivationPolicy
 }
 export interface FunctionAction {
+  nativeEngine?: boolean
   resourceId: string
   tenantId?: string
   workspaceId?: string
@@ -57,7 +62,9 @@ export interface FunctionAction {
   latestActivation?: FunctionActivation
   timestamps?: { createdAt?: string; updatedAt?: string }
 }
+export interface SourceLanguage { runtimeIds: string[]; language: string; entryPoint: string; fixedEntryPoint?: boolean; plainSettings: boolean; starterExample: string }
 export interface FunctionInventory {
+  sourceLanguages?: SourceLanguage[]
   workspaceId: string
   actions: FunctionAction[]
   counts?: { actions?: number; packages?: number; rules?: number; triggers?: number; httpExposures?: number }
@@ -93,10 +100,10 @@ export interface InvocationAccepted {
   activationPolicy?: ActivationPolicy
 }
 export interface MutationAccepted { buildId?: string; requestId?: string; resourceId?: string; status?: string; correlationId?: string; acceptedAt?: string }
-export interface RollbackAccepted { requestId: string; resourceId: string; requestedVersionId: string; status: string; correlationId: string; acceptedAt: string }
+export interface RollbackAccepted { buildId?: string; requestId: string; resourceId: string; requestedVersionId: string; status: string; correlationId: string; acceptedAt: string }
 export type ResponseMode = 'accepted' | 'wait_for_result'
 
-export interface DeployDraft { actionName: string; runtime: string; entrypoint: string; inlineCode: string; timeoutMs: string; memoryMb: string }
+export interface DeployDraft { nativeEngine?: boolean; actionName: string; runtime: string; entrypoint: string; inlineCode: string; timeoutMs: string; memoryMb: string; environment?: string }
 
 // What a failed request keeps for display: the status picks the copy, the ids go to the error panel.
 export interface Failure { status?: number; code?: string; message?: string; reason?: string; requestId?: string }
@@ -147,8 +154,11 @@ export interface FunctionBuild {
   createdAt?: string
   finishedAt?: string | null
   previousVersionServing?: boolean
+  // Present when a pools file is configured and no Functions pool serves this workspace.
+  noFunctionsPool?: boolean
 }
 export interface BuildCollection { items: FunctionBuild[]; servingRevisionId?: string | null }
+export const isSourceRuntime = (action?: Pick<FunctionAction, 'execution' | 'nativeEngine'> | null) => /^python(?:[:\-]|$)/.test(action?.execution?.runtime ?? '') || action?.nativeEngine === true
 export const isPythonRuntime = (action?: Pick<FunctionAction, 'execution'> | null) => /^python(?:[:\-]|$)/.test(action?.execution?.runtime ?? '')
 export const buildInProgress = (build?: FunctionBuild | null) => build?.status === 'queued' || build?.status === 'building'
 export const listBuilds = (resourceId: string, signal?: AbortSignal) => requestConsoleSessionJson<BuildCollection>(`${actionBase(resourceId)}/builds`, { signal })
@@ -177,7 +187,7 @@ export function deployFunction(mode: 'create' | 'edit', ctx: { tenantId: string;
     workspaceId: ctx.workspaceId,
     actionName: draft.actionName.trim(),
     activationPolicy: ctx.activationPolicy ?? { mode: 'workspace_default' },
-    execution: { runtime: draft.runtime.trim(), entrypoint: draft.entrypoint.trim(), limits: { timeoutMs, memoryMb } },
+    execution: { ...(draft.nativeEngine && draft.runtime === 'python:3.12' && (mode === 'edit' || draft.environment?.trim()) ? { environment: draft.environment?.trim() ? JSON.parse(draft.environment) : {} } : {}), runtime: draft.runtime.trim(), entrypoint: draft.entrypoint.trim(), limits: { timeoutMs, memoryMb } },
     source: { kind: 'inline_code', inlineCode: draft.inlineCode, entryFile: 'index.js' },
   }
   return requestConsoleSessionJson<MutationAccepted>(mode === 'create' ? '/v1/functions/actions' : actionBase(ctx.resourceId ?? ''), {

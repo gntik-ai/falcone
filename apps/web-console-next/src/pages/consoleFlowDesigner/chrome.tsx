@@ -90,15 +90,15 @@ export function FlowPalette({ workspaceId, onCatalogLoaded, onInsert }: { worksp
         <Button key={descriptor.id} variant="secondary" disabled={false} draggable={true} onDragStart={(event) => drag(event, descriptor)} onClick={() => onInsert(descriptor)} title={t('paletteHint')} data-testid={`flow-palette-item-${descriptor.id}`} className="w-full whitespace-normal">{descriptor.label}</Button>)}</section>)}</div>}
   </ScrollArea>
 }
-export interface FlowProblem extends ValidationError { source?: 'interaction' }
+export type FlowProblem = ValidationError
 export function FlowProblemsPanel({ problems, onSelectNode }: { problems: FlowProblem[]; onSelectNode: (nodeId: string) => void }) {
   const { t, i18n } = useCopy()
   if (!problems.length) return null
   return <div data-testid="flow-problems-panel"><Table density="compact" stickyHeader={false} containerClassName="max-h-44" containerLabel={t('problemsLabel')} aria-label={t('problems', { count: problems.length })}>
     <TableHeader><TableRow><TableHead scope="col">{t('code')}</TableHead><TableHead scope="col">{t('node')}</TableHead><TableHead scope="col">{t('message')}</TableHead></TableRow></TableHeader>
     <TableBody>{problems.map((problem, index) => <TableRow key={`${problem.code}-${problem.nodeId}-${index}`} data-testid="flow-problem-entry">
-      <TableCell>{problem.code}</TableCell><TableCell>{problem.nodeId ? <Button variant="ghost" disabled={false} aria-label={t('selectNode', { id: problem.nodeId })} onClick={() => onSelectNode(problem.nodeId!)}>{problem.nodeId}</Button> : t('flow')}</TableCell>
-      <TableCell className="whitespace-normal wrap-anywhere">{problem.source === 'interaction' ? problem.message : describeFlowValidationError(problem, i18n.language)}</TableCell>
+      <TableCell>{problem.code}</TableCell><TableCell className="whitespace-normal wrap-anywhere">{problem.nodeId ? <Button variant="ghost" disabled={false} aria-label={t('selectNode', { id: problem.nodeId })} onClick={() => onSelectNode(problem.nodeId!)}>{problem.nodeId}</Button> : problem.path ?? t('flow')}</TableCell>
+      <TableCell className="whitespace-normal wrap-anywhere">{problem.source === 'interaction' || problem.source === 'server' ? problem.message : describeFlowValidationError(problem, i18n.language)}</TableCell>
     </TableRow>)}</TableBody>
   </Table></div>
 }

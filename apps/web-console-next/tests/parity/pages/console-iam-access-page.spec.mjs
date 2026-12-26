@@ -143,11 +143,11 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
       await dialog.getByRole('button', { name: c.confirm.cancel }).click(); await expect(surface(p).getByRole('button', { name: fill(c.detail.roles.removeNamed, { name: 'viewer' }), exact: true })).toBeFocused();
       const noTenant = start(); await open(p, { tenants: 'empty', workspaces: 'empty' }); await expect(surface(p).getByText(c.noTenant.title, { exact: true })).toBeVisible();
       expect(requestsSince(p, noTenant).filter(({ path }) => path.startsWith('/v1/iam/'))).toEqual([]);
-      // A successful refresh followed by another users 401 must stop at login.
+      // A successful refresh followed by another users 401 stays on the page with Retry.
       p.network.setVariants({ iamUsers: 'iam:users-401' }); const beforeUnauthorized = start();
-      await p.page.goto(server.url(manifest.route.slice(1))); await expect(p.page).toHaveURL(/\/login$/);
+      await p.page.goto(server.url(manifest.route.slice(1))); await expect(p.page.getByRole('button', { name: /Reintentar|Retry/ }).first()).toBeVisible();
       expect(requestsSince(p, beforeUnauthorized).filter(({ method, path }) => method === 'POST' && path === '/v1/auth/login-sessions/synthetic-session/refresh')).toHaveLength(1);
-      expect(await p.page.evaluate(() => JSON.parse(sessionStorage.getItem('in-falcone.console-protected-route')))).toBe(new URL(server.url(manifest.route.slice(1))).pathname);
+      expect(await p.page.evaluate(() => Boolean(sessionStorage.getItem('in-falcone.console-shell-session')))).toBe(true);
     });
     test('accessibility', async ({ parity: p }) => {
       const c = copy(p), accessible = async () => { await check.assertAccessibility(p); await check.assertLocale(p); };

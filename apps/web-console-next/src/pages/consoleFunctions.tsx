@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useState } from 'react'
 import { Rocket } from 'lucide-react'
-import { Link as RouterLink } from 'react-router-dom'
+import { Link as RouterLink, useSearchParams } from 'react-router-dom'
 import { Badge, EmptyState, Field, FieldLabel, I18nProvider, Link, LiveAnnouncer, Page, SimpleSelect, Text, ToastProvider, Toaster, useAnnounce, useToast } from '@gntik-ai/ui'
 import { ErrorPanel, InlineCallout, PageHeader, TableSkeleton } from '@gntik-ai/blocks'
 import { useConsoleContext } from '../shell/context'
@@ -50,7 +50,8 @@ function Console({ tenantId, workspaceId }: { tenantId: string; workspaceId: str
     announce(message, 'polite')
     toast.add({ title: message, tone: 'success', priority: 'low' })
   }
-  const s = useFunctions({ tenantId, workspaceId, notify })
+  const [search] = useSearchParams()
+  const s = useFunctions({ tenantId, workspaceId, notify, linkedResourceId: search.get('function'), linkedActivationId: search.get('activation') })
   // After a delete the selection is gone, so focus goes to the inventory.
   useEffect(() => { if (s.notice?.kind === 'deleted') document.getElementById(INVENTORY_TITLE_ID)?.focus() }, [s.notice])
   const notice = s.notice

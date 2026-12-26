@@ -1,18 +1,18 @@
 import { Alert, Text } from '@gntik-ai/ui'
-import { buildInProgress, isPythonRuntime, type FunctionBuild } from './api'
+import { buildInProgress, isSourceRuntime, type FunctionBuild } from './api'
 import { useCopy } from './copy'
 import type { Fn } from './useFunctions'
 
 type Tone = 'success' | 'warning' | 'destructive' | 'info'
 const toneOf = (build: FunctionBuild): Tone => (build.status === 'succeeded' ? 'success' : build.status === 'failed' ? 'destructive' : 'info')
 
-// The state of the latest source build of a Python Function: running, failed with its line, or published,
+// The state of the latest source build of a Function: running, failed with its line, or published,
 // and whether the previous version keeps serving meanwhile. Nothing shows for Functions without builds.
 export function BuildPanel({ s }: { s: Fn }) {
   const { t } = useCopy()
   const action = s.detail.data
   const items = s.builds.data?.items ?? []
-  if (!action || !isPythonRuntime(action) || !items.length) return null
+  if (!action || !isSourceRuntime(action) || !items.length) return null
   const latest = items[0]!
   const serving = latest.previousVersionServing
   const detail = latest.status === 'failed'
@@ -28,6 +28,7 @@ export function BuildPanel({ s }: { s: Fn }) {
     <h3 className="text-sm font-medium text-foreground">{t('builds.title')}</h3>
     <Alert tone={toneOf(latest)} title={latest.status === 'failed' ? t('builds.failedTitle', { code: latest.code ?? 'BUILD_FAILED' }) : t(`builds.state.${latest.status}`)}
       actions={undefined} icon={undefined} onDismiss={undefined} dismissLabel="" description={detail} />
+    {latest.noFunctionsPool && <Text as="p" variant="body" tone="muted" data-testid="functions-build-no-pool">{t('builds.noPool')}</Text>}
     {items.length > 1 && <ul aria-label={t('builds.recent')} className="list-disc space-y-1 pl-5 text-sm text-muted-foreground" data-testid="functions-build-recent">
       {items.slice(1, 6).map((build) => <li key={build.buildId}><Text as="span" variant="supporting" tone="muted">{t(`builds.state.${build.status}`)}{build.code ? ` · ${build.code}` : ''}{build.createdAt ? ` · ${build.createdAt}` : ''}</Text></li>)}
     </ul>}

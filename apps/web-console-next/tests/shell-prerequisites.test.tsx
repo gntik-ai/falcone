@@ -150,8 +150,9 @@ test.each(['es', 'en'].flatMap((locale) => ['tenant', 'workspace'].flatMap((endp
       {shell}
       <Route path={consoleAuthConfig.loginPath} element={<h1>Configured login</h1>} />
     </Routes></MemoryRouter>)
-    expect(await screen.findByRole('heading', { name: 'Configured login' })).toBeVisible()
-    expect(screen.queryByText(/Comprueba tu conexión|Check your connection/)).not.toBeInTheDocument()
+    await waitFor(() => expect(within(screen.getByRole('region', { name: locale === 'es' ? 'Contexto activo' : 'Active context' })).getByRole('status')).toHaveTextContent(locale === 'es' ? 'Acceso denegado' : 'Access denied'))
+    expect(screen.getByRole('heading', { name: 'Context test page' })).toBeVisible()
+    expect(screen.queryByRole('heading', { name: 'Configured login' })).toBeNull()
     return
   }
   renderWithSession(<Routes>{shell}</Routes>)

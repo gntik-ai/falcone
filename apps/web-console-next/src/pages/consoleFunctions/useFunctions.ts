@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  scopedAction, scopedInventory, buildIdempotencyKey, buildInProgress, deleteFunction, deployFunction, failureOf, getAction, getActivation, getActivationLogs, getActivationResult, invokeFunction, isPythonRuntime, listActivations, listBuilds, listVersions, loadInventory,
+  scopedAction, scopedInventory, buildIdempotencyKey, buildInProgress, deleteFunction, deployFunction, failureOf, getAction, getActivation, getActivationLogs, getActivationResult, invokeFunction, isSourceRuntime, listActivations, listBuilds, listVersions, loadInventory,
   rollbackFunction, ROLLBACK_REASON, InventoryError,
-  type ActivationCollection, type ActivationLog, type BuildCollection, type ActivationResult, type DeployDraft, type Failure, type FunctionAction, type FunctionActivation, type FunctionInventory, type InvocationAccepted,
+  type SourceLanguage, type ActivationCollection, type ActivationLog, type BuildCollection, type ActivationResult, type DeployDraft, type Failure, type FunctionAction, type FunctionActivation, type FunctionInventory, type InvocationAccepted,
   type MutationAccepted, type ResponseMode, type RollbackAccepted, type VersionCollection,
 } from './api'
+import { usePermissions } from '../../shell/permissions'
 import { isMappedStatus, writeDisabledKey } from './copy'
 
 export type Tab = 'detail' | 'versions' | 'activations' | 'triggers' | 'invoke' | 'deploy'
@@ -44,9 +45,11 @@ function useSect<T>() {
 export interface Op<T> { busy: boolean; data: T | null; failure: Failure | null }
 const idleOp = <T,>(): Op<T> => ({ busy: false, data: null, failure: null })
 
-export type DraftIssue = { fieldId: string; message: 'required' | 'pattern' }
-export const EMPTY_DRAFT: DeployDraft = { actionName: '', runtime: '', entrypoint: '', inlineCode: '', timeoutMs: '', memoryMb: '' }
+export type DraftIssue = { fieldId: string; message: 'required' | 'pattern' | 'settingsInvalid' | 'timeoutInvalid' | 'memoryInvalid' }
+export const EMPTY_DRAFT: DeployDraft = { actionName: '', runtime: '', entrypoint: '', inlineCode: '', timeoutMs: '', memoryMb: '', environment: '' }
 export const draftFrom = (action: FunctionAction): DeployDraft => ({
+  nativeEngine: action.nativeEngine === true,
+  environment: action.execution?.runtime?.startsWith('python') && action.execution?.environment ? JSON.stringify(action.execution.environment, null, 2) : '',
   actionName: action.actionName,
   runtime: action.execution?.runtime ?? '',
   entrypoint: action.execution?.entrypoint ?? '',
@@ -56,11 +59,26 @@ export const draftFrom = (action: FunctionAction): DeployDraft => ({
 })
 export const FIELD_IDS = { actionName: 'functions-action-name', runtime: 'functions-runtime', entrypoint: 'functions-entrypoint', timeoutMs: 'functions-timeout-ms', memoryMb: 'functions-memory-mb', inlineCode: 'functions-inline-code' } as const
 
+export const usesNativeLimits = (draft: DeployDraft, languages: readonly SourceLanguage[] = []) =>
+  draft.nativeEngine && (draft.runtime === 'python:3.12' || languages.some(language => language.runtimeIds.includes(draft.runtime)))
+
 // Legacy :781-790: required fields, then the name pattern. The summary lists every problem, so all are collected.
-export function validateDraft(draft: DeployDraft): DraftIssue[] {
+export function validateDraft(draft: DeployDraft, languages: readonly SourceLanguage[] = []): DraftIssue[] {
   const issues: DraftIssue[] = (['actionName', 'runtime', 'entrypoint'] as const)
     .filter((field) => !draft[field].trim())
     .map((field) => ({ fieldId: FIELD_IDS[field], message: 'required' }))
+  if (usesNativeLimits(draft, languages)) {
+    for (const [field, min, max, message] of [['timeoutMs', 1000, 60000, 'timeoutInvalid'], ['memoryMb', 64, 512, 'memoryInvalid']] as const) {
+      const value = Number(draft[field])
+      if (draft[field].trim() && (!Number.isInteger(value) || value < min || value > max)) issues.push({ fieldId: FIELD_IDS[field], message })
+    }
+  }
+  if (draft.nativeEngine && draft.runtime === 'python:3.12' && draft.environment?.trim()) {
+    try {
+      const settings = JSON.parse(draft.environment)
+      if (!settings || typeof settings !== 'object' || Array.isArray(settings) || Object.keys(settings).length > 32 || Object.entries(settings).some(([name, value]) => !/^[A-Z0-9_]+$/.test(name) || /SECRET|PASSWORD|TOKEN|KEY|CREDENTIAL/.test(name) || typeof value !== 'string' || value.includes('\0')) || new TextEncoder().encode(JSON.stringify(settings)).length > 4096) issues.push({ fieldId: 'functions-environment', message: 'settingsInvalid' })
+    } catch { issues.push({ fieldId: 'functions-environment', message: 'settingsInvalid' }) }
+  }
   if (draft.actionName.trim() && !/^[a-z][a-z0-9-]{1,62}$/.test(draft.actionName.trim())) issues.push({ fieldId: FIELD_IDS.actionName, message: 'pattern' })
   return issues
 }
@@ -90,9 +108,9 @@ const inventoryFailure = (cause: unknown): Failure => {
   return isMappedStatus(fallback.status) || !isMappedStatus(first.status) ? fallback : first
 }
 
-interface Options { tenantId: string; workspaceId: string; notify: (notice: Notice) => void }
+interface Options { tenantId: string; workspaceId: string; notify: (notice: Notice) => void; linkedResourceId?: string | null; linkedActivationId?: string | null }
 
-export function useFunctions({ tenantId, workspaceId, notify }: Options) {
+export function useFunctions({ tenantId, workspaceId, notify, linkedResourceId, linkedActivationId }: Options) {
   const [inventory, runInventory] = useSect<FunctionInventory>()
   const [detail, runDetail, resetDetail] = useSect<FunctionAction>()
   const [versions, runVersions, resetVersions] = useSect<VersionCollection>()
@@ -138,6 +156,7 @@ export function useFunctions({ tenantId, workspaceId, notify }: Options) {
 
   const selectedRow = inventory.data?.actions.find((item) => item.resourceId === selectedId) ?? null
   const effective = detail.data ?? selectedRow
+  const canInvoke = usePermissions().can('workspace.functions.invoke')
   const writeReason = writeDisabledKey(effective)
   const writeBlocked = writeReason !== null
   const baseline = mode === 'edit' && detail.data ? draftFrom(detail.data) : EMPTY_DRAFT
@@ -159,7 +178,7 @@ export function useFunctions({ tenantId, workspaceId, notify }: Options) {
     if (data && selected.current === id) setRollbackTarget((data.items ?? []).find((item) => item.rollbackEligible)?.versionId ?? null)
     return data
   }, [runVersions])
-  // Builds exist only for Python Functions and only while the installation enables source builds: a 404 means none.
+  // Builds exist only for native source Functions and only while the installation enables source builds: a 404 means none.
   const loadBuilds = useCallback((id: string, retry = false) => runBuilds(async () => {
     try { return await listBuilds(id) } catch (cause) {
       if (failureOf(cause).status === 404) return { items: [] }
@@ -171,7 +190,7 @@ export function useFunctions({ tenantId, workspaceId, notify }: Options) {
   // The build state follows the loaded Function; a running build is polled and, once it succeeds, the detail and versions reload.
   const latestBuild = builds.data?.items[0] ?? null
   const latestStatus = latestBuild?.status
-  const pythonId = isPythonRuntime(detail.data) ? detail.data?.resourceId ?? null : null
+  const pythonId = isSourceRuntime(detail.data) ? detail.data?.resourceId ?? null : null
   useEffect(() => { if (pythonId && selected.current === pythonId) void loadBuilds(pythonId) }, [pythonId, loadBuilds])
   useEffect(() => {
     if (!pythonId || !buildInProgress(latestBuild) || builds.phase === 'loading') return
@@ -203,6 +222,22 @@ export function useFunctions({ tenantId, workspaceId, notify }: Options) {
     setActivationId(id)
     for (const part of ['activation', 'logs', 'result'] as const) void loadPart(part, id, actionId)
   }, [loadPart])
+  const openedLink = useRef('')
+  useEffect(() => {
+    if (!linkedResourceId || !linkedActivationId) return
+    const key = `${tenantId}/${workspaceId}/${linkedResourceId}/${linkedActivationId}`
+    if (openedLink.current === key) return
+    openedLink.current = key
+    setMode('edit'); setSelectedId(linkedResourceId); resetSelection()
+    void loadVersions(linkedResourceId)
+    void loadDetail(linkedResourceId).then((action) => {
+      if (!action || openedLink.current !== key || selected.current !== linkedResourceId) return
+      setTab('activations'); setActivationId(linkedActivationId)
+      void loadActivations(linkedResourceId)
+      for (const part of ['activation', 'logs', 'result'] as const) void loadPart(part, linkedActivationId, linkedResourceId)
+    })
+  }, [linkedResourceId, linkedActivationId, tenantId, workspaceId, resetSelection, loadDetail, loadVersions, loadActivations, loadPart])
+
   const retryPart = (part: ActivationPart) => { if (selectedId && activationId) void loadPart(part, activationId, selectedId, true) }
 
   const changeTab = (next: Tab) => {
@@ -213,7 +248,7 @@ export function useFunctions({ tenantId, workspaceId, notify }: Options) {
 
   const invoke = async () => {
     const id = selectedId
-    if (!id || invokeOp.busy || writeBlocked) return
+    if (!id || invokeOp.busy || writeBlocked || !canInvoke) return
     const parsed = parametersJson.trim() ? parseJsonObject(parametersJson) : { ok: true as const, value: {} }
     if (!parsed.ok) { setInvokeOp({ ...idleOp<InvocationAccepted>(), validation: parsed.error }); return }
     setInvokeOp({ ...idleOp<InvocationAccepted>(), busy: true, validation: null })
@@ -233,7 +268,7 @@ export function useFunctions({ tenantId, workspaceId, notify }: Options) {
   const submitDeploy = async () => {
     if (deployOp.busy || writeBlocked) return
     setSubmitCount((count) => count + 1)
-    const found = validateDraft(draft)
+    const found = validateDraft(draft, inventory.data?.sourceLanguages)
     setIssues(found)
     if (found.length) return
     setDeployOp({ ...idleOp<MutationAccepted>(), busy: true })
@@ -266,6 +301,7 @@ export function useFunctions({ tenantId, workspaceId, notify }: Options) {
       setRollbackOp({ ...idleOp<RollbackAccepted>(), data })
       notify({ kind: 'rolledBack' })
       await Promise.all([loadDetail(id), loadVersions(id)])
+      if (data.buildId) await loadBuilds(id)
     } catch (cause) {
       setRollbackOp({ ...idleOp<RollbackAccepted>(), failure: failureOf(cause) })
     }
@@ -295,7 +331,7 @@ export function useFunctions({ tenantId, workspaceId, notify }: Options) {
   return {
     inventory, detail, builds, versions, activations, activation, logs, result,
     selectedId, selectedRow, effective, mode, tab, activationId, rollbackTarget, parametersJson, responseMode,
-    invokeOp, deployOp, rollbackOp, deleteOp, draft, issues, submitCount, notice, writeReason, writeBlocked, dirty,
+    invokeOp, deployOp, rollbackOp, deleteOp, draft, issues, submitCount, notice, writeReason, writeBlocked, canInvoke, dirty,
     activationIdFor: (invocation: InvocationAccepted) => resolveActivationId(invocation, activations.data),
     setDraft, setParametersJson, setResponseMode, setRollbackTarget, setNotice,
     select, openCreate, changeTab, openActivation, retryPart, invoke, submitDeploy, discardDraft, rollback, openDelete, closeDelete, confirmDelete,

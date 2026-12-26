@@ -31,7 +31,7 @@
     "details": "Detalles técnicos"
   },
   "errors": {
-    "401": "Tu sesión expiró o no es válida. Vuelve a iniciar sesión.",
+    "401": "Se denegó el acceso a esta solicitud. Reintenta o comprueba tus permisos.",
     "403": "No tienes permiso para ver este recurso.",
     "404": "No se encontró el recurso solicitado.",
     "409": "La solicitud entra en conflicto con el estado actual del recurso.",
@@ -48,6 +48,7 @@
     "deploy": "No se pudo desplegar la función.",
     "rollback": "No se pudo solicitar la reversión.",
     "delete": "No se pudo eliminar la función.",
+    "noFunctionsPool": "Ningún grupo de ejecución de funciones atiende este espacio de trabajo, así que la función todavía no puede ejecutarse aquí. Pide al administrador que añada uno.",
     "activationGone": "Esta activación ya no está disponible.",
     "logsForbidden": "No tienes permisos para ver los registros de esta activación.",
     "limitsHint": "Revisa límites o aplicación de límites antes de reintentar.",
@@ -270,7 +271,22 @@
     "resultLabel": "Resultado de la activación",
     "resultBinary": "El resultado no se puede mostrar en texto.",
     "resultNone": "Sin resultado disponible.",
-    "resultRunning": "La activación sigue en curso. El resultado puede no estar disponible aún."
+    "resultRunning": "La activación sigue en curso. El resultado puede no estar disponible aún.",
+    "revisionValue": "Revisión: {revision}",
+    "flowId": "Flujo",
+    "runId": "Ejecución",
+    "operationId": "Paso",
+    "attemptId": "Intento",
+    "flowRun": "Ejecución de flujo",
+    "callerValue": "Invocador: {kind} {id}",
+    "errorValue": "{type}: {message}",
+    "revision": "Revisión",
+    "caller": "Origen",
+    "userError": "Error de la función",
+    "platformError": "Error de la plataforma",
+    "refused": "Llamada rechazada",
+    "timeout": "Tiempo límite superado",
+    "line": "Línea"
   },
   "log": {
     "levelFilter": "Filtrar por nivel",
@@ -314,6 +330,7 @@
     "viewActivation": "Ver activación",
     "inlineResult": "Resultado de la invocación",
     "inlineLogs": "Registros de la invocación",
+    "denied": "Tu rol no permite invocar funciones en este espacio de trabajo.",
     "selectFirst": "Selecciona una función del inventario para invocarla."
   },
   "form": {
@@ -342,7 +359,18 @@
     "create": "Crear función",
     "update": "Actualizar función",
     "acceptedTitle": "Solicitud aceptada",
-    "resource": "Recurso {id}."
+    "resource": "Recurso {id}.",
+    "settings": "Ajustes simples (JSON)",
+    "settingsHelp": "Hasta 32 ajustes, 4 KiB en total. Los nombres usan mayúsculas, dígitos y guion bajo; se rechazan nombres que contengan SECRET, PASSWORD, TOKEN, KEY o CREDENTIAL. Los ajustes se incorporan a la Function y no deben contener secretos.",
+    "nativeTimeout": "Tiempo límite (segundos, 1–60)",
+    "nativeMemory": "Memoria (MiB, 64–512)",
+    "settingsInvalid": "Introduce un objeto JSON con hasta 32 ajustes cuyos valores sean cadenas de texto.",
+    "timeoutInvalid": "Introduce un límite de tiempo de 1 a 60 segundos.",
+    "memoryInvalid": "Introduce un número entero de 64 a 512 MiB. La memoria efectiva se limita a 256 MiB o al límite inferior de la instalación.",
+    "languages": { "python": "Python", "javascript": "JavaScript", "typescript": "TypeScript", "go": "Go", "java": "Java", "dotnet": ".NET" },
+    "languageNotes": { "go": "Go: solo biblioteca estándar, sin red, sin reloj real y un único archivo de código. El punto de entrada es func Main(params) (result, error) y no se puede renombrar. Una compilación fallida muestra su código, mensaje y línea del código fuente en Compilación del código.", "java": "Java: un subconjunto de Java 21 sin bibliotecas Maven, sin red, sin reloj real y un único archivo de código (Function.java). El punto de entrada es Function.main(Map<String, Object>) y no se puede renombrar.", "dotnet": ".NET: herramientas de compilación preliminares, sin paquetes NuGet, sin red, sin reloj real y un único archivo de código (Function.cs). El punto de entrada es Function.Main(JsonObject) y no se puede renombrar." },
+    "typescriptNotChecked": "TypeScript no comprueba los tipos.",
+    "settingsAfterCreation": "Después de crear una Function nativa de Python, edítala para añadir ajustes simples y configurar los límites nativos. Guardar los ajustes inicia otra compilación."
   },
   "status": {
     "active": "Activa",
@@ -367,7 +395,8 @@
     "inactive": "Inactiva",
     "unavailable": "No disponible",
     "deletion_pending": "Eliminación pendiente",
-    "disabled": "Deshabilitado"
+    "disabled": "Deshabilitado",
+    "refused": "Rechazada"
   },
   "toast": {
     "deployed": "Solicitud de despliegue aceptada.",
@@ -388,6 +417,7 @@
     "title": "Compilación del código",
     "noMessage": "La compilación no devolvió ningún mensaje.",
     "line": "Línea {line}",
+    "noPool": "Ningún grupo de ejecución de funciones atiende este espacio de trabajo, así que todavía nada ejecuta esta función.",
     "previousServes": "La versión anterior sigue sirviendo.",
     "nothingServes": "Todavía no hay ninguna versión sirviendo.",
     "failedTitle": "La compilación falló ({code})",

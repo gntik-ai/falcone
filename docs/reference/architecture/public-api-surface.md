@@ -566,7 +566,10 @@ Tenant lifecycle, membership, invitation, quota, and tenant-level capability sur
 | POST | `/v1/tenants/{tenantId}/reactivation` | tenant | tenant | Reactivate one suspended tenant and restore descendant access controls under audit |
 | GET | `/v1/tenants/{tenantId}/storage-context` | tenant | tenant_storage_context | Fetch the tenant-scoped logical storage context used for workspace bucket bootstrap. |
 | POST | `/v1/tenants/{tenantId}/storage-context/credential-rotations` | tenant | tenant_storage_context | Rotate the active tenant-scoped storage credential reference without recreating the namespace. |
+| GET | `/v1/tenants/{tenantId}/users` | tenant | tenants | List tenant users with workspace access |
 | POST | `/v1/tenants/{tenantId}/users` | tenant | tenants | Create a user in a tenant realm |
+| DELETE | `/v1/tenants/{tenantId}/users/{userId}/workspace-access` | tenant | tenants | Remove a tenant user workspace access |
+| PUT | `/v1/tenants/{tenantId}/users/{userId}/workspace-access` | tenant | tenants | Give an existing tenant user workspace access |
 | GET | `/v1/tenants/{tenantId}/workflow-jobs/{jobRef}` | tenant | workflow_job | Get one tenant-scoped workflow job status. |
 | GET | `/v1/tenants/{tenantId}/workspaces` | tenant | tenants | List workspaces in a tenant |
 | POST | `/v1/tenants/{tenantId}/workspaces` | tenant | tenants | Create a workspace in a tenant |

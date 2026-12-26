@@ -113,7 +113,7 @@ describe.each(['es', 'en'] as const)('runtime fixture mapping in %s', (locale) =
       expect(screen.getByText(copy.missingVersion)).toBeVisible()
     }
     const announced = variant === 'knative-unknown-values' ? (locale === 'es' ? 'disponible' : 'available') : stateLabel
-    await waitFor(() => expect(document.querySelector('[aria-live="polite"]')).toHaveTextContent(
+    await waitFor(() => expect(document.querySelector('[data-live-announcer="polite"]')).toHaveTextContent(
       locale === 'es' ? `Estado actualizado: ${announced}.` : `Status updated: ${announced}.`,
     ))
     fireEvent.click(screen.getByRole('tab', { name: copy.history }))
@@ -157,7 +157,7 @@ test('failed retry retains focus, recovery moves focus to recheck, and request i
   expect(screen.getByText('synthetic-runtime-request')).toBeVisible()
   retry.focus(); fireEvent.click(retry)
   await waitFor(() => expect(screen.getByRole('button', { name: es.retry })).toHaveFocus())
-  await waitFor(() => expect(document.querySelector('[aria-live="polite"]')).toHaveTextContent(es.errorAnnouncement))
+  await waitFor(() => expect(document.querySelector('[data-live-announcer="polite"]')).toHaveTextContent(es.errorAnnouncement))
   fireEvent.click(retry)
   await settled()
   expect(screen.getByRole('button', { name: es.recheck })).toHaveFocus()
@@ -198,12 +198,15 @@ test.each(['rejected', 'refresh-ok', 'after-refresh'])('401 session flow: %s', a
   })
   render(<MemoryRouter basename="/next" initialEntries={['/next/console/runtime']}><App /></MemoryRouter>)
   if (variant === 'refresh-ok') await settled()
-  else {
+  else if (variant === 'after-refresh') {
+    expect(await screen.findByRole('button', { name: /Reintentar/ })).toBeVisible()
+    await waitFor(() => expect(document.querySelector('[data-live-announcer="polite"]')).toHaveTextContent(es.errorAnnouncement))
+  } else {
     // The first unauthorized case also loads the real lazy login route.
     expect(await screen.findByRole('heading', { name: 'Accede a In Falcone Console' }, { timeout: 3000 })).toBeVisible()
     expect(readProtectedRouteIntent()).toBe('/next/console/runtime')
   }
-  expect(screen.queryByRole('heading', { name: es.errorTitle })).not.toBeInTheDocument()
+  if (variant !== 'after-refresh') expect(screen.queryByRole('heading', { name: es.errorTitle })).not.toBeInTheDocument()
   expect(runtimeCalls()).toHaveLength(variant === 'rejected' ? 1 : 2)
   expect(requests.mock.mock.calls.filter(([path]) => String(path).endsWith('/refresh'))).toHaveLength(1)
 })

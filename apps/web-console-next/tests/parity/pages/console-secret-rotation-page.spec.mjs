@@ -208,14 +208,14 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
         await parity.open(`/console/secrets/${invalid}/rotate`); await expect(surface(parity).getByRole('heading', { level: 1, name: c.title })).toBeVisible(); await expect(surface(parity).getByRole('heading', { name: c.notFound })).toBeVisible(); await expect(surface(parity).locator('form')).toHaveCount(0);
         expect(parity.network.requests.filter(({ path }) => path.startsWith(base))).toHaveLength(before);
       }
-      // A repeated 401 removes the shell; do not wait for its active-context region.
+      // A repeated 401 keeps the shell and offers Retry.
       const refreshes = parity.network.requests.filter(({ path }) => path.endsWith('/refresh')).length;
       const historyReads = parity.network.requests.filter(({ path }) => path === `${base}/history?limit=20&offset=0`).length;
       parity.network.setVariants({ rotationHistory: 'rotation-401' });
-      await parity.page.goto(server.url(route.slice(1))); await expect(parity.page).toHaveURL(/\/login$/);
+      await parity.page.goto(server.url(route.slice(1))); await expect(parity.page.getByRole('button', { name: /Reintentar|Retry/ }).first()).toBeVisible();
       expect(parity.network.requests.filter(({ path }) => path.endsWith('/refresh'))).toHaveLength(refreshes + 1);
       expect(parity.network.requests.filter(({ path }) => path === `${base}/history?limit=20&offset=0`)).toHaveLength(historyReads + 2);
-      expect(await parity.page.evaluate(() => JSON.parse(sessionStorage.getItem('in-falcone.console-protected-route')))).toBe(new URL(server.url(route.slice(1))).pathname);
+      expect(await parity.page.evaluate(() => Boolean(sessionStorage.getItem('in-falcone.console-shell-session')))).toBe(true);
     });
     test('accessibility', async ({ parity }) => {
       const c = copy(parity); await parity.open(route, { rotationHistory: 'rotation-history-page1' }); await ready(parity);

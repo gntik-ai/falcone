@@ -77,6 +77,8 @@ export const ACTION_CATEGORY_BY_TYPE = Object.freeze({
   'tenant.delete': 'resource_deletion',
   'tenant.purge': 'resource_deletion',
   'tenant.user.create': 'access_control_modification',
+  'tenant.user.workspace-access.grant': 'access_control_modification',
+  'tenant.user.workspace-access.remove': 'access_control_modification',
   'tenant.auth-config.update': 'access_control_modification',
   'tenant.social-provider.upsert': 'access_control_modification',
   'tenant.social-provider.delete': 'access_control_modification',

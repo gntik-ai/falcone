@@ -1,9 +1,14 @@
+import { nativeCallOutcome } from './native-function-settings.mjs';
 // Standalone native dispatch boundary. Production invocation does not import it.
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import Ajv2020 from 'ajv/dist/2020.js';
+
+function platformFailure(code, message = `Native dispatch failed: ${code.toLowerCase().replaceAll('_', ' ')}.`) {
+  return { status: 'failure', outcome: 'platform', error: { kind: 'platform', type: code, message } };
+}
 
 const root = new URL('../../', import.meta.url);
 const load = path => JSON.parse(readFileSync(new URL(path, root)));
@@ -98,6 +103,67 @@ export function readNativeDispatcherConfig(env = process.env) {
   return config;
 }
 
+// Functions pools for named workspaces (non-production beta), mounted by the chart.
+const POOL_FIELDS = ['tenantId', 'workspaceId', 'workerUrl', 'audience', 'poolProfile'];
+export const MAX_WORKER_POOLS = 8;
+const loadedPools = new WeakMap();
+
+// The workspace the NATIVE_WORKER_URL pool serves, from the alpha ids file; null when unknown.
+// Synchronous: it is also part of validating the pools file at start.
+export function legacyWorkspace(env = process.env) {
+  if (!env.FUNCTIONS_NATIVE_ALPHA_IDS_FILE) return null;
+  try {
+    const { tenantId, workspaceId } = JSON.parse(readFileSync(env.FUNCTIONS_NATIVE_ALPHA_IDS_FILE, 'utf8'));
+    return tenantId && workspaceId ? { tenantId, workspaceId } : null;
+  } catch { return null; }
+}
+
+function parseWorkerPools(env) {
+  const refuse = reason => { throw Object.assign(new Error(`INVALID_WORKER_POOLS: NATIVE_WORKER_POOLS_FILE ${reason}`), { code: 'INVALID_WORKER_POOLS' }); };
+  let entries;
+  try { entries = JSON.parse(readFileSync(env.NATIVE_WORKER_POOLS_FILE, 'utf8')); } catch { refuse('cannot be read as JSON'); }
+  if (!Array.isArray(entries)) refuse('must hold a JSON array');
+  if (entries.length > MAX_WORKER_POOLS) refuse(`lists more than ${MAX_WORKER_POOLS} pools`);
+  const reserved = RESERVED_AUDIENCE_SETTINGS.map(([, setting]) => env[setting]?.trim()).filter(Boolean);
+  const workspaces = new Set();
+  const addresses = new Set();
+  // The NATIVE_WORKER_URL pool already has its workspace and its address: no entry may take either.
+  const legacyWorkspaceId = legacyWorkspace(env)?.workspaceId;
+  let legacyAddress;
+  try { legacyAddress = new URL(env.NATIVE_WORKER_URL?.trim()).href; } catch { /* no legacy pool */ }
+  return entries.map((entry, index) => {
+    const at = `entry ${index + 1}`;
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)
+      || !isDeepStrictEqual(Object.keys(entry).sort(), [...POOL_FIELDS].sort())
+      || !POOL_FIELDS.every(field => typeof entry[field] === 'string' && entry[field] && entry[field].trim() === entry[field])) {
+      refuse(`${at} must hold exactly the non-empty strings ${POOL_FIELDS.join(', ')}`);
+    }
+    let url;
+    try { url = new URL(entry.workerUrl); } catch { refuse(`${at} workerUrl is not an address`); }
+    const clusterInternal = /\.svc(\.cluster\.local)?$/.test(url.hostname);
+    if (url.username || url.password || !(url.protocol === 'https:' || (url.protocol === 'http:' && clusterInternal))) {
+      refuse(`${at} workerUrl must be HTTPS, or HTTP to a cluster-internal .svc host, without credentials`);
+    }
+    if (isForbiddenWorkerAudience(entry.audience) || reserved.includes(entry.audience)) refuse(`${at} audience is reserved`);
+    // A pool serves exactly one workspace.
+    if (workspaces.has(entry.workspaceId)) refuse(`${at} repeats a workspace`);
+    if (addresses.has(url.href)) refuse(`${at} repeats a workerUrl`);
+    if (entry.workspaceId === legacyWorkspaceId) refuse(`${at} repeats the workspace NATIVE_WORKER_URL serves`);
+    if (url.href === legacyAddress) refuse(`${at} repeats NATIVE_WORKER_URL`);
+    workspaces.add(entry.workspaceId);
+    addresses.add(url.href);
+    return Object.freeze({ ...entry });
+  });
+}
+
+// null without a file (or with the alpha switch off: nothing is read). Loaded once per environment,
+// at startup; a wrong file throws INVALID_WORKER_POOLS.
+export function readNativeWorkerPools(env = process.env) {
+  if (env.FUNCTIONS_NATIVE_ALPHA !== 'true' || !env.NATIVE_WORKER_POOLS_FILE) return null;
+  if (!loadedPools.has(env)) loadedPools.set(env, parseWorkerPools(env));
+  return loadedPools.get(env);
+}
+
 // Reads the iss claim of the issued JWT. Signature verification is the worker's
 // job (v2); here the claim only guards against a token from an untrusted issuer.
 export function tokenIssuer(token) {
@@ -188,7 +254,7 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
       // Authentication can be refused before the worker has a protocol request.
       // Never use this transport mapping for a purported protocol result.
       if ([401, 403].includes(response.status) && body?.type !== 'result') {
-        return { status: 'failure', result: { error: `runtime HTTP ${response.status}` },
+        return { ...platformFailure('NATIVE_WORKER_AUTH_FAILED', `Native worker authentication failed (HTTP ${response.status}).`), result: { error: `runtime HTTP ${response.status}` },
           logs: [], durationMs: Date.now() - started, statusCode: 502 };
       }
       const result = validateNativeResult(body, envelope.execute);
@@ -197,17 +263,17 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
       const output = result.status === 'success' ? (result.result.body ?? {})
         : result.result.code === 'execution_failed' && result.result.detail.reason === 'handler_failed'
           ? { error: result.result.message } : result.result;
-      return { status: result.status, result: output, logs: result.logs,
+      return { status: result.status, result: output, logs: result.logs, ...nativeCallOutcome(result), workerStatus: result.status,
         durationMs: Date.now() - started, statusCode: result.status === 'success' ? 200 : 502,
       };
     } catch (error) {
       if (error.code === 'DISPATCHER_TOKEN_UNAVAILABLE') {
-        return notDispatched({ status: 'failure', class: 'retryable',
+        return notDispatched({ ...platformFailure('DISPATCHER_TOKEN_UNAVAILABLE'), class: 'retryable',
           result: { error: 'DISPATCHER_TOKEN_UNAVAILABLE', retryable: true },
           logs: [], durationMs: Date.now() - started, statusCode: 503 });
       }
-      const failure = { status: 'failure', result: { error: ['INVALID_DISPATCHER_CONFIGURATION', 'DISPATCHER_TOKEN_UNAVAILABLE', 'INVALID_DISPATCHER_TOKEN',
-        'INVALID_WORKER_RESULT', 'WORKER_IDENTITY_MISMATCH'].includes(error.code) ? error.code : 'NATIVE_DISPATCH_FAILED' },
+      const code = ['INVALID_DISPATCHER_CONFIGURATION', 'INVALID_DISPATCHER_TOKEN', 'INVALID_WORKER_RESULT', 'WORKER_IDENTITY_MISMATCH'].includes(error.code) ? error.code : 'NATIVE_DISPATCH_FAILED';
+      const failure = { ...platformFailure(code), result: { error: code },
         logs: [], durationMs: Date.now() - started, statusCode: error.name === 'TimeoutError' ? 504 : 502 };
       // A timeout or transport failure while acquiring the token: the worker was never called.
       // A refused configuration or issued token is not transient and is not marked.
@@ -218,8 +284,10 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
 }
 
 // Returns null (nothing read, nothing created) while the alpha switch is off.
-export function createNativeDispatcherFromEnv(env = process.env, options = {}) {
+// pool is a listed Functions pool; without one the call goes to NATIVE_WORKER_URL.
+export function createNativeDispatcherFromEnv(env = process.env, options = {}, pool) {
   const config = readNativeDispatcherConfig(env);
-  return config && createNativeDispatcher({ ...config, ...(env.NATIVE_EXECUTION_MAX_LIFETIME_SECONDS !== undefined
+  return config && createNativeDispatcher({ ...config,
+    ...(pool ? { workerUrl: pool.workerUrl, identity: { ...config.identity, audience: pool.audience } } : {}), ...(env.NATIVE_EXECUTION_MAX_LIFETIME_SECONDS !== undefined
     ? { maxAttemptLifetimeMs: Number(env.NATIVE_EXECUTION_MAX_LIFETIME_SECONDS) * 1000 } : {}), ...options });
 }

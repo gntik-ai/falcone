@@ -105,7 +105,7 @@ export function History({ remote, page, onPageChange, onBackToSummary, locale }:
     <Pagination page={page} pageCount={pageCount} siblingCount={1} size="sm" labels={{ nav: t('history.pagination'), previous: t('history.previousPage'), next: t('history.nextPage'), page: (value) => t('history.page', { page: value }) }}
       onPageChange={(next) => { focusFirst.current = true; onPageChange(next) }} />
   </div>
-  const loading = remote.phase === 'loading' || remote.failure?.status === 401
+  const loading = remote.phase === 'loading'
   return <section className="min-w-0 space-y-4" aria-labelledby="tenant-plan-history-heading" data-testid="tenant-plan-history">
     <h2 id="tenant-plan-history-heading" className="text-base font-semibold">{t('history.title')}</h2>
     {loading ? <section role="status" aria-label={t('loadingHistory')} aria-busy={true}><div aria-hidden={true}><ListSkeleton rows={4} label={t('loadingHistory')} className="min-w-0" /></div></section>

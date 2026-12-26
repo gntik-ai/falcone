@@ -1,7 +1,7 @@
 import { requestConsoleSessionJson } from '@in-falcone/console-api/session'
 import { createRequestId, type ApiError } from '@in-falcone/console-api/http'
 
-export interface IamUser { userId: string; username: string; email?: string; enabled: boolean; state?: string; realmRoles?: string[]; requiredActions?: string[] }
+export interface IamUser { userId: string; username: string; email?: string; enabled: boolean; state?: string; realmRoles?: string[]; requiredActions?: string[]; workspaceId?: string | null; workspaceRole?: string | null }
 export interface IamRole { roleName: string; description?: string; composite: boolean; compositeRoles: string[] }
 export interface Invitation { id: string; role: string; workspaceId: string | null; status: 'pending' | 'accepted' | 'revoked' | 'expired'; expiresAt: string }
 export interface Proof { id?: string; entityId?: string; invitationId?: string; token: string; expiresAt: string }
@@ -11,7 +11,7 @@ export function failureOf(cause: unknown): Failure {
   const error = (cause && typeof cause === 'object' ? cause : {}) as Partial<ApiError>
   return { status: error.status, requestId: error.requestId ?? error.correlationId }
 }
-export async function listUsers(realmId: string, signal: AbortSignal): Promise<IamUser[]> {
+export async function listUsers(realmId: string, signal: AbortSignal, tenantId?: string): Promise<IamUser[]> {
   const users = new Map<string, IamUser>(), cursors = new Set<string>()
   let after: string | null = null
   do {
@@ -23,6 +23,24 @@ export async function listUsers(realmId: string, signal: AbortSignal): Promise<I
     if (after && cursors.has(after)) throw new Error('Repeated users cursor')
     if (after) cursors.add(after)
   } while (after)
+  if (tenantId) {
+    const access = new Map<string, { workspaceId: string | null; workspaceRole: string | null }>()
+    const seen = new Set<string>()
+    let first: string | null = null
+    do {
+      const query = new URLSearchParams({ max: '100' })
+      if (first) query.set('first', first)
+      const response: { items: { id: string; workspaceId: string | null; workspaceRole: string | null }[]; page?: { after?: string | null } } = await requestConsoleSessionJson(`/v1/tenants/${encodeURIComponent(tenantId)}/users?${query}`, { method: 'GET', signal })
+      for (const user of response.items) access.set(user.id, user)
+      first = response.page?.after ?? null
+      if (first && seen.has(first)) throw new Error('Repeated membership cursor')
+      if (first) seen.add(first)
+    } while (first)
+    for (const [id, user] of users) {
+      const membership = access.get(id)
+      users.set(id, { ...user, workspaceId: membership?.workspaceId ?? null, workspaceRole: membership?.workspaceRole ?? null })
+    }
+  }
   return [...users.values()]
 }
 export async function listRoles(realmId: string, signal: AbortSignal) {
@@ -65,3 +83,11 @@ export async function membersQuota(tenantId: string, workspaceId: string, signal
   return !dimension || !((dimension.hardLimit && dimension.hardLimit > 0 && Math.round((dimension.measuredValue ?? 0) / dimension.hardLimit * 100) >= 100) || [...(quotas.hardLimitBreaches ?? []), ...(overview.hardLimitDimensions ?? [])].includes('members.count'))
 }
 export const invitationLink = (tenantId: string, proof: Proof) => `${window.location.origin}/invitations/${encodeURIComponent(tenantId)}/${encodeURIComponent(proof.id ?? proof.entityId ?? '')}#token=${encodeURIComponent(proof.token)}`
+
+const workspaceAccessPath = (tenantId: string, userId: string) => `/v1/tenants/${encodeURIComponent(tenantId)}/users/${encodeURIComponent(userId)}/workspace-access`
+export function giveWorkspaceAccess(tenantId: string, userId: string, workspaceId: string, role: string) {
+  return requestConsoleSessionJson(workspaceAccessPath(tenantId, userId), { method: 'PUT', body: { workspaceId, role } })
+}
+export function removeWorkspaceAccess(tenantId: string, userId: string) {
+  return requestConsoleSessionJson(workspaceAccessPath(tenantId, userId), { method: 'DELETE' })
+}

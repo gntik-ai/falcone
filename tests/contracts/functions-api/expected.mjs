@@ -79,10 +79,9 @@ export function exemplar(document, schema, depth = 0) {
 const SUCCESS = /^2\d\d$/;
 const ERROR_STATUS = '400';
 
-// Expected outcome of one inventory operation, built only from a freshly read inventory: the first
+// Expected outcome of one inventory operation, using the current inventory by default: the first
 // success status with its body, and the 400 error envelope with its body.
-export function buildExpected(operationId) {
-  const inventory = loadInventory();
+export function buildExpected(operationId, inventory = loadInventory()) {
   const entry = operationsOf(inventory).find((candidate) => candidate.operationId === operationId);
   if (!entry) throw new Error(`operation ${operationId} is not in the inventory`);
   const statusCode = Object.keys(entry.operation.responses).find((status) => SUCCESS.test(status));

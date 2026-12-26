@@ -179,6 +179,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
       const definition = parseYamlToFlow(yamlText)
       setNodes(definitionToNodes(definition) as DesignerNode[])
       setEdges(definitionToEdges(definition) as Edge[])
+      setServerErrors([])
       setDirty(true)
       return true
     } catch {
@@ -231,6 +232,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
   const onNodesChange = useCallback((changes: NodeChange<DesignerNode>[]) => {
     setNodes((current) => applyNodeChanges(changes, current))
     if (changes.some((change) => change.type !== 'select' && change.type !== 'dimensions')) {
+      setServerErrors([])
       setDirty(true)
     }
   }, [])
@@ -238,6 +240,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
   const onEdgesChange = useCallback((changes: EdgeChange<Edge>[]) => {
     setEdges((current) => applyEdgeChanges(changes, current))
     if (changes.some((change) => change.type !== 'select')) {
+      setServerErrors([])
       setDirty(true)
     }
   }, [])
@@ -292,6 +295,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
       }
       setEdges((current) => [...current, edge as Edge])
       setInteractionProblems([])
+      setServerErrors([])
       setDirty(true)
     },
     [nodes, edges, t]
@@ -324,6 +328,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
       if (keyboard) pendingFocus.current = id
       return [...current, { id, type: 'task', position, data: { dsl, label: nodeDisplayLabel(dsl), validationErrors: [] } }]
     })
+    setServerErrors([])
     setDirty(true)
   }, [])
   const onInsert = useCallback((descriptor: TaskTypeDescriptor) => {
@@ -358,6 +363,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
           : node
       )
     )
+    setServerErrors([])
     setDirty(true)
   }, [])
 
@@ -373,11 +379,12 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
   )
 
   const applyServerRejection = useCallback((error: unknown): string => {
-    if (isFlowApiError(error)) {
-      // Preserve structured localization params. Render sites use the console formatter
-      // and never echo the shared validator's English message (console policy 743).
+    if (isFlowApiError(error) && [400, 422].includes(error.status)) {
+      if (error.body.errors.length) setConsoleOpen(true)
       setServerErrors(
         error.body.errors.map((entry) => ({
+          source: 'server',
+          path: entry.path,
           code: entry.code,
           nodeId: entry.nodeId ?? null,
           message: entry.message,
@@ -392,6 +399,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
       // backend message.
       return errorMessage(error, error.body.errors.length > 0 ? 'validationFailed' : 'requestFailed')
     }
+    setServerErrors([])
     return errorMessage(error, 'requestFailed')
   }, [errorMessage])
 
@@ -503,6 +511,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
       if (state.snapToGrid) { position.x = Math.round(position.x / vx) * vx; position.y = Math.round(position.y / vy) * vy }
       flowStore.setState({ ariaLiveMessage: state.ariaLabelConfig['node.a11yDescription.ariaLiveMessage']({ direction: event.key.replace('Arrow', '').toLowerCase(), x: Math.trunc(node.position.x), y: Math.trunc(node.position.y) }) })
       setNodes((current) => current.map((candidate) => candidate.id === id ? { ...candidate, selected: true, position } : { ...candidate, selected: false }))
+      setServerErrors([])
       setDirty(true)
     }
   }

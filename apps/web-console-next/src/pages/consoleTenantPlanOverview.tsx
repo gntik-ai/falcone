@@ -54,7 +54,7 @@ function PlanOverview() {
   useEffect(() => {
     // A new retry can start before the preceding render's focus effect runs.
     if (loading || inFlight.current || !retryRequested.current) return
-    if (failure && ![401, 403, 404].includes(failure.status ?? 0)) retry.current?.focus()
+    if (failure && ![403, 404].includes(failure.status ?? 0)) retry.current?.focus()
     else heading.current?.focus()
     retryRequested.current = false
   }, [loading, failure])
@@ -64,7 +64,7 @@ function PlanOverview() {
   const back = <RouterLink to="/console/overview" state={{ focusMainHeading: true }} className={`underline ${focus}`}>{t('back')}</RouterLink>
   const catalogue = <RouterLink to="/console/plans" state={{ focusMainHeading: true }} className={`underline ${focus}`}>{t('catalogue')}</RouterLink>
   const message = t(failure?.status ? 'errorDescription' : 'networkDescription')
-  const retryable = failure && ![401, 403, 404].includes(failure.status ?? 0)
+  const retryable = failure && ![403, 404].includes(failure.status ?? 0)
   // Compose resource-detail slots explicitly: the template's sample activity and settings do not apply.
   return <Page width="full" header={header} title={null} description={null} actions={null} actionBar={null}
     actionBarLabel={t('actions')} className="plan-overview min-w-0 wrap-anywhere">
@@ -82,7 +82,7 @@ function PlanOverview() {
         <Button ref={retry} type="button" variant="secondary" aria-disabled={loading} aria-busy={loading}
           onClick={() => { if (inFlight.current) return; retryRequested.current = true; inFlight.current = true; setAttempt((value) => value + 1) }}>{t(loading ? 'retrying' : 'retry')}</Button>
       </div>
-      : loading || failure?.status === 401 ? <section role="status" aria-label={t('loading')} aria-busy={true}>
+      : loading ? <section role="status" aria-label={t('loading')} aria-busy={true}>
         <Text>{t('loadingDescription')}</Text><div aria-hidden={true} className="space-y-6">
           <TableSkeleton rows={1} columns={2} label={t('loading')} className="min-w-0" />
           <TableSkeleton rows={4} columns={5} label={t('loading')} className="min-w-0" />

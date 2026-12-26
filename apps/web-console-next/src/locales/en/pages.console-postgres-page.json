@@ -152,7 +152,7 @@
   "notifications": "Notifications",
   "closeToast": "Close notification",
   "submit403": "You do not have permission to complete this operation.",
-  "submit401": "Your session has expired. Sign in again.",
+  "submit401": "Access to this request was denied. Retry or check your permissions.",
   "submit409": "The resource already exists or conflicts with another.",
   "submit422": "The submitted data is invalid.",
   "descriptions": {
@@ -246,5 +246,26 @@
     "unknown": "Your current session has no recognized role with write permissions. Contact an organization administrator if you believe this is an error.",
     "generic": "Your current role does not include this permission. Contact an organization or workspace administrator if you need this access."
   },
-  "labelValue": "{label}: {value}"
+  "labelValue": "{label}: {value}",
+  "newTable": "New table",
+  "newTableDescription": "Create a table in schema {schema}. Rows are isolated per organization.",
+  "newTableName": "Table name",
+  "nameRules": "Names start with a lowercase letter and use lowercase letters, digits and underscores, up to 63 characters. They cannot end with an underscore.",
+  "idKey": "Key column: id (uuid), generated automatically.",
+  "columnNumber": "Column {number}",
+  "newColumnName": "Name of column {number}",
+  "newColumnType": "Type of column {number}",
+  "mayBeEmpty": "May be empty",
+  "addColumn": "Add column",
+  "removeColumn": "Remove",
+  "removeColumnNumber": "Remove column {number}",
+  "createTable": "Create table",
+  "creatingTable": "Creating…",
+  "tableCreated": "Table {name} created",
+  "tableNameRequired": "The table name is required.",
+  "columnNameRequired": "The column name is required.",
+  "invalidName": "This name is not valid.",
+  "duplicateColumn": "Another column already has this name.",
+  "reservedColumn": "This name is reserved by the platform.",
+  "duplicateTable": "This schema already has a table or other object with this name."
 }

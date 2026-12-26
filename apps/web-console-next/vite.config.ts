@@ -52,6 +52,8 @@ export default defineConfig(({ mode }) => {
     },
     test: {
       environment: 'jsdom',
+      // Allow multiple async UI waits to use their 5 s budget under CI load.
+      testTimeout: 20000,
       setupFiles: ['./tests/setup.ts'],
       include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx']
     }

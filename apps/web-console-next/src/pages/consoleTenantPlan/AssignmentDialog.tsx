@@ -120,8 +120,8 @@ export function AssignmentDialog({ tenantId, currentPlanId, plans, trigger, onBu
               items={items.map((plan) => ({ value: plan.id, label: plan.displayName }))} clearable={false} size="md" disabled={selectDisabled} className="w-full min-w-0"
               onValueChange={(value) => { if (value) { setSelected(value); if (failure && !busy) setFailure(null) } }} />
           </Field>
-          {(plans.phase === 'loading' || plans.failure?.status === 401) && <Text role="status" aria-live="polite" tone="muted">{t('dialog.loadingPlans')}</Text>}
-          {plans.phase === 'error' && plans.failure && plans.failure.status !== 401 &&
+          {(plans.phase === 'loading') && <Text role="status" aria-live="polite" tone="muted">{t('dialog.loadingPlans')}</Text>}
+          {plans.phase === 'error' && plans.failure &&
             <FailureSurface scope="plans" failure={plans.failure} retrying={plans.retrying} onRetry={plans.retry} titleAs="h3" retryRef={plansRetry} />}
           {plans.phase === 'ready' && items.length === 0 &&
             <EmptyState title={t('dialog.noPlansTitle')} description={t('dialog.noPlansDescription')} icon={undefined} primaryAction={null} secondaryAction={null} titleAs="h3" bordered={true} className="min-w-0" />}

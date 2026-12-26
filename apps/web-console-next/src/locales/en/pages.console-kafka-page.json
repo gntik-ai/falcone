@@ -231,7 +231,7 @@
   "dayAgo": "1 day ago",
   "eventCount": "{visible} of {total} events",
   "errors": {
-    "unauthorized": "Your session expired or is invalid. Sign in again.",
+    "unauthorized": "Access to this request was denied. Retry or check your permissions.",
     "forbidden": "You do not have permission to view this resource.",
     "notFound": "The requested resource was not found.",
     "conflict": "The request conflicts with the current resource state.",

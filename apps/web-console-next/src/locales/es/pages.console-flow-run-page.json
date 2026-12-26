@@ -154,7 +154,7 @@
   "rejectedResult": "Nodo {node} rechazado.",
   "actionFailed": "La acción falló.",
   "errors": {
-    "401": "Tu sesión ha caducado.",
+    "401": "Se denegó el acceso a esta solicitud. Reintenta o comprueba tus permisos.",
     "403": "No tienes permiso para esta acción.",
     "404": "La ejecución ya no existe.",
     "409": "La ejecución cambió de estado.",
