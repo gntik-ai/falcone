@@ -54,7 +54,7 @@ function replayBinding(env, action) {
   };
 }
 
-async function quiesce(env, api, authorizeAlreadyQuiesced) {
+async function quiesce(env, api, authorizeReplay, skipCompletedReplay) {
   const deployment = required(env, 'WEBHOOK_CONTROL_PLANE_DEPLOYMENT');
   const declaredReplicas = Number(required(env, 'WEBHOOK_CONTROL_PLANE_REPLICAS'));
   if (!Number.isSafeInteger(declaredReplicas) || declaredReplicas < 1) throw Object.assign(new Error('invalid replicas'), { code: 'WEBHOOK_LIFECYCLE_INPUT_INVALID' });
@@ -65,11 +65,15 @@ async function quiesce(env, api, authorizeAlreadyQuiesced) {
     const reportedReplicas = Number(current?.status?.replicas ?? 0);
     const availableReplicas = Number(current?.status?.availableReplicas ?? 0);
     if (reportedReplicas !== 0 || availableReplicas !== 0) throw kubeStateInvalid();
-    const replay = await authorizeAlreadyQuiesced();
+    const replay = await authorizeReplay();
     if (!replay) throw kubeStateInvalid();
     return { restore: null, alreadyQuiesced: true };
   }
   if (!Number.isSafeInteger(previousReplicas) || previousReplicas < 1) throw kubeStateInvalid();
+  if (skipCompletedReplay) {
+    const replay = await authorizeReplay();
+    if (replay?.state === 'completed') return { completedReplay: replay };
+  }
   await api.scaleDeployment(deployment, 0);
   await waitForDeploymentDrain(api, deployment);
   return {
@@ -135,7 +139,10 @@ export async function runWebhookLifecycle(env = process.env, deps = {}) {
       env,
       api,
       () => repository.authorizeQuiescedReplay(replayBinding(env, action)),
+      // Finalization must still verify the key and retry recovery Secret cleanup.
+      action !== 'finalize',
     );
+    if (quiesced.completedReplay) return quiesced.completedReplay;
     restore = quiesced.restore;
     alreadyQuiesced = quiesced.alreadyQuiesced;
     const complete = (result) => ({
