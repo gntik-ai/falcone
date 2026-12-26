@@ -3,9 +3,9 @@ import { useCopy } from '../copy'
 //
 // Uses the SAME expression engine (CEL via cel-js) as the shared validator, so the inline
 // feedback agrees with the Problems panel and the server's validate endpoint.
-import { useId } from 'react'
+import { createContext, useContext, useId } from 'react'
 
-import { isExpressionParseable } from '../semanticValidation'
+import { isExpressionParseable, unusableStepName } from '../semanticValidation'
 import { Input } from '@gntik-ai/ui'
 import { Field, FieldLabel as Label } from '@gntik-ai/ui'
 
@@ -17,10 +17,15 @@ interface ExpressionFieldProps {
   description?: string
 }
 
+// The flow's step ids, to explain a failure caused by a step name.
+export const StepIdsContext = createContext<string[]>([])
+
 export function ExpressionField({ label, value, onChange, placeholder, description }: ExpressionFieldProps) {
   const { t, i18n } = useCopy()
   const id = useId()
   const invalid = value.length > 0 && !isExpressionParseable(value)
+  const stepIds = useContext(StepIdsContext)
+  const stepName = invalid ? unusableStepName(value, stepIds) : undefined
   return (
     <Field invalid={false} className="space-y-1">
       <Label htmlFor={id}>
@@ -37,7 +42,7 @@ export function ExpressionField({ label, value, onChange, placeholder, descripti
       {description ? <p className="text-xs text-muted-foreground">{description}</p> : null}
       {invalid ? (
         <p data-testid="expression-field-error" className="text-xs text-destructive">
-          {t('expressionError')}
+          {stepName ? t('expressionStepNameError', { stepName }) : t('expressionError')}
         </p>
       ) : null}
     </Field>

@@ -39,7 +39,7 @@ function QuerySection({ name, query, children, loading }: {
   useEffect(() => { if (recovered.current && !query.error && !query.retrying) { heading.current?.focus(); recovered.current = false } }, [query.error, query.retrying])
   return <section className="min-w-0 space-y-3" aria-label={name}>
     <h2 ref={heading} tabIndex={-1} className="text-lg font-semibold focus-visible:outline-2 focus-visible:outline-focus-ring">{name}</h2>
-    {query.error?.status === 401 ? null : query.error?.status === 403 ? <EmptyState title={t('noAccess')} description={t('notFoundDescription')} titleAs="h3" primaryAction={<BackLink />} secondaryAction={null} /> : query.error ? <ErrorPanel
+    {query.error?.status === 403 ? <EmptyState title={t('noAccess')} description={t('notFoundDescription')} titleAs="h3" primaryAction={<BackLink />} secondaryAction={null} /> : query.error ? <ErrorPanel
       title={t('errorTitle', { section: name })} message={t('errorMessage')} code={query.error.status ?? null}
       requestId={query.error.requestId ?? ''} details="" secondaryAction={null} titleAs="h3" announce={true}
       labels={{ title: t('errorTitle', { section: name }), message: t('errorMessage'), support: t('support'), retry: t('retry'), retrying: t('retrying'), retryingStatus: t('retryingStatus'), requestId: t('requestId'), copyRequestId: t('copyRequestId'), copied: t('copied'), requestIdCopied: t('copied'), details: t('details') }}
@@ -85,7 +85,6 @@ function OperationDetail({ operationId }: { operationId?: string }) {
       ? <EmptyState title={t('noAccess')} description={t('notFoundDescription')} primaryAction={<BackLink />} secondaryAction={null} titleAs="h2" bordered={false} />
       : <NotFoundEmpty title={t('notFound')} description={t('notFoundDescription')} action={<BackLink />} titleAs="h2" bordered={false} />}
   </Page>
-  if (detail.error?.status === 401) return null // The authenticated shell handles refresh and redirect.
   const finished = result.data?.completedAt
   const events = data ? [
     ...(finished ? [{ id: 'finished', status: t('finished'), title: date(finished), tone: 'neutral' as const, at: finished, live: false }] : []),

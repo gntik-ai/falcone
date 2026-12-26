@@ -54,6 +54,9 @@ export function buildJobSpec(build, config) {
   const name = jobNameFor(build.build_id);
   const labels = { 'app.kubernetes.io/managed-by': 'falcone-control-plane', 'app.kubernetes.io/component': 'function-build', [LABEL]: build.build_id };
   const podSecurityContext = { runAsNonRoot: true, runAsUser: NON_ROOT_USER, runAsGroup: NON_ROOT_USER, fsGroup: NON_ROOT_USER, seccompProfile: { type: 'RuntimeDefault' } };
+  // The builder refuses symbolic links, which is what a ConfigMap mounted as a folder shows: each input
+  // gets its own subPath mount, so it is a regular file.
+  const inputs = [languageForBuild(build.language).sourceFile, 'request.json'];
   const common = { image: config.image, imagePullPolicy: 'IfNotPresent', securityContext: structuredClone(containerSecurity) };
   return {
     apiVersion: 'batch/v1', kind: 'Job',
@@ -74,7 +77,7 @@ export function buildJobSpec(build, config) {
             ...common, name: 'build',
             args: ['build', '--language', build.language, '--in', '/in', '--out', '/out'],
             resources: structuredClone(buildResources),
-            volumeMounts: [{ name: 'source', mountPath: '/in', readOnly: true }, { name: 'out', mountPath: '/out' }, { name: 'work', mountPath: '/work' }, { name: 'tmp', mountPath: '/tmp' }],
+            volumeMounts: [...inputs.map(file => ({ name: 'source', mountPath: `/in/${file}`, subPath: file, readOnly: true })), { name: 'out', mountPath: '/out' }, { name: 'work', mountPath: '/work' }, { name: 'tmp', mountPath: '/tmp' }],
           }],
           containers: [{
             ...common, name: 'upload',
@@ -85,7 +88,7 @@ export function buildJobSpec(build, config) {
               { name: 'ca', mountPath: '/upload/ca.crt', subPath: 'ca.crt', readOnly: true }, { name: 'upload-tmp', mountPath: '/tmp' }],
           }],
           volumes: [
-            { name: 'source', configMap: { name, items: [{ key: languageForBuild(build.language).sourceFile, path: languageForBuild(build.language).sourceFile }, { key: 'request.json', path: 'request.json' }] } },
+            { name: 'source', configMap: { name, items: inputs.map(file => ({ key: file, path: file })) } },
             { name: 'ca', configMap: { name, items: [{ key: 'ca.crt', path: 'ca.crt' }] } },
             { name: 'token', secret: { secretName: name, defaultMode: 0o400, items: [{ key: 'token', path: 'token' }] } },
             { name: 'out', emptyDir: { sizeLimit: '64Mi' } },
@@ -114,7 +117,12 @@ export async function createBuildJob(request, build, source, token, config) {
   const spec = buildJobSpec(build, config);
   const name = spec.metadata.name;
   const base = `/apis/batch/v1/namespaces/${enc(config.namespace)}/jobs`;
-  const created = (await request('POST', base, spec)).body;
+  let created;
+  try { created = (await request('POST', base, spec)).body; }
+  catch (error) {
+    if (error?.code === 'KUBE_HTTP_403' && (error.quotaExceeded || /exceeded quota/i.test(error.message ?? ''))) error.jobQuotaRejected = true;
+    throw error;
+  }
   const job = { ...spec, metadata: { ...spec.metadata, uid: created?.metadata?.uid } };
   try {
     const requestJson = JSON.stringify({
@@ -142,7 +150,8 @@ export async function deleteBuildJob(request, build, config) {
   const name = jobNameFor(build.build_id);
   await request('DELETE', `/apis/batch/v1/namespaces/${enc(config.namespace)}/jobs/${enc(name)}`,
     { apiVersion: 'v1', kind: 'DeleteOptions', propagationPolicy: 'Foreground' });
-  // The owner references remove these with the Job; an explicit delete covers an owner that never existed.
+  // Owner references remove these with the Job even if explicit deletion is forbidden.
+  // Capacity is released only after the runner confirms that the Job is gone.
   await request('DELETE', `/api/v1/namespaces/${enc(config.namespace)}/secrets/${enc(name)}`).catch(() => {});
   await request('DELETE', `/api/v1/namespaces/${enc(config.namespace)}/configmaps/${enc(name)}`).catch(() => {});
 }

@@ -290,13 +290,13 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
       }
       await health(parity);
     });
-    test('401 uses the shared refresh and protected-route intent', async ({ parity, server }) => {
+    test('401 uses the shared refresh and stays on the page with Retry', async ({ parity, server }) => {
       parity.network.setVariants({ 'ops.list': '401' });
       const operationUrl = server.url(manifest.route.slice(1));
       await parity.page.goto(operationUrl);
-      await expect(parity.page).toHaveURL(/\/login$/);
+      await expect(parity.page.getByRole('button', { name: /Reintentar|Retry/ }).first()).toBeVisible();
       expect(parity.network.requests.filter((r) => r.method === 'POST' && r.path === '/v1/auth/login-sessions/synthetic-session/refresh')).toHaveLength(1);
-      await expect.poll(() => parity.page.evaluate(() => JSON.parse(sessionStorage.getItem('in-falcone.console-protected-route')))).toBe(new URL(operationUrl).pathname);
+      await expect(parity.page).toHaveURL(operationUrl);
     });
     test('retry timing and filtered offset survive automatic and manual recovery', async ({ parity }) => {
       await freeze(parity);

@@ -31,7 +31,7 @@
     "details": "Technical details"
   },
   "errors": {
-    "401": "Your session expired or is not valid. Sign in again.",
+    "401": "Access to this request was denied. Retry or check your permissions.",
     "403": "You do not have permission to view this resource.",
     "404": "The requested resource was not found.",
     "409": "The request conflicts with the current state of the resource.",
@@ -353,6 +353,7 @@
     "required": "Complete the action name, the runtime and the entrypoint.",
     "pattern": "The function name must match the required pattern.",
     "actionBar": "Deploy form actions",
+    "retryFailedBuild": "The last build failed. You can deploy the same code again.",
     "dirty": "There are unsaved changes.",
     "clean": "No pending changes.",
     "saving": "Deploying…",
@@ -368,7 +369,8 @@
     "settingsInvalid": "Enter a JSON object with at most 32 settings whose values are strings.",
     "timeoutInvalid": "Enter a time limit from 1 to 60 seconds.",
     "memoryInvalid": "Enter a whole number from 64 to 512 MiB. Effective memory is capped at 256 MiB or the lower installation ceiling.",
-    "languages": { "python": "Python", "javascript": "JavaScript", "typescript": "TypeScript" },
+    "languages": { "python": "Python", "javascript": "JavaScript", "typescript": "TypeScript", "go": "Go", "java": "Java", "dotnet": ".NET" },
+    "languageNotes": { "go": "Go: standard library only, no network, no real clock, one source file. The entry point is func Main(params) (result, error) and cannot be renamed. A failed build shows its code, message and source line under Source build.", "java": "Java: a subset of Java 21 without Maven libraries, no network, no real clock, one source file (Function.java). The entry point is Function.main(Map<String, Object>) and cannot be renamed.", "dotnet": ".NET: preview build tools, no NuGet packages, no network, no real clock, one source file (Function.cs). The entry point is Function.Main(JsonObject) and cannot be renamed." },
     "typescriptNotChecked": "TypeScript is not type-checked.",
     "settingsAfterCreation": "After creating a native Python Function, edit it to add plain settings and configure native limits. Saving settings starts another build."
   },

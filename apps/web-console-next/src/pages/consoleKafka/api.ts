@@ -4,7 +4,7 @@ import type { KafkaInventory, KafkaTopicDetail, KafkaAccessPolicy, KafkaMetadata
 
 // Paths and the literal inventory query match ConsoleKafkaPage.tsx:406-641.
 // Only these Kafka requests opt out of invalidation after the one shared refresh/replay.
-const options = (signal: AbortSignal) => ({ method: 'GET' as const, signal, suppressUnauthorizedInvalidation: true })
+const options = (signal: AbortSignal) => ({ method: 'GET' as const, signal })
 export const inventory = (workspaceId: string, signal: AbortSignal) => requestConsoleSessionJson<KafkaInventory>(`/v1/events/workspaces/${workspaceId}/inventory?page[size]=100`, options(signal))
 export const bridge = (workspaceId: string, bridgeId: string, signal: AbortSignal) => requestConsoleSessionJson<KafkaBridge>(`/v1/events/workspaces/${workspaceId}/bridges/${bridgeId}`, options(signal))
 export const detail = (resourceId: string, signal: AbortSignal) => requestConsoleSessionJson<KafkaTopicDetail>(`/v1/events/topics/${resourceId}`, options(signal))
@@ -21,7 +21,7 @@ export function publishBody(form: { payload: string; eventType: string; key: str
   try { payload = form.payload.trim() ? JSON.parse(form.payload) : form.payload } catch { /* Raw text is valid legacy input. */ }
   return { payload, eventType: form.eventType || undefined, key: form.key || undefined, contentType: form.contentType || undefined }
 }
-export const publish = (resourceId: string, body: KafkaPublishRequest, signal: AbortSignal) => requestConsoleSessionJson<KafkaPublishAccepted>(`/v1/events/topics/${resourceId}/publish`, { method: 'POST', body: body as never, signal, suppressUnauthorizedInvalidation: true })
+export const publish = (resourceId: string, body: KafkaPublishRequest, signal: AbortSignal) => requestConsoleSessionJson<KafkaPublishAccepted>(`/v1/events/topics/${resourceId}/publish`, { method: 'POST', body: body as never, signal })
 export const streamToken = () => readConsoleShellSession()?.tokenSet?.accessToken?.trim()
 // Raw fetch deliberately does not refresh or invalidate the session on an SSE 401.
 export const stream = (resourceId: string, token: string, signal: AbortSignal) => fetch(`/v1/events/topics/${resourceId}/stream`, { headers: { Authorization: `Bearer ${token}` }, signal })
@@ -30,4 +30,4 @@ export function failureOf(cause: unknown): Failure {
   const error = (cause && typeof cause === 'object' ? cause : {}) as Partial<ApiError>
   return { status: error.status, requestId: error.requestId ?? error.correlationId }
 }
-export const deleteTopic = (resourceId: string) => requestConsoleSessionJson(`/v1/events/topics/${encodeURIComponent(resourceId)}`, { method: 'DELETE', suppressUnauthorizedInvalidation: true })
+export const deleteTopic = (resourceId: string) => requestConsoleSessionJson(`/v1/events/topics/${encodeURIComponent(resourceId)}`, { method: 'DELETE' })

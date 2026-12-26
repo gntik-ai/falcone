@@ -89,7 +89,7 @@ export async function getBuildById(db, buildId) {
   return rows[0] ?? null;
 }
 
-// Failed builds whose Job may still run; each keeps its capacity until the runner confirms the Job is gone.
+// Completed builds whose Job may still run; each keeps its capacity until the runner confirms the Job is gone.
 export async function pendingCleanups(pool) {
   return (await pool.query(`SELECT * FROM function_builds WHERE cleanup_pending ORDER BY created_at`)).rows;
 }
@@ -133,12 +133,19 @@ export async function claimQueuedBuilds(pool, { maxConcurrent = MAX_CONCURRENT_B
   });
 }
 
+// A refused Job never existed, so retry without retaining capacity or an upload token.
+export async function requeueBuild(db, buildId, refusedAt = new Date()) {
+  await db.query(`UPDATE function_builds SET status='queued', quota_refused_at=COALESCE(quota_refused_at, $2), started_at=NULL, job_name=NULL,
+      upload_token_hash=NULL, upload_token_expires_at=NULL, upload_token_used_at=NULL
+    WHERE build_id=$1 AND status='building' AND NOT cleanup_pending`, [buildId, refusedAt]);
+}
+
 // Terminal failure; only an unfinished build can fail, so a published build is never overwritten.
-export async function failBuild(db, buildId, { code, message, line = null }) {
+export async function failBuild(db, buildId, { code, message, line = null, onlyQueued = false }) {
   const { rows } = await db.query(`UPDATE function_builds SET status='failed', code=$2, message=$3, line=$4,
       finished_at=NOW(), upload_token_hash=NULL, cleanup_pending=(status='building')
-    WHERE build_id=$1 AND status IN ('queued','building') RETURNING *`,
-  [buildId, String(code).slice(0, 64), String(message ?? '').slice(0, 2000), Number.isSafeInteger(line) && line > 0 ? line : null]);
+    WHERE build_id=$1 AND status IN ('queued','building') AND (NOT $5::boolean OR status='queued') RETURNING *`,
+  [buildId, String(code).slice(0, 64), String(message ?? '').slice(0, 2000), Number.isSafeInteger(line) && line > 0 ? line : null, onlyQueued]);
   return rows[0] ?? null;
 }
 

@@ -204,10 +204,10 @@ test('a flow without a published version cannot start even with a legacy publish
 });
 
 inputDialogCases(async (inputs, failure) => {
-  sessionStorage.removeItem('falcone:run-input:synthetic-workspace:f1:1')
+  sessionStorage.removeItem('falcone:run-input:synthetic-user:synthetic-workspace:f1:1')
   setup({
     [`GET ${flowsPath}/f1/versions/1`]: { definition: { inputs } },
-    [`POST ${triggerPath}`]: failure ? () => Response.json({ code: 'INVALID_INPUT', reason: 'Invalid run input: title', message: 'private server value' }, { status: 422 }) : { executionId: 'input-run' },
+    [`POST ${triggerPath}`]: failure ? () => Response.json({ code: 'INVALID_INPUT', reason: failure === 'whole' ? 'Run input is too large' : 'Invalid run input: title', message: 'private server value' }, { status: 422 }) : { executionId: 'input-run' },
   })
   open(); await ready()
 }, () => calls().find(({ method }) => method === 'POST')?.body)

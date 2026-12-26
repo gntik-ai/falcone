@@ -55,7 +55,7 @@ function PlanForm() {
     else summary.current?.querySelector<HTMLElement>('[role="region"]')?.focus()
   }, [validationAttempt])
   useEffect(() => {
-    if (!failure || saving || failure.status === 401) return
+    if (!failure || saving) return
     if (retryFocus.current) errorPanel.current?.querySelector<HTMLButtonElement>('button[data-plan-retry]')?.focus()
     else errorPanel.current?.focus()
   }, [failure, saving])
@@ -112,7 +112,7 @@ function PlanForm() {
     status="" statuses={{}} meta={[]} actions={[]} tabs={null}
     labels={{ title: t('title'), description: '', moreActions: t('actions'), sections: t('sectionTitle') }} />
 
-  const feedback = failure && failure.status !== 401 && <div ref={errorPanel} tabIndex={-1} data-testid="error-panel"
+  const feedback = failure && <div ref={errorPanel} tabIndex={-1} data-testid="error-panel"
           className="min-w-0 scroll-mb-24 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring">
           {failure.status === 403 ? <NoAccessEmpty resource={t('title')} owner="" onRequestAccess={undefined} showRequestAccess={false}
             action={{ label: t('back'), href: '/console/plans' }} defaultRequested={false} titleAs="h2" bordered={false}
@@ -122,7 +122,7 @@ function PlanForm() {
                 details={failure.code ?? ''} onRetry={undefined} retrying={saving} retryLabel={t('retry')} secondaryAction={null} titleAs="h2" announce={true}
                 labels={{ title: t('errorTitle'), message, support: '', retry: t('retry'), retrying: t('retrying'), retryingStatus: t('retrying'),
                   requestId: t('requestId'), copyRequestId: t('copyRequestId'), copied: t('copied'), requestIdCopied: t('copied'), details: t('details') }} />}
-          {![401, 403, 404].includes(failure.status ?? 0) && <div className="mt-4 flex flex-wrap items-center gap-4">
+          {![403, 404].includes(failure.status ?? 0) && <div className="mt-4 flex flex-wrap items-center gap-4">
             <Button type="button" data-plan-retry loading={saving} aria-busy={saving} variant="secondary"
               onClick={() => { if (retained.current) void send(retained.current, true) }}>{t(saving ? 'retrying' : 'retry')}</Button>
             {!failure.status && back}

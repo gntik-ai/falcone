@@ -57,7 +57,15 @@ export async function createKubernetesApi(env = process.env) {
         res.on('end', () => {
           const status = Number(res.statusCode ?? 500);
           if (status === 404) return resolve({ status, body: null });
-          if (status < 200 || status >= 300) return reject(safeKubeError(`KUBE_HTTP_${status}`));
+          if (status < 200 || status >= 300) {
+            const error = safeKubeError(`KUBE_HTTP_${status}`);
+            // Retain only the quota classification, never the cluster's response text.
+            try {
+              const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+              error.quotaExceeded = status === 403 && /exceeded quota/i.test(body.message ?? '');
+            } catch { /* An invalid error body is still an HTTP failure. */ }
+            return reject(error);
+          }
           try {
             const raw = Buffer.concat(chunks).toString('utf8');
             return resolve({ status, body: raw ? JSON.parse(raw) : null });

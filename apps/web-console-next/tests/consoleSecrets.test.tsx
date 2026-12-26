@@ -183,14 +183,16 @@ test('rechecks binding against the current stored session immediately before POS
   login(['superadmin'], ['tenant-b']); fireEvent.click(confirm())
   await screen.findByRole('heading', { name: es.noAccess }); expect(writes()).toEqual([])
 })
-test('revoke 401 refreshes once, never replays, redirects and stores the return path', async () => {
+test('revoke 401 refreshes once, never replays and preserves the session', async () => {
   const session = readConsoleShellSession()!
   const refreshPath = `/v1/auth/login-sessions/${session.sessionId}/refresh`
   setup({ [`POST ${revokePath(tenantRow)}`]: failure(401), [`POST ${refreshPath}`]: buildConsoleRefreshSessionFixture() })
   render(<MemoryRouter initialEntries={['/console/secrets']}><Routes><Route path="/console/secrets" element={<ProtectedRoute><ConsoleSecretsPage /></ProtectedRoute>} /><Route path="/login" element={<h1>synthetic-login</h1>} /></Routes></MemoryRouter>)
   await openDialog(); typeName(); fireEvent.click(confirm())
-  expect(await screen.findByRole('heading', { name: 'synthetic-login' })).toBeVisible()
-  expect(writes().map(({ path }) => path)).toEqual([revokePath(tenantRow), refreshPath]); expect(readProtectedRouteIntent()).toBe('/console/secrets')
+  await waitFor(() => expect(writes()).toHaveLength(2))
+  expect(readConsoleShellSession()).not.toBeNull()
+  expect(screen.queryByRole('heading', { name: 'synthetic-login' })).toBeNull()
+  expect(writes().map(({ path }) => path)).toEqual([revokePath(tenantRow), refreshPath])
 })
 test('API rejects an invalid legacy-shaped path without sending a POST', async () => {
   setup(); await expect(revokeVersion({ ...platformRow, path: 'platform/postgresql/app-password' }, '', false)).rejects.toMatchObject({ status: 403 }); expect(writes()).toEqual([])

@@ -423,8 +423,8 @@ function CurrentLocation() {
 }
 // The four reads all fire on load, so each 401 is observable without opening a tab or the dialog.
 const reads401 = [['entitlements', `GET ${entitlementsUrl}`], ['history', `GET ${historyUrl(1)}`], ['catalogue', `GET ${plansUrl}`]] as const
-// A read 401 goes through the shell: one refresh, the replay, then /login with the return path kept. No assignment is ever sent.
-test.each(reads401)('a %s read 401 refreshes once, returns to /login with the plan path kept and sends no assignment', async (_name, key) => {
+// A read 401 refreshes once and keeps the failed request local. No assignment is sent.
+test.each(reads401)('a %s read 401 refreshes once, keeps the page and offers Retry without assignment', async (section, key) => {
   const session = buildConsoleRefreshSessionFixture()
   login(['superadmin'])
   setup({
@@ -433,8 +433,10 @@ test.each(reads401)('a %s read 401 refreshes once, returns to /login with the pl
     [`POST ${refreshUrl}`]: () => json(session),
   })
   render(<MemoryRouter initialEntries={['/console/tenants/ten_alpha/plan']}><CurrentLocation /><App /></MemoryRouter>)
-  await waitFor(() => expect(screen.getByLabelText('Current location')).toHaveTextContent('/login'))
-  expect(JSON.parse(sessionStorage.getItem('in-falcone.console-protected-route')!)).toBe('/console/tenants/ten_alpha/plan')
+  if (section === 'history') await openHistory()
+  if (section === 'catalogue') await openDialog()
+  expect((await screen.findAllByRole('button', { name: /Reintentar/ })).length).toBeGreaterThan(0)
+  expect(screen.getByLabelText('Current location')).toHaveTextContent('/console/tenants/ten_alpha/plan')
   expect(count(`POST ${refreshUrl}`)).toBe(1)
   expect(posts()).toHaveLength(0)
 })

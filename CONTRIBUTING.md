@@ -68,6 +68,10 @@ The root commands use `scripts/run-root-tests.mjs` and run each matching file on
 | `pnpm test:unit` | `tests/unit/*.test.mjs`, `apps/control-plane/test/**/*.test.mjs` excluding any `adapters/` folder, and the executor runtime files `flow-audit-relay.test.mjs` and `flow-audit-schema.test.mjs` |
 | `pnpm test:adapters` | `tests/adapters/**/*.test.mjs` and `apps/control-plane/test/adapters/**/*.test.mjs` |
 
+A test file still running after five minutes is ended, and the run fails naming that
+file. The limit also applies to each single test and suite that sets no `timeout` of
+its own. `TEST_FILE_TIMEOUT_MS` overrides it, in milliseconds.
+
 `**` includes all directory depths. The executor runtime files live in
 `apps/control-plane-executor/src/runtime/`. The discovery regression test is
 `tests/unit/serverless-test-discovery.test.mjs`.

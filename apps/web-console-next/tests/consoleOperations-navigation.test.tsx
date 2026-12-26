@@ -47,7 +47,7 @@ function CurrentLocation() {
   return <output aria-label="Current location">{pathname}</output>
 }
 
-test.each(['/', '/next'])('401 refresh uses the shared shell and preserves the operations intent at basename %s', async (basename) => {
+test.each(['/', '/next'])('401 refresh keeps the operations page with Retry at basename %s', async (basename) => {
   const session = login(['platform_auditor'])
   requests = strictFetch({ 'GET /v1/auth/signups/policy': buildConsoleSignupPolicyFixture(),
     [`GET ${tenantUrl}`]: { items: [] },
@@ -56,9 +56,8 @@ test.each(['/', '/next'])('401 refresh uses the shared shell and preserves the o
   })
   const path = `${basename === '/' ? '' : basename}/console/operations`
   render(<MemoryRouter basename={basename} initialEntries={[path]}><CurrentLocation /><App /></MemoryRouter>)
-  expect(await screen.findByRole('heading', { name: 'Accede a In Falcone Console' })).toBeVisible()
-  expect(screen.getByLabelText('Current location')).toHaveTextContent('/login')
-  await waitFor(() => expect(JSON.parse(sessionStorage.getItem('in-falcone.console-protected-route')!)).toBe(path))
+  expect(await screen.findByRole('button', { name: /Reintentar/ })).toBeVisible()
+  expect(screen.getByLabelText('Current location')).toHaveTextContent('/console/operations')
   expect(requests.mock.mock.calls.filter(([url]) => url === '/v1/auth/login-sessions/synthetic-session/refresh')).toHaveLength(1)
   const queries = requests.mock.mock.calls.filter(([url]) => url === '/v1/async-operation-query').map(([, init]) => JSON.parse(String(init?.body)))
   expect(queries).toEqual([listBody(), listBody()])

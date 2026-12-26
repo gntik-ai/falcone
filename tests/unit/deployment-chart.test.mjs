@@ -123,6 +123,36 @@ test('deployment validation rejects legacy Keycloak route matches and rewrite ta
   assert.equal(legacyViolations().length, 1);
 });
 
+test('deployment validation allows only the workflow worker to depend on temporal.enabled', () => {
+  const violationsFor = (alias, condition) => {
+    const chart = structuredClone(readRootChart());
+    const dependency = chart.dependencies.find((entry) => entry.alias === alias);
+    if (condition === undefined) delete dependency.condition;
+    else dependency.condition = condition;
+    return collectDeploymentChartViolations(
+      chart, readRootValues(), readDeploymentTopology(), readWrapperChart(), readDomainModel()
+    );
+  };
+
+  for (const condition of [undefined, 'workflowWorker.enabled']) {
+    assert.ok(violationsFor('workflowWorker', condition)
+      .includes('Dependency workflowWorker must declare the condition temporal.enabled.'));
+  }
+  assert.ok(violationsFor('controlPlane', 'temporal.enabled')
+    .includes('Dependency controlPlane must not declare a condition; platform services are core.'));
+});
+
+test('deployment validation requires a boolean temporal.enabled', () => {
+  for (const invalid of [undefined, null, 'true', 0, {}]) {
+    const values = structuredClone(readRootValues());
+    values.temporal.enabled = invalid;
+    const violations = collectDeploymentChartViolations(
+      readRootChart(), values, readDeploymentTopology(), readWrapperChart(), readDomainModel()
+    );
+    assert.ok(violations.includes('temporal.enabled must be a boolean (true or false).'));
+  }
+});
+
 test('deployment chart validation detects missing dependency aliases and values layers', () => {
   const brokenChart = structuredClone(readRootChart());
   brokenChart.dependencies = brokenChart.dependencies.filter((entry) => entry.alias !== 'ferretdb');

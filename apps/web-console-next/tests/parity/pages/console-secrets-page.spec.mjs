@@ -151,9 +151,9 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
       await confirm(parity); await expect(dialog(parity).getByRole('button', { name: c.confirm, exact: true })).toHaveAttribute('aria-busy', 'true');
       await expect(dialog(parity).getByRole('button', { name: c.confirm, exact: true })).toBeDisabled(); await parity.page.keyboard.press('Enter'); await expect(dialog(parity)).toHaveCount(0); expect(posts(parity).slice(start)).toHaveLength(1);
       await open(parity, { revokeTenant: 'secret-revoke-401' }); await openDialog(parity); await typeName(parity); const before = parity.network.requests.length; await confirm(parity);
-      await expect(parity.page).toHaveURL(/\/login$/);
+      await expect(dialog(parity).getByRole('button', { name: /Reintentar|Retry/ }).first()).toBeVisible();
       expect(parity.network.requests.slice(before).filter(({ method }) => method === 'POST').map(({ path }) => path)).toEqual([revokePath(tenantRow), '/v1/auth/login-sessions/synthetic-session/refresh']);
-      expect(await parity.page.evaluate(() => JSON.parse(sessionStorage.getItem('in-falcone.console-protected-route')))).toBe(new URL(server.url('console/secrets')).pathname);
+      await expect(parity.page).toHaveURL(server.url('console/secrets'));
     });
     test('accessibility', async ({ parity }) => {
       const c = copy(parity); await open(parity); await ready(parity); await check.assertAccessibility(parity); await assertLocale(parity);

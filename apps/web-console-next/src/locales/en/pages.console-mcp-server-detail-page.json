@@ -95,7 +95,7 @@
   "snippetsDescription": "Client-generated examples based on the visible context of the active resource.",
   "clipboardUnavailable": "Your browser does not expose the Clipboard API here; select and copy the block manually.",
   "errors": {
-    "401": "Your session expired or is invalid. Sign in again.",
+    "401": "Access to this request was denied. Retry or check your permissions.",
     "409": "The request conflicts with the current state of the resource.",
     "429": "The request limit was reached; try again in a few moments.",
     "server": "The service is currently unavailable."

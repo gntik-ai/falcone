@@ -64,11 +64,12 @@ test.each(['missing', '404', 'empty', '403', '500', 'network'])('F20/error prece
   }
 })
 
-test('401 remains owned by the shell and is never shown as not found or a query failure', async () => {
+test('401 is shown locally with retry and never as not found', async () => {
   mockTransport({ detail: { status: 401 } }); open()
   await act(async () => {})
   expect(screen.queryByText('Operación no encontrada o no disponible.')).not.toBeInTheDocument()
-  expect(screen.queryByText(/No se pudo cargar/)).not.toBeInTheDocument()
+  expect(screen.getByText(/No se pudo cargar/)).toBeVisible()
+  expect(screen.getByRole('button', { name: /Reintentar/ })).toBeVisible()
 })
 
 test('logs fail independently, retry keeps its body, focuses recovery and leaves result available', async () => {

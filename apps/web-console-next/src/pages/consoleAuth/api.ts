@@ -5,7 +5,7 @@ import { requestConsoleSessionJson } from '@in-falcone/console-api/session'
 // (legacy base 69296937330b61be2bbf2c7267520196499fc038:src/pages/ConsoleAuthPage.tsx) and goes through the shared session client.
 export type Protocol = 'openid-connect' | 'saml'
 export interface IamScope { scopeName: string; protocol: Protocol; isDefault: boolean; isOptional: boolean; includeInTokenScope: boolean; assignedClientIds?: string[] }
-export interface IamClient { clientId: string; protocol: Protocol; accessType: 'public' | 'confidential' | 'bearer_only'; enabled: boolean; state: string; redirectUris?: string[]; defaultScopes?: string[]; optionalScopes?: string[] }
+export interface IamClient { clientId: string; protocol?: Protocol; publicClient?: boolean; serviceAccountsEnabled?: boolean; id?: string; accessType?: 'public' | 'confidential' | 'bearer_only'; enabled: boolean; state?: string; redirectUris?: string[]; defaultScopes?: string[]; optionalScopes?: string[] }
 export type Flow = 'oidc_authorization_code_pkce' | 'oidc_authorization_code_client_secret' | 'oidc_client_credentials' | 'saml_sp_initiated' | 'saml_idp_initiated'
 export const FLOWS: Flow[] = ['oidc_authorization_code_pkce', 'oidc_authorization_code_client_secret', 'oidc_client_credentials', 'saml_sp_initiated', 'saml_idp_initiated']
 export type ProviderMode = 'metadata_url' | 'inline_metadata' | 'manual_endpoints'
@@ -30,10 +30,10 @@ export function failureOf(cause: unknown): Failure {
   const error = (cause && typeof cause === 'object' ? cause : {}) as Partial<ApiError>
   return { status: typeof error.status === 'number' ? error.status : undefined, requestId: error.requestId ?? error.correlationId }
 }
-/** Network failures and transient HTTP responses can reasonably succeed on another request. */
+/** Refused access, network failures and transient responses offer an explicit retry. */
 export function isRetryable(failure: Failure): boolean {
   const { status } = failure
-  return status === undefined || status === 408 || status === 429 || status >= 500
+  return status === undefined || status === 401 || status === 408 || status === 429 || status >= 500
 }
 
 export async function loadRealmSection(realmId: string, section: RealmSection, signal: AbortSignal): Promise<{ items?: unknown[] }> {

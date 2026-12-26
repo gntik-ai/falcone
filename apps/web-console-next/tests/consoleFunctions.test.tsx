@@ -695,11 +695,14 @@ test('native controls require the server engine signal for Python', async () => 
   expect(writes().at(-1)?.body.execution).not.toHaveProperty('environment')
 })
 
-test('an activation address opens its call and trusted flow identity without selecting a row', async () => {
+test('an activation address loads its call, trusted flow identity and version History without selecting a row', async () => {
   setup({ [`GET ${activationPath()}`]: { ...activationDetail, caller: { kind: 'flow_run', flowId: 'flow-1', runId: 'run-2', operationId: 'step-3' } } })
   render(<MemoryRouter initialEntries={['/console/functions?function=synthetic-function-1&activation=synthetic-activation-1']}><ConsoleFunctionsPage /></MemoryRouter>)
   await waitFor(() => expect(screen.getByTestId('functions-activation-detail')).toHaveTextContent('step-3'))
   expect(screen.getByTestId('functions-activation-logs')).toHaveTextContent('synthetic log line one')
+  await openTab(copyNow().tabs.detail)
+  await waitFor(() => expect(screen.getByTestId('functions-history')).toHaveTextContent(versions3.items[0].versionId))
+  expect(screen.getByTestId('functions-history').querySelector('[aria-busy="true"]')).toBeNull()
 })
 
 test.each([{ workspaceId: 'sibling' }, { tenantId: 'another-tenant' }])('an activation address cannot load a call outside its scope: %j', async (scope) => {
@@ -822,4 +825,68 @@ test('a failed build poll preserves Deploy edits and inventory rows during a fai
   expect(screen.getByRole('radio', { name: fn.actionName })).toBeVisible()
   expect(source).toHaveValue('unsaved source')
   expect(calls().filter(call => call.path === detailPath)).toHaveLength(1)
+})
+
+test.each(['failed', 'succeeded', 'queued', 'building'])('unchanged source can be deployed again after a failed build: %s', async (status) => {
+  setup({
+    [`GET ${detailPath}`]: { ...action(1, 'synthetic-hello'), execution: { runtime: 'python:3.12', entrypoint: 'main' } },
+    [`GET ${detailPath}/builds`]: { items: [{ buildId: 'bld_retry', status }] },
+  })
+  open(); await select(); await screen.findByTestId('functions-builds'); await openTab(copyNow().tabs.deploy)
+  const save = button(copyNow().form.update)
+  if (status === 'failed') expect(save).toBeEnabled()
+  else expect(save).toBeDisabled()
+})
+
+test('an unchanged failed deployment offers retry with truthful copy and disabled discard', async () => {
+  setup({
+    [`GET ${detailPath}`]: { ...action(1, 'synthetic-hello'), execution: { runtime: 'python:3.12', entrypoint: 'main' } },
+    [`GET ${detailPath}/builds`]: { items: [{ buildId: 'bld_retry', status: 'failed' }] },
+  })
+  open(); await select(); await screen.findByTestId('functions-builds'); await openTab(copyNow().tabs.deploy)
+  expect(button(copyNow().form.update)).toBeEnabled()
+  expect(button(copyNow().form.discard)).toBeDisabled()
+  expect(screen.getByText(copyNow().form.retryFailedBuild)).toBeInTheDocument()
+  expect(screen.queryByText(copyNow().form.dirty)).toBeNull()
+})
+
+test('editing after a failed build enables discard and restores the saved draft', async () => {
+  setup({
+    [`GET ${detailPath}`]: { ...action(1, 'synthetic-hello'), execution: { runtime: 'python:3.12', entrypoint: 'main' } },
+    [`GET ${detailPath}/builds`]: { items: [{ buildId: 'bld_retry', status: 'failed' }] },
+  })
+  open(); await select(); await screen.findByTestId('functions-builds'); await openTab(copyNow().tabs.deploy)
+  fireEvent.change(field(copyNow().form.entrypoint), { target: { value: 'main2' } })
+  expect(screen.getByText(copyNow().form.dirty)).toBeVisible()
+  expect(button(copyNow().form.discard)).toBeEnabled()
+  fireEvent.click(button(copyNow().form.discard))
+  expect(field(copyNow().form.entrypoint)).toHaveValue('main')
+  expect(button(copyNow().form.discard)).toBeDisabled()
+  expect(button(copyNow().form.update)).toBeEnabled()
+})
+
+for (const [language, runtime, entryPoint, label] of [['go', 'go:1.26', 'Main', 'Go'], ['java', 'java:21', 'main', 'Java'], ['dotnet', 'dotnet:10', 'Main', '.NET']] as const)
+for (const locale of ['en', 'es']) test(`${label} states its limits and fixes the entry point, keeping the written code, in ${locale}`, async () => {
+  await act(() => i18n.changeLanguage(locale))
+  const languages = [
+    { runtimeIds: ['python:3.12'], language: 'python', entryPoint: 'main', plainSettings: true, starterExample: 'def main(params): return params' },
+    { runtimeIds: [runtime], language, entryPoint, fixedEntryPoint: true, plainSettings: false, starterExample: 'example' },
+  ]
+  setup({ [`GET ${inventoryPath}`]: { ...inventory(), sourceLanguages: languages } })
+  open(); await ready()
+  const c = copyNow()
+  fireEvent.click(screen.getAllByRole('button', { name: c.deploy })[0]!)
+  fireEvent.change(textbox(c.form.inlineCode), { target: { value: 'MY OWN CODE' } })
+  fireEvent.change(textbox(c.form.entrypoint), { target: { value: 'customHandler' } })
+  fireEvent.click(screen.getByRole('combobox', { name: c.form.runtime }))
+  await chooseOption(`${label} (${runtime})`)
+  expect(textbox(c.form.inlineCode).value).toBe('MY OWN CODE')
+  expect(textbox(c.form.entrypoint).value).toBe(entryPoint)
+  expect(textbox(c.form.entrypoint)).toHaveAttribute('readonly')
+  expect(screen.getByText(c.form.languageNotes[language])).toBeVisible()
+  fireEvent.click(screen.getByRole('combobox', { name: c.form.runtime }))
+  await chooseOption('Python (python:3.12)')
+  expect(textbox(c.form.entrypoint).value).toBe('main')
+  expect(textbox(c.form.entrypoint)).not.toHaveAttribute('readonly')
+  expect(screen.queryByText(c.form.languageNotes[language])).toBeNull()
 })

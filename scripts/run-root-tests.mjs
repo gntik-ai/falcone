@@ -22,6 +22,12 @@ const suites = {
   }
 };
 
+// A test file still running after this long is ended and reported as failed.
+const fileTimeoutMs = Number(process.env.TEST_FILE_TIMEOUT_MS || 5 * 60_000);
+if (!Number.isInteger(fileTimeoutMs) || fileTimeoutMs <= 0) {
+  throw new Error(`TEST_FILE_TIMEOUT_MS must be a positive number of milliseconds: ${process.env.TEST_FILE_TIMEOUT_MS}`);
+}
+
 const suite = suites[process.argv[2]];
 if (!suite) throw new Error(`Unknown test suite: ${process.argv[2]}`);
 const files = globSync(suite.patterns, { ignore: suite.ignore }).sort();
@@ -32,6 +38,9 @@ for (const required of suite.required ?? []) {
 const env = { ...process.env };
 // This command starts a new test runner, including when invoked by another test.
 delete env.NODE_TEST_CONTEXT;
-const result = spawnSync(process.execPath, ['--test', ...files], { stdio: 'inherit', env });
+env.TEST_FILE_TIMEOUT_MS = String(fileTimeoutMs);
+const watchdog = new URL('./test-file-watchdog.mjs', import.meta.url).href;
+const args = ['--import', watchdog, '--test', `--test-timeout=${fileTimeoutMs}`, ...files];
+const result = spawnSync(process.execPath, args, { stdio: 'inherit', env });
 if (result.error) throw result.error;
 process.exit(result.status ?? 1);

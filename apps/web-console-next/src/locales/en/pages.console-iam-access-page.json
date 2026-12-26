@@ -37,7 +37,7 @@
   },
   "errors": {
     "status": {
-      "401": "Your session expired or is not valid. Sign in again.",
+      "401": "Access to this request was denied. Retry or check your permissions.",
       "403": "You do not have permission to view this resource.",
       "404": "The requested resource was not found.",
       "409": "The request conflicts with the current state of the resource.",
@@ -242,7 +242,7 @@
     },
     "fallbackUser": "this user",
     "errors": {
-      "401": "Your session has expired. Sign in again.",
+      "401": "Access to this request was denied. Retry or check your permissions.",
       "404": "The resource no longer exists or has been deleted."
     }
   },

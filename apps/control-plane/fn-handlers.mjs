@@ -291,7 +291,8 @@ function nativeFunctionRuntime(ctx, runtime) {
 }
 
 async function functionRuntimeStatus(ctx, row) {
-  if (sourceBuildEnabled(ctx.env ?? process.env) && languageForRuntime(row.runtime)?.matrixProfile === 'javascript') {
+  const language = languageForRuntime(row.runtime);
+  if (sourceBuildEnabled(ctx.env ?? process.env) && language && language.matrixProfile !== 'python') {
     const { rows } = await ctx.pool.query('SELECT 1 FROM function_builds WHERE tenant_id=$1 AND workspace_id=$2 AND function_id=$3 LIMIT 1',
       [row.tenant_id, row.workspace_id, row.resource_id]);
     if (rows.length) return null;
@@ -590,7 +591,11 @@ async function fnDeploy(ctx) {
   const buildSource = registerNative && sourceBuildEnabled(ctx.env ?? process.env);
   const language = languageForRuntime(runtime);
   if (buildSource && !language.plainSettings && b.execution?.environment !== undefined) {
-    return err(400, 'VALIDATION_ERROR', 'Plain settings are not supported for JavaScript or TypeScript.');
+    return err(400, 'VALIDATION_ERROR', language.settingsRefusal);
+  }
+  const fixedEntryPoint = buildSource && language.fixedEntryPoint ? language.entryPoint : null;
+  if (fixedEntryPoint && (b.execution?.entrypoint ?? fixedEntryPoint) !== fixedEntryPoint) {
+    return err(400, 'VALIDATION_ERROR', `The entry point of this language is ${fixedEntryPoint}.`);
   }
   if (registerNative && b.execution?.environment !== undefined && !buildSource
     && !isDeepStrictEqual(b.execution.environment, existing?.plain_settings ?? {})) {
@@ -620,7 +625,7 @@ async function fnDeploy(ctx) {
   if (resolutionError) return resolutionError;
   const saveAction = () => st.upsertFnAction(ctx.pool, {
     resourceId, workspaceId: ws.id, tenantId: ws.tenant_id, actionName,
-    runtime, entrypoint: b.execution?.entrypoint ?? 'main',
+    runtime, entrypoint: fixedEntryPoint ?? b.execution?.entrypoint ?? 'main',
     sourceCode: code, parameters: b.execution?.parameters ?? null, memoryMb, timeoutMs,
     ksvcName: name, createdBy: ctx.identity?.sub, secretRefs,
     ...(nativeSettings ? { plainSettings: nativeSettings.environment } : {})
@@ -693,7 +698,7 @@ async function fnInventory(ctx) {
       await functionRuntimeStatus(ctx, r)
     ));
   }
-  return ok(200, { workspaceId: ws.id, actions, ...(sourceBuildEnabled(ctx.env ?? process.env) ? { sourceLanguages: FUNCTION_LANGUAGES.map(({ runtimeIds, builderLanguage, entryPoint, plainSettings, starterExample }) => ({ runtimeIds, language: builderLanguage, entryPoint, plainSettings, starterExample })) } : {}), counts: { actions: actions.length, packages: 0, rules: 0, triggers: 0, httpExposures: 0 } });
+  return ok(200, { workspaceId: ws.id, actions, ...(sourceBuildEnabled(ctx.env ?? process.env) ? { sourceLanguages: FUNCTION_LANGUAGES.map(({ runtimeIds, builderLanguage, entryPoint, fixedEntryPoint, plainSettings, starterExample }) => ({ runtimeIds, language: builderLanguage, entryPoint, fixedEntryPoint, plainSettings, starterExample })) } : {}), counts: { actions: actions.length, packages: 0, rules: 0, triggers: 0, httpExposures: 0 } });
 }
 // GET /v1/functions/workspaces/{workspaceId}/actions
 async function fnListActions(ctx) {

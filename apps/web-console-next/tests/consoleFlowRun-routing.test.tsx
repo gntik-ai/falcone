@@ -73,8 +73,12 @@ test.each(['ok', 'rejected', 'repeat'])('401 %s on the execution request refresh
   try {
     open()
     if (variant === 'ok') await screen.findByTestId('console-flow-run-page', {}, routeWait)
-    else {
-      // Refresh rejected, or the replay is rejected again: the shell ends the session and returns to login.
+    else if (variant === 'repeat') {
+      expect(await screen.findByRole('button', { name: /Reintentar/ }, routeWait)).toBeVisible()
+      expect(readConsoleShellSession()).not.toBeNull()
+      expect(invalidations).toBe(0)
+    } else {
+      // A failed refresh ends the session and returns to login.
       await screen.findByRole('heading', { name: 'Accede a In Falcone Console' }, routeWait)
       expect(readProtectedRouteIntent()).toBe(runRoute)
       expect(readConsoleShellSession()).toBeNull()

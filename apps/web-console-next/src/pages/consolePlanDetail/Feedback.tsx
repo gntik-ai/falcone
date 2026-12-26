@@ -13,12 +13,11 @@ const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visi
 export const MutationFeedback = forwardRef<HTMLDivElement, { action: Action; failure: Failure; busy: boolean; onRetry: (() => void) | undefined; titleAs: 'h2' | 'h3' }>(
   function MutationFeedback({ action, failure, busy, onRetry, titleAs }, ref) {
     const { t } = useTranslation(NAMESPACE)
-    if (failure.status === 401 && !failure.sessionRenewed) return null // The shared session transport redirects to the login.
     const title = t(isLifecycle(action) ? 'feedback.lifecycleTitle' : action.kind === 'delete' ? 'feedback.deleteTitle' : action.kind === 'set' ? 'limits.saveFailedTitle' : 'limits.resetFailedTitle')
     const attempted = action.kind === 'set' ? t('limits.attempted', { key: action.key, value: action.value }) : null
     const known = isKnownCode(failure.code)
     let body: JSX.Element
-    if (failure.status === 401) {
+    if (failure.status === 401 && failure.sessionRenewed) {
       body = <InlineCallout tone="info" title={t('feedback.sessionTitle')} description={t('feedback.sessionDescription')} actions={[]} icon={undefined} dismissible={false} open={true} onDismiss={undefined}
         labels={{ title: t('feedback.sessionTitle'), description: t('feedback.sessionDescription'), upgrade: '', viewUsage: '' }} />
     } else if (failure.status === 403) {

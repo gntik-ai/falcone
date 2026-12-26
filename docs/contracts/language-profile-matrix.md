@@ -120,8 +120,8 @@ human review must assess the policy and prose.
 | JavaScript | `javascript-wasi-v1` | Disabled; tested examples are named, but no evidence is recorded. |
 | Python | `python-wasi-v1` | Disabled; pinned January allowance, json-transform compatibility only; no qualification. |
 | Go | `go-wasi-v1` | Disabled; named source fixtures, no runtime evidence. |
-| .NET | `dotnet-wasi-v1` | Disabled; pinned preview componentize-dotnet fixtures, no runtime evidence. |
-| Java | `java-wasi-v1` | Disabled; no WASI component toolchain qualifies. OCI mode is the explicit alternative, never a fallback. |
+| .NET | `dotnet-wasi-v1` | Disabled; non-production preview build allowance only (revision 11), nothing is qualified. |
+| Java | `java-wasi-v1` | Disabled; non-production build allowance only (revision 10), nothing is qualified. OCI mode is the explicit alternative, never a fallback. |
 
 Every committed profile is disabled. Python records only the non-production compatibility allowance below; it has no qualification evidence. Its capability ceiling and toolchain are proposed compatibility inputs, not qualified support. Go records
 TinyGo `0.44.0`, Go `1.26.11`, wasm-tools `1.258.3` and WASI `0.2.0`;
@@ -454,3 +454,43 @@ restores exactly those fields and compares the revision-8 hash. The shared Docke
 JavaScript needs those two new digest values; its tools, window, limits and status do not change.
 Rollback publishes a new, higher owner revision without goBuildAllowance; old revisions remain
 immutable. Deployment remains separately pinned in falcone-charts.
+
+### Java non-production build allowance (revision 10, issue #532)
+
+`javaBuildAllowance` records `decision` `administrator-2026-12-25`, `scope` non-production,
+`windowStart` 2026-12-23 and `windowEndExclusive` 2027-02-01. `profile` is java-wasi-v1 and
+`javascriptProfile` is javascript-wasi-v1: a Java build is compiled to a JavaScript module and then
+takes that profile's steps. `languages` is [java], `engine` is TeaVM, `entryPoint` is
+falcone:host/handler@0.2.0#handle and `imports` are the eight Falcone interfaces.
+`sourceBuilds` and `securityQualified` remain false and Java's `status` remains disabled.
+
+The `compiler` is a `kind` toolchain record. `tools` has the JDK and the seven TeaVM jars from
+worker/function-builder/java_versions.toml and the JavaScript tools from
+worker/qualification/javascript/versions.toml, each with `version` and `sha256`; `baseImage`,
+`architecture`, `recipeDigest` and `digest` follow the JavaScript identity convention. The image
+build refuses a record that differs from what it builds.
+
+The Java record's fields are `jdk`, `teavm_classlib`, `teavm_cli`, `teavm_interop`, `teavm_jso`, `teavm_jso_apis`, `teavm_jso_impl`, `teavm_platform`.
+
+Against revision 9, only matrixVersion, Java's entry, and the JavaScript and Go recipeDigest and
+compiler digest change (the shared Dockerfile and builder grew). Owner and mirror SHA-256:
+`ac26f3c9463966bb7d6072c6870287c342fd73319de538195ebbd427491dfcea`. Schema SHA-256:
+`51dbee218b5dc258a83ba9428203e569e846367499171f8c40655e415d5cd923`. Rollback publishes a new,
+higher revision without javaBuildAllowance; old revisions remain immutable.
+
+### .NET non-production build allowance (revision 11, issue #533)
+
+Revision 11 adds `dotnetBuildAllowance` to `dotnet-wasi-v1`, decision
+`administrator-2026-12-25`. It has the same beta window (2026-12-23 through 2027-01-31 UTC),
+non-production scope, disabled status, and false `securityQualified` and `sourceBuilds` as the
+other beta build allowances. It is not security qualification or production enablement.
+The compiler identity pins the preview SDK, NativeAOT/Componentize packages, ILLink, WASI SDK,
+wasm-tools, Binaryen and the shared build recipe. The shared Dockerfile changes also recalculate
+the JavaScript, Go and Java recipe digests; their allowances otherwise remain unchanged.
+The component import allowance is the eight host interfaces plus `wasi:random/random@0.2.0`.
+See the [builder README](../../worker/function-builder/README.md) for source restrictions,
+fixed time, unavailable waiting, the generated log sink and the 500,000,000-fuel manifest.
+Rollback is another higher revision, never reuse of an old matrix version.
+
+The builder-only pin keys `ilcompiler_wasi` and `illink` add the WASI NativeAOT runtime
+and ILLink tasks respectively; the historical qualification `toolchainPins` remain unchanged.

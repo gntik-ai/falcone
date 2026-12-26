@@ -59,7 +59,7 @@ function ExportArea({ exporter }: { exporter: ReturnType<typeof useExport> }) {
     body = <div><InlineCallout tone="warning" title={t('export.unavailableTitle')} actions={[]} icon={undefined} dismissible={false} open={true} onDismiss={undefined}
       description={<span className="block space-y-1"><span className="block">{exportMessage(result) ?? (code ? t('export.unavailableStatus', { status: code }) : t('export.unavailableGeneric'))}</span>
         <span className="block">{t('export.unavailableNoFile')}</span>{id && <span className="block">{t('export.request')} <code className="font-mono text-xs">{id}</code></span>}</span>} /></div>
-  } else if (state?.status === 'error' && state.failure.status !== 401) {
+  } else if (state?.status === 'error') {
     const { failure } = state
     body = <div data-export-error tabIndex={-1} className="min-w-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring">
       {failure.status === 403

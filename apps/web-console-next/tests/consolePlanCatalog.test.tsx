@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
 import { buildConsoleRefreshSessionFixture, buildConsoleSignupPolicyFixture } from '@in-falcone/console-api/fixtures'
@@ -174,7 +174,7 @@ test.each(['slug', 'open', 'create'])('navigates with the %s action', async (act
   expect(await screen.findByRole('heading', { name: action === 'create' ? 'New plan' : 'Opened plan' })).toBeVisible()
 })
 
-test.each([false, true])('refreshes once after a 401 and redirects on persistent rejection: %s', async (reject) => {
+test.each([false, true])('refreshes once after a 401 and shows a retry on persistent rejection: %s', async (reject) => {
   const initialSession = login()
   const fresh = buildConsoleRefreshSessionFixture(); fresh.principal = initialSession.principal
   let count = 0
@@ -185,8 +185,8 @@ test.each([false, true])('refreshes once after a 401 and redirects on persistent
   })
   render(<MemoryRouter initialEntries={['/console/plans']}><App /></MemoryRouter>)
   if (reject) {
-    expect(await screen.findByRole('heading', { name: 'Accede a In Falcone Console' })).toBeVisible()
-    expect(readProtectedRouteIntent()).toBe('/console/plans')
+    expect(await screen.findByRole('button', { name: /Reintentar/ })).toBeVisible()
+    await waitFor(() => expect(document.querySelector('[data-live-announcer="polite"]')).toHaveTextContent(es.errorTitle))
   } else await ready()
   expect(calls()).toHaveLength(2)
   expect(requests.mock.mock.calls.filter(([path]) => String(path).endsWith('/refresh'))).toHaveLength(1)

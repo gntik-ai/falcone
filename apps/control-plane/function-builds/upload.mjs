@@ -47,7 +47,7 @@ export function parseMultipart(body, contentType) {
 export function builtFunctionPolicy(row) {
   const path = `source-builds/${row.tenant_id}/${row.workspace_id}/${row.function_id}`;
   return {
-    budgets: { fuel: 100000000, timeoutMs: row.timeout_ms ?? 120000, memoryBytes: (row.memory_mb ?? 256) * 1048576, maxHostCalls: 1 },
+    budgets: { fuel: languageForBuild(row.language)?.componentPolicy.fuel ?? 100000000, timeoutMs: row.timeout_ms ?? 120000, memoryBytes: (row.memory_mb ?? 256) * 1048576, maxHostCalls: languageForBuild(row.language)?.componentPolicy.maxHostCalls ?? 1 },
     grants: [
       { family: 'storage', interface: 'falcone:host/storage@0.2.0', scope: { prefixes: [path] } },
       { family: 'http', interface: 'falcone:host/http@0.2.0', scope: { hosts: ['source-build.invalid'] } },
@@ -142,7 +142,7 @@ export async function fnBuildUpload(ctx, res) {
     });
     await activateRevision(client, scope, snapshot.revision.revision_id);
     await selectNative(client, row, buildId);
-    await client.query(`UPDATE function_builds SET status='succeeded', revision_id=$2, artifact_digest=$3, finished_at=NOW() WHERE build_id=$1`,
+    await client.query(`UPDATE function_builds SET status='succeeded', revision_id=$2, artifact_digest=$3, finished_at=NOW(), cleanup_pending=TRUE WHERE build_id=$1`,
       [buildId, snapshot.revision.revision_id, payload.artifactDigest]);
     await client.query('COMMIT');
     return reply(res, 200, { buildId, status: 'succeeded', revisionId: snapshot.revision.revision_id });

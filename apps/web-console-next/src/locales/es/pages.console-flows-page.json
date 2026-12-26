@@ -63,7 +63,7 @@
   "unknownReason": "Tu sesión actual no tiene un rol con permisos de escritura reconocido. Contacta con un administrador de la organización si crees que esto es un error.",
   "genericReason": "Tu rol actual no incluye este permiso. Contacta con un administrador de la organización o del área de trabajo si necesitas este acceso.",
   "errors": {
-    "401": "Tu sesión expiró o no es válida. Vuelve a iniciar sesión.",
+    "401": "Se denegó el acceso a esta solicitud. Reintenta o comprueba tus permisos.",
     "403": "No tienes permiso para ver este recurso.",
     "404": "No se encontró el recurso solicitado.",
     "409": "La solicitud entra en conflicto con el estado actual del recurso.",

@@ -9,6 +9,7 @@
     "mainContent": "Contenido principal",
     "back": "Volver",
     "retry": "Reintentar",
+    "requestDenied": "Se denegó el acceso a esta solicitud. Reintenta o comprueba tus permisos.",
     "context": "Contexto activo",
     "tenant": "Organización activa",
     "workspace": "Área de trabajo activa",

@@ -67,6 +67,7 @@ export interface ApprovalNode extends FlowNodeBase {
   type: 'approval'
   approvers?: string[]
   timeout?: string
+  onTimeout?: 'fail' | 'reject'
 }
 
 export interface SubFlowNode extends FlowNodeBase {
@@ -108,6 +109,8 @@ export interface FlowDefinition {
 // A node-scoped semantic error (matches the shared validator's shape
 // { code, nodeId, message, params? } and the server 422 error entries).
 export interface ValidationError {
+  path?: string
+  source?: 'server' | 'interaction'
   code: string
   nodeId: string | null
   message: string

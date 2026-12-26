@@ -11,5 +11,6 @@
   "yes": "Yes",
   "no": "No",
   "requiredMark": " *",
-  "fieldError": "{name}: {message}"
+  "fieldError": "{name}: {message}",
+  "invalidInput": "Check the run input as a whole and try again."
 }

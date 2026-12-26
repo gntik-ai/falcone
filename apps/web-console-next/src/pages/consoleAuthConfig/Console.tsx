@@ -201,8 +201,6 @@ export function AuthConfigConsole() {
       <div aria-hidden={true} className="space-y-6"><ListSkeleton rows={5} label={t('loading')} className="min-w-0" /><TableSkeleton rows={3} columns={4} label={t('loading')} className="min-w-0" /></div></section>
   } else if (!activeTenantId) {
     body = <EmptyState icon={undefined} title={t('selectOrganization')} description={t('selectOrganizationDescription')} titleAs="h2" bordered={false} primaryAction={null} secondaryAction={null} className="min-w-0" />
-  } else if (failure?.status === 401) {
-    body = null
   } else if (failure?.status === 403) {
     // The backend reason is never shown; the localized permission text replaces it.
     body = <NoAccessEmpty resource={t('title')} owner="" onRequestAccess={undefined} showRequestAccess={false} action={undefined} defaultRequested={false} titleAs="h2" bordered={false} className="min-w-0"

@@ -72,6 +72,8 @@ export interface ApprovalNode extends NodeBase {
   type: 'approval';
   approvers?: string[];
   timeout?: IsoDuration;
+  /** Native engine only; this interpreter refuses a definition that sets it. */
+  onTimeout?: 'fail' | 'reject';
   next?: string;
 }
 export interface SubFlowNode extends NodeBase {

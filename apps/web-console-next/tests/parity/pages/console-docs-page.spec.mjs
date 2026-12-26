@@ -283,12 +283,12 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
         expect(await p.page.getByRole('alertdialog').evaluate((dialog) => dialog.contains(document.activeElement))).toBe(true);
       });
     }
-    test('401 refreshes once then redirects with return path', async ({ parity: p, server }) => {
+    test('401 refreshes once then shows a local error with Retry', async ({ parity: p, server }) => {
       p.network.setVariants({ 'docs.get': '401' });
-      await p.page.goto(server.url(manifest.route.slice(1))); await expect(p.page).toHaveURL(/\/login$/);
+      await p.page.goto(server.url(manifest.route.slice(1))); await expect(p.page.getByRole('button', { name: label(p, 'retry') }).first()).toBeVisible();
       expect(p.network.requests.filter((r) => r.method === 'POST' && r.path.endsWith('/refresh'))).toHaveLength(1);
       expect(docsRequests(p)).toEqual(Array.from({ length: 2 }, () => ({ method: 'GET', path: '/v1/workspaces/wrk-1/docs', body: undefined })));
-      expect(await p.page.evaluate(() => JSON.parse(sessionStorage.getItem('in-falcone.console-protected-route')))).toBe(new URL(server.url(manifest.route.slice(1))).pathname);
+      expect(await p.page.evaluate(() => Boolean(sessionStorage.getItem('in-falcone.console-shell-session')))).toBe(true);
     });
   });
 }

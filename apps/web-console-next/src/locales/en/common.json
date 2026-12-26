@@ -9,6 +9,7 @@
     "mainContent": "Main content",
     "back": "Go back",
     "retry": "Retry",
+    "requestDenied": "Access to this request was denied. Retry or check your permissions.",
     "context": "Active context",
     "tenant": "Active tenant",
     "workspace": "Active workspace",

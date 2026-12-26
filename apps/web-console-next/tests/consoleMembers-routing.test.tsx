@@ -27,11 +27,11 @@ test('navigates client-side through the shell members link under /next and loads
   }
   view.unmount()
 })
-test('IAM 401 refreshes once then clears the session and redirects to login with members return intent', async () => {
+test('IAM 401 refreshes once then keeps the session and offers Retry', async () => {
   let refreshes = 0
   setup({ [`GET ${firstUsers}`]: () => Response.json({ code: 'UNAUTHORIZED' }, { status: 401 }), 'POST /v1/auth/login-sessions/synthetic-session/refresh': () => { refreshes++; return Response.json(buildConsoleRefreshSessionFixture()) }, 'GET /v1/auth/signups/policy': { selfServiceEnabled: false, mode: 'invitation' } })
   render(<MemoryRouter initialEntries={['/console/members']}><App /></MemoryRouter>)
-  await screen.findByLabelText('Usuario', {}, { timeout: 5000 })
-  expect(refreshes).toBe(1); expect(readProtectedRouteIntent()).toBe('/console/members')
+  expect((await screen.findAllByRole('button', { name: /Reintentar|Volver a intentar/ }, { timeout: 5000 })).length).toBeGreaterThan(0)
+  expect(refreshes).toBe(1); expect(readProtectedRouteIntent()).toBeNull()
   expect(requests.mock.mock.calls.filter(([url]) => url === firstUsers)).toHaveLength(2)
 })

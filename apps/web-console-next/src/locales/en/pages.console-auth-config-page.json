@@ -30,7 +30,7 @@
   "copied": "Copied",
   "details": "Details",
   "errors": {
-    "401": "Your session expired or is not valid. Sign in again.",
+    "401": "Access to this request was denied. Retry or check your permissions.",
     "403": "You do not have permission to view this resource.",
     "404": "The requested resource was not found.",
     "409": "The request conflicts with the current state of the resource.",
@@ -141,7 +141,7 @@
   "deleteConfirm": "Delete",
   "deleting": "Deleting…",
   "deleteFailed": "The operation could not be completed.",
-  "deleteSessionExpired": "Your session has expired. Sign in again.",
+  "deleteSessionExpired": "Access to this request was denied. Retry or check your permissions.",
   "deleteGone": "The resource no longer exists or was already deleted.",
   "deleteErrorTitle": "The provider could not be deleted"
 }

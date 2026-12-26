@@ -30,7 +30,7 @@
   "copied": "Copiado",
   "details": "Detalles",
   "errors": {
-    "401": "Tu sesión expiró o no es válida. Vuelve a iniciar sesión.",
+    "401": "Se denegó el acceso a esta solicitud. Reintenta o comprueba tus permisos.",
     "403": "No tienes permiso para ver este recurso.",
     "404": "No se encontró el recurso solicitado.",
     "409": "La solicitud entra en conflicto con el estado actual del recurso.",
@@ -141,7 +141,7 @@
   "deleteConfirm": "Eliminar",
   "deleting": "Eliminando…",
   "deleteFailed": "No se pudo completar la operación.",
-  "deleteSessionExpired": "Tu sesión ha expirado. Vuelve a iniciar sesión.",
+  "deleteSessionExpired": "Se denegó el acceso a esta solicitud. Reintenta o comprueba tus permisos.",
   "deleteGone": "El recurso ya no existe o ha sido eliminado.",
   "deleteErrorTitle": "No se pudo eliminar el proveedor"
 }

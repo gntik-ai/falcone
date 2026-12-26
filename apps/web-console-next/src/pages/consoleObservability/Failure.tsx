@@ -4,11 +4,9 @@ import { Link } from '@gntik-ai/ui'
 import { ErrorPanel, NoAccessEmpty, NotFoundEmpty } from '@gntik-ai/blocks'
 import type { Failure } from './api'
 
-// One failure vocabulary for the metrics and audit areas: 401 belongs to the shell, 403 and 404 are in-page
-// empty states, everything else is an error-panel with the request id. No backend text is rendered.
+// Access failures stay local to the request; failed session refresh is handled by the shell.
 export function FailureState({ area, failure, onRetry }: { area: 'metrics' | 'audit'; failure: Failure; onRetry: () => void }) {
   const { t } = useTranslation('pages.console-observability-page')
-  if (failure.status === 401) return null
   if (failure.status === 403) {
     return <NoAccessEmpty resource={t(`${area}.noAccess`)} owner="" onRequestAccess={undefined} showRequestAccess={false} action={undefined} defaultRequested={false} titleAs="h2" bordered={false}
       labels={{ title: () => t(`${area}.noAccess`), description: () => t(`${area}.noAccessDescription`), request: '', requested: '', sent: '' }} />
