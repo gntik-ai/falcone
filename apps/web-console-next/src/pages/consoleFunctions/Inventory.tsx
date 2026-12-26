@@ -1,6 +1,6 @@
 import { Meter, Skeleton } from '@gntik-ai/ui'
 import { DataTable, KpiRow, PageToolbar, type DataTableColumn } from '@gntik-ai/blocks'
-import { functionState, type FunctionAction, type FunctionInventory } from './api'
+import { functionState, hasNoServingVersion, type FunctionAction, type FunctionInventory } from './api'
 import { describeFailure, formatValue, useCopy } from './copy'
 import { Empty, FailurePanel, FunctionStatus, Loading, NoAccess } from './States'
 import type { Fn } from './useFunctions'
@@ -39,17 +39,17 @@ export function Inventory({ s }: { s: Fn }) {
   const rows = inventory.data?.actions ?? []
   const columns: DataTableColumn<FunctionAction>[] = [
     { id: 'name', header: t('inventory.name'), sortable: false, hideable: false, className: 'font-medium text-foreground', cell: (row) => <span className="block max-w-48 break-words whitespace-normal">{row.actionName}</span> },
-    { id: 'status', header: t('inventory.status'), sortable: false, cell: (row) => <FunctionStatus value={functionState(row)} /> },
+    { id: 'status', header: t('inventory.status'), sortable: false, cell: (row) => <div><FunctionStatus value={functionState(row)} />{row.latestBuild && <div>{t(`builds.state.${row.latestBuild.status}`)}{row.latestBuild.message && <div>{row.latestBuild.message}</div>}{typeof row.latestBuild.line === 'number' && <div>{t('builds.line', { line: row.latestBuild.line })}</div>}{row.latestBuild.previousVersionServing && <div>{t('builds.previousServes')}</div>}</div>}</div> },
     { id: 'runtime', header: t('inventory.runtime'), sortable: false, variant: 'mono', cell: (row) => row.provisioning?.runtimeMode ? t(`runtimeMode.${row.provisioning.runtimeMode}`) : row.execution?.runtime ?? t('fields.none') },
-    { id: 'version', header: t('inventory.version'), sortable: false, variant: 'mono', cell: (row) => <span className="block max-w-32 break-all whitespace-normal">{row.activeVersionId ?? t('fields.none')}</span> },
+    { id: 'version', header: t('inventory.version'), sortable: false, variant: 'mono', cell: (row) => <span className="block max-w-32 break-all whitespace-normal">{(hasNoServingVersion(row) ? null : row.servingRevisionId ?? row.activeVersionId) ?? t('fields.none')}</span> },
   ]
   let body
   if (inventory.phase === 'idle' || (inventory.phase === 'loading' && !inventory.retrying)) body = <Loading label={t('inventory.loading')} rows={4} columns={4} />
-  else if (inventory.failure) {
+  else if (inventory.failure && !inventory.data) {
     body = inventory.failure.status === 403
       ? <NoAccess title={t('noAccess.inventory')} message={describeFailure(t, inventory.failure, 'inventory')} />
       : <FailurePanel section="inventory" failure={inventory.failure} retry={s.retryInventory} retrying={inventory.phase === 'loading'} />
-  } else if (inventory.phase === 'loading') body = <Loading label={t('inventory.loading')} rows={4} columns={4} />
+  } else if (inventory.phase === 'loading' && !inventory.data) body = <Loading label={t('inventory.loading')} rows={4} columns={4} />
   else if (rows.length === 0) body = <Empty title={t('inventory.empty')} testId="functions-inventory-empty" />
   else {
     body = <DataTable rows={rows} columns={columns} getRowId={(row) => row.resourceId} getRowLabel={(row) => row.actionName} caption={t('inventory.caption')} showCaption={false} paginated={false}
@@ -63,6 +63,7 @@ export function Inventory({ s }: { s: Fn }) {
       aria-label={t('inventory.title')} className="functions-toolbar min-w-0"
       filters={<h2 id={INVENTORY_TITLE_ID} tabIndex={-1} className="text-lg font-semibold text-foreground outline-none">{t('inventory.title')}</h2>} />
     {inventory.data ? <Summary data={inventory.data} /> : inventory.phase === 'loading' && !inventory.failure ? <SummarySkeleton /> : null}
+    {inventory.failure && inventory.data && <FailurePanel section="inventory" failure={inventory.failure} retry={s.retryInventory} retrying={inventory.retrying} />}
     {body}
   </section>
 }

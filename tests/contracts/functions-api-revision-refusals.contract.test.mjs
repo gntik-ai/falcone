@@ -109,3 +109,17 @@ test('the pool refusal the runtime sends validates against the published 409 res
   assert.deepEqual({ ...result.body, requestId: 'req-fixture-0001', timestamp: '2026-11-03T00:00:00Z' },
     JSON.parse(read('refusals.v1.4.json')).cases.no_functions_pool);
 });
+
+
+test('an unbuilt Function has a schema-valid plain 409 refusal', () => {
+  const next = YAML.parse(read('openapi.v1.5.yaml'));
+  const response = next.paths[route].post.responses['409'];
+  assert.match(response.description, /FUNCTION_NOT_BUILT/);
+  const validate = compileSchema(next, response.content['application/json'].schema);
+  const result = invokeRefusal({ callerContext: { correlationId: 'corr-fixture-0001' } },
+    { resource_id: 'res_abc123', tenant_id: 'tenant-fixture', workspace_id: 'workspace-fixture' }, 'unbuilt');
+  assert.equal(result.statusCode, 409);
+  assert.equal(validate(result.body), true, JSON.stringify(validate.errors));
+  assert.deepEqual({ ...result.body, requestId: 'req-fixture-0001', timestamp: '2026-11-03T00:00:00Z' },
+    JSON.parse(read('refusals.v1.5.json')).cases.function_not_built);
+});

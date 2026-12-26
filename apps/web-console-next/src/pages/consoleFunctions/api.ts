@@ -44,7 +44,9 @@ export interface FunctionAction {
   namespaceName?: string
   subjectRef?: string
   status?: string
-  activeVersionId?: string
+  activeVersionId?: string | null
+  servingRevisionId?: string | null
+  latestBuild?: FunctionBuild | null
   rollbackAvailable?: boolean
   versionCount?: number
   unresolvedSecretRefs?: number
@@ -221,8 +223,21 @@ export function scopedInventory(data: FunctionInventory, tenantId: string, works
   const actions = data.actions.filter((action) => action.tenantId === tenantId && action.workspaceId === workspaceId)
   return actions.length === data.actions.length ? data : { workspaceId, actions, counts: { actions: actions.length } }
 }
-export function functionState(action: FunctionAction) {
+export function functionState(action: FunctionAction, builds?: BuildCollection | null) {
   if (action.status === 'deletion_pending') return action.status
   if (action.runtimeDependency?.state === 'disabled') return 'disabled'
-  return action.provisioning?.state ?? action.status
+  const state = action.provisioning?.state ?? action.status
+  if (state && ['disabled', 'deploying', 'provisioning', 'degraded', 'suspended', 'unavailable'].includes(state.toLowerCase().trim())) return state
+  if (hasNoServingVersion(action, builds)) {
+    return (builds?.items[0] ?? action.latestBuild)?.status === 'failed' ? 'build_failed' : 'building'
+  }
+  return state
+}
+
+export function hasNoServingVersion(action: FunctionAction, builds?: BuildCollection | null) {
+  if (!isSourceRuntime(action)) return false
+  const latest = builds?.items[0] ?? action.latestBuild
+  if (latest?.previousVersionServing || (!latest && action.activeVersionId != null)) return false
+  const serving = builds ? builds.servingRevisionId : action.servingRevisionId
+  return (serving === null || (serving === undefined && action.activeVersionId === null)) && !builds?.items[0]?.previousVersionServing
 }

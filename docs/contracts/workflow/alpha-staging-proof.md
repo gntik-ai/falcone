@@ -158,7 +158,7 @@ Knative service. The check snapshots the function's invoke audit IDs before the
 start, then requires exactly one new `workspace.function.invoke` row for that
 function. The row must identify the verified invoker service-account client
 `sa-alpha-proof-invoker-<workspace id>`, have a subject, belong to the owning
-workspace, and carry status `404` and code `GW_REVISION_UNAVAILABLE`.
+workspace, and carry status `409` and code `FUNCTION_NOT_BUILT`.
 The handler supplies tenant, workspace and resource ID from the trusted function
 row; the audit writer records only the refusal's closed code list. An identity
 refusal remains `ACTION_NOT_FOUND`, distinguishable in audit without changing
@@ -195,7 +195,7 @@ it adds the `flows-rehearsal` journey and passes `run, flows-rehearsal` to the
 runner with the flows environment. Merge this change, let argocd-image-updater
 bring the image to falcone-staging, then have the administrator sync
 falcone-staging. After deployment verify all five steps passed, including the
-native failed run and its single 404 revision-refusal audit. Roll back by
+native failed run and its single 409 unbuilt-Function refusal audit. Roll back by
 reverting this merge; there is no chart change to undo.
 
 ## Native-only installation journey

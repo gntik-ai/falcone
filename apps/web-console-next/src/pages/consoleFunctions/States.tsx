@@ -10,8 +10,8 @@ export function statusTone(value?: string | null): BadgeTone {
   const normalized = value?.toLowerCase()
   if (!normalized) return 'neutral'
   if (['active', 'succeeded', 'success', 'completed', 'available'].includes(normalized)) return 'success'
-  if (['failed', 'failure', 'error', 'invalid', 'degraded', 'timed_out', 'cancelled', 'unavailable'].includes(normalized)) return 'destructive'
-  if (['accepted', 'queued', 'running', 'provisioning', 'deploying'].includes(normalized)) return 'primary'
+  if (['build_failed', 'failed', 'failure', 'error', 'invalid', 'degraded', 'timed_out', 'cancelled', 'unavailable'].includes(normalized)) return 'destructive'
+  if (['building', 'accepted', 'queued', 'running', 'provisioning', 'deploying'].includes(normalized)) return 'primary'
   if (['suspended', 'historical', 'inactive', 'disabled', 'deletion_pending'].includes(normalized)) return 'warning'
   return 'neutral'
 }

@@ -1,7 +1,7 @@
 import { RotateCcw } from 'lucide-react'
 import { Alert, Button, Text } from '@gntik-ai/ui'
 import { DataTable, SectionHeader, type DataTableColumn } from '@gntik-ai/blocks'
-import type { FunctionVersion } from './api'
+import { functionState, hasNoServingVersion, type FunctionVersion } from './api'
 import { describeFailure, focusRing, formatEnumLabel, formatValue, useCopy } from './copy'
 import { Empty, FailurePanel, FunctionStatus, Loading } from './States'
 import type { Fn } from './useFunctions'
@@ -16,7 +16,7 @@ export function VersionsTab({ s }: { s: Fn }) {
   const columns: DataTableColumn<FunctionVersion>[] = [
     { id: 'version', header: t('versions.version'), sortable: false, hideable: false, variant: 'numeric', align: 'left', cell: (row) => formatValue(t, row.versionNumber) },
     { id: 'versionId', header: t('versions.versionId'), sortable: false, variant: 'mono', cell: (row) => <span className="block max-w-40 break-all whitespace-normal">{row.versionId}</span> },
-    { id: 'status', header: t('versions.status'), sortable: false, cell: (row) => <FunctionStatus value={row.status} /> },
+    { id: 'status', header: t('versions.status'), sortable: false, cell: (row) => <FunctionStatus value={row.status?.toLowerCase() === 'active' && s.effective && hasNoServingVersion(s.effective, s.builds.data) ? functionState(s.effective, s.builds.data) : row.status} /> },
     { id: 'origin', header: t('versions.origin'), sortable: false, cell: (row) => formatEnumLabel(row.originType) },
     { id: 'createdAt', header: t('versions.createdAt'), sortable: false, className: 'text-muted-foreground', cell: (row) => <span className="block whitespace-normal break-words">{formatValue(t, row.timestamps?.createdAt)}</span> },
   ]

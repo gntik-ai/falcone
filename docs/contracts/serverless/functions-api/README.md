@@ -54,6 +54,11 @@ the contract.
   using an existing status and envelope, while preserving all previously documented code meanings.
 - Any other change needs a new major version. This includes new `runtimeMode` values, new `base.kind` values,
   and any narrowing or widening of an existing property.
+- Beta exception for issue #2332, revision `1.5.0`: `FunctionAction.activeVersionId` may be nullable, and
+  `FunctionAction.status` and `FunctionLifecycleState` may add `building` and `build_failed`
+  without `x-extensible-enum`. This corrects the false Active state before the first successful build;
+  clients consuming this beta revision must handle both states and a missing active version.
+  This exception does not apply to other properties or revisions.
 - `info.version` must be semver with major exactly `1`.
 
 ## `oci` is defined, not enabled
@@ -117,3 +122,7 @@ fixtures and adds the two revision refusal fixtures.
 
 [Synchronous invoke refusals 1.4.0](refusals.v1.4.md) adds `409 NO_FUNCTIONS_POOL` on the invocation
 route in `openapi.v1.4.yaml` for #2294. It preserves the 1.3.0 operations and refusal fixtures.
+
+[Synchronous invoke refusals 1.5.0](refusals.v1.5.md) adds `409 FUNCTION_NOT_BUILT`
+for a Function without an active revision binding. `openapi.v1.5.yaml` also documents
+the serving revision and latest build summary in action responses for #2332.

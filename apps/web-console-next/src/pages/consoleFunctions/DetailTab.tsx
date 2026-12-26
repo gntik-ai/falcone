@@ -1,7 +1,7 @@
 import type { TFunction } from 'i18next'
 import { CodeBlock, CopyButton, JsonViewer, Text } from '@gntik-ai/ui'
 import { DescriptionListCard, SectionHeader, StatusTimeline, type DescriptionItem } from '@gntik-ai/blocks'
-import type { FunctionAction, FunctionVersion } from './api'
+import { functionState, hasNoServingVersion, type FunctionAction, type FunctionVersion } from './api'
 import { focusRing, formatEnumLabel, formatValue, statusLabel, useCopy } from './copy'
 import { functionSnippets } from './snippets'
 import { FailurePanel, Loading, SectionFailure, statusTone } from './States'
@@ -66,8 +66,8 @@ function History({ s }: { s: Fn }) {
     const stamp = (item: FunctionVersion) => Date.parse(item.timestamps?.createdAt ?? '') || 0
     const events = [...(versions.data.items ?? [])].sort((a, b) => stamp(b) - stamp(a)).map((item) => ({
       id: item.versionId,
-      status: statusLabel(t, item.status),
-      tone: dotTone(item.status),
+      status: statusLabel(t, item.status?.toLowerCase() === 'active' && s.effective && hasNoServingVersion(s.effective, s.builds.data) ? functionState(s.effective, s.builds.data) : item.status),
+      tone: dotTone(item.status?.toLowerCase() === 'active' && s.effective && hasNoServingVersion(s.effective, s.builds.data) ? functionState(s.effective, s.builds.data) : item.status),
       title: t('history.event', { number: item.versionNumber ?? t('history.unknownVersion') }),
       description: t('history.eventDescription', { id: item.versionId, origin: formatEnumLabel(item.originType) }),
       at: item.timestamps?.createdAt ?? '',
@@ -94,7 +94,7 @@ export function DetailTab({ s }: { s: Fn }) {
       { id: 'actionName', label: t('identity.actionName'), value: a.actionName },
       { id: 'resourceId', label: t('identity.resourceId'), value: a.resourceId, mono: true },
       { id: 'packageName', label: t('identity.packageName'), value: a.packageName },
-      { id: 'activeVersion', label: t('identity.activeVersion'), value: a.activeVersionId, mono: true },
+      { id: 'activeVersion', label: t('identity.activeVersion'), value: hasNoServingVersion(a, s.builds.data) ? null : s.builds.data?.servingRevisionId ?? a.servingRevisionId ?? a.activeVersionId, mono: true },
       { id: 'digest', label: t('identity.digest'), value: a.deploymentDigest, mono: true },
     ])}
     {card(t, 'execution', t('execution.title'), [

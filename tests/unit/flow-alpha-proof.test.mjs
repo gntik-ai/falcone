@@ -100,7 +100,7 @@ function stagingHarness(overrides = {}) {
   let rehearsal = false, nativeOnly = false;
   let ended = false, auditReads = 0, clock = 0, warmCalls = 0;
   const audit = { id: 'new-audit', actor_id: 'invoker-sub', new_state: { workspaceId: config.workspaceId,
-    serviceAccountClientId: `sa-alpha-proof-invoker-${config.workspaceId}`, status: 404, code: 'GW_REVISION_UNAVAILABLE' } };
+    serviceAccountClientId: `sa-alpha-proof-invoker-${config.workspaceId}`, status: 409, code: 'FUNCTION_NOT_BUILT' } };
   const definition = { nodes: [{ type: 'sequence' }, { type: 'task', taskType: 'functions.invoke', input: { actionId: config.functionId } }] };
   const dependencies = {
     verifier: {}, now: () => clock, delay: async () => { clock += overrides.clockIncrement ?? 180000; },
@@ -274,7 +274,7 @@ test('Flow rehearsal verifies a native refusal and Temporal, with separate evide
   assert.deepEqual(report.steps, Object.fromEntries(rehearsalSteps.map(name => [name, 'passed'])));
   assert.equal(report.rehearsal, true);
   assert.deepEqual(report.nativeRefused, { executionId: 'native-execution', runId: 'engine-run', backend: 'native',
-    cohortVersion: 5, status: 'Failed', functionId: 'function', serviceAccountClientId: 'sa-alpha-proof-invoker-workspace', auditId: 'new-audit', actorId: 'invoker-sub', code: 'GW_REVISION_UNAVAILABLE', auditStatus: 404 });
+    cohortVersion: 5, status: 'Failed', functionId: 'function', serviceAccountClientId: 'sa-alpha-proof-invoker-workspace', auditId: 'new-audit', actorId: 'invoker-sub', code: 'FUNCTION_NOT_BUILT', auditStatus: 409 });
   assert.deepEqual(report.notTested, ['successful native run', 'Function result', 'proof']);
   assert.deepEqual(harness.requests.map(([path, method]) => [path, method]), [
     ['/v1/flows/workspaces/workspace/flows/supported/executions', 'POST'],
@@ -320,7 +320,7 @@ test('Flow rehearsal always moves back and exposes only the first failed step an
 test('Native refusal rejects every failure with a fixed safe code and always moves back', async t => {
   const call = (state = {}, row = {}) => ({ id: 'new-audit', actor_id: 'invoker-sub', ...row,
     new_state: { workspaceId: 'workspace', serviceAccountClientId: 'sa-alpha-proof-invoker-workspace',
-      status: 404, code: 'GW_REVISION_UNAVAILABLE', ...state } });
+      status: 409, code: 'FUNCTION_NOT_BUILT', ...state } });
   const cases = [
     ['START_REFUSED', { startRefused: true }], ['START_REFUSED', { missingReceipt: true }],
     ['WRONG_BACKEND', { backend: 'temporal' }], ['WRONG_COHORT', { cohortVersion: 4 }],

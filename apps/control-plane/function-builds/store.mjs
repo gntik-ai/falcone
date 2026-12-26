@@ -13,14 +13,14 @@ export const newBuildId = () => `bld_${randomUUID().replaceAll('-', '').slice(0,
 export const jobNameFor = buildId => `fnbuild-${buildId.replace(/^bld_/, '')}`;
 export const newUploadToken = () => randomBytes(32).toString('base64url');
 
-export function buildOut(row, servingRevisionId = null) {
+export function buildOut(row, servingRevisionId = null, knativeServing = false) {
   return {
     buildId: row.build_id, functionId: row.function_id, language: row.language, status: row.status,
     sourceDigest: row.source_digest, entrypoint: row.entrypoint,
     code: row.code ?? null, message: row.message ?? null, line: row.line ?? null,
     revisionId: row.revision_id ?? null,
     createdAt: row.created_at, startedAt: row.started_at ?? null, finishedAt: row.finished_at ?? null,
-    previousVersionServing: row.status !== 'succeeded' && servingRevisionId != null,
+    previousVersionServing: row.status !== 'succeeded' && (servingRevisionId != null || knativeServing),
   };
 }
 

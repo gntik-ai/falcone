@@ -429,6 +429,28 @@ function activeVersionNumber(versions, action) {
   return Number(active?.version_number ?? action?.version ?? 1) || 1;
 }
 
+async function knativeVersionServing(ctx, r) {
+  if (!r.ksvc_name) return false;
+  const selection = await readSelection(ctx.pool, {
+    tenantId: r.tenant_id, workspaceId: r.workspace_id, resourceId: r.resource_id,
+  }, ctx.env ?? process.env);
+  return selection.backend === 'knative';
+}
+
+async function actionWithBuild(ctx, r, latest, versionState, runtimeStatus) {
+  const action = actionOut(r, latest, versionState, runtimeStatus);
+  if (runtimeStatus !== null || !sourceBuildEnabled(ctx.env ?? process.env)) return action;
+  const scope = { tenantId: r.tenant_id, workspaceId: r.workspace_id, functionId: r.resource_id };
+  const serving = await servingRevisionId(ctx.pool, scope);
+  const builds = await listBuilds(ctx.pool, scope, 1);
+  const knativeServing = await knativeVersionServing(ctx, r);
+  const state = action.status === 'deletion_pending' ? action.status
+    : serving || knativeServing ? 'active' : builds[0]?.status === 'failed' ? 'build_failed' : 'building';
+  return { ...action, status: state, provisioning: { ...action.provisioning, state }, servingRevisionId: serving,
+    latestBuild: builds[0] ? buildOut(builds[0], serving, knativeServing) : null,
+    activeVersionId: serving || knativeServing ? action.activeVersionId : null };
+}
+
 function actionOut(r, latest, versionState = null, runtimeStatus = null) {
   const effectiveVersionState = versionState ?? {
     activeVersionId: store.syntheticFnVersionId(r),
@@ -664,7 +686,7 @@ async function fnInventory(ctx) {
   const rows = await st.listFnActions(ctx.pool, ws.id, callerTenantId(ctx.identity));
   const actions = [];
   for (const r of rows) {
-    actions.push(actionOut(
+    actions.push(await actionWithBuild(ctx,
       r,
       await st.latestFnActivation(ctx.pool, r.resource_id, r),
       await st.getFnActionVersionSummary(ctx.pool, r),
@@ -680,7 +702,7 @@ async function fnListActions(ctx) {
   if (!ws) return err(403, 'FORBIDDEN', 'not authorized for this workspace');
   const rows = await st.listFnActions(ctx.pool, ws.id, callerTenantId(ctx.identity));
   const items = [];
-  for (const r of rows) items.push(actionOut(r, null, await st.getFnActionVersionSummary(ctx.pool, r), await functionRuntimeStatus(ctx, r)));
+  for (const r of rows) items.push(await actionWithBuild(ctx, r, null, await st.getFnActionVersionSummary(ctx.pool, r), await functionRuntimeStatus(ctx, r)));
   return ok(200, { items, page: { total: rows.length } });
 }
 // GET /v1/functions/actions/{actionId}
@@ -688,7 +710,7 @@ async function fnActionDetail(ctx) {
   const st = ctx.store ?? store;
   const r = await st.getFnAction(ctx.pool, ctx.params.actionId, callerTenantId(ctx.identity));
   if (!functionVisible(ctx, r, 'read')) return err(404, 'ACTION_NOT_FOUND', `action ${ctx.params.actionId} not found`);
-  return ok(200, actionOut(
+  return ok(200, await actionWithBuild(ctx,
     r,
     await st.latestFnActivation(ctx.pool, r.resource_id, r),
     await st.getFnActionVersionSummary(ctx.pool, r),
@@ -811,8 +833,10 @@ export async function runAuthorizedFunction(ctx, r, { params, caller, payload, n
   if (dependencyError) return { refusal: dependencyError };
   // Registration precedes the prebuilt revision and backend selection.
   if (awaitingNativeRevision) {
-    const served = await functionsPoolFor(ctx.env ?? process.env, { tenantId: r.tenant_id, workspaceId: r.workspace_id });
-    return { refusal: await recordNativeRefusal(ctx, st, r, invokeRefusal(ctx, r, served ? 'revision' : 'pool'), callCaller, payload) };
+    const scope = { tenantId: r.tenant_id, workspaceId: r.workspace_id, functionId: r.resource_id };
+    const served = await functionsPoolFor(ctx.env ?? process.env, scope);
+    const refusalKind = !served ? 'pool' : await servingRevisionId(ctx.pool, scope) ? 'revision' : 'unbuilt';
+    return { refusal: await recordNativeRefusal(ctx, st, r, invokeRefusal(ctx, r, refusalKind), callCaller, payload) };
   }
   const startedAt = new Date().toISOString();
   let activationId;
@@ -1390,7 +1414,8 @@ async function fnBuilds(ctx) {
   const serving = await servingRevisionId(ctx.pool, scope);
   // A build succeeds without a pool; say that nothing runs it yet.
   const noPool = (await functionsPoolFor(ctx.env ?? process.env, scope)) === null;
-  const out = row => ({ ...buildOut(row, serving), ...(noPool
+  const knativeServing = await knativeVersionServing(ctx, r);
+  const out = row => ({ ...buildOut(row, serving, knativeServing), ...(noPool
     ? { noFunctionsPool: true, notice: 'No Functions pool serves this workspace, so nothing runs this Function yet.' } : {}) });
   if (ctx.params.buildId) {
     const row = await getBuild(ctx.pool, scope, ctx.params.buildId);

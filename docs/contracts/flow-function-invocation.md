@@ -91,7 +91,7 @@ Refusals are `{"code", "message", "retryable"}`:
 | 403 | `FLOW_RUN_NOT_ACTIVE` | no |
 | 404 | `ACTION_NOT_FOUND`, `GW_REVISION_UNAVAILABLE` | no |
 | 403 | `GW_OCI_NOT_AUTHORIZED` | no |
-| 409 | `NO_FUNCTIONS_POOL` | no |
+| 409 | `NO_FUNCTIONS_POOL`, `FUNCTION_NOT_BUILT` | no |
 | 501 | `FUNCTIONS_DISABLED` | no |
 | 503 | `REVISION_STARTING` (with `Retry-After`) | yes |
 | 500, 503 | `GW_ADMISSION_UNAVAILABLE` | yes |

@@ -28,8 +28,9 @@ immutable runtime projection in one read-only, repeatable-read transaction.
 It copies revision ID, function identity, runtime mode and selection generation
 into an owned attempt snapshot. Changes made after acceptance affect future
 attempts only. Legacy absent mode maps to `wasm` at the imported revision reader;
-OCI and invalid modes refuse with `GW_OCI_NOT_AUTHORIZED`. Missing and foreign
-revisions refuse with `GW_REVISION_UNAVAILABLE`. Failed selection reads refuse
+OCI and invalid modes refuse with `GW_OCI_NOT_AUTHORIZED`. A Function without an active revision binding refuses with `409 FUNCTION_NOT_BUILT`.
+A bound revision that is missing or out of scope refuses with `404 GW_REVISION_UNAVAILABLE`;
+see [synchronous invoke refusals 1.5.0](../../contracts/serverless/functions-api/refusals.v1.5.md). Failed selection reads refuse
 with the existing `GW_ADMISSION_UNAVAILABLE` in the synchronous route's default
 500 `ErrorResponse` (its 503 schema is reserved for Knative availability).
 These refusals call no adapter.
