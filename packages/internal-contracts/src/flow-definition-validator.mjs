@@ -67,7 +67,9 @@ export const defaultExpressionEngine = Object.freeze({
  * @returns {string|undefined}
  */
 export function findUnusableStepName(expression, stepIds, expressionEngine = defaultExpressionEngine) {
-  const code = String(expression).replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '""');
+  // Blank out string literals. The closing quote is optional so a match never fails after its opening
+  // quote: an unterminated literal is consumed once, not rescanned from every later quote.
+  const code = String(expression).replace(/"(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?/g, '""');
   return [...stepIds].find((id) => {
     if (typeof id !== 'string' || !id) return false;
     const name = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

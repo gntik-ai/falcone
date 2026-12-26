@@ -7,7 +7,8 @@ import { dirname, resolve } from 'node:path';
 import {
   validateFlowDefinition,
   FLOW_VALIDATION_ERROR_CODES,
-  defaultExpressionEngine
+  defaultExpressionEngine,
+  findUnusableStepName
 } from '../../packages/internal-contracts/src/flow-definition-validator.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -354,4 +355,14 @@ test('all five canonical fixtures pass the semantic validator with the proper se
     const result = validateFlowDefinition(doc, { taskTypeCatalog, resolveSubFlow: () => true });
     assert.equal(result.ok, true, `${file}: ${JSON.stringify(result.errors)}`);
   }
+});
+
+test('an unterminated string literal full of escaped quotes is scanned once', { timeout: 5000 }, () => {
+  for (const quote of ['"', "'"]) {
+    const started = performance.now();
+    findUnusableStepName(quote + `\\${quote}`.repeat(100_000), ['ask']);
+    assert.ok(performance.now() - started < 1000);
+  }
+  assert.equal(findUnusableStepName('x == "nodes.ask"', ['ask']), undefined);
+  assert.equal(findUnusableStepName("x == 'a\\'' && nodes.ask.output", ['ask']), 'ask');
 });
