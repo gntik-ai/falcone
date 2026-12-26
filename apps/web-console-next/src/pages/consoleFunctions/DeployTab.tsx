@@ -29,9 +29,12 @@ export function DeployTab({ s }: { s: Fn }) {
   const fixedEntryPoint = draft.nativeEngine === true && selectedLanguage?.fixedEntryPoint === true
   const creating = s.mode === 'create'
   const set = (field: keyof DeployDraft) => (value: string) => s.setDraft((current) => ({ ...current, [field]: value }))
-  // The kit bar has no way to disable Save for a blocked write or to reference the reason, so both are applied to its button.
+  // The kit bar cannot disable each action independently: retry enables Save while an unchanged draft keeps Discard disabled.
+  // Apply blocked-write state and its accessible reason to Save too.
   useLayoutEffect(() => {
     const save = bar.current?.querySelector('section button:last-of-type') as HTMLButtonElement | null
+    const discard = bar.current?.querySelector('section button:first-of-type') as HTMLButtonElement | null
+    if (discard) discard.disabled = !s.dirty || deployOp.busy
     if (!save) return
     if (s.writeBlocked || deployOp.busy) save.disabled = true
     if (s.writeReason) save.setAttribute('aria-describedby', WRITE_REASON_ID); else save.removeAttribute('aria-describedby')
@@ -109,7 +112,7 @@ export function DeployTab({ s }: { s: Fn }) {
     {deployOp.data && <div role="status" data-testid="functions-deploy-result" className="min-w-0"><Alert tone="success" title={t('form.acceptedTitle')} actions={undefined} icon={undefined} onDismiss={undefined} dismissLabel=""
       description={<span className="flex min-w-0 flex-wrap items-center gap-2">{deployOp.data.status && <FunctionStatus value={deployOp.data.status} />}{deployOp.data.resourceId && <Text as="span" variant="body" tone="default" className="break-all">{t('form.resource', { id: deployOp.data.resourceId })}</Text>}</span>} /></div>}
     <div ref={bar} className="min-w-0">
-      <StickyActionBar dirty={s.dirty} saving={deployOp.busy} onSave={() => void s.submitDeploy()} onCancel={s.discardDraft} dirtyMessage={t('form.dirty')} cleanMessage={t('form.clean')} saveLabel={t(creating ? 'form.create' : 'form.update')} cancelLabel={t('form.discard')} hideWhenClean={false} aria-label={t('form.actionBar')} className="min-w-0" />
+      <StickyActionBar dirty={s.dirty || s.builds.data?.items[0]?.status === 'failed'} saving={deployOp.busy} onSave={() => void s.submitDeploy()} onCancel={s.discardDraft} dirtyMessage={t(s.dirty ? 'form.dirty' : 'form.retryFailedBuild')} cleanMessage={t('form.clean')} saveLabel={t(creating ? 'form.create' : 'form.update')} cancelLabel={t('form.discard')} hideWhenClean={false} aria-label={t('form.actionBar')} className="min-w-0" />
     </div>
   </form>
 }

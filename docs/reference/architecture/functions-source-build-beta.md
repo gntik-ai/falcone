@@ -25,12 +25,18 @@ production or security-qualification claim.
    ConfigMap and the one-time token in a Secret, both owned by the Job; only `upload` mounts the token.
    The Job has no service-account token, runs non-root with a read-only root file system, drops all capabilities,
    uses the `RuntimeDefault` seccomp profile, has CPU, memory and storage limits, `activeDeadlineSeconds: 420` and
-   `ttlSecondsAfterFinished: 600`.
+   `ttlSecondsAfterFinished: 600` as a safety net. An exceeded-quota 403 returns the build to queued for retry
+   on subsequent ticks, for up to ten minutes from the first refusal, then fails with `BUILDER_BUSY`. Other 403
+   responses fail with `BUILDER_UNAVAILABLE`.
 3. `POST /v1/internal/function-builds/{buildId}/result` is authenticated only by the build's one-time token
    (compared in constant time, accepted once, expiring with the deadline). A repeat of an upload, even one that
    already succeeded, is refused with `401` because the token is spent. A user error is stored with code, message and line. On success the control plane
    fills scope, grants, budgets and configuration itself, runs the component checks for the selected profile (all Python checks remain enforced),
-   activates the revision and selects the native engine in one transaction.
+   activates the revision and selects the native engine in one transaction. Once either result is stored, the
+   cleanup obligation deletes the Job and attempts explicit deletion of its ConfigMap and Secret.
+   Owner references also remove both dependent objects, so denied explicit deletion of them does not hold capacity.
+   Job deletion requires delete permission in the build namespace; `cleanup_pending` holds capacity until
+   the cluster confirms that the Job is gone.
 4. A Job that disappears or ends without a result becomes `failed` with `BUILDER_LOST`. The runner decides from the
    database and the cluster only, so a control-plane restart loses nothing.
 5. `GET /v1/functions/actions/{actionId}/builds` (last 20) and `.../builds/{buildId}` are visible to whoever may
