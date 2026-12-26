@@ -12,7 +12,7 @@ import { pendingConsoleRoutes } from './routes'
 import { useSession } from './session'
 import { useAccountMenu } from './AccountMenu'
 import { LocaleMenu } from '../i18n/LocaleMenu'
-import { isMigratedRoute, navigation, navigationGroups } from './navigation'
+import { canOpenNavigationPath, isMigratedRoute, navigation, navigationGroups } from './navigation'
 import { buildBreadcrumbs } from './breadcrumbs'
 
 // Unmigrated pages deliberately hand off to the legacy SPA in the same tab.
@@ -64,8 +64,7 @@ function ShellContent({ platformGlobal }: { platformGlobal: boolean }) {
   const permissions = usePermissions()
   const roles = session?.principal?.platformRoles ?? []
   const visible = navigation.filter((item) =>
-    (!('requiresSuperadminAccess' in item) || roles.includes('superadmin')) &&
-    (!('requiresPlatformInventoryAccess' in item) || roles.some((role) => ['superadmin', 'platform_admin', 'platform_operator'].includes(role))) &&
+    canOpenNavigationPath(item.path, roles, session?.principal?.workspaceIds) &&
     (!('requiresWorkspaceSecretsAccess' in item) || canManageWorkspaceSecrets(session, context.activeWorkspaceId)))
   const groups: NavGroup[] = navigationGroups.map((group) => ({
     label: t(`shell.groups.${group}`),

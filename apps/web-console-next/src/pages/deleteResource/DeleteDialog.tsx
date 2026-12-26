@@ -4,7 +4,7 @@ import type { ApiError } from '@in-falcone/console-api/http'
 
 const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring'
 export interface DeleteDialogCopy { title: string; impact: string; typedName: string; cancel: string; confirm: string; pending: string }
-export type DeleteFailure = Partial<Pick<ApiError, 'status' | 'code'>>
+export type DeleteFailure = Partial<Pick<ApiError, 'status' | 'code' | 'message'>>
 
 // The Storage typed-name confirmation, shared by the pages that delete one named resource.
 // `onClose` reports whether the resource turned out to be gone already, so the list can be reloaded.

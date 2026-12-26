@@ -7,7 +7,12 @@ export interface NodeStatusSnapshot {
   attemptNumber: number
   startedAt?: string | null
   completedAt?: string | null
-  error?: { message: string; stack?: string } | null
+  error?: { message: string; code?: string; stack?: string } | null
+}
+
+// A step failure carries its code in `code`, or as the whole message.
+export function stepErrorCode(error: { message: string; code?: string } | null): string | null {
+  return [error?.code, error?.message].find((value) => typeof value === 'string' && /^[A-Z][A-Z0-9_]*$/.test(value)) ?? null
 }
 
 // Static (persisted) per-node statuses of a run, seeded from its execution detail.

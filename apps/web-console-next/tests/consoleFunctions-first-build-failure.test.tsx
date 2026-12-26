@@ -12,7 +12,7 @@ vi.mock('../src/shell/context', () => ({ useConsoleContext: () => ({
   activeTenantId: 'synthetic-tenant', activeWorkspaceId: 'synthetic-workspace',
   loading: false, error: null, workspaces: [], selectWorkspace: vi.fn(), reloadWorkspaces: vi.fn(),
 }) }))
-vi.mock('../src/shell/permissions', () => ({ usePermissions: () => getConsolePermissions(['workspace_admin']) }))
+vi.mock('../src/shell/permissions', () => ({ usePermissions: () => getConsolePermissions(['workspace_admin']), useFunctionPermissions: () => ({ canMutate: true, canInvoke: true }) }))
 
 test('a failed first build is not Active or invokable, and a new input after a failed invocation gets a new key', async () => {
   await i18n.changeLanguage('en')

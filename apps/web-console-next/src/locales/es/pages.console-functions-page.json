@@ -139,7 +139,8 @@
     "unavailable": "Las acciones de escritura están deshabilitadas porque el runtime de Knative no está disponible.",
     "deletion_pending": "Las acciones de escritura están deshabilitadas porque la eliminación de la función está pendiente de limpieza.",
     "disabled": "Las acciones de escritura están deshabilitadas porque el entorno está deshabilitado.",
-    "deploying": "Las acciones de escritura están deshabilitadas mientras se despliega la función."
+    "deploying": "Las acciones de escritura están deshabilitadas mientras se despliega la función.",
+    "roleRequired": "Requiere workspace_owner, workspace_admin o workspace_developer vinculado a esta área de trabajo. Pide a un propietario o administrador de la organización que te asigne uno de estos roles del área de trabajo."
   },
   "fields": {
     "yes": "Sí",
@@ -331,7 +332,7 @@
     "viewActivation": "Ver activación",
     "inlineResult": "Resultado de la invocación",
     "inlineLogs": "Registros de la invocación",
-    "denied": "Tu rol no permite invocar funciones en este espacio de trabajo.",
+    "denied": "Requiere workspace_owner, workspace_admin, workspace_developer, workspace_operator, service_account, workspace_service_account o developer_external con acceso a esta área de trabajo. Pide a un propietario o administrador de la organización que te asigne el rol y acceso al área de trabajo.",
     "selectFirst": "Selecciona una función del inventario para invocarla."
   },
   "form": {

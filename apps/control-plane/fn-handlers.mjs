@@ -217,8 +217,8 @@ const FUNCTION_WORKSPACE_MUTATION_ROLES = new Set([
 ]);
 
 // Function writes are workspace mutations, not merely same-tenant operations. Tenant/platform
-// control-plane identities retain their existing administrative bypass, while ordinary principals
-// must carry both a write-capable workspace role and a verified binding for the target workspace.
+// control-plane identities have no administrative bypass: every caller must carry both a
+// write-capable workspace role and a verified binding for the target workspace.
 // The workspace is always resolved from persisted state (or the create target), never trusted from
 // a caller-supplied Function body alone.
 export function canMutateFunctionWorkspace(identity, workspace) {

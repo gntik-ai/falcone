@@ -165,7 +165,8 @@
     "FLW-E006": "The task type is not present in the catalogue.",
     "FLW-E007": "The cron schedule is invalid (5 or 6 fields).",
     "FLW-E008": "The wait node duration is not a valid ISO 8601 duration.",
-    "FLW-E009": "A branch needs at least two arms, or one arm and a default connection."
+    "FLW-E009": "A branch needs at least two arms, or one arm and a default connection.",
+    "NATIVE_MONGO_UNAVAILABLE": "MongoDB steps are not available yet."
   },
   "validationParams": {
     "FLW-E001": "Duplicate node ID \"{nodeId}\"; node IDs must be unique within the flow.",
@@ -176,7 +177,8 @@
     "FLW-E006": "Unknown task type \"{taskType}\"; it is not present in the task type catalogue.",
     "FLW-E007": "Cron schedule \"{schedule}\" is not a valid POSIX cron expression (5 or 6 fields).",
     "FLW-E008": "Duration \"{duration}\" of wait node \"{nodeId}\" is not a valid ISO 8601 duration.",
-    "FLW-E009": "Branch \"{nodeId}\" needs at least two arms, or one arm and a default connection."
+    "FLW-E009": "Branch \"{nodeId}\" needs at least two arms, or one arm and a default connection.",
+    "NATIVE_MONGO_UNAVAILABLE": "MongoDB steps are not available yet: step \"{nodeId}\" cannot use the mongo engine."
   },
   "status": {
     "draft": "Draft",

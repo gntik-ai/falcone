@@ -437,6 +437,8 @@ test.describe('platform Function invocation permission', () => {
   test('disables Invoke with a reason before sending a request', { tag: '@migration-behavior' }, async ({ parity }) => {
     await parity.open(manifest.route); await select(parity); await openTab(parity, 'invoke');
     const c = copy(parity);
+    await expect(button(parity, c.deploy)).toBeDisabled();
+    await expect(button(parity, c.deploy)).toHaveAccessibleDescription(c.write.roleRequired);
     await expect(button(parity, c.invoke.action)).toBeDisabled();
     await expect(surface(parity).getByText(c.invoke.denied, { exact: true })).toBeVisible();
     expect(calls(parity).filter(({ method }) => method === 'POST')).toEqual([]);

@@ -165,7 +165,8 @@
     "FLW-E006": "El tipo de tarea no está presente en el catálogo.",
     "FLW-E007": "La programación cron no es válida (5 o 6 campos).",
     "FLW-E008": "La duración del nodo de espera no es una duración ISO 8601 válida.",
-    "FLW-E009": "La rama necesita al menos dos brazos, o un brazo más una conexión predeterminada."
+    "FLW-E009": "La rama necesita al menos dos brazos, o un brazo más una conexión predeterminada.",
+    "NATIVE_MONGO_UNAVAILABLE": "Los pasos de MongoDB todavía no están disponibles."
   },
   "validationParams": {
     "FLW-E001": "ID de nodo duplicado \"{nodeId}\"; los ID de nodo deben ser únicos dentro del flujo.",
@@ -176,7 +177,8 @@
     "FLW-E006": "Tipo de tarea desconocido \"{taskType}\"; no está presente en el catálogo de tipos de tarea.",
     "FLW-E007": "La programación cron \"{schedule}\" no es una expresión cron POSIX válida (5 o 6 campos).",
     "FLW-E008": "La duración \"{duration}\" del nodo de espera \"{nodeId}\" no es una duración ISO 8601 válida.",
-    "FLW-E009": "La rama \"{nodeId}\" necesita al menos dos brazos, o un brazo más una conexión predeterminada."
+    "FLW-E009": "La rama \"{nodeId}\" necesita al menos dos brazos, o un brazo más una conexión predeterminada.",
+    "NATIVE_MONGO_UNAVAILABLE": "Los pasos de MongoDB todavía no están disponibles: el paso \"{nodeId}\" no puede usar el motor mongo."
   },
   "status": {
     "draft": "Borrador",

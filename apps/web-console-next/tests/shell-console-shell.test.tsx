@@ -138,7 +138,6 @@ const navBeforeConsoleShell: Record<string, string[]> = {
     'Cuentas de servicio|/console/service-accounts|',
   ],
   tenant_owner: [
-    'Runtime de funciones|/console/runtime|',
     'Vista general|/console/overview|page',
     'Mi plan|/console/my-plan|',
     'Resumen de asignación|/console/my-plan/allocation|',

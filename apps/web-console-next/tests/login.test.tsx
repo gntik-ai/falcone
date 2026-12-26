@@ -159,12 +159,12 @@ for (const locale of ['es', 'en'] as const) describe(`login legacy cases in ${lo
     assertRequest(loginPath, 'POST', { username: 'operations', password: 'Abcd1234', rememberMe: false, tenantId: 'tenant_example' })
     expect(readConsoleShellSession()?.tenantId).toBe('tenant_example')
   })
-  test('defaults read-only sessions to observability', async () => {
-    const value = session(); value.principal!.platformRoles = ['tenant_viewer']
+  test.each(['tenant_viewer', 'tenant_developer'])('lands %s on an accessible page', async (role) => {
+    const value = session(); value.principal!.platformRoles = [role]
     install({ [loginPath]: () => response(200, value) })
     const { router } = open(); await ready(copy); fill(copy); submit(copy)
     await screen.findByText('Protected destination')
-    expect(router.state.location.pathname).toBe('/console/observability')
+    expect(router.state.location.pathname).toBe('/console/overview')
   })
   test('defaults operator sessions to overview', async () => {
     install({ [loginPath]: () => response(200, session()) })
@@ -338,7 +338,7 @@ test.each(['/', '/next'])('post-login resolver honours only exact-boundary admin
   ]
   for (const [intent, pathname] of cases) {
     if (intent) storeProtectedRouteIntent(intent)
-    install({ [loginPath]: () => response(200, session()) })
+    install({ [loginPath]: () => response(200, { ...session(), principal: { ...session().principal, platformRoles: ['superadmin'] } }) })
     const page = open(`${prefix}/login`, base); await ready(); fill(); submit()
     await waitFor(() => expect(page.router.state.location.pathname).toBe(`${prefix}${pathname}`))
     expect(screen.queryByText('Administrator lookalike')).toBeNull()
@@ -495,4 +495,13 @@ test.each([
   localStorage.setItem(key, browser)
   install(); open(entry); await ready()
   expect(screen.getByLabelText(es.organization)).toHaveValue(expected)
+})
+
+test('a developer with a remembered Observability intent lands on Overview', async () => {
+  const value = session(); value.principal!.platformRoles = ['tenant_developer']
+  install({ [loginPath]: () => response(200, value) })
+  storeProtectedRouteIntent('/console/observability')
+  const { router } = open(); await ready(); fill(); submit()
+  await screen.findByText('Protected destination')
+  expect(router.state.location.pathname).toBe('/console/overview')
 })

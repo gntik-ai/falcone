@@ -27,8 +27,8 @@ const defaultBody = {
   activationPolicy: { logsAccess: 'workspace_developers', resultAccess: 'workspace_developers', rerunPolicy: 'manual_only', retentionHours: 168 },
 };
 for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
-  test.describe(`console-functions-data-page | superadmin | ${locale} | ${width}`, () => {
-    test.use({ role: 'superadmin', locale, viewport: { width, height: 900 }, pageEndpoints: manifest.endpoints });
+  test.describe(`console-functions-data-page | workspace_admin | ${locale} | ${width}`, () => {
+    test.use({ role: 'workspace_admin', locale, viewport: { width, height: 900 }, pageEndpoints: manifest.endpoints });
     test.beforeEach(async ({ parity }) => {
       const injected = [];
       const scoped = (url) => new URL(url).pathname.startsWith('/v1/functions') || new URL(url).pathname === '/v1/workspaces';
@@ -39,6 +39,37 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
         const index = parity.faults.indexOf(`console.error: ${message.text()}`);
         if (index >= 0) parity.faults.splice(index, 1);
       });
+    });
+    for (const role of ['tenant_admin', 'tenant_owner', 'superadmin']) test.describe(`workspace role refusal for ${role}`, () => {
+      test.use({ role });
+      test('disabled actions explain workspace grants', async ({ parity }, info) => {
+        const c = copy(parity);
+        await parity.open(manifest.route); await ready(parity);
+        await expect(button(parity, 'deploy')).toBeDisabled();
+        await expect(button(parity, 'invoke')).toBeDisabled();
+        await expect(button(parity, 'deploy')).toHaveAccessibleDescription(c.mutationRoleRequired);
+        await expect(button(parity, 'invoke')).toHaveAccessibleDescription(c.invokeRoleRequired);
+        expect(mutations(parity)).toHaveLength(0);
+        await check.assertAccessibility(parity);
+        await check.assertResponsive(parity, width);
+        await screenshot(parity, info, `workspace-role-required-${role}-${width}`);
+        if (role === 'superadmin') {
+          // Only the platform principal depends on the tenant list to select an organization.
+          const before = functionCalls(parity).length;
+          await parity.open(manifest.route, { tenants: 'empty' });
+          await expect(surface(parity).getByRole('heading', { name: copy(parity).blockedTitle, exact: true })).toBeVisible(); expect(functionCalls(parity)).toHaveLength(before);
+          // The pinned kit WorkspaceSwitcher in the shell header hard-codes "Select workspace" when none is active, so assert the page copy instead of the whole document.
+          await expect(surface(parity).getByText(copy(parity).blockedDescription, { exact: true })).toBeVisible();
+        }
+      });
+    });
+    test('403 shows the API reason without retry advice', async ({ parity }) => {
+      const c = copy(parity);
+      await parity.open(manifest.route, { 'functions-data-deploy': 'deploy-403' }); await ready(parity);
+      await button(parity, 'deploy').click();
+      await expect(surface(parity).getByText('requires a write-capable role bound to this workspace', { exact: true })).toBeVisible();
+      await expect(button(parity, 'retry')).toHaveCount(0);
+      await expect(surface(parity).getByText(c.deployErrorDescription, { exact: true })).toHaveCount(0);
     });
     test('data', async ({ parity }) => {
       await parity.open(manifest.route); await ready(parity);
@@ -86,10 +117,6 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
       ]);
     });
     test('error-empty', async ({ parity }) => {
-      await parity.open(manifest.route, { tenants: 'empty' });
-      await expect(surface(parity).getByRole('heading', { name: copy(parity).blockedTitle, exact: true })).toBeVisible(); expect(functionCalls(parity)).toHaveLength(0);
-      // The pinned kit WorkspaceSwitcher in the shell header hard-codes "Select workspace" when none is active, so assert the page copy instead of the whole document.
-      await expect(surface(parity).getByText(copy(parity).blockedDescription, { exact: true })).toBeVisible();
       await parity.open(manifest.route, { workspaces: 'empty' });
       await expect(surface(parity).getByRole('heading', { name: copy(parity).workspaceRequired, exact: true })).toBeVisible(); expect(functionCalls(parity)).toHaveLength(0);
       for (const variant of ['actions-empty', 'actions-403', 'actions-500', 'actions-network']) {

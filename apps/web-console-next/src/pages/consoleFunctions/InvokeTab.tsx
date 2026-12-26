@@ -31,13 +31,14 @@ export function InvokeTab({ s }: { s: Fn }) {
         items={[{ value: 'accepted', label: t('invoke.accepted') }, { value: 'wait_for_result', label: t('invoke.wait_for_result') }]} onValueChange={(value) => { if (value) s.setResponseMode(value as ResponseMode) }} />
     </Field>
     <div className="flex min-w-0 flex-wrap items-center gap-2">
-      <Button type="button" variant="primary" size="md" loading={false} disabled={!s.selectedId || s.writeBlocked || s.invokeUnavailable || !s.canInvoke || invokeOp.busy} iconOnly={false} icon={Play as never} trailingIcon={undefined}
-        aria-describedby={!s.canInvoke ? 'functions-invoke-denied' : s.invokeUnavailable ? 'functions-invoke-unavailable' : s.writeReason ? WRITE_REASON_ID : undefined} aria-busy={invokeOp.busy} className={focusRing} onClick={() => void s.invoke()}>{invokeOp.busy ? t('invoke.busy') : t('invoke.action')}</Button>
+      <Button type="button" variant="primary" size="md" loading={false} disabled={!s.selectedId || s.runtimeBlocked || s.invokeUnavailable || !s.canInvoke || invokeOp.busy} iconOnly={false} icon={Play as never} trailingIcon={undefined}
+        aria-describedby={!s.canInvoke ? 'functions-invoke-denied' : s.invokeUnavailable ? 'functions-invoke-unavailable' : s.runtimeBlocked ? s.writeReason === 'roleRequired' ? 'functions-invoke-runtime-denied' : WRITE_REASON_ID : undefined} aria-busy={invokeOp.busy} className={focusRing} onClick={() => void s.invoke()}>{invokeOp.busy ? t('invoke.busy') : t('invoke.action')}</Button>
     </div>
     {s.invokeUnavailable && <Text as="p" variant="body" tone="muted" id="functions-invoke-unavailable"><span className="block">{t(`builds.state.${latestBuild?.status ?? 'building'}`)}</span><span className="block">{t('builds.nothingServes')}</span><span className="block">{latestBuild?.message}</span>{typeof latestBuild?.line === 'number' && <span className="block">{t('builds.line', { line: latestBuild.line })}</span>}</Text>}
+    {s.canInvoke && s.runtimeReason && s.writeReason === 'roleRequired' && <Text as="p" variant="body" tone="muted" id="functions-invoke-runtime-denied">{t(`write.${s.runtimeReason}`)}</Text>}
     {!s.canInvoke && <Text as="p" variant="body" tone="muted" id="functions-invoke-denied">{t('invoke.denied')}</Text>}
     {invokeOp.failure && <div className="min-w-0 space-y-2">
-      <FailurePanel section="invoke" failure={invokeOp.failure} retry={() => void s.invoke(true)} retrying={invokeOp.busy} canRetry={!s.writeBlocked && !s.invokeUnavailable && s.canInvoke} />
+      <FailurePanel section="invoke" failure={invokeOp.failure} retry={() => void s.invoke(true)} retrying={invokeOp.busy} canRetry={!s.runtimeBlocked && !s.invokeUnavailable && s.canInvoke} />
       {showLimitsHint(invokeOp.failure) && <Text as="p" variant="body" tone="muted" data-testid="functions-limits-hint">{t('errors.limitsHint')}</Text>}
     </div>}
     {invokeOp.data && <div role="status" data-testid="functions-invoke-result" className="min-w-0 space-y-3">

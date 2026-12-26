@@ -5,6 +5,7 @@ const required: Record<string, string[]> = {
   'FLW-E001': ['nodeId'], 'FLW-E002': ['nodeId'], 'FLW-E003': ['nodeId', 'target'],
   'FLW-E004': ['flowId', 'flowVersion'], 'FLW-E005': ['expression', 'engine'],
   'FLW-E006': ['taskType'], 'FLW-E007': ['schedule'], 'FLW-E008': ['duration', 'nodeId'], 'FLW-E009': ['nodeId'],
+  NATIVE_MONGO_UNAVAILABLE: ['nodeId'],
 }
 
 // Preserve the post-blueprint formatter: structured parameters, safe fallbacks, no server copy.

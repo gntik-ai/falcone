@@ -10,7 +10,7 @@
 import dns from 'node:dns';
 import net from 'node:net';
 import { isBlockedIp } from '../../../../packages/webhook-engine/src/webhook-subscription.mjs';
-import { toNonRetryable } from './errors.mjs';
+import { toNonRetryable, toRetryable } from './errors.mjs';
 
 /**
  * Normalize a numeric-encoded IPv4 host (decimal, octal, hex, dotted variants) to
@@ -58,8 +58,10 @@ async function defaultResolver(hostname) {
 /**
  * Validate a caller-supplied URL against the SSRF blocklist and pin the connection to a
  * single validated IP address (TOCTOU / DNS-rebinding defense). Fail-closed: a malformed
- * URL, a non-http(s) scheme, an unresolvable host, or any resolved address in a blocked
- * range throws a NON-retryable `SSRF_BLOCKED` failure and NO socket is opened.
+ * URL, a non-http(s) scheme, or any resolved address in a blocked range throws a
+ * NON-retryable `SSRF_BLOCKED` failure. A host name that cannot be looked up throws
+ * `HOST_NOT_FOUND`, retryable only when the resolver says to try again (`EAI_AGAIN`).
+ * In every case NO socket is opened.
  *
  * @param {string} url
  * @param {{ resolver?: (hostname: string) => Promise<Array> }} [options] injectable resolver (tests)
@@ -103,11 +105,12 @@ export async function resolveSsrfSafe(url, options = {}) {
   let addresses;
   try {
     addresses = await resolver(hostname);
-  } catch {
-    throw toNonRetryable('SSRF_BLOCKED', `http.request target ${hostname} could not be resolved`);
+  } catch (error) {
+    const failure = error?.code === 'EAI_AGAIN' ? toRetryable : toNonRetryable;
+    throw failure('HOST_NOT_FOUND', 'http.request host name could not be looked up');
   }
   if (!addresses || addresses.length === 0) {
-    throw toNonRetryable('SSRF_BLOCKED', `http.request target ${hostname} resolved to no addresses`);
+    throw toNonRetryable('HOST_NOT_FOUND', 'http.request host name could not be looked up');
   }
   const entries = addresses.map((a) =>
     typeof a === 'string'

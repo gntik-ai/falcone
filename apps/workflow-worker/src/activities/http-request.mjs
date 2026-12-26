@@ -7,6 +7,7 @@
 //
 // Classification (D6):
 //   SSRF blocked           → non-retryable SSRF_BLOCKED   (no socket opened)
+//   host not found         → HOST_NOT_FOUND; retryable only on EAI_AGAIN (no socket opened)
 //   timeout                → retryable     REQUEST_TIMEOUT
 //   body over cap          → non-retryable RESPONSE_TOO_LARGE (download aborted)
 //   network/transport      → retryable     UPSTREAM_UNAVAILABLE
