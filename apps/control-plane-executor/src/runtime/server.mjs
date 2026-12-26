@@ -412,8 +412,7 @@ function isStructuralWriteRequest(method, pathname) {
   if (/^\/v1\/mcp\/workspaces\/[^/]+\/servers\/[^/]+\/versions\/[^/]+\/approval$/.test(pathname)) return method === 'POST';
   if (/^\/v1\/flows\/workspaces\/[^/]+\/flows$/.test(pathname)) return method === 'POST';
   if (/^\/v1\/flows\/workspaces\/[^/]+\/flows\/[^/]+$/.test(pathname)) return method === 'PATCH' || method === 'DELETE';
-  if (/^\/v1\/flows\/workspaces\/[^/]+\/flows\/[^/]+\/versions$/.test(pathname)) return method === 'POST';
-  if (/^\/v1\/postgres\/databases\/[^/]+\/schemas\/[^/]+\/tables$/.test(pathname)) return method === 'POST';
+  if (/^\/v1\/(flows\/workspaces\/[^/]+\/flows\/[^/]+\/versions|postgres\/databases\/[^/]+\/schemas\/[^/]+\/tables)$/.test(pathname)) return method === 'POST';
   return false;
 }
 
@@ -620,8 +619,7 @@ function buildRoutes(registry, apiKeyStore, mongoExecutor, eventsExecutor, funct
     ['POST', new RegExp(`${ddl}$`), templates.ddl, ([db], c) =>
       runDdl(registry, 'schema', { databaseName: db, schemaName: c.body.schemaName ?? c.body.name }, c)],
     ['POST', new RegExp(`${ddl}/([^/]+)/tables$`), `${templates.ddl}/{schema}/tables`, ([db, s], c) =>
-      // The path names the target: a body cannot redirect the table to another schema.
-      runDdl(registry, 'table', { ...c.body, databaseName: db, schemaName: s }, c), { databaseOwnerScoped: true }],
+      runDdl(registry, 'table', { ...c.body, databaseName: db, schemaName: s }, c), { databaseOwnerScoped: true }], // path wins over body
     ['POST', new RegExp(`${ddl}/([^/]+)/tables/([^/]+)/columns$`), `${templates.ddl}/{schema}/tables/{table}/columns`, ([db, s, t], c) =>
       runDdl(registry, 'column', { databaseName: db, schemaName: s, tableName: t, ...c.body }, c)],
     ['POST', new RegExp(`${ddl}/([^/]+)/tables/([^/]+)/indexes$`), `${templates.ddl}/{schema}/tables/{table}/indexes`, ([db, s, t], c) =>
