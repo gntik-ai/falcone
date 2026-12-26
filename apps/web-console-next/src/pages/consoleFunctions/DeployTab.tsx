@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from 'react'
 import { Alert, Field, FieldDescription, FieldLabel, Input, NumberInput, SimpleSelect, Text, Textarea } from '@gntik-ai/ui'
 import { FormSection, StickyActionBar, ValidationSummary } from '@gntik-ai/blocks'
 import type { DeployDraft } from './api'
+import i18n from '../../i18n'
 import { describeFailure, focusRing, useCopy } from './copy'
 import { FailurePanel, FunctionStatus, Loading } from './States'
 import { WRITE_REASON_ID } from './VersionsTab'
@@ -22,6 +23,10 @@ export function DeployTab({ s }: { s: Fn }) {
   const languages = s.inventory.data?.sourceLanguages ?? []
   const selectedLanguage = languages.find(item => item.runtimeIds.includes(draft.runtime))
   const nativeLimits = usesNativeLimits(draft, languages)
+  // A language describes its limits by having a note in the catalogs.
+  const note = selectedLanguage && i18n.exists(`pages.console-functions-page:form.languageNotes.${selectedLanguage.language}`)
+    ? t(`form.languageNotes.${selectedLanguage.language}`) : null
+  const fixedEntryPoint = draft.nativeEngine === true && selectedLanguage?.fixedEntryPoint === true
   const creating = s.mode === 'create'
   const set = (field: keyof DeployDraft) => (value: string) => s.setDraft((current) => ({ ...current, [field]: value }))
   // The kit bar has no way to disable Save for a blocked write or to reference the reason, so both are applied to its button.
@@ -39,6 +44,7 @@ export function DeployTab({ s }: { s: Fn }) {
   return <form noValidate onSubmit={(event) => { event.preventDefault(); void s.submitDeploy() }} className="min-w-0 space-y-6" data-testid="functions-deploy" aria-label={t('form.title')}>
     {creating && !draft.nativeEngine && draft.runtime === 'python:3.12' && <Text variant="supporting" tone="muted">{t('form.settingsAfterCreation')}</Text>}
     {selectedLanguage?.language === 'typescript' && <Text variant="supporting" tone="muted">{t('form.typescriptNotChecked')}</Text>}
+    {note && <Text variant="supporting" tone="muted">{note}</Text>}
     {errors.length > 0 && <ValidationSummary errors={errors} submitCount={s.submitCount} title={t('form.validationTitle')} labels={{ title: () => t('form.validationTitle') }} className="min-w-0" />}
     <FormSection title={t('form.identity')} description={t('form.identityHelp')} headingLevel="h3" divided={false} actions={undefined} labels={{}} className="min-w-0">
       <div className="grid min-w-0 gap-4 md:grid-cols-2">
@@ -59,7 +65,7 @@ export function DeployTab({ s }: { s: Fn }) {
                   nativeEngine: true,
                   inlineCode: !current.inlineCode.trim() || languages.some(item => item.starterExample === current.inlineCode)
                     ? language.starterExample : current.inlineCode,
-                  entrypoint: !current.entrypoint.trim() || languages.some(item => item.entryPoint === current.entrypoint)
+                  entrypoint: language.fixedEntryPoint || !current.entrypoint.trim() || languages.some(item => item.entryPoint === current.entrypoint)
                     ? language.entryPoint : current.entrypoint,
                   environment: '',
                 } : {}),
@@ -68,7 +74,7 @@ export function DeployTab({ s }: { s: Fn }) {
         </Field>
         <Field invalid={invalid(FIELD_IDS.entrypoint)} disabled={false} className="min-w-0 md:col-span-2">
           <FieldLabel htmlFor={FIELD_IDS.entrypoint}>{t('form.entrypoint')}</FieldLabel>
-          <Input id={FIELD_IDS.entrypoint} type="text" size="md" value={draft.entrypoint} invalid={invalid(FIELD_IDS.entrypoint)} autoComplete="off" spellCheck={false}
+          <Input id={FIELD_IDS.entrypoint} type="text" size="md" value={draft.entrypoint} readOnly={fixedEntryPoint} invalid={invalid(FIELD_IDS.entrypoint)} autoComplete="off" spellCheck={false}
             leadingIcon={undefined} trailingIcon={undefined} leadingAddon={undefined} trailingAddon={undefined} className={`w-full min-w-0 font-mono ${focusRing}`} onChange={(event) => set('entrypoint')(event.target.value)} />
         </Field>
       </div>

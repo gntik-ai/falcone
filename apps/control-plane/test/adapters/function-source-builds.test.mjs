@@ -1,6 +1,9 @@
 import { listPythonComponents } from '../../functions-api/revisions/component-list.mjs';
 import { fetchPythonComponent } from '../../functions-api/revisions/python-component.mjs';
 import { javascriptFixture } from '../../../../tests/support/javascript-component.mjs';
+import { goFixture } from '../../../../tests/support/go-component.mjs';
+import { fnFlowInvoke } from '../../flow-function-invoke.mjs';
+import { workerResult, tokenResponse, identity as dispatcher } from '../../../../tests/support/native-dispatch-fixture.mjs';
 import { languageForBuild } from '../../function-builds/languages.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID, createHash, generateKeyPairSync, sign } from 'node:crypto';
 import pg from 'pg';
 import { FN_HANDLERS } from '../../fn-handlers.mjs';
 import { fnBuildUpload } from '../../function-builds/upload.mjs';
@@ -85,7 +88,8 @@ function builderOutput(kube, name, behaviour = 'ok', n = 1) {
   const request = JSON.parse(map.data['request.json']);
   assert.equal(request.version, 1);
   if (behaviour === 'syntax') return { result: { version: 1, status: 'failed', code: 'SYNTAX_ERROR', message: 'invalid syntax', line: 2 } };
-  const input = request.language === 'python' ? fixture(componentFor(n)) : javascriptFixture(request.language, componentFor(n), request.entrypoint);
+  const input = request.language === 'python' ? fixture(componentFor(n))
+    : request.language === 'go' ? goFixture(componentFor(n)) : javascriptFixture(request.language, componentFor(n), request.entrypoint);
   return { component: componentFor(n), result: { version: 1, status: 'succeeded', sourceDigest: request.sourceDigest, build: input.build,
     // the real builder leaves grants empty and the configuration empty on purpose
     manifest: { ...input.manifest, grants: [], effectiveConfiguration: {} } } };
@@ -878,8 +882,8 @@ postgres('an existing Node.js Function retains its state on reads until its owne
   assert.equal(detail.statusCode, 200);
   assert.equal(detail.body.nativeEngine, undefined);
   const inventory = await FN_HANDLERS.fnInventory(context(pool, { params: { workspaceId: 'w1' }, store: st }));
-  assert.deepEqual(inventory.body.sourceLanguages.map(item => item.language), ['python', 'javascript', 'typescript']);
-  assert.ok(inventory.body.sourceLanguages.every(item => item.starterExample && item.entryPoint === 'main'));
+  assert.deepEqual(inventory.body.sourceLanguages.map(item => item.language), ['python', 'javascript', 'typescript', 'go']);
+  assert.ok(inventory.body.sourceLanguages.every(item => item.starterExample && item.entryPoint === (item.language === 'go' ? 'Main' : 'main')));
   assert.deepEqual((await pool.query("SELECT * FROM fn_actions WHERE resource_id='legacy-node'")).rows[0], before);
   assert.equal(await count(pool), 0);
   assert.equal(await count(pool, 'function_backend_selections'), 0);
@@ -914,4 +918,151 @@ postgres('a source build in a workspace without a Functions pool succeeds and re
     await upload.close();
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+// ---- Go ---------------------------------------------------------------------------------------------
+const goSource = languageForBuild('go').starterExample;
+const goBody = (name, code = goSource) => ({ workspaceId: 'w1', actionName: name, source: { inlineCode: code }, execution: { runtime: 'go:1.26' } });
+
+// The dispatcher's token issuer and the worker, answering over the global fetch.
+async function withWorker(run) {
+  const realFetch = globalThis.fetch;
+  const requests = [];
+  globalThis.fetch = async (url, options) => {
+    if (String(url) === dispatcher.tokenUrl) return tokenResponse();
+    const request = JSON.parse(options.body);
+    requests.push(request);
+    return Response.json(workerResult(request, { statusCode: 200, body: { hello: 'world' } }));
+  };
+  try { await run(requests); } finally { globalThis.fetch = realFetch; }
+}
+
+// The same Function called through the public API and by a step of a flow run.
+async function callBoth(pool, fn) {
+  const directory = await mkdtemp(join(tmpdir(), 'flow-go-'));
+  try {
+    const keys = generateKeyPairSync('ed25519');
+    await writeFile(join(directory, 'public.pem'), keys.publicKey.export({ type: 'spki', format: 'pem' }));
+    const nativeEnv = { ...env, NATIVE_WORKER_URL: 'http://worker/execute', NATIVE_DISPATCHER_TOKEN_URL: dispatcher.tokenUrl,
+      NATIVE_DISPATCHER_CLIENT_ID: dispatcher.clientId, NATIVE_DISPATCHER_SECRET_FILE: dispatcher.clientSecretFile,
+      NATIVE_WORKER_AUDIENCE: dispatcher.audience, NATIVE_ADMISSION_AUDIENCE: 'urn:admission', NATIVE_OCI_SHIM_AUDIENCE: 'urn:oci-shim',
+      NATIVE_IMAGE_INTAKE_AUDIENCE: 'urn:image-intake', NATIVE_IMAGE_ASSEMBLER_AUDIENCE: 'urn:image-assembler',
+      NATIVE_EXECUTION_KEY_ID: 'test-key', NATIVE_EXECUTION_KEY_PATH: '/unused/test-key', NATIVE_EXECUTION_POOL_PROFILE: 'test-pool',
+      NATIVE_EXECUTION_MAX_LIFETIME_SECONDS: '60', FLOW_FUNCTIONS_ISSUER: 'issuer', FLOW_FUNCTIONS_AUDIENCE: 'audience',
+      FLOW_FUNCTIONS_CALLER: 'worker', FLOW_FUNCTIONS_KEY_ID: 'kid', FLOW_FUNCTIONS_PUBLIC_KEY_FILE: join(directory, 'public.pem') };
+    const activations = [];
+    const store = { ...fakeStore(pool), insertFnActivation: async (_p, activation) => { activations.push(activation); } };
+    const signingKey = generateKeyPairSync('ed25519').privateKey;
+    const shared = { env: nativeEnv, store, nativeExecutionKeySource: { getSigningKey: async () => ({ kid: 'test-key', key: signingKey }) } };
+    await withWorker(async requests => {
+      const api = await FN_HANDLERS.fnInvoke(context(pool, { ...shared, params: { actionId: fn }, body: { parameters: { name: 'api' } } }));
+      assert.deepEqual([api.statusCode, api.body.status], [202, 'completed'], JSON.stringify(api.body));
+
+      const rawBody = Buffer.from(JSON.stringify({ operationId: 'op', attemptId: 'attempt', actionId: fn, params: { name: 'flow' } }));
+      const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+      const iat = Math.floor(Date.now() / 1000);
+      const unsigned = `${encode({ alg: 'EdDSA', typ: 'JWT', kid: 'kid' })}.${encode({ iss: 'issuer', aud: 'audience', sub: 'worker',
+        tenantId: TENANT, workspaceId: 'w1', runId: 'run-a', iat, nbf: iat, exp: iat + 60, jti: 'jti',
+        bodySha256: createHash('sha256').update(rawBody).digest('hex') })}`;
+      // The flow-run tables belong to the executor; only that lookup is answered here.
+      const flowPool = { connect: pool.connect.bind(pool), query: async (sql, args) => sql.includes('public.flow_execution_credentials')
+        ? { rows: sql.includes('flow_native_runs') ? [{ flow_id: 'flow-a' }] : [] } : pool.query(sql, args) };
+      const flow = await fnFlowInvoke(context(flowPool, { ...shared, identity: null, params: { runId: 'run-a' }, rawBody,
+        req: { headers: { authorization: `Bearer ${unsigned}.${sign(null, Buffer.from(unsigned), keys.privateKey).toString('base64url')}` } } }));
+      assert.deepEqual([flow.statusCode, flow.body.status], [200, 'success'], JSON.stringify(flow.body));
+
+      assert.deepEqual(requests.map(request => request.params.name), ['api', 'flow']);
+      for (const { projection } of requests) {
+        assert.equal(projection.language_profile.name, 'go');
+        assert.equal(projection.budgets.max_host_calls, 1024);
+        assert.ok(projection.imports.includes('wasi:random/random@0.2.0'));
+      }
+      assert.deepEqual(activations.map(activation => activation.backend), ['native', 'native']);
+    });
+  } finally { await rm(directory, { recursive: true, force: true }); }
+}
+
+postgres('go:1.26 deploys and updates natively, keeps serving after a failed or refused build, and is called by the API and a flow', async pool => {
+  const kube = fakeKube();
+  const upload = await uploadServer(pool);
+  try {
+    const body = goBody('native-go');
+    const created = await FN_HANDLERS.fnDeploy(context(pool, { params: {}, body }));
+    assert.equal(created.statusCode, 202, JSON.stringify(created.body));
+    const fn = created.body.resourceId;
+    assert.equal((await fakeStore(pool).getFnAction(pool, fn, TENANT)).entrypoint, 'Main');
+    const runner = newRunner(pool, kube);
+    const seen = new Set();
+    const nextJob = async () => {
+      await runner.tick();
+      const name = kube.jobs().map(job => job.metadata.name).find(value => !seen.has(value));
+      seen.add(name);
+      return name;
+    };
+    const first = await nextJob();
+    const map = kube.objects.get(`configmaps/fn-builds/${first}`).data;
+    assert.equal(map['source.go'], goSource);
+    assert.equal(map['source.py'], undefined);
+    const request = JSON.parse(map['request.json']);
+    assert.deepEqual([request.language, request.entrypoint, 'environment' in request], ['go', 'Main', false]);
+    const published = await runBuilder(kube, upload, first);
+    assert.equal(published.status, 200, JSON.stringify(published.body));
+    const scope = { tenant_id: TENANT, workspace_id: 'w1', function_id: fn };
+    const active = async () => (await createActiveRevisionBinding(pool).read(scope)).revision_id;
+    const initial = await active();
+    assert.match(initial, /^go-/);
+    const workerIdentity = { sub: 'worker', isServiceAccount: true, tenantId: TENANT, workspaceId: 'w1' };
+    const artifacts = { env, clock, objects: upload.objects };
+    const available = await listPythonComponents(pool, workerIdentity, artifacts);
+    assert.equal(available.components.length, 1);
+    assert.deepEqual(await fetchPythonComponent(pool, workerIdentity, scope, available.components[0].digest, artifacts), componentFor(1));
+
+    body.source.inlineCode += '// updated\n';
+    assert.equal((await FN_HANDLERS.fnDeploy(context(pool, { params: { actionId: fn }, body }))).statusCode, 202);
+    assert.equal((await runBuilder(kube, upload, await nextJob(), 'ok', 2)).status, 200);
+    const updated = await active();
+    assert.notEqual(updated, initial);
+
+    for (const failure of [
+      { code: 'SYNTAX_ERROR', message: 'Invalid Go source or type', line: 3 },
+      { code: 'WASM-UNSUPPORTED-API', message: 'net/http is not supported in a Function', line: 3 },
+    ]) {
+      body.source.inlineCode = `package main\n\nimport "net/http" // ${failure.code}\n`;
+      const deployed = await FN_HANDLERS.fnDeploy(context(pool, { params: { actionId: fn }, body }));
+      const job = await nextJob();
+      const token = kube.objects.get(`secrets/fn-builds/${job}`).stringData.token;
+      const answer = await postResult(`${upload.url}/v1/internal/function-builds/${deployed.body.buildId}/result`, token,
+        { result: { version: 1, status: 'failed', ...failure } });
+      assert.equal(answer.status, 200);
+      kube.end(job, 'Complete');
+      const build = (await getBuilds(pool, fn, deployed.body.buildId)).body;
+      assert.deepEqual([build.status, build.code, build.message, build.line], ['failed', failure.code, failure.message, failure.line]);
+      assert.equal(await active(), updated);
+    }
+    await callBoth(pool, fn);
+  } finally { await upload.close(); }
+});
+
+postgres('go:1.26 enforces tester, entry point, settings and limits gates and switch-off retains Knative', async pool => {
+  const deploy = (execution = {}, overrides = {}) => {
+    const body = goBody('go-gates');
+    Object.assign(body.execution, execution);
+    return FN_HANDLERS.fnDeploy(context(pool, { params: {}, body, ...overrides }));
+  };
+  const denied = await deploy({}, { identity: identity({ username: 'other' }) });
+  assert.deepEqual([denied.statusCode, denied.body.code], [403, 'SOURCE_BUILD_NOT_ALLOWED']);
+  const settings = await deploy({ environment: {} });
+  assert.deepEqual([settings.statusCode, settings.body.message], [400, 'Plain settings are not supported for Go.']);
+  const entry = await deploy({ entrypoint: 'main' });
+  assert.deepEqual([entry.statusCode, entry.body.message], [400, 'The entry point of this language is Main.']);
+  assert.equal((await deploy({ limits: { timeoutMs: 60001 } })).statusCode, 400);
+  assert.equal((await deploy({ limits: { memoryMb: 513 } })).statusCode, 400);
+  assert.equal(await count(pool), 0);
+  assert.equal(await count(pool, 'fn_actions'), 0);
+  let knativeCalls = 0;
+  const off = await deploy({}, { env: { ...env, FUNCTIONS_SOURCE_BUILD: 'off' }, deployKnativeService() { knativeCalls++; } });
+  assert.equal(off.statusCode, 202);
+  assert.equal('buildId' in off.body, false);
+  assert.equal(knativeCalls, 1);
+  assert.equal(await count(pool), 0);
 });
