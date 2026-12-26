@@ -35,6 +35,7 @@ import {
   validateFlowDefinitionSchema,
 } from '../../../../packages/internal-contracts/src/flow-definition-schema-validator.mjs';
 import { clientError } from './errors.mjs';
+import { assertNativeStepsAvailable } from './native-flow-definition.mjs';
 // Shared write-capable admin role set + deny predicate (#760). Single source of truth shared with
 // server.mjs's API-key management gate (KEY_MGMT_ADMIN_ROLES) so the two role checks cannot drift.
 // auth-roles.mjs imports nothing from the runtime → no import cycle.
@@ -1255,7 +1256,7 @@ export function createFlowExecutor({
     return { definitionYaml, definition: definition ?? {} };
   }
 
-  async function createDefinition({ identity, flowId, body, correlationId }) {
+  async function createDefinition({ identity, flowId, body, correlationId, nativeFlow }) {
     const name = body.name;
     if (!name) throw clientError('name is required', 400, 'NAME_REQUIRED');
     // The tenant catalog limit is applied per workspace. Count checks precede mutation, so
@@ -1273,6 +1274,7 @@ export function createFlowExecutor({
     // gets a 400 now instead of a misleading activity failure at execution. An empty draft (no
     // definition) is allowed; validate/publish enforce the schema once a definition exists.
     assertWriteDefinitionSchema(definition);
+    if (nativeFlow) assertNativeStepsAvailable(definition);
     const created = await mutateWithAudit(FLOW_AUDIT_EVENT_TYPES.DEFINITION_CREATED, identity, id, correlationId, (tx) => tx.createDefinition({
       tenantId: identity.tenantId, workspaceId: identity.workspaceId, flowId: id, name,
       definitionYaml, definition, dslApiVersion: definition.apiVersion ?? body.dsl_api_version ?? 'v1.0',
@@ -1287,19 +1289,21 @@ export function createFlowExecutor({
     return def;
   }
 
-  async function validateDraft({ identity, flowId }) {
+  async function validateDraft({ identity, flowId, nativeFlow }) {
     const def = await getDefinitionOr404({ identity, flowId });
     const parsed = resolveParsedDefinition(def);
     const result = await runValidation(parsed, { taskTypeCatalog, resolveSubFlow, store, identity });
     if (!result.ok) throw validationError(result);
+    if (nativeFlow) assertNativeStepsAvailable(parsed);
     return { valid: true };
   }
 
-  async function publishVersion({ identity, flowId, correlationId }) {
+  async function publishVersion({ identity, flowId, correlationId, nativeFlow }) {
     const def = await getDefinitionOr404({ identity, flowId });
     const parsed = resolveParsedDefinition(def);
     const result = await runValidation(parsed, { taskTypeCatalog, resolveSubFlow, store, identity });
     if (!result.ok) throw validationError(result);
+    if (nativeFlow) assertNativeStepsAvailable(parsed);
     // Published-version quota gate (per flow). Usage = current published versions of this flow.
     let currentUsage;
     if (quotaGate) {
@@ -1510,7 +1514,7 @@ export function createFlowExecutor({
     });
   }
 
-  async function executeTemporalFlows(params = {}) {
+  async function executeTemporalFlows(params = {}, { nativeFlow = false } = {}) {
     const { operation, identity } = params;
     requireIdentity(identity);
     // Role-gate the DEFINITION-WRITE operations (create / update / delete / publish a version) —
@@ -1524,7 +1528,7 @@ export function createFlowExecutor({
     const flowId = params.flowId;
     switch (operation) {
       case 'create_definition':
-        return createDefinition({ identity, flowId, body: params.body ?? {}, correlationId: params.correlationId });
+        return createDefinition({ identity, flowId, body: params.body ?? {}, correlationId: params.correlationId, nativeFlow });
       case 'list_definitions':
         return { items: await store.listDefinitions({ tenantId: identity.tenantId, workspaceId: identity.workspaceId }) };
       case 'list_task_types':
@@ -1542,6 +1546,7 @@ export function createFlowExecutor({
         // malformed definition could be smuggled past create-time validation and only fail at
         // runtime. A name-only PATCH (no definition) is unaffected.
         assertWriteDefinitionSchema(definition);
+        if (nativeFlow) assertNativeStepsAvailable(definition);
         const changes = {
           ...(params.body?.name !== undefined ? { name: params.body.name } : {}),
           ...(definitionYaml !== null ? { definitionYaml } : {}),
@@ -1569,9 +1574,9 @@ export function createFlowExecutor({
         return removed;
       }
       case 'validate':
-        return validateDraft({ identity, flowId });
+        return validateDraft({ identity, flowId, nativeFlow });
       case 'publish_version':
-        return publishVersion({ identity, flowId, correlationId: params.correlationId });
+        return publishVersion({ identity, flowId, correlationId: params.correlationId, nativeFlow });
       case 'list_versions':
         await getDefinitionOr404({ identity, flowId });
         return { items: await store.listVersions({ tenantId: identity.tenantId, workspaceId: identity.workspaceId, flowId }) };

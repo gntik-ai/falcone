@@ -11,6 +11,14 @@ const literal = value => {
 // One Falcone list of task types. A newer engine feature needs only a new entry here.
 export const NATIVE_TASK_TYPES = Object.freeze(['functions.invoke', 'http.request', 'db.query', 'storage.put', 'storage.get', 'events.publish', 'email.send', 'llm.complete']);
 export const NATIVE_NODE_KINDS = Object.freeze(['task', 'sequence', 'branch', 'parallel', 'wait', 'approval']);
+// The native worker has no MongoDB executor. Checked when a native flow is saved or published.
+export function assertNativeStepsAvailable(definition) {
+  const nodes = Array.isArray(definition?.nodes) ? definition.nodes : [];
+  const errors = nodes.flatMap((node, index) => node?.type === 'task' && node.taskType === 'db.query' && node.input?.engine === 'mongo'
+    ? [{ code: 'NATIVE_MONGO_UNAVAILABLE', nodeId: node.id, path: `/nodes/${index}/input/engine`, message: 'MongoDB steps are not available yet', params: { nodeId: node.id } }]
+    : []);
+  if (errors.length) throw Object.assign(new Error('MongoDB steps are not available yet'), { statusCode: 422, code: 'FLOW_VALIDATION_FAILED', errors });
+}
 const SHARED = ['id', 'type', 'name', 'description'];
 const FIELDS = { approval: [...SHARED, 'approvers', 'timeout', 'onTimeout', 'next'], wait: [...SHARED, 'duration', 'next'], task: [...SHARED, 'taskType', 'input', 'retryPolicy', 'next'], sequence: [...SHARED, 'steps', 'next'], parallel: [...SHARED, 'branches', 'next'], branch: [...SHARED, 'arms', 'default'] };
 const text = v => typeof v === 'string' && v.length > 0;

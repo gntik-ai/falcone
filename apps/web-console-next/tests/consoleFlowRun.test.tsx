@@ -64,6 +64,7 @@ test('selecting a node shows its payloads in code-blocks, its attempts in a time
   await waitFor(() => expect(heading).toHaveFocus())
   const panel = screen.getByTestId('run-node-detail-panel')
   expect(within(screen.getByTestId('run-node-error')).getByText('synthetic failure')).toBeVisible()
+  expect(screen.queryByTestId('run-node-error-explanation')).toBeNull()
   expect(within(screen.getByTestId('run-node-error')).getByRole('region', { name: es.stack })).toHaveTextContent('Error: synthetic failure')
   const attempts = within(screen.getByTestId('run-node-attempts')).getByRole('list', { name: es.attempts })
   expect(within(attempts).getAllByRole('listitem')).toHaveLength(1)
@@ -75,6 +76,24 @@ test('selecting a node shows its payloads in code-blocks, its attempts in a time
   expect(within(screen.getByTestId('run-node-attempts')).getAllByRole('listitem')).toHaveLength(2)
   expect(screen.queryByTestId('run-node-entrada-truncated')).toBeNull()
 })
+
+test.each(['es', 'en'] as const)('a failed step says in words what each code means in %s', async (locale) => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'es' ? es : en
+  const codes = [...Object.keys(copy.stepError).filter((code) => code !== 'unknown'), 'SYNTHETIC_UNLISTED']
+  const failed = { ...executionVariants.failed, nodes: executionVariants.failed.nodes!.map((entry) => entry.nodeId === 'done' ? { ...entry, error: { code: codes[0], message: codes[0] } } : entry) }
+  setup('failed', { [`GET ${executionPath}`]: () => Response.json(failed) })
+  for (const code of codes) {
+    failed.nodes = failed.nodes.map((entry) => entry.nodeId === 'done' ? { ...entry, error: { code, message: code } } : entry)
+    const view = open(); await ready()
+    fireEvent.click(node('done'))
+    const section = await screen.findByTestId('run-node-error')
+    expect(within(section).getByText(code)).toBeVisible()
+    expect(within(section).getByTestId('run-node-error-explanation').textContent)
+      .toBe((copy.stepError as Record<string, string>)[code] ?? copy.stepError.unknown)
+    view.unmount()
+  }
+}, 60_000)
 
 test.each([['payload-4095', false], ['payload-4096', false], ['payload-4097', true]] as const)('the display cap at %s truncates only past 4096 characters', async (variant, truncated) => {
   setup(variant); open(); await ready(); fireEvent.click(node('start')); await screen.findByRole('heading', { name: 'start' })
