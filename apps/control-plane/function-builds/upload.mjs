@@ -47,7 +47,7 @@ export function parseMultipart(body, contentType) {
 export function builtFunctionPolicy(row) {
   const path = `source-builds/${row.tenant_id}/${row.workspace_id}/${row.function_id}`;
   return {
-    budgets: { fuel: 100000000, timeoutMs: row.timeout_ms ?? 120000, memoryBytes: (row.memory_mb ?? 256) * 1048576, maxHostCalls: 1 },
+    budgets: { fuel: 100000000, timeoutMs: row.timeout_ms ?? 120000, memoryBytes: (row.memory_mb ?? 256) * 1048576, maxHostCalls: languageForBuild(row.language)?.componentPolicy.maxHostCalls ?? 1 },
     grants: [
       { family: 'storage', interface: 'falcone:host/storage@0.2.0', scope: { prefixes: [path] } },
       { family: 'http', interface: 'falcone:host/http@0.2.0', scope: { hosts: ['source-build.invalid'] } },

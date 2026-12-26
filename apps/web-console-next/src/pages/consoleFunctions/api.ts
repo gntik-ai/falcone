@@ -62,7 +62,7 @@ export interface FunctionAction {
   latestActivation?: FunctionActivation
   timestamps?: { createdAt?: string; updatedAt?: string }
 }
-export interface SourceLanguage { runtimeIds: string[]; language: string; entryPoint: string; plainSettings: boolean; starterExample: string }
+export interface SourceLanguage { runtimeIds: string[]; language: string; entryPoint: string; fixedEntryPoint?: boolean; plainSettings: boolean; starterExample: string }
 export interface FunctionInventory {
   sourceLanguages?: SourceLanguage[]
   workspaceId: string

@@ -20,7 +20,7 @@ test('revision 9 owner matrix is byte-identical and pinned to the later shared-b
       execFileSync('git', ['-C', process.env.FALCONE_SERVERLESS_OWNER_CHECKOUT, 'show', `${LANGUAGE_OWNER_COMMIT}:${file.path}`]));
   }
   assert.deepEqual(languageMatrix.profiles.python, readPythonOwnerImport().matrix.profiles.python);
-  assert.deepEqual(FUNCTION_LANGUAGES.map(item => item.sourceFile), ['source.py', 'source.js', 'source.ts']);
+  assert.deepEqual(FUNCTION_LANGUAGES.map(item => item.sourceFile), ['source.py', 'source.js', 'source.ts', 'source.go']);
 });
 
 test('the flat control-plane image ships every matrix file required at startup', () => {
