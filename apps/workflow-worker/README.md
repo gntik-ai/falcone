@@ -286,6 +286,14 @@ non-retryably with `CAPABILITY_UNAVAILABLE`:
 
 - `db.query` with engine `mongo` (no `executeMongoData` adapter is wired)
 
+Saving, validating or publishing a native flow with such a step is refused with
+`NATIVE_MONGO_UNAVAILABLE` at that node.
+
+An `http.request` host name that cannot be looked up fails with `HOST_NOT_FOUND`,
+retryable only when the resolver answers `EAI_AGAIN`. Blocked addresses fail with
+`SSRF_BLOCKED`. Neither sends anything. The console run page explains each step
+code in English and Spanish.
+
 PostgreSQL `db.query` is wired. Do not deploy flows that need an unavailable step
 until its wiring is implemented.
 

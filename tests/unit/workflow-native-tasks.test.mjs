@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { runTask } from '../../apps/workflow-worker/src/activities/run-task.mjs';
 import { TaskError } from '../../apps/workflow-worker/src/activities/task-context.mjs';
 import { mintExecutionToken } from '../../apps/workflow-worker/src/activities/execution-token.mjs';
+import { executeNativeTask } from '../../apps/workflow-worker/src/native-worker-runtime.mjs';
 
 // Load the source entry point with the real SDK, without depending on build output.
 const workerRequire = createRequire(new URL('../../apps/workflow-worker/package.json', import.meta.url));
@@ -196,5 +197,29 @@ for (const [taskType, params] of [
       assert.equal(result.output.status, 'success');
       assert.notEqual(callSignal?.aborted, true);
     } finally { setActivityDeps({}); }
+  });
+}
+
+// Issue #2327: the lookup failure reaches the engine with its own code, retried only on EAI_AGAIN.
+for (const [lookup, retryable] of [['ENOTFOUND', false], ['EAI_AGAIN', true]]) {
+  test(`http.request lookup ${lookup} reports HOST_NOT_FOUND with retryable ${retryable} on both engines`, async () => {
+    const deps = { resolver: async () => { throw Object.assign(new Error(lookup), { code: lookup }); },
+      http: async () => assert.fail('nothing must be sent') };
+    const reports = [], lines = [];
+    const task = { ...tenant, type: 'http.request', input: { url: 'https://missing.invalid/private-path' },
+      runId: 'run', rootRunId: 'root', operationId: 'node', attemptId: 'attempt', fencingToken: '1',
+      expectedRevision: '0', leaseUntil: new Date(Date.now() + 5000).toISOString() };
+    await executeNativeTask({ scope: { tenantId: tenant.tenantId, workspaceId: tenant.workspaceId }, task, deps, config: {},
+      store: { owns: async () => true, credential: async () => tenant.executionToken },
+      engine: async (scope, operation, body) => { if (operation !== 'begin') reports.push([operation, body.error]); return { accepted: true }; },
+      log: line => lines.push(line) });
+    assert.deepEqual(reports, [['fail', { code: 'HOST_NOT_FOUND', message: 'HOST_NOT_FOUND', reason: 'HOST_NOT_FOUND', retryable }]]);
+    assert.doesNotMatch(lines.join(), /missing\.invalid|private-path/);
+    setActivityDeps(deps);
+    await assert.rejects(executeTask({ taskType: 'http.request', params: task.input, tenant, nodeId: 'node' }), error => {
+      assert.deepEqual([error.type, error.nonRetryable], ['HOST_NOT_FOUND', !retryable]);
+      return true;
+    });
+    setActivityDeps({});
   });
 }

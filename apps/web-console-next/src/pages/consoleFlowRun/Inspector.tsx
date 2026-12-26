@@ -10,7 +10,7 @@ import { StatusTimeline, type StatusEvent } from '@gntik-ai/blocks'
 import type { JsonValue } from '@in-falcone/console-api/http'
 import type { ExecutionNodeDetail } from './api'
 import { RunButton as Button } from './controls'
-import { attemptDotTones, formatDuration, nodeStatusTones, renderCappedPayload, type NodeStatusSnapshot } from './status'
+import { attemptDotTones, formatDuration, nodeStatusTones, renderCappedPayload, stepErrorCode, type NodeStatusSnapshot } from './status'
 
 export const inspectorHeadingId = 'run-inspector-heading'
 // The muted placeholder for an absent payload; its accessible text is translated.
@@ -35,6 +35,7 @@ export function Inspector({ nodeId, detail, liveStatus, onClose }: { nodeId: str
   const { t } = useTranslation('pages.console-flow-run-page')
   const status = liveStatus?.status ?? detail?.status ?? null
   const error = liveStatus?.error ?? detail?.error ?? null
+  const errorCode = stepErrorCode(error)
   const attempts = detail?.attempts ?? []
   const duration = liveStatus ? formatDuration(liveStatus.startedAt, liveStatus.completedAt) : null
   const statusDetail = [liveStatus && liveStatus.attemptNumber > 1 ? t('attemptNumber', { number: liveStatus.attemptNumber }) : '', duration ?? ''].filter(Boolean).join(' · ')
@@ -68,6 +69,8 @@ export function Inspector({ nodeId, detail, liveStatus, onClose }: { nodeId: str
       {error && <section className="space-y-2" data-testid="run-node-error" aria-label={t('error')}>
         <Heading level={3} size="2xs" tone="muted">{t('error')}</Heading>
         <Text variant="supporting" tone="destructive" className="wrap-anywhere">{error.message}</Text>
+        {errorCode && errorCode !== error.message && <Text variant="caption" tone="muted" className="wrap-anywhere">{errorCode}</Text>}
+        {errorCode && <Text variant="supporting" data-testid="run-node-error-explanation">{t(`stepError.${errorCode}`, { defaultValue: t('stepError.unknown') })}</Text>}
         {error.stack && <CodeBlock code={error.stack} language={undefined} filename={undefined} showLineNumbers={false} highlightLines={[]} defaultWrap={true} wrapToggle={false} copyable={true} maxHeight={128} highlight={undefined} label={t('stack')} className="min-w-0" />}
       </section>}
       <section className="space-y-2" data-testid="run-node-attempts" aria-label={t('attempts')}>

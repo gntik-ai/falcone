@@ -304,6 +304,18 @@ test('publish 422 merges structured node errors and safe flow-level Problems wit
   await waitFor(() => expect(document.activeElement).toHaveAttribute('data-id', 'task'))
 })
 
+test.each((['es', 'en'] as const).flatMap((locale) => (['save', 'publish'] as const).map((action) => [locale, action] as const)))('a refused mongo step is explained at that step in %s on %s', async (locale, action) => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'es' ? es : en
+  const refusal = () => Response.json({ code: 'FLOW_VALIDATION_FAILED', errors: [{ code: 'NATIVE_MONGO_UNAVAILABLE', nodeId: 'task', message: 'MongoDB steps are not available yet', params: { nodeId: 'task' } }] }, { status: 422 })
+  setup({ [action === 'save' ? `PATCH ${flowPath}` : `POST ${versionPath}`]: refusal }); open(); await ready()
+  fireEvent.click(screen.getByTestId(action === 'save' ? 'save-draft-button' : 'publish-button'))
+  const sentence = copy.validationParams.NATIVE_MONGO_UNAVAILABLE.replace('{nodeId}', 'task')
+  expect(await screen.findByTestId('flow-problems-panel')).toHaveTextContent(sentence)
+  expect(screen.getByTestId('flow-node-error-badge')).toBeVisible()
+  expect(document.querySelector('.react-flow__node[data-id="task"]')).toHaveAttribute('aria-description', expect.stringContaining(sentence))
+})
+
 test('invalid YAML prevents PATCH and canvas switching and shows the degradation banner', async () => {
   setup(); open(); await ready(); fireEvent.click(screen.getByRole('tab', { name: es.yaml }))
   const editor = await screen.findByRole('textbox', { name: es.yamlLabel }); fireEvent.change(editor, { target: { value: 'nodes:\n  - id: broken\n    type: task\n  bad indentation' } })

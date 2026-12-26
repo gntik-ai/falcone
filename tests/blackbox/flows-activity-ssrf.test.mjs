@@ -11,7 +11,7 @@
 //   bbx-flows-act-ssrf-02: decimal-encoded 2852039166 (=169.254.169.254) → SSRF_BLOCKED
 //   bbx-flows-act-ssrf-03: RFC-1918 / loopback / 0.0.0.0 literals → SSRF_BLOCKED
 //   bbx-flows-act-ssrf-04: DNS name resolving to a blocked IP → SSRF_BLOCKED (rebinding)
-//   bbx-flows-act-ssrf-05: DNS resolution failure → SSRF_BLOCKED (fail-closed)
+//   bbx-flows-act-ssrf-05: DNS resolution failure → HOST_NOT_FOUND (fail-closed, nothing sent)
 //   bbx-flows-act-ssrf-06: legitimate public hostname → success, http called
 //   bbx-flows-act-ssrf-07: non-http scheme rejected
 //   bbx-flows-act-ssrf-08: credentials are never forwarded to the external target
@@ -65,8 +65,25 @@ test('bbx-flows-act-ssrf-04: DNS rebinding — hostname resolves to blocked IP �
   await expectBlocked('https://metadata.evil.example/hook', async () => ['169.254.169.254']);
 });
 
-test('bbx-flows-act-ssrf-05: DNS resolution failure → SSRF_BLOCKED (fail-closed)', async () => {
-  await expectBlocked('https://does-not-exist.invalid/hook', async () => { throw new Error('ENOTFOUND'); });
+test('bbx-flows-act-ssrf-05: DNS resolution failure → HOST_NOT_FOUND (fail-closed)', async () => {
+  const failing = (code) => async () => { throw Object.assign(new Error(code), { code }); };
+  for (const [resolver, retryable] of [
+    [failing('ENOTFOUND'), false],
+    [async () => [], false],
+    [failing('EAI_AGAIN'), true],
+  ]) {
+    let sent = false;
+    await assert.rejects(
+      httpRequest({ params: { url: 'https://does-not-exist.invalid/hook' }, tenant },
+        { resolver, http: async () => { sent = true; return { status: 200 }; } }),
+      (err) => {
+        assert.deepEqual([err.code, err.retryable], ['HOST_NOT_FOUND', retryable]);
+        assert.doesNotMatch(err.message, /does-not-exist|hook/);
+        return true;
+      },
+    );
+    assert.equal(sent, false, 'no outbound HTTP connection must be opened');
+  }
 });
 
 test('bbx-flows-act-ssrf-06: legitimate public hostname → success', async () => {
