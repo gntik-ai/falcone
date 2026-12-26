@@ -57,5 +57,6 @@
   "deleted": "Function {name} deleted.",
   "deleteForbidden": "You do not have permission to delete this function.",
   "deleteMissing": "This function no longer exists.",
-  "deleteError": "The function could not be deleted. Try again."
+  "deleteError": "The function could not be deleted. Try again.",
+  "registrationScope": "Registration adds a registry entry. Deploying a Function also requires workspace_owner, workspace_admin or workspace_developer bound to the workspace. Ask a tenant owner or administrator to grant that workspace role."
 }

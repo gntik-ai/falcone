@@ -1,10 +1,11 @@
+import { hasWorkspaceSecretsPrivilegedRole } from '@in-falcone/console-api/workspace-secrets-access'
 import { matchPath } from 'react-router-dom'
 import { pendingConsoleRoutes } from './routes'
 import { Activity, Database, FolderKanban, Gauge, KeyRound, KeySquare, LayoutDashboard, LogIn, PieChart, Rocket, Server, Settings, Shield, Users, Workflow } from 'lucide-react'
 
-// Application destinations and role visibility follow the legacy shell.
+// Application destinations and role visibility for the console shell.
 export const navigation = [
-  { path: '/console/runtime', key: 'runtime', group: 'main', icon: Activity },
+  { path: '/console/runtime', key: 'runtime', requiresObserverAccess: true, group: 'main', icon: Activity },
   { path: '/console/overview', key: 'overview', group: 'main', icon: LayoutDashboard },
   { path: '/console/my-plan', key: 'my-plan', exactActive: true, group: 'main', icon: Gauge },
   { path: '/console/my-plan/allocation', key: 'my-plan-allocation', group: 'main', icon: PieChart },
@@ -48,4 +49,27 @@ export function isMigratedRoute(href: string) {
     b.path.split('/').length - a.path.split('/').length ||
     a.path.split(':').length - b.path.split(':').length)
   return routes.find((route) => matchPath(`/console/${route.path}`, pathname))?.migrated === true
+}
+
+export function canOpenNavigationPath(path: string, roles: readonly string[], workspaceIds: readonly string[] = []): boolean {
+  path = path.split(/[?#]/, 1)[0]
+  const item = [...navigation].sort((a, b) => b.path.length - a.path.length)
+    .find((item) => path === item.path || path.startsWith(item.path + '/'))
+  if (!item) {
+    if (path === '/console/settings') return true
+    const route = pendingConsoleRoutes.find((route) => matchPath(`/console/${route.path}`, path))
+    if (!route) return false
+    if (route.guard === 'superadmin') return roles.includes('superadmin')
+    if (route.guard === 'observer') return roles.some((role) => ['superadmin', 'platform_admin', 'platform_operator', 'platform_auditor'].includes(role))
+    return route.guard !== 'secrets' || hasWorkspaceSecretsPrivilegedRole(roles) || workspaceIds.length > 0
+  }
+  if ('requiresWorkspaceSecretsAccess' in item && !hasWorkspaceSecretsPrivilegedRole(roles) && workspaceIds.length === 0) return false
+  if ('requiresSuperadminAccess' in item && !roles.includes('superadmin')) return false
+  if ('requiresPlatformInventoryAccess' in item && !roles.some((role) => ['superadmin', 'platform_admin', 'platform_operator'].includes(role))) return false
+  if ('requiresObserverAccess' in item && !roles.some((role) => ['superadmin', 'platform_admin', 'platform_operator', 'platform_auditor'].includes(role))) return false
+  if (item.key === 'observability' && !roles.some((role) => ['superadmin', 'platform_admin', 'platform_operator', 'platform_auditor', 'tenant_owner', 'tenant_admin'].includes(role))) return false
+  return true
+}
+export function firstPermittedConsolePath(roles: readonly string[]): string {
+  return pendingConsoleRoutes.map((route) => `/console/${route.path}`).find((path) => canOpenNavigationPath(path, roles)) ?? '/console/overview'
 }

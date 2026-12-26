@@ -46,3 +46,10 @@ test('disabled dependency takes precedence over unavailable action status', () =
 test('pending deletion takes precedence over a disabled dependency', () => {
   expect(functionState({ ...action(1, 'function'), status: 'deletion_pending', runtimeDependency: { state: 'disabled' } })).toBe('deletion_pending')
 })
+
+test.each(['deploy', 'rollback', 'delete', 'invoke'] as const)('a %s 403 exposes the API reason and removes retry', (section) => {
+  const reason = 'requires a write-capable role bound to this workspace'
+  render(<FailurePanel section={section} failure={failureOf({ status: 403, detail: { reason }, message: 'Forbidden' })} retry={vi.fn()} />)
+  expect(screen.getByText(reason)).toBeVisible()
+  expect(screen.queryByRole('button', { name: en.retry })).toBeNull()
+})

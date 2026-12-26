@@ -145,10 +145,10 @@ each wizard's own render code.
 ## Observer-first information architecture
 
 - **Landing destination.** `LoginPage.tsx::resolvePostLoginDestination` and
-  `router.tsx::ConsoleIndexRedirect` (the bare `/console` index route) send a read-only role
-  (`isReadOnly` true) to `/console/observability` instead of the operator `overview` placeholder. An
-  explicit deep-link intent (`consumeProtectedRouteIntent`, e.g. a bookmarked protected route) still
-  wins over this default for every role.
+  `router.tsx::ConsoleIndexRedirect` (the bare `/console` index route) send each role to
+  its first permitted page, currently `/console/overview`. An explicit deep-link intent
+  (`consumeProtectedRouteIntent`, e.g. a bookmarked protected route) wins only when the
+  role may open that page; otherwise the first permitted page is used.
 - **Nav grouping.** `ConsoleShellLayout.tsx`'s nav items can carry a `restrictedForAction`
   `PermissionAction`. For an `isReadOnly` principal whose role is denied that action, the item's
   effective group becomes `restricted`, rendered under the heading **"Administración (requiere
@@ -160,10 +160,10 @@ each wizard's own render code.
 - **Audit tab.** `ConsoleObservabilityPage`'s "Auditoría" tab button is hidden when
   `!can('tenant.audit.read')` — true for `tenant_developer` only among the tenant-tier roles. A
   `tenant_viewer` keeps the tab (the model's one asymmetry between the two read-only roles). The
+  navigation hides Observability from both `tenant_viewer` and `tenant_developer`. The
   page also withholds the `activeTenantId`/`activeWorkspaceId` it passes to `useConsoleAuditRecords`
-  (passing `null`/`null` instead) when `!can('tenant.audit.read')`, so a `tenant_developer` — whose
-  default landing is this page — never fires a background `GET .../audit-records` that would 403
-  before the user even opens the (hidden) tab.
+  (passing `null`/`null` instead) when `!can('tenant.audit.read')`, so a `tenant_developer` never
+  fires a background `GET .../audit-records` that would 403 before the user even opens the (hidden) tab.
 
 ## Related docs
 

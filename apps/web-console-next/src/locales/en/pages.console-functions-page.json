@@ -138,7 +138,8 @@
     "unavailable": "Write actions are disabled because the Knative runtime is unavailable.",
     "deletion_pending": "Write actions are disabled because the function deletion is pending cleanup.",
     "disabled": "Write actions are disabled because the runtime is disabled.",
-    "deploying": "Write actions are disabled while the function is deploying."
+    "deploying": "Write actions are disabled while the function is deploying.",
+    "roleRequired": "Requires workspace_owner, workspace_admin or workspace_developer bound to this workspace. Ask a tenant owner or administrator to grant you one of these workspace roles."
   },
   "fields": {
     "yes": "Yes",
@@ -330,7 +331,7 @@
     "viewActivation": "View activation",
     "inlineResult": "Invocation result",
     "inlineLogs": "Invocation logs",
-    "denied": "Your role does not allow invoking Functions in this workspace.",
+    "denied": "Requires workspace_owner, workspace_admin, workspace_developer, workspace_operator, service_account, workspace_service_account or developer_external with access to this workspace. Ask a tenant owner or administrator to grant the workspace role and access.",
     "selectFirst": "Select a function from the inventory to invoke it."
   },
   "form": {

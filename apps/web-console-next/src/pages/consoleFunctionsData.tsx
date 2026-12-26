@@ -5,7 +5,7 @@ import { Badge, Button, EmptyState, Field, FieldDescription, FieldLabel, I18nPro
 import { DataTable, ErrorPanel, InlineCallout, NoAccessEmpty, NotFoundEmpty, PageHeader, PageToolbar, SectionHeader, TableSkeleton, type DataTableColumn } from '@gntik-ai/blocks'
 import type { ApiError, JsonValue } from '@in-falcone/console-api/http'
 import { useConsoleContext } from '../shell/context'
-import { usePermissions } from '../shell/permissions'
+import { usePermissions, useFunctionPermissions } from '../shell/permissions'
 import i18n from '../i18n'
 import es from '../locales/es/pages.console-functions-data-page.json'
 import en from '../locales/en/pages.console-functions-data-page.json'
@@ -19,12 +19,12 @@ const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visi
 
 type Operation = 'deploy' | 'invoke' | 'activations'
 type Validation = 'specInvalid' | 'specObject' | 'actionNameRequired' | 'inputInvalid' | 'selectToInvoke' | 'selectForActivations'
-type Failure = Pick<Partial<ApiError>, 'status' | 'requestId'>
+type Failure = Pick<Partial<ApiError>, 'status' | 'requestId' | 'message'> & { reason?: string }
 interface Stamped<T> { value: T; at: number }
 
 function failureFrom(cause: unknown): Failure {
   const error = (cause && typeof cause === 'object' ? cause : {}) as Partial<ApiError>
-  return { status: error.status, requestId: error.requestId ?? error.correlationId ?? '' }
+  return { status: error.status, message: error.message, reason: typeof error.reason === 'string' ? error.reason : error.detail && typeof error.detail === 'object' && !Array.isArray(error.detail) && typeof error.detail.reason === 'string' ? error.detail.reason : undefined, requestId: error.requestId ?? error.correlationId ?? '' }
 }
 function parseJsonObject(text: string): { ok: true; value: Record<string, JsonValue> } | { ok: false; error: 'specInvalid' | 'specObject' } {
   let parsed: unknown
@@ -51,8 +51,8 @@ function statusTone(value: string): BadgeTone {
 
 function FailurePanel({ failure, kind, retry, retrying = false }: { failure: Failure; kind: 'list' | 'deploy' | 'invoke' | 'activations'; retry: () => void; retrying?: boolean }) {
   const { t } = useCopy()
-  const title = t(`${kind}Error`), message = t(`${kind}ErrorDescription`)
-  return <ErrorPanel title={title} message={message} code={failure.status ?? null} requestId={failure.requestId ?? ''} details="" secondaryAction={null} titleAs="h3" announce={false} retryLabel={t('retry')} retrying={retrying} onRetry={retry} className="min-w-0"
+  const title = t(`${kind}Error`), message = failure.status === 403 ? failure.reason || failure.message || t('permissionDenied') : t(`${kind}ErrorDescription`)
+  return <ErrorPanel title={title} message={message} code={failure.status ?? null} requestId={failure.requestId ?? ''} details="" secondaryAction={null} titleAs="h3" announce={false} retryLabel={t('retry')} retrying={retrying} onRetry={failure.status === 403 ? undefined : retry} className="min-w-0"
     labels={{ title, message, support: t('support'), retry: t('retry'), retrying: t('retrying'), retryingStatus: t('retrying'), requestId: t('requestId'), copyRequestId: t('copyRequestId'), copied: t('copied'), requestIdCopied: t('copied'), details: t('details') }} />
 }
 
@@ -79,6 +79,7 @@ function findRetry(root: RefObject<HTMLElement | null>, label: string) {
 
 function FunctionsConsole({ tenantId, workspaceId }: { tenantId: string; workspaceId: string }) {
   const { t, i18n: language } = useCopy()
+  const { canMutate, canInvoke } = useFunctionPermissions(tenantId, workspaceId)
   const announce = useAnnounce(), toast = useToast()
   const feedback = useRef({ t, announce, toast })
   // Keep asynchronous feedback localized without restarting the workspace load.
@@ -178,6 +179,7 @@ function FunctionsConsole({ tenantId, workspaceId }: { tenantId: string; workspa
   }
 
   async function deploy(viaRetry = false) {
+    if (!canMutate) return
     if (inFlight.current) return
     setDeployValidation(null)
     const parsed = parseJsonObject(deploySpec)
@@ -197,6 +199,7 @@ function FunctionsConsole({ tenantId, workspaceId }: { tenantId: string; workspa
     })
   }
   async function invoke(viaRetry = false) {
+    if (!canInvoke) return
     if (inFlight.current) return
     if (selected === '') { setInvokeValidation('selectToInvoke'); return }
     let payload: JsonValue
@@ -271,7 +274,7 @@ function FunctionsConsole({ tenantId, workspaceId }: { tenantId: string; workspa
     {listBody}
   </section>
 
-  if (noAccess) return <NoAccessEmpty resource={t('listLegend')} owner="" showRequestAccess={false} onRequestAccess={undefined} action={undefined} defaultRequested={false} titleAs="h2" bordered={false} className="min-w-0" labels={{ title: () => t('noAccess'), description: () => t('noAccessDescription'), request: '', requested: '', sent: '' }} />
+  if (noAccess) return <NoAccessEmpty resource={t('listLegend')} owner="" showRequestAccess={false} onRequestAccess={undefined} action={undefined} defaultRequested={false} titleAs="h2" bordered={false} className="min-w-0" labels={{ title: () => t('noAccess'), description: () => listError?.reason || listError?.message || t('noAccessDescription'), request: '', requested: '', sent: '' }} />
 
   const failureView = (failure: Failure, kind: 'invoke' | 'activations', retry: () => void, retrying: boolean) => failure.status === 404
     ? <NotFoundEmpty icon={undefined} title={t('notFound')} description={t('notFoundDescription')} action={<Button type="button" variant="secondary" size="md" loading={false} disabled={false} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} onClick={backToList}>{t('backToList')}</Button>} titleAs="h3" bordered={false} className="min-w-0" />
@@ -289,10 +292,11 @@ function FunctionsConsole({ tenantId, workspaceId }: { tenantId: string; workspa
             <FieldDescription className="sr-only">{t('deploySpecHelp')}</FieldDescription>
           </Field>
           <div className="flex min-w-0 flex-wrap gap-2">
-            <Button ref={deployButton} type="button" variant="primary" size="md" loading={false} disabled={busy} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} onClick={() => void deploy()}>{operation === 'deploy' ? t('deploying') : t('deploy')}</Button>
+            <Button aria-describedby={!canMutate ? 'functions-data-deploy-denied' : undefined} ref={deployButton} type="button" variant="primary" size="md" loading={false} disabled={busy || !canMutate} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} onClick={() => void deploy()}>{operation === 'deploy' ? t('deploying') : t('deploy')}</Button>
             <Button type="button" variant="secondary" size="md" loading={false} disabled={busy} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} onClick={formatSpec}>{t('format')}</Button>
           </div>
           <Validations validation={deployValidation} id="functions-data-deploy-validation" />
+          {!canMutate && <Text id="functions-data-deploy-denied">{t('mutationRoleRequired')}</Text>}
           <div ref={deployPanel}>{deployError ? <FailurePanel failure={deployError} kind="deploy" retry={() => void deploy(true)} retrying={operation === 'deploy'} /> : null}</div>
         </section>
         <section aria-labelledby="functions-data-invoke" className="min-w-0 space-y-3">
@@ -303,10 +307,11 @@ function FunctionsConsole({ tenantId, workspaceId }: { tenantId: string; workspa
             <FieldDescription className="sr-only">{t('inputHelp')}</FieldDescription>
           </Field>
           <div className="flex min-w-0 flex-wrap gap-2">
-            <Button ref={invokeButton} type="button" variant="primary" size="md" loading={false} disabled={busy} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} onClick={() => void invoke()}>{operation === 'invoke' ? t('invoking') : t('invoke')}</Button>
+            <Button aria-describedby={!canInvoke ? 'functions-data-invoke-denied' : undefined} ref={invokeButton} type="button" variant="primary" size="md" loading={false} disabled={busy || !canInvoke} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} onClick={() => void invoke()}>{operation === 'invoke' ? t('invoking') : t('invoke')}</Button>
             <Button ref={activationsButton} type="button" variant="secondary" size="md" loading={false} disabled={busy} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} onClick={() => void viewActivations()}>{operation === 'activations' ? t('loadingActivationsButton') : t('viewActivations')}</Button>
             <Button type="button" variant="secondary" size="md" loading={false} disabled={busy} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} onClick={formatInput}>{t('format')}</Button>
           </div>
+          {!canInvoke && <Text id="functions-data-invoke-denied">{t('invokeRoleRequired')}</Text>}
           <Validations validation={invokeValidation} id="functions-data-invoke-validation" />
         </section>
       </div>

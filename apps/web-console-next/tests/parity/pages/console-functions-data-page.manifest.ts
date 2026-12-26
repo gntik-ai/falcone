@@ -34,6 +34,7 @@ export const actionsFixtures: Record<string, EndpointResponse> = {
 }
 export const deployFixtures: Record<string, EndpointResponse> = {
   'deploy-accepted': { body: deployAccepted }, 'deploy-500': failure(500, 'req_synthetic_deploy_500'), 'deploy-network': { network: true },
+  'deploy-403': { status: 403, body: { code: 'FORBIDDEN', message: 'requires a write-capable role bound to this workspace' } },
 }
 export const invokeFixtures: Record<string, EndpointResponse> = {
   'invoke-result': { body: invokeResult }, 'invoke-404': failure(404, 'req_synthetic_invoke_404'),
@@ -52,7 +53,7 @@ export const functionsDataEndpoints: Record<string, PageEndpoint> = {
   'functions-data-activations': { method: 'GET', path: activationsPath, fixtures: alias(activationsFixtures) },
 }
 const manifest: ParityManifest = {
-  route: '/console/functions/data', roles: ['superadmin', 'tenant_viewer'], endpoints: functionsDataEndpoints,
+  route: '/console/functions/data', roles: ['workspace_admin', 'tenant_admin', 'tenant_owner', 'superadmin', 'tenant_viewer'], endpoints: functionsDataEndpoints,
   fixtures: [
     ...[...Object.keys(actionsFixtures), ...Object.keys(deployFixtures), ...Object.keys(invokeFixtures), ...Object.keys(activationsFixtures)].map((key) => `functions-data:${key}`),
     'shell:tenant-none', 'shell:workspace-none',

@@ -31,12 +31,13 @@ test('the migrated route renders inside the shell with the page reads', async ()
   expect(pendingConsoleRoutes.find((route) => route.path === 'observability')?.migrated).toBe(true)
 })
 
-test('the read-only landing at /console reaches the migrated page', async () => {
-  setup(); open('/next/console')
-  expect(await screen.findByRole('heading', { level: 3, name: 'Synthetic API Keys' }, { timeout: 10000 })).toBeVisible()
+test.each(['tenant_viewer', 'tenant_developer'])('the %s landing at /console reaches Overview without metrics requests', async (role) => {
+  setup(role, {}, false); open('/next/console')
+  await waitFor(() => expect(screen.getByTestId('console-tenant-inventory-summary')).toBeVisible(), { timeout: 10000 })
+  expect(requests.mock.mock.calls.filter(([path]) => String(path).startsWith('/v1/metrics/'))).toHaveLength(0)
 })
 
-test.each(['direct', 'landing'])('rollback of the branch and flag leaves %s pending with no metrics or audit request', async (method) => {
+test('rollback of the branch and flag leaves the direct route pending with no metrics or audit request', async () => {
   setup('tenant_viewer', {}, false)
   const page = children.find((route) => route.path === 'observability')!
   const flag = pendingConsoleRoutes.find((route) => route.path === 'observability')!
@@ -44,7 +45,7 @@ test.each(['direct', 'landing'])('rollback of the branch and flag leaves %s pend
   page.element = pendingRouteElement()
   flag.migrated = false
   try {
-    open(method === 'direct' ? '/next/console/observability' : '/next/console')
+    open('/next/console/observability')
     expect(await screen.findByRole('heading', { level: 1, name: 'Página pendiente' }, { timeout: 10000 })).toBeVisible()
     expect(isMigratedRoute('/console/observability')).toBe(false)
     expect(requests.mock.mock.calls.filter(([path]) => String(path).startsWith('/v1/metrics/'))).toHaveLength(0)

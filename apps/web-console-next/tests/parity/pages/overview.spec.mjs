@@ -266,8 +266,7 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
     });
     test('runtime-health', async ({ parity }) => {
       await parity.open('/console');
-      if (role === 'tenant_viewer') await expect(parity.page).toHaveURL(/\/console\/observability$/);
-      else await expect(parity.page).toHaveURL(/\/console\/overview$/);
+      await expect(parity.page).toHaveURL(/\/console\/overview$/);
       await check.assertRuntimeHealth(parity);
       await parity.open(manifest.route);
       await check.assertRuntimeHealth(parity);

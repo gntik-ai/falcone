@@ -15,9 +15,9 @@ export const coreCases = [
       assert.equal(api.getConsolePermissions([role]).can('workspace.functions.invoke'), false, role)
     }
     for (const role of ['workspace_owner', 'workspace_admin', 'workspace_developer', 'workspace_operator', 'service_account', 'workspace_service_account', 'developer_external']) {
-      assert.equal(api.getConsolePermissions([role]).can('workspace.functions.invoke'), true, role)
+      assert.equal(api.getConsolePermissions([role]).can('workspace.functions.invoke'), false, role)
     }
-    assert.equal(api.getConsolePermissions(['superadmin', 'workspace_admin']).can('workspace.functions.invoke'), true)
+    assert.equal(api.getConsolePermissions(['superadmin', 'workspace_admin']).can('workspace.functions.invoke'), false)
     assert.equal(api.getConsolePermissions([]).can('workspace.functions.invoke'), false)
     assert.equal(api.hasWorkspaceSecretsPrivilegedRole(['tenant_owner']), true)
     assert.equal(api.canManageWorkspaceSecrets(null, 'synthetic-workspace'), false)

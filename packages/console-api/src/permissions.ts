@@ -15,6 +15,7 @@
 // the server continues to enforce the real authorization decision (403). Hiding/disabling an
 // affordance here shapes the experience so a role never has to "try and fail" to discover what it
 // cannot do; it does not, by itself, secure anything.
+import model from '../../internal-contracts/src/authorization-model.json'
 import { readConsoleShellSession } from './session'
 
 // Actions the console UI actually renders affordances for. Kept deliberately coarse — mirroring
@@ -29,6 +30,11 @@ export type PermissionAction =
   | 'iam.clients.manage'
   | 'workspace.write'
   | 'workspace.functions.invoke'
+  | 'function.invoke'
+  | 'function.deploy'
+  | 'function.update'
+  | 'function.delete'
+  | 'function.rollback'
   | 'tenant.audit.read'
   | 'flow.approval.decide'
 
@@ -74,9 +80,8 @@ const ROLE_CATALOG: RoleCatalogEntry[] = [
 
 const ROLE_CATALOG_BY_ID = new Map(ROLE_CATALOG.map((entry) => [entry.id, entry]))
 
-// Platform-tier roles bypass every `PermissionAction` below — they already have unrestricted
-// console-level nav access so gating them narrower here would just be a second, drifting source of
-// truth. `superadmin`/`platform_admin`/`platform_operator` mirror
+// Platform-tier roles bypass coarse console actions. Scoped Function capabilities and explicit
+// server role gates do not use this bypass. `superadmin`/`platform_admin`/`platform_operator` mirror
 // console-principal.ts::hasPlatformInventoryAccess exactly. `platform_team` is NOT part of that
 // function (nor does it appear anywhere in
 // packages/internal-contracts/src/authorization-model.json) — its only precedent in this codebase is
@@ -118,11 +123,20 @@ export const STRUCTURAL_WRITE_ADMIN_ROLES = new Set([
   'superadmin'
 ])
 
-// Per-action allow-lists beyond the platform bypass. Each maps to leaf actions in
-// authorization-model.json's `permission_matrix.tenant`:
+// These are explicit API gates, with no platform or tenant administration bypass.
+const FUNCTION_MUTATION_ROLES = new Set(['workspace_owner', 'workspace_admin', 'workspace_developer'])
+const FUNCTION_INVOKE_ROLES = new Set(['workspace_owner', 'workspace_admin', 'workspace_developer', 'workspace_operator', 'service_account', 'workspace_service_account', 'developer_external'])
+
+// Coarse action allow-lists and explicit Function role gates. Function capabilities additionally
+// enforce the API workspace scope in canPerformFunctionAction.
 const ACTION_ALLOWED_ROLES: Record<PermissionAction, Set<string>> = {
+  'function.invoke': FUNCTION_INVOKE_ROLES,
+  'function.deploy': FUNCTION_MUTATION_ROLES,
+  'function.update': FUNCTION_MUTATION_ROLES,
+  'function.delete': FUNCTION_MUTATION_ROLES,
+  'function.rollback': FUNCTION_MUTATION_ROLES,
   // Mirrors FUNCTION_INVOKE_ROLES in fn-handlers.mjs; platform read access grants no invocation bypass.
-  'workspace.functions.invoke': new Set(['workspace_owner', 'workspace_admin', 'workspace_developer', 'workspace_operator', 'service_account', 'workspace_service_account', 'developer_external']),
+  'workspace.functions.invoke': FUNCTION_INVOKE_ROLES,
   'tenant.auth-config.manage': new Set(['superadmin', 'tenant_owner', 'tenant_admin']),
   // No tenant-tier role can create a NEW tenant (that is a platform-tier action, absent from
   // `permission_matrix.tenant` entirely) — only the platform bypass applies.
@@ -138,10 +152,11 @@ const ACTION_ALLOWED_ROLES: Record<PermissionAction, Set<string>> = {
   // tenant_owner/tenant_admin excluded) — behavior unchanged.
   'iam.clients.manage': new Set(['workspace_owner', 'workspace_admin']),
   // Workspace runtime writes — `database.write/admin`, `bucket.write/admin`, `topic.publish`,
-  // `function.deploy/invoke`, `service_account.rotate/credentials.issue/revoke`, and (until flows
+  // `service_account.rotate/credentials.issue/revoke`, and (until flows
   // gain a dedicated leaf action — see companion bug #760) flow drafting: ALL denied for
   // tenant_viewer/tenant_developer in the model, allowed for tenant_owner/tenant_admin at the
   // console's coarse, defense-in-depth granularity (the session carries no per-workspace role).
+  // Function mutations and invocation use the separate scoped capabilities above.
   'workspace.write': new Set(['tenant_owner', 'tenant_admin', 'workspace_owner', 'workspace_admin']),
   // `tenant.audit.read` — allowed for tenant_viewer, DENIED for tenant_developer in the model. This
   // is the one action where the viewer has strictly MORE read access than the developer.
@@ -184,8 +199,8 @@ function resolveHighestRole(roles: readonly string[]): RoleCatalogEntry | null {
 }
 
 function isActionAllowed(roles: readonly string[], action: PermissionAction): boolean {
-  // Realm configuration and Function invocation use explicit server role gates.
-  if (action === 'tenant.auth-config.manage' || action === 'workspace.functions.invoke') return roles.some((role) => ACTION_ALLOWED_ROLES[action].has(role))
+  // Realm configuration uses an explicit server role gate.
+  if (action === 'tenant.auth-config.manage') return roles.some((role) => ACTION_ALLOWED_ROLES[action].has(role))
   if (roles.some((role) => PLATFORM_BYPASS_ROLES.has(role))) {
     return true
   }
@@ -194,11 +209,12 @@ function isActionAllowed(roles: readonly string[], action: PermissionAction): bo
 }
 
 /**
- * Pure computation of the effective console permissions for a `platformRoles` bag. Exported
+ * Pure computation of the effective console permissions for a `platformRoles` bag.
+ * Function actions also require verified scope; without it they fail closed. Exported
  * separately from `useConsolePermissions()` so non-hook call sites (and tests) can compute the same
  * decision without depending on the console session singleton.
  */
-export function getConsolePermissions(roles: readonly string[] | null | undefined): ConsolePermissions {
+export function getConsolePermissions(roles: readonly string[] | null | undefined, functionScope?: { identity: FunctionIdentity; workspace: FunctionWorkspace }): ConsolePermissions {
   const roleList = Array.isArray(roles) ? roles.filter((role): role is string => typeof role === 'string' && role.length > 0) : []
   const isReadOnly = !roleList.some((role) => WORKSPACE_WRITE_CAPABLE_ROLES.has(role))
   const highestRole = resolveHighestRole(roleList)
@@ -207,6 +223,11 @@ export function getConsolePermissions(roles: readonly string[] | null | undefine
   const highestRoleTone: ConsoleRoleTone = highestRole?.tone ?? (roleList.length === 0 ? 'unknown' : 'read-only')
 
   function can(action: PermissionAction): boolean {
+    if (action.startsWith('function.') || action === 'workspace.functions.invoke') {
+      if (!functionScope) return false
+      const operation = action === 'workspace.functions.invoke' ? 'invoke' : action.slice('function.'.length)
+      return canPerformFunctionAction({ ...functionScope.identity, roles: roleList }, functionScope.workspace, operation as 'deploy' | 'update' | 'delete' | 'rollback' | 'invoke')
+    }
     return isActionAllowed(roleList, action)
   }
 
@@ -234,4 +255,33 @@ export function getConsolePermissions(roles: readonly string[] | null | undefine
 export function useConsolePermissions(): ConsolePermissions {
   const session = readConsoleShellSession()
   return getConsolePermissions(session?.principal?.platformRoles)
+}
+
+export interface FunctionIdentity {
+  roles?: readonly string[]
+  tenantId?: string
+  workspaceId?: string
+  workspaceIds?: readonly string[]
+  actorType?: string
+}
+export interface FunctionWorkspace { id: string; tenant_id: string }
+
+/** Mirrors the API mutation and invoke gates, including verified workspace scope. */
+export function canPerformFunctionAction(identity: FunctionIdentity | null | undefined, workspace: FunctionWorkspace, action: 'deploy' | 'update' | 'delete' | 'rollback' | 'invoke'): boolean {
+  if (!identity || !workspace.id || !workspace.tenant_id || identity.tenantId !== workspace.tenant_id) return false
+  const roles: readonly string[] = Array.isArray(identity.roles) ? identity.roles : []
+  if (action !== 'invoke') {
+    return roles.some((role) => ACTION_ALLOWED_ROLES[`function.${action}`].has(role))
+      && [identity.workspaceId, ...(Array.isArray(identity.workspaceIds) ? identity.workspaceIds : [])].filter(Boolean).map(String).includes(String(workspace.id))
+  }
+  if (!roles.some((role) => ACTION_ALLOWED_ROLES['workspace.functions.invoke'].has(role))) return false
+  if (identity.actorType === 'superadmin' || identity.actorType === 'internal') return true
+  if (roles.some((role) => role === 'tenant_owner' || role === 'tenant_admin')) return true
+  const bound = Array.isArray(identity.workspaceIds) && identity.workspaceIds.includes(workspace.id)
+  return Object.entries(model.permission_matrix).some(([scope, entries]) => entries.some((entry) =>
+    roles.includes(entry.role) && (
+      (entry.allowed_actions as string[]).some((action) => action === 'function.invoke' || action === 'function.admin')
+        && (scope === 'platform' ? entry.role === 'platform_admin' : scope === 'tenant' || bound)
+      || scope === 'tenant' && bound
+    )))
 }

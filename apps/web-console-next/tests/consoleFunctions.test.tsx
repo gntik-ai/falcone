@@ -2,7 +2,7 @@ import { StrictMode } from 'react'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { getConsolePermissions } from '@in-falcone/console-api/permissions'
+import { getConsolePermissions, canPerformFunctionAction } from '@in-falcone/console-api/permissions'
 import ConsoleFunctionsPage from '../src/pages/consoleFunctions'
 import { action, actions60, activationDetail, activationPath, actionPath, actionsPath, activations, counts, createPath, functions3, inventory, inventoryPath, invocation, accepted, logs, query, result, rollbackAccepted, versions3 } from './parity/pages/console-functions-page.manifest'
 import { login, strictFetch } from './shell-support'
@@ -12,7 +12,10 @@ import en from '../src/locales/en/pages.console-functions-page.json'
 
 const context = vi.hoisted(() => ({ roles: ['workspace_admin'], value: {} as Record<string, unknown> }))
 vi.mock('../src/shell/context', () => ({ useConsoleContext: () => context.value }))
-vi.mock('../src/shell/permissions', () => ({ usePermissions: () => getConsolePermissions(context.roles) }))
+vi.mock('../src/shell/permissions', () => ({ usePermissions: () => getConsolePermissions(context.roles), useFunctionPermissions: (tenantId: string, workspaceId: string) => {
+  const identity = { roles: context.roles, tenantId, workspaceIds: [workspaceId] }
+  return { canMutate: canPerformFunctionAction(identity, { id: workspaceId, tenant_id: tenantId }, 'deploy'), canInvoke: canPerformFunctionAction(identity, { id: workspaceId, tenant_id: tenantId }, 'invoke') }
+} }))
 
 const detailPath = actionPath(1)
 const versionsPath = `${detailPath}/versions${query}`
@@ -121,7 +124,7 @@ test.each([[undefined, 'inventory'], [400, 'inventory'], [402, 'inventory']] as 
 
 test('a 403 inventory shows the in-page no-access state and no retry', async () => {
   setup({ [`GET ${inventoryPath}`]: failure(403), [`GET ${actionsPath}${query}`]: failure(403) }); open()
-  expect(await screen.findByText(es.noAccess.inventory)).toBeVisible(); expect(screen.getByText(es.errors['403'])).toBeVisible(); expect(screen.queryByRole('button', { name: es.retry })).toBeNull()
+  expect(await screen.findByText(es.noAccess.inventory)).toBeVisible(); expect(screen.getByText('synthetic-error')).toBeVisible(); expect(screen.queryByRole('button', { name: es.retry })).toBeNull()
 })
 
 test('an empty workspace shows the empty copy and no table', async () => {
@@ -240,8 +243,8 @@ test('versions failing leaves the detail in place and retries only the versions 
 })
 
 test('a detail 403 and 404 replace only the detail pane', async () => {
-  setup({ [`GET ${detailPath}`]: failure(403) }); const view = open(); await ready(); pick('synthetic-hello')
-  expect(await screen.findByText(es.noAccess.detail)).toBeVisible(); expect(screen.getByRole('table', { name: es.inventory.caption })).toBeVisible(); view.unmount(); requests.verify()
+  setup({ [`GET ${detailPath}`]: () => Response.json({ message: 'detail access refused' }, { status: 403 }) }); const view = open(); await ready(); pick('synthetic-hello')
+  expect(await screen.findByText(es.noAccess.detail)).toBeVisible(); expect(screen.getByText('detail access refused')).toBeVisible(); expect(screen.queryByRole('button', { name: es.retry })).toBeNull(); expect(screen.getByRole('table', { name: es.inventory.caption })).toBeVisible(); view.unmount(); requests.verify()
   setup({ [`GET ${detailPath}`]: failure(404) }); open(); await ready(); pick('synthetic-hello')
   expect(await screen.findByRole('heading', { name: es.notFound.title })).toBeVisible(); expect(screen.getByText(es.errors['404'])).toBeVisible()
   fireEvent.click(button(es.notFound.back)); expect(document.activeElement).toBe(document.getElementById('functions-inventory-title'))
@@ -659,7 +662,7 @@ test('a detail response from another tenant never reaches the detail view', asyn
   expect(document.body).not.toHaveTextContent('foreign-tenant')
 })
 
-test.each(['superadmin', 'workspace_admin'])('Invoke follows workspace permission for %s without a rejected request', async (role) => {
+test.each(['superadmin', 'workspace_admin', 'workspace_operator'])('Invoke follows workspace permission for %s without a rejected request', async (role) => {
   context.roles = [role]
   setup({ [`POST ${detailPath}/invocations`]: invocation }); open(); await select(); await openTab('Invocar')
   const invoke = button(es.invoke.action)
@@ -771,4 +774,28 @@ for (const locale of ['en', 'es']) test(`${label} states its limits and fixes th
   expect(textbox(c.form.entrypoint).value).toBe('main')
   expect(textbox(c.form.entrypoint)).not.toHaveAttribute('readonly')
   expect(screen.queryByText(c.form.languageNotes[language])).toBeNull()
+})
+
+test.each(['tenant_owner', 'tenant_admin', 'superadmin', 'tenant_developer'])('disables mutation actions with workspace role and grant guidance for %s', async (role) => {
+  context.roles = [role]; setup(); open(); await ready()
+  expect(screen.getAllByRole('button', { name: es.deploy })[0]).toBeDisabled()
+  expect(screen.getAllByRole('button', { name: es.deploy })[0]).toHaveAccessibleDescription(es.write.roleRequired)
+  expect(screen.getAllByText(es.write.roleRequired).length).toBeGreaterThan(0)
+  await select()
+  expect(screen.getAllByRole('button', { name: es.deploy })[0]).toHaveAccessibleDescription(es.write.roleRequired)
+  expect(button(es.delete.aria.replace('{name}', 'synthetic-hello'))).toBeDisabled()
+  await openTab(es.tabs.deploy)
+  expect(button(es.form.update)).toBeDisabled()
+  expect(screen.getAllByText(es.write.roleRequired)[0]).toHaveTextContent('workspace_developer')
+  expect(screen.getAllByText(es.write.roleRequired)[0]).toHaveTextContent('administrador')
+})
+
+test('a deploy 403 displays the API reason and offers no retry', async () => {
+  setup({ [`PATCH ${detailPath}`]: () => Response.json({ code: 'FORBIDDEN', message: 'requires a write-capable role bound to this workspace' }, { status: 403 }) })
+  open(); await update()
+  fireEvent.change(field(es.form.entrypoint), { target: { value: 'main2' } })
+  fireEvent.click(button(es.form.update))
+  const panel = await screen.findByRole('alert')
+  expect(panel).toHaveTextContent('requires a write-capable role bound to this workspace')
+  expect(within(panel).queryByRole('button', { name: es.retry })).toBeNull()
 })

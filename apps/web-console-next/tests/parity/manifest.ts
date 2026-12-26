@@ -1,4 +1,4 @@
-export type Role = 'superadmin' | 'tenant_owner' | 'tenant_viewer' | 'workspace_admin' | 'workspace_viewer'
+export type Role = 'superadmin' | 'tenant_owner' | 'tenant_admin' | 'tenant_developer' | 'tenant_viewer' | 'workspace_admin' | 'workspace_viewer'
 export type Variant = 'success' | 'empty' | '401' | '403' | '404' | '500' | 'network'
 export type Locator = string | { es: string; en: string }
 export interface EndpointResponse { status?: number; body?: unknown; network?: boolean; delayMs?: number }
