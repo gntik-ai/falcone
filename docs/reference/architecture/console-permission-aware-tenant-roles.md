@@ -10,8 +10,10 @@ authoritative decision.
 
 ## The single permission source
 
-`legacy source at 69296937330b61be2bbf2c7267520196499fc038:src/lib/console-permissions.ts` exports `useConsolePermissions()` (and the pure
-`getConsolePermissions(roles)` for non-hook call sites). It reads `platformRoles` off the persisted
+`packages/console-api/src/permissions.ts` exports `useConsolePermissions()` and the pure
+`getConsolePermissions(roles, functionScope?)`. The shell uses `PermissionsProvider` to pass
+the active tenant and workspace with the session workspace bindings. Function actions fail
+closed without this scope. The permission source reads `platformRoles` off the persisted
 console session (`ConsoleSessionPrincipal.platformRoles` — no new backend call) and mirrors
 `packages/internal-contracts/src/authorization-model.json`'s `permission_matrix.tenant` at the
 granularity the console's affordances need:
@@ -19,7 +21,7 @@ granularity the console's affordances need:
 ```ts
 interface ConsolePermissions {
   roles: string[]
-  isReadOnly: boolean           // true when no write-capable role is present (fail-closed)
+  isReadOnly: boolean           // true when neither a write-capable role nor scoped Function mutations are allowed
   highestRoleLabel: string      // e.g. "Viewer · solo lectura", "Propietario"
   highestRoleTone: 'read-only' | 'write-capable' | 'unknown'
   can(action: PermissionAction): boolean
@@ -43,6 +45,12 @@ would add drift risk for no UI value).
 | `workspace_admin` / `workspace_owner` | no | yes | yes | yes | yes | no |
 | `superadmin` / `platform_admin` / `platform_operator` / `platform_team` | no | yes | yes | yes | yes | yes |
 | empty or unrecognized role list | yes (fail-closed) | no | no | no | no | no |
+
+The matrix describes roles without additional workspace roles. A `tenant_developer` with
+`workspace_developer` bound to the active workspace has `isReadOnly: false` because scoped
+`function.deploy` is allowed. In an unbound workspace it remains true. Invocation alone
+(for example `workspace_operator`) does not clear Read only. These scoped decisions follow
+the active workspace and do not grant `workspace.write` or registry access.
 
 `tenant_viewer` and `tenant_developer` differ in exactly one place: the viewer is allowed
 `tenant.audit.read`, the developer is not — matching the model's role summaries ("Read-only tenant
@@ -149,14 +157,16 @@ each wizard's own render code.
   its first permitted page, currently `/console/overview`. An explicit deep-link intent
   (`consumeProtectedRouteIntent`, e.g. a bookmarked protected route) wins only when the
   role may open that page; otherwise the first permitted page is used.
-- **Nav grouping.** `ConsoleShellLayout.tsx`'s nav items can carry a `restrictedForAction`
-  `PermissionAction`. For an `isReadOnly` principal whose role is denied that action, the item's
-  effective group becomes `restricted`, rendered under the heading **"Administración (requiere
-  permisos)"** at the end of the sidebar instead of its normal group. This is additive to issue #741's
-  nav-visibility gating — it never hides an entry from a role that CAN use it, it only changes which
-  heading a read-only role sees it under. Entries currently regrouped this way: `Gestión de áreas de
-  trabajo`, `DB del área de trabajo`, the `Funciones: *` family (registro / administrar / despliegue
-  rápido), `Cuentas de servicio`, and `Secretos del área de trabajo`.
+- **Nav grouping.** `apps/web-console-next/src/shell/Shell.tsx` groups entries by their
+  permission rule, independently of `isReadOnly`. Entries with `restrictedForAction` move
+  to **"Administración (requiere permisos)"** when that action is denied: workspace
+  management, workspace DB, Functions registry, service accounts and workspace secrets.
+  Functions manage and quick deploy instead use `restrictedForAnyAction` with
+  `function.deploy` or `function.invoke`, evaluated against the active workspace scope
+  supplied by `PermissionsProvider`. Either action keeps them under Functions; neither
+  moves them to the restricted group. This also applies to tenant owners, tenant admins
+  and platform roles without a scoped Function role. Registry retains its separate
+  `workspace.write` gate. Navigation visibility and server authorization remain unchanged.
 - **Audit tab.** `ConsoleObservabilityPage`'s "Auditoría" tab button is hidden when
   `!can('tenant.audit.read')` — true for `tenant_developer` only among the tenant-tier roles. A
   `tenant_viewer` keeps the tab (the model's one asymmetry between the two read-only roles). The

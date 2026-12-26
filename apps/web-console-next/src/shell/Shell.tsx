@@ -69,7 +69,10 @@ function ShellContent({ platformGlobal }: { platformGlobal: boolean }) {
   const groups: NavGroup[] = navigationGroups.map((group) => ({
     label: t(`shell.groups.${group}`),
     items: visible.filter((item) => {
-      const resolved = permissions.isReadOnly && 'restrictedForAction' in item && !permissions.can(item.restrictedForAction) ? 'restricted' : item.group
+      const restricted = 'restrictedForAnyAction' in item
+        ? !item.restrictedForAnyAction.some((action) => permissions.can(action))
+        : 'restrictedForAction' in item && !permissions.can(item.restrictedForAction)
+      const resolved = restricted ? 'restricted' : item.group
       return resolved === group
     }).map((item) => ({ label: t(`navigation.${item.key}`), href: item.path, icon: (props: { size?: number; 'aria-hidden'?: boolean; className?: string }) => <item.icon {...props} />, current: pathname === item.path || (!('exactActive' in item) && pathname.startsWith(item.path + '/')) }))
   })).filter((group) => group.items.length)
