@@ -63,6 +63,7 @@ function fixture({
   schema = false,
   memberships = null,
   serverVersion = 160000,
+  dataRoles = [],
 } = {}) {
   const calls = [];
   let releases = 0;
@@ -76,6 +77,7 @@ function fixture({
       if (/WHERE rolname = ANY/i.test(sql)) {
         return {
           rows: [
+            ...dataRoles,
             { rolname: 'falcone_app', rolcanlogin: false, rolsuper: false, rolcreatedb: false, rolcreaterole: false, rolreplication: false, rolbypassrls: false },
             { rolname: 'falcone_webhook_key_writer', rolcanlogin: false, rolsuper: false, rolcreatedb: false, rolcreaterole: false, rolreplication: false, rolbypassrls: false },
             { rolname: 'falcone_webhook_key_lifecycle', rolcanlogin: false, rolsuper: false, rolcreatedb: false, rolcreaterole: false, rolreplication: false, rolbypassrls: false },
@@ -374,6 +376,62 @@ test('global control-plane session is distinct, may retain CREATEDB, and has no 
     lifecyclePool: fixture({ identity: boundedIdentity(names.lifecycle) }).pool,
     names,
   }), { code: 'WEBHOOK_DATABASE_PRINCIPALS_INVALID' });
+});
+
+test('workspace data memberships are optional and bounded to the control-plane login', async () => {
+  const dataRoles = ['falcone_service', 'falcone_anon'].map((rolname) => ({
+    rolname,
+    rolcanlogin: false,
+    rolsuper: false,
+    rolcreatedb: false,
+    rolcreaterole: false,
+    rolreplication: false,
+    rolbypassrls: false,
+  }));
+  const edges = dataRoles.map(({ rolname: granted_role }) => ({
+    granted_role,
+    member_role: 'falcone_global',
+    grantor_role: names.grantor,
+    admin_option: false,
+    inherit_option: false,
+    set_option: false,
+  }));
+  const verify = (extraEdges, roles = dataRoles) => verifyWebhookDatabasePrincipalSessions({
+    controlPlanePool: fixture({ identity: boundedIdentity('falcone_global') }).pool,
+    schemaPool: fixture({
+      identity: boundedIdentity(names.schema),
+      memberships: [...exactMemberships(), ...extraEdges],
+      dataRoles: roles,
+    }).pool,
+    runtimePool: fixture({ identity: boundedIdentity(names.runtime) }).pool,
+    writerPool: fixture({ identity: boundedIdentity(names.writer) }).pool,
+    lifecyclePool: fixture({ identity: boundedIdentity(names.lifecycle) }).pool,
+    names,
+  });
+  for (const extraEdges of [[], edges.slice(0, 1), edges.slice(1), edges]) {
+    await assert.doesNotReject(() => verify(extraEdges));
+  }
+  for (const overrides of [
+    { admin_option: true },
+    { grantor_role: 'other_admin' },
+    { granted_role: 'third_role' },
+    ...Object.values(names).slice(0, 4).map((member_role) => ({ member_role })),
+    { granted_role: 'falcone_app', member_role: 'falcone_service' },
+    { granted_role: 'third_role', member_role: 'falcone_anon' },
+  ]) {
+    await assert.rejects(() => verify([{ ...edges[0], ...overrides }]), {
+      code: 'WEBHOOK_DATABASE_PRINCIPALS_INVALID',
+    });
+  }
+  for (const role of dataRoles) {
+    for (const attribute of [
+      'rolcanlogin', 'rolsuper', 'rolcreatedb', 'rolcreaterole', 'rolreplication', 'rolbypassrls',
+    ]) {
+      await assert.rejects(() => verify(edges, dataRoles.map((entry) => (
+        entry === role ? { ...entry, [attribute]: true } : entry
+      ))), { code: 'WEBHOOK_DATABASE_PRINCIPALS_INVALID' });
+    }
+  }
 });
 
 test('lifecycle-only verifier rejects lifecycle SET/INHERIT and grantor drift', async () => {
