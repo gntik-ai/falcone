@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { useSyncExternalStore } from 'react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { consoleAuthConfig } from '@in-falcone/console-api/config'
@@ -8,6 +9,7 @@ import { persistConsoleShellSession } from '@in-falcone/console-api/session'
 import { I18nProvider } from '@gntik-ai/ui'
 import { App } from '../src/App'
 import { Shell } from '../src/shell/Shell'
+import * as consoleContext from '../src/shell/context'
 import { changeLocale } from '../src/i18n'
 import { ready } from './parity/pages/consoleRuntime.manifest'
 import { login, renderWithSession, strictFetch, tenantUrl, workspaceUrl } from './shell-support'
@@ -18,8 +20,8 @@ const workspaces = { items: [{ workspaceId: 'w1', tenantId: 't1', displayName: '
 const names = { es: { region: 'Contexto activo', nav: 'Navegación de consola', account: /^Menú de la cuenta de Synthetic Operator$/, signOut: 'Cerrar sesión', workspace: 'Área de trabajo activa', tenant: 'Organización activa' },
   en: { region: 'Active context', nav: 'Console navigation', account: /^Account menu for Synthetic Operator$/, signOut: 'Sign out', workspace: 'Active workspace', tenant: 'Active tenant' } }
 
-// Captured from the pre-ConsoleShell frame (label|href|aria-current) for the es locale on /console/overview.
-const navBeforeConsoleShell: Record<string, string[]> = {
+// Expected label|href|aria-current order for es on /console/overview, including scoped Function grouping.
+const expectedNavigation: Record<string, string[]> = {
   superadmin: [
     'Runtime de funciones|/console/runtime|',
     'Vista general|/console/overview|page',
@@ -31,8 +33,6 @@ const navBeforeConsoleShell: Record<string, string[]> = {
     'Servidores MCP|/console/mcp/servers|',
     'Flujos / workflows|/console/flows|',
     'Funciones: registro|/console/functions-registry|',
-    'Funciones: administrar|/console/functions|',
-    'Funciones: despliegue rápido|/console/functions/data|',
     'Acceso IAM|/console/iam-access|',
     'Miembros|/console/members|',
     'Planes|/console/plans|',
@@ -51,6 +51,8 @@ const navBeforeConsoleShell: Record<string, string[]> = {
     'Cuentas de servicio|/console/service-accounts|',
     'Secretos del área de trabajo|/console/workspace-secrets|',
     'Cuotas|/console/quotas|',
+    'Funciones: administrar|/console/functions|',
+    'Funciones: despliegue rápido|/console/functions/data|',
   ],
   platform_admin: [
     'Runtime de funciones|/console/runtime|',
@@ -63,8 +65,6 @@ const navBeforeConsoleShell: Record<string, string[]> = {
     'Servidores MCP|/console/mcp/servers|',
     'Flujos / workflows|/console/flows|',
     'Funciones: registro|/console/functions-registry|',
-    'Funciones: administrar|/console/functions|',
-    'Funciones: despliegue rápido|/console/functions/data|',
     'Miembros|/console/members|',
     'Autenticación de la organización|/console/auth-config|',
     'PostgreSQL|/console/postgres|',
@@ -80,6 +80,8 @@ const navBeforeConsoleShell: Record<string, string[]> = {
     'Cuentas de servicio|/console/service-accounts|',
     'Secretos del área de trabajo|/console/workspace-secrets|',
     'Cuotas|/console/quotas|',
+    'Funciones: administrar|/console/functions|',
+    'Funciones: despliegue rápido|/console/functions/data|',
   ],
   platform_operator: [
     'Runtime de funciones|/console/runtime|',
@@ -92,8 +94,6 @@ const navBeforeConsoleShell: Record<string, string[]> = {
     'Servidores MCP|/console/mcp/servers|',
     'Flujos / workflows|/console/flows|',
     'Funciones: registro|/console/functions-registry|',
-    'Funciones: administrar|/console/functions|',
-    'Funciones: despliegue rápido|/console/functions/data|',
     'Miembros|/console/members|',
     'Autenticación de la organización|/console/auth-config|',
     'PostgreSQL|/console/postgres|',
@@ -109,6 +109,8 @@ const navBeforeConsoleShell: Record<string, string[]> = {
     'Cuentas de servicio|/console/service-accounts|',
     'Secretos del área de trabajo|/console/workspace-secrets|',
     'Cuotas|/console/quotas|',
+    'Funciones: administrar|/console/functions|',
+    'Funciones: despliegue rápido|/console/functions/data|',
   ],
   platform_auditor: [
     'Runtime de funciones|/console/runtime|',
@@ -146,8 +148,6 @@ const navBeforeConsoleShell: Record<string, string[]> = {
     'Servidores MCP|/console/mcp/servers|',
     'Flujos / workflows|/console/flows|',
     'Funciones: registro|/console/functions-registry|',
-    'Funciones: administrar|/console/functions|',
-    'Funciones: despliegue rápido|/console/functions/data|',
     'Miembros|/console/members|',
     'Autenticación de la organización|/console/auth-config|',
     'PostgreSQL|/console/postgres|',
@@ -163,6 +163,8 @@ const navBeforeConsoleShell: Record<string, string[]> = {
     'Cuentas de servicio|/console/service-accounts|',
     'Secretos del área de trabajo|/console/workspace-secrets|',
     'Cuotas|/console/quotas|',
+    'Funciones: administrar|/console/functions|',
+    'Funciones: despliegue rápido|/console/functions/data|',
   ],
 }
 
@@ -345,12 +347,12 @@ test('the English theme control offers one click between dark and light and reta
   expect(localStorage.getItem('falcone-next-theme')).toBe('dark')
 })
 
-test.each(Object.keys(navBeforeConsoleShell))('the navigation labels, hrefs and current state for %s match the pre-ConsoleShell frame', async (role) => {
+test.each(Object.keys(expectedNavigation))('the navigation labels, hrefs and current state for %s preserve destinations and reflect scoped Function grouping', async (role) => {
   login([role], ['t1'])
   requests = strictFetch({ [`GET ${tenantUrl}`]: { items: [] }, 'GET /v1/tenants/t1': { tenantId: 't1', displayName: 'Tenant One' }, [`GET ${workspaceUrl('t1')}`]: { items: [] } })
   openApp('/console/overview')
   const nav = within(await findSidebar()).getByRole('navigation', { name: names.es.nav })
-  expect(Array.from(nav.querySelectorAll('a')).map((link) => `${link.textContent}|${link.getAttribute('href')}|${link.getAttribute('aria-current') ?? ''}`)).toEqual(navBeforeConsoleShell[role])
+  expect(Array.from(nav.querySelectorAll('a')).map((link) => `${link.textContent}|${link.getAttribute('href')}|${link.getAttribute('aria-current') ?? ''}`)).toEqual(expectedNavigation[role])
 })
 
 test.each(['es', 'en'] as const)('the scrolling kit main is a named keyboard tab stop containing the page heading in %s', async (locale) => {
@@ -378,4 +380,59 @@ test.each(['es', 'en'] as const)('the scrolling kit main is a named keyboard tab
     cleanup()
     vi.unstubAllGlobals()
   }
+})
+
+function expectFunctionContext(readOnly: boolean, functionsAllowed: boolean, registryAllowed: boolean) {
+  const context = screen.getByRole('region', { name: names.en.region })
+  expect(within(context).queryByText('Read only') !== null).toBe(readOnly)
+  for (const [label, allowed] of [
+    ['Functions: manage', functionsAllowed],
+    ['Functions: quick deploy', functionsAllowed],
+    ['Functions: registry', registryAllowed],
+  ] as const) {
+    const group = within(sidebar('en')).getByRole('list', { name: allowed ? 'Functions' : 'Administration (requires permissions)' })
+    expect(within(group).getByRole('link', { name: label })).toBeVisible()
+  }
+}
+
+test.each([
+  { roles: ['tenant_developer', 'workspace_developer'], readOnly: false, functionsAllowed: true, registryAllowed: false },
+  { roles: ['tenant_developer'], readOnly: true, functionsAllowed: false, registryAllowed: false },
+  { roles: ['tenant_developer', 'workspace_operator'], readOnly: true, functionsAllowed: true, registryAllowed: false },
+  { roles: ['tenant_viewer'], readOnly: true, functionsAllowed: false, registryAllowed: false },
+  { roles: ['tenant_admin'], readOnly: false, functionsAllowed: false, registryAllowed: true },
+  { roles: ['tenant_owner'], readOnly: false, functionsAllowed: false, registryAllowed: true },
+])('active workspace label and Function groups for $roles', async ({ roles, readOnly, functionsAllowed, registryAllowed }) => {
+  await changeLocale('en')
+  login(roles, ['t1'], ['w1'])
+  localStorage.setItem(contextKey, JSON.stringify({ userId: 'synthetic-user', tenantId: 't1', workspaceId: 'w1', updatedAt: '2026-01-01' }))
+  requests = strictFetch({ 'GET /v1/tenants/t1': tenants.items[0], [`GET ${workspaceUrl('t1')}`]: workspaces })
+  openApp('/console/overview')
+  await within(await findSidebar('en')).findByRole('button', { name: /Workspace One/ })
+  expectFunctionContext(readOnly, functionsAllowed, registryAllowed)
+})
+
+test('Function label and grouping follow a workspace switch when only one workspace is bound', async () => {
+  await changeLocale('en')
+  login(['tenant_developer', 'workspace_developer'], ['t1'], ['w1'])
+  localStorage.setItem(contextKey, JSON.stringify({ userId: 'synthetic-user', tenantId: 't1', workspaceId: 'w1', updatedAt: '2026-01-01' }))
+  requests = strictFetch({ 'GET /v1/tenants/t1': tenants.items[0], [`GET ${workspaceUrl('t1')}`]: workspaces })
+  // Expose an unbound workspace without changing production context filtering.
+  const useContext = consoleContext.useConsoleContext
+  let override: string | null = null
+  const listeners = new Set<() => void>()
+  const mock = vi.spyOn(consoleContext, 'useConsoleContext').mockImplementation(() => {
+    const context = useContext()
+    const workspaceId = useSyncExternalStore((listener) => { listeners.add(listener); return () => { listeners.delete(listener) } }, () => override)
+    return { ...context, activeWorkspaceId: workspaceId ?? context.activeWorkspaceId }
+  })
+  try {
+    openApp('/console/overview')
+    await within(await findSidebar('en')).findByRole('button', { name: /Workspace One/ })
+    expectFunctionContext(false, true, false)
+    act(() => { override = 'w2'; listeners.forEach((listener) => listener()) })
+    await waitFor(() => expectFunctionContext(true, false, false))
+    act(() => { override = 'w1'; listeners.forEach((listener) => listener()) })
+    await waitFor(() => expectFunctionContext(false, true, false))
+  } finally { mock.mockRestore() }
 })

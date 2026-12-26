@@ -1,11 +1,20 @@
 import { createContext, useContext, type ReactNode } from 'react'
 import { getConsolePermissions, canPerformFunctionAction } from '@in-falcone/console-api/permissions'
 import { useSession } from './session'
+import { useConsoleContext } from './context'
 
 const PermissionsContext = createContext(getConsolePermissions([]))
 export function PermissionsProvider({ children }: { children: ReactNode }) {
   const session = useSession()
-  return <PermissionsContext.Provider value={getConsolePermissions(session?.principal?.platformRoles)}>{children}</PermissionsContext.Provider>
+  const { activeTenantId, activeWorkspaceId } = useConsoleContext()
+  const functionScope = activeTenantId && activeWorkspaceId ? {
+    identity: {
+      tenantId: session?.principal?.tenantIds?.includes(activeTenantId) ? activeTenantId : undefined,
+      workspaceIds: session?.principal?.workspaceIds
+    },
+    workspace: { id: activeWorkspaceId, tenant_id: activeTenantId }
+  } : undefined
+  return <PermissionsContext.Provider value={getConsolePermissions(session?.principal?.platformRoles, functionScope)}>{children}</PermissionsContext.Provider>
 }
 export const usePermissions = () => useContext(PermissionsContext)
 

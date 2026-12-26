@@ -91,7 +91,7 @@ const ROLE_CATALOG_BY_ID = new Map(ROLE_CATALOG.map((entry) => [entry.id, entry]
 const PLATFORM_BYPASS_ROLES = new Set(['superadmin', 'platform_admin', 'platform_operator', 'platform_team'])
 
 // Tenant/workspace-tier roles that are write-capable at the console's coarse granularity. A
-// principal with none of these (and none of `PLATFORM_BYPASS_ROLES`) is treated as read-only —
+// principal with none of these and no scoped Function capability is treated as read-only —
 // this INCLUDES an empty or unrecognized role list (fail-closed for writes), matching the fail-safe
 // idiom already established by `workspace-secrets-access.ts` and `structural-write-access.ts`.
 export const WORKSPACE_WRITE_CAPABLE_ROLES = new Set([
@@ -176,7 +176,7 @@ const GENERIC_DENY_REASON =
 export interface ConsolePermissions {
   /** Raw `platformRoles` bag the decision was computed from. */
   roles: string[]
-  /** True when the principal holds no write-capable tenant/workspace/platform role (fail-closed for
+  /** True when the principal holds no coarse write role or scoped Function capability (fail-closed for
    *  an empty or unrecognized role list — never true for tenant_owner/tenant_admin/platform roles). */
   isReadOnly: boolean
   /** Humanized label for the principal's highest-ranked known role (e.g. "Viewer · solo lectura"). */
@@ -216,7 +216,6 @@ function isActionAllowed(roles: readonly string[], action: PermissionAction): bo
  */
 export function getConsolePermissions(roles: readonly string[] | null | undefined, functionScope?: { identity: FunctionIdentity; workspace: FunctionWorkspace }): ConsolePermissions {
   const roleList = Array.isArray(roles) ? roles.filter((role): role is string => typeof role === 'string' && role.length > 0) : []
-  const isReadOnly = !roleList.some((role) => WORKSPACE_WRITE_CAPABLE_ROLES.has(role))
   const highestRole = resolveHighestRole(roleList)
 
   const highestRoleLabel = highestRole?.label ?? (roleList.length === 0 ? 'Sin rol asignado' : 'Rol sin permisos de escritura reconocidos')
@@ -243,6 +242,10 @@ export function getConsolePermissions(roles: readonly string[] | null | undefine
     }
     return GENERIC_DENY_REASON
   }
+
+  // Invocation alone is not a mutation; scoped deploy permission also permits Function writes.
+  const isReadOnly = !roleList.some((role) => WORKSPACE_WRITE_CAPABLE_ROLES.has(role))
+    && !can('function.deploy')
 
   return { roles: roleList, isReadOnly, highestRoleLabel, highestRoleTone, can, denyReason }
 }
