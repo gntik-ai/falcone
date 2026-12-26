@@ -137,6 +137,19 @@ otherwise to `default`. A branch needs **≥2 arms, or one arm plus a `default`*
 `checkStock` is an upstream task's id; `amount` is a declared input. CEL rules (`FLW-E005`):
 identifiers cannot contain hyphens; use function-call form (`size(x) > 0`, not `x.size()`).
 
+#### Step names that expressions cannot use
+
+The expression library reads a keyword at the *start* of a name, so a step with such a name
+cannot be referenced (`nodes.ask.output.approved` fails with `FLW-E005`). Rename the step. The
+names that cannot be used are:
+
+- any name **beginning with** `as`, `break`, `const`, `continue`, `else`, `false`, `for`,
+  `function`, `if`, `import`, `let`, `loop`, `namespace`, `null`, `package`, `return`, `true`,
+  `var`, `void` or `while` (for example `ask`, `asset`, `format`, `letter`, `nullable`);
+- the name `in`.
+
+The match is case-sensitive (`Ask` works).
+
 ### `wait`
 
 Durable timer for an ISO-8601 duration, then `next`.
@@ -157,8 +170,18 @@ Blocks until a human approval signal (optionally with a `timeout`), then `next`.
   type: approval
   approvers: [ops-team]
   timeout: PT24H        # ISO-8601; optional
+  onTimeout: reject     # fail (default) or reject; native engine only
   next: release
 ```
+
+`onTimeout` says what happens when `timeout` passes without a decision:
+
+- `fail` (the default): the run **fails** with `APPROVAL_TIMEOUT`.
+- `reject`: the step is rejected (no decider) and the run goes on to `next`.
+
+Only the native engine has this rule. A run that would use the previous (Temporal) engine is
+refused when the definition sets `onTimeout`, with either value
+(`422 APPROVAL_ON_TIMEOUT_UNSUPPORTED`; scheduled and sub-flow runs fail with the same code).
 
 Approve/reject by sending the signal to the waiting run:
 `POST .../executions/{executionId}/signals/{signalName}`.
@@ -169,8 +192,8 @@ On the native engine (beta, non-production) the signal is a decision:
   1,000 characters. The decider is the verified caller.
 - Sending the same decision again answers the same. A different one gets `409 ALREADY_DECIDED`
   with `decidedBy` and `decidedAt`; a step that does not wait gets `409 NOT_WAITING`.
-- The time limit differs from the above: when `timeout` passes without a decision, the run
-  **fails** with `APPROVAL_TIMEOUT` instead of going on to `next`.
+- When `timeout` passes without a decision, `onTimeout` applies (see above). On the previous
+  engine a definition without `onTimeout` goes on to `next` instead.
 - As above, `approvers` is not enforced: whoever may send the signal may decide. A rejection
   goes on to `next`; branch on `nodes.<id>.output.approved` to stop or divert the run.
 

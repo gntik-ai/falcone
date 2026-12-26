@@ -357,6 +357,11 @@
           "description": "ISO 8601 duration before the approval signal times out.",
           "type": "string"
         },
+        "onTimeout": {
+          "description": "What the native engine does when the time limit passes without a decision: fail the run (default) or reject the step and go on. The previous (Temporal) engine refuses a definition that sets it.",
+          "type": "string",
+          "enum": ["fail", "reject"]
+        },
         "next": { "$ref": "#/definitions/nodeId" }
       }
     },

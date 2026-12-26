@@ -622,6 +622,14 @@ function assertWriteDefinitionSchema(definition) {
   if (!schema.ok) throw validationError({ kind: 'schema', errors: schema.errors });
 }
 
+// The Temporal interpreter has no time limit rule: it would ignore `onTimeout` and go on to `next`.
+function assertTemporalSupports(definition) {
+  const node = definition?.nodes?.find((entry) => entry?.type === 'approval' && entry.onTimeout !== undefined);
+  if (node) {
+    throw clientError(`Approval step "${node.id}" sets onTimeout, which only the native workflow engine supports; this run would use the previous engine. Remove onTimeout or run the flow on the native engine.`, 422, 'APPROVAL_ON_TIMEOUT_UNSUPPORTED');
+  }
+}
+
 // The set of signal names a published version accepts: each approval node id, plus the
 // conventional `human-approval` alias. Used to reject unknown signal names with 422 before any
 // Temporal call (spec: UNKNOWN_SIGNAL).
@@ -935,6 +943,7 @@ export function createFlowExecutor({
       }
     }
     const pinned = await resolvePinnedVersion({ identity, flowId, requestedVersion: version });
+    assertTemporalSupports(pinned.definition);
     await enforceStartQuotas(identity);
     client ??= await temporal.getClient();
     // Mint the short-lived, tenant+workspace-scoped token; expiry never outlasts the run.
@@ -1142,6 +1151,7 @@ export function createFlowExecutor({
     const described = await source.describe();
     const version = described.searchAttributes?.flowVersion?.[0] ?? null;
     const pinned = await resolvePinnedVersion({ identity, flowId, requestedVersion: version });
+    assertTemporalSupports(pinned.definition);
     const workflowId = buildWorkflowId(identity.tenantId, identity.workspaceId, flowId);
     // A retry is a fresh run → mint a fresh per-execution token scoped to the caller.
     const credential = await prepareCredential(identity, workflowId, client);

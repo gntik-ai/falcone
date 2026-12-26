@@ -8,7 +8,7 @@
 
 // The existing shared validator remains the sole semantic implementation.
 // @ts-expect-error The shared ESM validator has no adjacent TypeScript declaration.
-import { defaultExpressionEngine, validateFlowDefinition } from '../../../../../packages/internal-contracts/src/flow-definition-validator.mjs'
+import { defaultExpressionEngine, findUnusableStepName, validateFlowDefinition } from '../../../../../packages/internal-contracts/src/flow-definition-validator.mjs'
 
 import type { FlowCanvasEdge, FlowCanvasNode } from './flowGraphModel'
 import { nodesToDefinition } from './flowGraphModel'
@@ -53,6 +53,11 @@ export function groupErrorsByNode(errors: ValidationError[]): Map<string, Valida
     byNode.set(error.nodeId, list)
   }
   return byNode
+}
+
+// The step named by a failing expression whose name expressions cannot use, if any.
+export function unusableStepName(expression: string, stepIds: string[]): string | undefined {
+  return findUnusableStepName(expression, stepIds)
 }
 
 // Synchronous expression syntax check (FLW-E005) using the SAME engine (CEL via cel-js)

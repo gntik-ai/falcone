@@ -62,9 +62,9 @@ export function retryExecution(workspaceId: string, flowId: string, executionId:
   return requestConsoleSessionJson(`${flowsBase(workspaceId)}/${enc(flowId)}/executions/${enc(executionId)}/retries`, { method: 'POST' })
 }
 // The signal name is the approval node id; the payload carries the decision and that node.
-export function sendApprovalSignal(workspaceId: string, flowId: string, executionId: string, signalName: string, decision: { approved: boolean; nodeId?: string }): Promise<{ executionId: string; signal: string; delivered: boolean }> {
+export function sendApprovalSignal(workspaceId: string, flowId: string, executionId: string, signalName: string, decision: { approved: boolean; nodeId?: string; comment?: string }): Promise<{ executionId: string; signal: string; delivered: boolean }> {
   return requestConsoleSessionJson(`${flowsBase(workspaceId)}/${enc(flowId)}/executions/${enc(executionId)}/signals/${enc(signalName)}`,
-    { method: 'POST', body: { approved: decision.approved, nodeId: decision.nodeId } as unknown as JsonValue })
+    { method: 'POST', body: { approved: decision.approved, nodeId: decision.nodeId, comment: decision.comment } as unknown as JsonValue })
 }
 
 export function getVersionInputs(workspaceId: string, flowId: string, version: string | number): Promise<{ definition?: { inputs?: Record<string, unknown> } }> {

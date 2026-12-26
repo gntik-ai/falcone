@@ -12,5 +12,8 @@ export function describeFlowValidationError(error: Pick<ValidationError, 'code' 
   if (!Object.hasOwn(required, error.code)) return formatMessage('validationUnknown', {}, locale)
   const params = error.params
   const complete = params && required[error.code].every((name) => typeof params[name] === 'string')
+  if (complete && error.code === 'FLW-E005' && typeof params.stepName === 'string') {
+    return formatMessage('validationStepName', params as Record<string, string>, locale)
+  }
   return formatMessage(`${complete ? 'validationParams' : 'validation'}.${error.code}`, complete ? params as Record<string, string> : {}, locale)
 }

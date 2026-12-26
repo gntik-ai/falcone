@@ -6,11 +6,11 @@ import { useCopy } from '../copy'
 // `onChangeDsl` (no save is triggered).
 import { useId } from 'react'
 
-import { ExpressionField } from './ExpressionField'
+import { ExpressionField, StepIdsContext } from './ExpressionField'
 import { TaskPropertyPanel } from './TaskPropertyPanel'
 import type { FlowCanvasNode } from '../flowGraphModel'
 import { DesignerButton as Button } from '../controls'
-import { Input } from '@gntik-ai/ui'
+import { Input, SimpleSelect } from '@gntik-ai/ui'
 import { Field, FieldLabel as Label } from '@gntik-ai/ui'
 import type {
   ApprovalNode,
@@ -27,6 +27,7 @@ const ISO8601_DURATION = /^P(?!$)(\d+Y)?(\d+M)?(\d+W)?(\d+D)?(T(?=\d)(\d+H)?(\d+
 interface NodePropertyPanelProps {
   node: FlowCanvasNode
   taskTypes: TaskTypeDescriptor[]
+  stepIds: string[]
   onChangeDsl: (nodeId: string, next: FlowNode) => void
 }
 
@@ -122,11 +123,26 @@ function ApprovalPanel({ node, onChange }: { node: ApprovalNode; onChange: (next
           onChange={(event) => {
             const next: ApprovalNode = { ...node }
             if (event.target.value) next.timeout = event.target.value
-            else delete next.timeout
+            else {
+              delete next.timeout
+              delete next.onTimeout
+            }
             onChange(next)
           }}
           className="font-mono"
         />
+      </Field>
+      <Field invalid={false} className="space-y-1">
+        <Label htmlFor={`${idBase}-on-timeout`}>{t('onTimeout')}</Label>
+        <SimpleSelect id={`${idBase}-on-timeout`} value={node.onTimeout ?? 'fail'} defaultValue="fail" clearable={false} size="md" placeholder={t('onTimeoutFail')}
+          items={[{ value: 'fail', label: t('onTimeoutFail') }, { value: 'reject', label: t('onTimeoutReject') }]}
+          onValueChange={(value) => {
+            const next: ApprovalNode = { ...node }
+            // The default is left out of the definition.
+            if (value === 'reject') next.onTimeout = 'reject'
+            else delete next.onTimeout
+            onChange(next)
+          }} />
       </Field>
     </div>
   )
@@ -159,13 +175,14 @@ function SubFlowPanel({ node, onChange }: { node: SubFlowNode; onChange: (next: 
   )
 }
 
-export function NodePropertyPanel({ node, taskTypes, onChangeDsl }: NodePropertyPanelProps) {
+export function NodePropertyPanel({ node, taskTypes, stepIds, onChangeDsl }: NodePropertyPanelProps) {
   const { t, i18n } = useCopy()
   const nameId = useId()
   const dsl = node.data.dsl
   const apply = (next: FlowNode) => onChangeDsl(node.id, next)
 
   return (
+    <StepIdsContext.Provider value={stepIds}>
     <div data-testid="node-property-panel" className="space-y-4 overflow-y-auto p-3">
       <div>
         <h2 id="flow-inspector-heading" tabIndex={-1} className="text-sm font-semibold focus-visible:outline-2 focus-visible:outline-focus-ring">
@@ -200,5 +217,6 @@ export function NodePropertyPanel({ node, taskTypes, onChangeDsl }: NodeProperty
       {dsl.type === 'approval' ? <ApprovalPanel node={dsl as ApprovalNode} onChange={apply} /> : null}
       {dsl.type === 'sub-flow' ? <SubFlowPanel node={dsl as SubFlowNode} onChange={apply} /> : null}
     </div>
+    </StepIdsContext.Provider>
   )
 }

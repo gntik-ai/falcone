@@ -13,7 +13,7 @@ import { serializeFlowToYaml, parseYamlToFlow } from '../src/pages/consoleFlowDe
 import { evaluateConnection } from '../src/pages/consoleFlowDesigner/connectionRules'
 import { describeFlowValidationError } from '../src/pages/consoleFlowDesigner/validation-errors'
 import { runFlowSemantics } from '../src/pages/consoleFlowDesigner/semantic-validation-core'
-import { login, strictFetch } from './shell-support'
+import { chooseOption, login, strictFetch } from './shell-support'
 import i18n from '../src/i18n'
 import es from '../src/locales/es/pages.console-flow-designer-page.json'
 import en from '../src/locales/en/pages.console-flow-designer-page.json'
@@ -469,6 +469,68 @@ inputDialogCases(async (inputs, failure) => {
   })
   open(); await ready()
 }, () => calls().find(({ method }) => method === 'POST')?.body)
+
+const gateFlow = (stepId: string, when: string) => ({ apiVersion: 'v1.0', name: 'Synthetic flow', nodes: [
+  { id: stepId, type: 'approval', next: 'route' },
+  { id: 'route', type: 'branch', arms: [{ when, next: 'done' }], default: 'done' },
+  { id: 'done', type: 'wait', duration: 'PT1S' },
+] }) as import('../src/pages/consoleFlowDesigner/flows').FlowDefinition
+
+test.each(['yaml', 'side-by-side'] as const)('a wrong expression corrected in the %s view clears the problem and publishes without a reload', async (mode) => {
+  const wrong = gateFlow('review', 'nodes.review.output.approved &&'), corrected = gateFlow('review', 'nodes.review.output.approved')
+  setup({ [`GET ${flowPath}`]: { ...flowRecord, definition: wrong } }); open(); await ready()
+  fireEvent.click(screen.getByRole('tab', { name: es[mode] }))
+  const editor = await screen.findByRole('textbox', { name: es.yamlLabel })
+  const publish = screen.getByTestId('publish-button')
+  expect(publish).toBeDisabled()
+  fireEvent.change(editor, { target: { value: serializeFlowToYaml(corrected) } })
+  await waitFor(() => expect(publish).toBeEnabled())
+  expect(screen.queryByText(/FLW-E005|no puede analizarse/)).toBeNull()
+  fireEvent.change(editor, { target: { value: 'nodes:\n  - id: broken\n  bad indentation' } })
+  await waitFor(() => expect(publish).toBeDisabled())
+  fireEvent.change(editor, { target: { value: serializeFlowToYaml(corrected) } })
+  await waitFor(() => expect(publish).toBeEnabled())
+  fireEvent.click(publish)
+  await waitFor(() => expect(calls().filter(({ method, path }) => method === 'POST' && path === versionPath)).toHaveLength(1))
+  expect(calls().find(({ method }) => method === 'PATCH')?.body).toEqual({ definition: corrected })
+})
+
+test('a refused save no longer blocks once the YAML text is edited', async () => {
+  let attempt = 0
+  setup({ [`PATCH ${flowPath}`]: () => ++attempt === 1 ? Response.json({ errors: serverErrors }, { status: 422 }) : Response.json(flowRecord) }); open(); await ready()
+  fireEvent.click(screen.getByRole('tab', { name: es.yaml }))
+  const editor = await screen.findByRole('textbox', { name: es.yamlLabel })
+  fireEvent.click(screen.getByTestId('save-draft-button'))
+  await waitFor(() => expect(screen.getByTestId('publish-button')).toBeDisabled())
+  fireEvent.change(editor, { target: { value: serializeFlowToYaml(gateFlow('review', 'nodes.review.output.approved')) } })
+  await waitFor(() => expect(screen.getByTestId('publish-button')).toBeEnabled())
+})
+
+test.each(['es', 'en'] as const)('a failing expression that names the step "ask" says to rename it in %s', async (locale) => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'es' ? es : en
+  const definition = gateFlow('ask', 'nodes.ask.output.approved')
+  const expected = copy.validationStepName.replace('{expression}', 'nodes.ask.output.approved').replace('{stepName}', 'ask')
+  expect(runFlowSemantics({ yaml: serializeFlowToYaml(definition), locale }).markers[0].message).toContain(expected)
+  setup({ [`GET ${flowPath}`]: { ...flowRecord, definition } }); open(); await ready()
+  expect(screen.getByText(expected, { exact: false })).toBeInTheDocument()
+  const route = document.querySelector<HTMLElement>('.react-flow__node[data-id="route"]')!
+  fireEvent.keyDown(route, { key: 'Enter' })
+  expect(await screen.findByTestId('expression-field-error')).toHaveTextContent(copy.expressionStepNameError.replace('{stepName}', 'ask'))
+})
+
+test('the approval panel offers the time limit rule, fail by default, and saves reject', async () => {
+  const definition = gateFlow('review', 'nodes.review.output.approved')
+  Object.assign(definition.nodes[0], { timeout: 'PT1H' })
+  setup({ [`GET ${flowPath}`]: { ...flowRecord, definition } }); open(); await ready()
+  fireEvent.keyDown(document.querySelector<HTMLElement>('.react-flow__node[data-id="review"]')!, { key: 'Enter' })
+  const select = await screen.findByRole('combobox', { name: es.onTimeout })
+  expect(select).toHaveTextContent(es.onTimeoutFail)
+  await chooseOption(select, es.onTimeoutReject)
+  fireEvent.click(screen.getByTestId('save-draft-button'))
+  await screen.findByTestId('saved-indicator')
+  expect(calls().find(({ method }) => method === 'PATCH')?.body.definition.nodes[0]).toEqual({ id: 'review', type: 'approval', timeout: 'PT1H', onTimeout: 'reject', next: 'route' })
+})
 
 test.each([400, 422].flatMap((status) => ['save-draft-button', 'publish-button'].map((button) => ({ status, button }))))('save and publish list each server validation message and location for $status with $button', async ({ status, button }) => {
   const errors = [

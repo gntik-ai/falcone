@@ -201,14 +201,17 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
     [viewMode, flushYamlToCanvas]
   )
 
-  // Client-side semantic validation (FLW-E001…FLW-E009) on every graph change.
-  const semanticErrors = useMemo(
-    () =>
-      validateFlowSemantics(currentDefinition, {
-        taskTypeCatalog: taskTypeIds
-      }),
-    [currentDefinition, taskTypeIds]
-  )
+  // Client-side semantic validation (FLW-E001…FLW-E009) of what is on screen: the text in the YAML
+  // and side-by-side views, the graph on the canvas. null: the text cannot be read, which blocks.
+  const validation = useMemo(() => {
+    try {
+      const definition = viewMode === 'canvas' ? currentDefinition : parseYamlToFlow(yamlText)
+      return validateFlowSemantics(definition, { taskTypeCatalog: taskTypeIds })
+    } catch {
+      return null
+    }
+  }, [viewMode, yamlText, currentDefinition, taskTypeIds])
+  const semanticErrors = useMemo(() => validation ?? [], [validation])
 
   const allProblems = useMemo(
     () => [...semanticErrors, ...serverErrors, ...interactionProblems],
@@ -468,12 +471,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
     }
   }, [workspaceId, flowId, saveDraft, applyServerRejection, notify, t])
 
-  // When editing YAML, the FLW-E semantic markers come from the editor's own validation; fold
-  // them (and any syntax error) into the publish/save gate.
-  const yamlBlocking =
-    viewMode !== 'canvas' && (!yamlValidity.parseable || yamlValidity.markers.length > 0)
-  const blockingErrors =
-    semanticErrors.length + serverErrors.length + (yamlBlocking ? yamlValidity.markers.length + 1 : 0)
+  const blockingErrors = semanticErrors.length + serverErrors.length + (validation === null ? 1 : 0)
 
   const ariaLabelConfig: Partial<AriaLabelConfig> = {
     'node.a11yDescription.default': t('nodeDescription'),
@@ -532,8 +530,10 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
       // Monaco echoes external value replacements, including a reverted draft.
       if (text === yamlText) return
       setYamlText(text)
-      setServerErrors([])
       setDirty(true)
+      // A refusal of the earlier text does not describe this one.
+      setServerErrors([])
+      setInteractionProblems([])
     }} taskTypeCatalog={taskTypeIds} onValidityChange={setYamlValidity} readOnly={false} />
   </div>
   if (loadFailure && record === null) return <section><h1 className="text-lg font-semibold">{t('title')}</h1><LoadFailure error={loadFailure} retry={() => void load()} /></section>
@@ -545,7 +545,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
     paletteOpen={paletteOpen} defaultPaletteOpen={true} onPaletteOpenChange={setPaletteOpen} paletteLabel={t('palette')}
     palette={<FlowPalette workspaceId={workspaceId} onCatalogLoaded={setTaskTypes} onInsert={onInsert} />}
     inspectorOpen={inspectorOpen} defaultInspectorOpen={true} onInspectorOpenChange={setInspectorOpen} inspectorLabel={t('inspector')}
-    inspector={selectedNode && viewMode !== 'yaml' ? <div onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); const id = selectedNode.id; setNodes((current) => current.map((node) => ({ ...node, selected: false }))); requestAnimationFrame(() => focusNode(id)) } }}><NodePropertyPanel key={selectedNode.id} node={selectedNode} taskTypes={taskTypes} onChangeDsl={onChangeDsl} /></div> : <Text variant="body" tone="muted">{t('inspectorEmpty')}</Text>}
+    inspector={selectedNode && viewMode !== 'yaml' ? <div onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); const id = selectedNode.id; setNodes((current) => current.map((node) => ({ ...node, selected: false }))); requestAnimationFrame(() => focusNode(id)) } }}><NodePropertyPanel key={selectedNode.id} node={selectedNode} taskTypes={taskTypes} stepIds={nodes.map((node) => node.id)} onChangeDsl={onChangeDsl} /></div> : <Text variant="body" tone="muted">{t('inspectorEmpty')}</Text>}
     console={allProblems.length ? <FlowProblemsPanel problems={allProblems} onSelectNode={selectNode} /> : null} consoleLabel={t('problems', { count: allProblems.length })} consoleActions={null}
     consoleOpen={consoleOpen} defaultConsoleOpen={true} onConsoleOpenChange={setConsoleOpen}
     header={<div className="min-w-0 w-full space-y-3">

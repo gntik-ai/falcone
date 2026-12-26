@@ -60,6 +60,25 @@ export const defaultExpressionEngine = Object.freeze({
   }
 });
 
+/**
+ * The step an expression names whose id the engine cannot read as a name (cel-js takes a leading
+ * `as`, `true`, `null`, … as a keyword). The engine itself is asked, so no word list can drift.
+ *
+ * @returns {string|undefined}
+ */
+export function findUnusableStepName(expression, stepIds, expressionEngine = defaultExpressionEngine) {
+  // Blank out string literals. The closing quote is optional so a match never fails after its opening
+  // quote: an unterminated literal is consumed once, not rescanned from every later quote.
+  const code = String(expression).replace(/"(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?/g, '""');
+  return [...stepIds].find((id) => {
+    if (typeof id !== 'string' || !id) return false;
+    const name = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // `<anything>.id` or a leading `id.`, as a whole name.
+    return new RegExp(`(?:\\.${name}(?![\\w-])|(?<![\\w.-])${name}(?=\\.))`).test(code)
+      && !expressionEngine.parse(`nodes.${id}`).ok;
+  });
+}
+
 const ISO8601_DURATION = /^P(?!$)(\d+Y)?(\d+M)?(\d+W)?(\d+D)?(T(?=\d)(\d+H)?(\d+M)?(\d+(?:\.\d+)?S)?)?$/;
 
 function isValidIso8601Duration(value) {
@@ -105,7 +124,7 @@ function outgoingEdges(node) {
 
 function collectExpressions(node) {
   const expressions = [];
-  if (node.type === 'branch') {
+  if (node?.type === 'branch') {
     for (const arm of node.arms ?? []) {
       if (typeof arm?.when === 'string') {
         expressions.push(arm.when);
@@ -206,8 +225,11 @@ export function validateFlowDefinition(definition, options = {}) {
     for (const expression of collectExpressions(node)) {
       const { ok } = expressionEngine.parse(expression);
       if (!ok) {
+        const engine = expressionEngine.name ?? 'configured';
+        const stepName = findUnusableStepName(expression, nodeById.keys(), expressionEngine);
+        const hint = stepName ? ` The step name "${stepName}" cannot be used in expressions; rename the step.` : '';
         errors.push(
-          error('FLW-E005', node.id ?? null, `Expression "${expression}" cannot be parsed by the ${expressionEngine.name ?? 'configured'} engine.`, { expression, engine: expressionEngine.name ?? 'configured' })
+          error('FLW-E005', node?.id ?? null, `Expression "${expression}" cannot be parsed by the ${engine} engine.${hint}`, { expression, engine, ...(stepName ? { stepName } : {}) })
         );
       }
     }

@@ -3,15 +3,16 @@
 //   Cancel: always visible, disabled on a terminal run.   Retry: hidden on a non-terminal run.
 //   Approve and Reject: rendered only while a node waits for approval.
 import type { JsonValue } from '@in-falcone/console-api/http'
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, Text } from '@gntik-ai/ui'
-import { RunButton as Button } from './controls'
+import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, Field, FieldLabel, Text, Textarea } from '@gntik-ai/ui'
+import { RunButton as Button, focus } from './controls'
 import { cancelExecution, isTerminalExecution, retryExecution, sendApprovalSignal } from './api'
 import { useActionError, useNotify } from './notify'
 
 export interface WaitingApprovalNode { nodeId: string; signalName: string }
 type Pending = 'cancel' | 'retry' | 'approve' | 'reject'
+const MAX_COMMENT_CHARACTERS = 1000
 const dialogs: Record<Pending, { destructive: boolean }> = { cancel: { destructive: true }, retry: { destructive: false }, approve: { destructive: false }, reject: { destructive: true } }
 
 export function Actions({ workspaceId, flowId, executionId, status, waitingApproval, replay, onCancelled, onSignalSent, onRetried }: {
@@ -24,6 +25,8 @@ export function Actions({ workspaceId, flowId, executionId, status, waitingAppro
   const [dialog, setDialog] = useState<Pending | null>(null)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
+  const [comment, setComment] = useState('')
+  const commentId = useId()
   const inFlight = useRef(false)
   const buttons = useRef<Partial<Record<Pending, HTMLButtonElement | null>>>({})
   const terminal = isTerminalExecution(status)
@@ -40,7 +43,7 @@ export function Actions({ workspaceId, flowId, executionId, status, waitingAppro
         notify(t('retriedResult', { id: result.executionId })); onRetried(result.executionId)
       } else if (waitingApproval) {
         const approved = dialog === 'approve'
-        await sendApprovalSignal(workspaceId, flowId, executionId, waitingApproval.signalName, { approved, nodeId: waitingApproval.nodeId })
+        await sendApprovalSignal(workspaceId, flowId, executionId, waitingApproval.signalName, { approved, nodeId: waitingApproval.nodeId, comment: comment.trim() || undefined })
         notify(t(approved ? 'approvedResult' : 'rejectedResult', { node: waitingApproval.nodeId })); onSignalSent()
       }
       setDialog(null)
@@ -54,7 +57,7 @@ export function Actions({ workspaceId, flowId, executionId, status, waitingAppro
   }
   const node = waitingApproval?.nodeId ?? ''
   const trigger = (key: Pending, variant: 'primary' | 'secondary' | 'destructive', disabled: boolean) =>
-    <Button ref={(element) => { buttons.current[key] = element }} variant={variant} disabled={disabled} onClick={() => setDialog(key)} data-testid={`run-${key}-button`}>{t(`actions.${key}`)}</Button>
+    <Button ref={(element) => { buttons.current[key] = element }} variant={variant} disabled={disabled} onClick={() => { setComment(''); setDialog(key) }} data-testid={`run-${key}-button`}>{t(`actions.${key}`)}</Button>
   return <div role="group" aria-label={t('actionsLabel')} className="flex min-w-0 flex-wrap items-center gap-2" data-testid="run-action-toolbar">
     {trigger('cancel', 'secondary', terminal)}
     {terminal && trigger('retry', 'secondary', false)}
@@ -66,6 +69,10 @@ export function Actions({ workspaceId, flowId, executionId, status, waitingAppro
           <AlertDialogTitle>{t(`dialog.${key}.title`)}</AlertDialogTitle>
           <AlertDialogDescription>{t(key === 'retry' && !replay ? 'dialog.retry.unknownInputDescription' : `dialog.${key}.description`, { node })}</AlertDialogDescription>
         </AlertDialogHeader>
+        {(key === 'approve' || key === 'reject') && <Field invalid={false} disabled={pending} className="mt-4 min-w-0 space-y-1">
+          <FieldLabel htmlFor={`${commentId}-${key}`}>{t('commentLabel')}</FieldLabel>
+          <Textarea id={`${commentId}-${key}`} value={comment} maxLength={MAX_COMMENT_CHARACTERS} disabled={pending} onChange={(event) => setComment(event.target.value)} className={`w-full min-w-0 ${focus}`} data-testid="decision-comment" />
+        </Field>}
         <AlertDialogFooter>
           <Button variant="secondary" disabled={pending} data-testid="confirm-action-cancel" onClick={() => setDialog(null)}>{t(`dialog.${key}.dismiss`)}</Button>
           <Button variant={dialogs[key].destructive ? 'destructive' : 'primary'} disabled={pending} data-testid="confirm-action-confirm" onClick={() => void confirm()}>{pending ? t('working') : t(`dialog.${key}.confirm`)}</Button>

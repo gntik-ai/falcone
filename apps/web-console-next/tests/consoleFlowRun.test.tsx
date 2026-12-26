@@ -338,3 +338,35 @@ test('a native Function step links to the operation call address', async () => {
   fireEvent.click(document.querySelector('.react-flow__node[data-id="start"]')!)
   expect(await screen.findByTestId('run-function-call')).toHaveAttribute('href', '/console/functions?function=function%2Fid&activation=call%2Fid')
 })
+
+const realm = 'synthetic-realm'
+const usersPath = `/v1/iam/realms/${realm}/users?page%5Bsize%5D=100`
+const users = { items: [{ userId: 'synthetic-person', username: 'synthetic-name', enabled: true }] }
+
+test.each((['es', 'en'] as const).flatMap((locale) => ([
+  ['a known person by user name', 'synthetic-person', () => Response.json(users), () => 'synthetic-name', 1],
+  ['an unknown person by id', 'synthetic-stranger', () => Response.json(users), () => 'synthetic-stranger', 1],
+  ['the signed-in person as you', 'synthetic-user', () => Response.json(users), (you: string) => you, 0],
+  ['the id when the users cannot be read', 'synthetic-person', () => Response.json({}, { status: 403 }), () => 'synthetic-person', 1],
+] as const).map((row) => [locale, ...row] as const)))('%s: a decided step shows %s', async (locale, _name, decidedBy, reply, shown, reads) => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'es' ? es : en
+  context.value = { ...context.value, activeTenantId: 'synthetic-tenant', tenants: [{ tenantId: 'synthetic-tenant', identityContext: { consoleUserRealm: realm } }] }
+  setup('completed', { [`GET ${executionPath}`]: { ...decidedRun({ approved: true, decidedBy, decidedAt: '2026-01-01T00:00:02Z' }), status: 'Completed' }, [`GET ${usersPath}`]: reply })
+  open(); await ready()
+  const expected = copy.approval.approved.replace('{node}', 'review').replace('{person}', shown(copy.approval.you)).split('{time}')[0]
+  await waitFor(() => expect(screen.getByTestId('run-approval-decision')).toHaveTextContent(expected))
+  if (reads) await waitFor(() => expect(count(usersPath)).toBeGreaterThan(0))
+  else expect(count(usersPath)).toBe(0)
+})
+
+test.each([['approve', true], ['reject', false]] as const)('the %s dialog sends its optional comment', async (action, approved) => {
+  setup('waiting-approval', { [`GET ${eventsPath}`]: () => sseResponse(), [`POST ${signalPath}`]: { executionId: 'e1', signal: 'review', delivered: true } }); open(); await ready()
+  fireEvent.click(screen.getByTestId(`run-${action}-button`))
+  const field = within(await screen.findByRole('alertdialog')).getByRole('textbox', { name: es.commentLabel })
+  expect(field).toHaveAttribute('maxlength', '1000')
+  fireEvent.change(field, { target: { value: '  Checked with the owner  ' } })
+  fireEvent.click(screen.getByTestId('confirm-action-confirm'))
+  await waitFor(() => expect(count(signalPath, 'POST')).toBe(1))
+  expect(calls().find((call) => call.path === signalPath)!.body).toEqual({ approved, nodeId: 'review', comment: 'Checked with the owner' })
+})

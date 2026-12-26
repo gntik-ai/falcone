@@ -138,7 +138,9 @@
       "dismiss": "Cancel"
     }
   },
+  "commentLabel": "Comment (optional)",
   "approval": {
+    "you": "you",
     "waiting": "Step {node} is waiting for a decision.",
     "approved": "Step {node}: approved by {person} on {time}.",
     "rejected": "Step {node}: rejected by {person} on {time}.",
