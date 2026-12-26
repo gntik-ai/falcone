@@ -251,6 +251,8 @@ test('pre-commit lifecycle failure restores the observed source deployment repli
   };
   await assert.rejects(runWebhookLifecycle({
     WEBHOOK_KEY_LIFECYCLE_ACTION: 'adopt',
+    WEBHOOK_LIFECYCLE_REQUEST_ID: 'adopt-pre-commit-failure',
+    WEBHOOK_SIGNING_KEY_ID: `wk1:${'a'.repeat(64)}`,
     WEBHOOK_CONTROL_PLANE_DEPLOYMENT: 'falcone-control-plane',
     WEBHOOK_CONTROL_PLANE_REPLICAS: '2',
   }, {
@@ -514,6 +516,7 @@ test('lost commit acknowledgement leaves the deployment stopped for exact Helm r
     },
   };
   const repository = {
+    async authorizeQuiescedReplay() { return null; },
     async getResolutionState() { return { current_mode: 'legacy' }; },
     async rotate() {
       throw Object.assign(new Error('sanitized ambiguous state'), { code: 'WEBHOOK_KEY_STATE_AMBIGUOUS' });
