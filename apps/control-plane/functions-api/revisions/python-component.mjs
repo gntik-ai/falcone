@@ -123,7 +123,7 @@ export async function deployPythonComponent(db, scope, input, { env = process.en
   if (build.entryPoint !== allowance.entryPoint) refuse('ENTRY_POINT_MISMATCH');
   if ((isToolchain && build.wrapper === null) || (build.wrapper !== null && (!build.wrapper || typeof build.wrapper.originalEntryPoint !== 'string'
     || !(isToolchain ? /^[A-Za-z_$][A-Za-z0-9_$]*$/ : /^[A-Za-z_]\w*$/).test(build.wrapper.originalEntryPoint) || !/^sha256:[a-f0-9]{64}$/.test(build.wrapper.digest)))) refuse('INVALID_WRAPPER_EVIDENCE');
-  // Python and JavaScript components carry the whole allowance; Go lists what it uses, never more.
+  // Exact-import profiles carry the whole allowance; subset profiles list what they use, never more.
   const imports = manifest.imports;
   if (!Array.isArray(imports) || (isToolchain && !policy.exactImports
     ? new Set(imports).size !== imports.length || imports.some(name => !allowance.imports.includes(name))
@@ -162,7 +162,7 @@ export async function deployPythonComponent(db, scope, input, { env = process.en
     code_digest: payload.sourceDigest, artifact_digest: payload.artifactDigest,
     engine_version: manifest.engineVersion, wasi_version: manifest.wasiVersion, interface_version: manifest.interfaceVersion,
     effective_config: manifest.effectiveConfiguration,
-    base: { kind: 'catalog', id: `${profile.id}@${profile.toolchainVersion}`, digest: isToolchain ? allowance.compiler.digest : allowance.compiler.image.split('@')[1] },
+    base: { kind: 'catalog', id: `${profile.id}@${language.catalogVersion ?? profile.toolchainVersion}`, digest: isToolchain ? allowance.compiler.digest : allowance.compiler.image.split('@')[1] },
     sbom_ref: manifest.sbom.ref, provenance_ref: runtimeManifest.provenance.ref };
   // Separate alpha identity includes artifact + source, without changing #2147's frozen identity algorithm.
   const identity = digest(json({ record, runtimeManifest })).slice(7);

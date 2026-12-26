@@ -747,11 +747,12 @@ test('custom code and entry point survive initial runtime selection and language
   }
 })
 
-for (const locale of ['en', 'es']) test(`Go states its limits and fixes the entry point, keeping the written code, in ${locale}`, async () => {
+for (const [language, runtime, entryPoint, label] of [['go', 'go:1.26', 'Main', 'Go'], ['java', 'java:21', 'main', 'Java'], ['dotnet', 'dotnet:10', 'Main', '.NET']] as const)
+for (const locale of ['en', 'es']) test(`${label} states its limits and fixes the entry point, keeping the written code, in ${locale}`, async () => {
   await act(() => i18n.changeLanguage(locale))
   const languages = [
     { runtimeIds: ['python:3.12'], language: 'python', entryPoint: 'main', plainSettings: true, starterExample: 'def main(params): return params' },
-    { runtimeIds: ['go:1.26'], language: 'go', entryPoint: 'Main', fixedEntryPoint: true, plainSettings: false, starterExample: 'package main' },
+    { runtimeIds: [runtime], language, entryPoint, fixedEntryPoint: true, plainSettings: false, starterExample: 'example' },
   ]
   setup({ [`GET ${inventoryPath}`]: { ...inventory(), sourceLanguages: languages } })
   open(); await ready()
@@ -760,14 +761,14 @@ for (const locale of ['en', 'es']) test(`Go states its limits and fixes the entr
   fireEvent.change(textbox(c.form.inlineCode), { target: { value: 'MY OWN CODE' } })
   fireEvent.change(textbox(c.form.entrypoint), { target: { value: 'customHandler' } })
   fireEvent.click(screen.getByRole('combobox', { name: c.form.runtime }))
-  await chooseOption('Go (go:1.26)')
+  await chooseOption(`${label} (${runtime})`)
   expect(textbox(c.form.inlineCode).value).toBe('MY OWN CODE')
-  expect(textbox(c.form.entrypoint).value).toBe('Main')
+  expect(textbox(c.form.entrypoint).value).toBe(entryPoint)
   expect(textbox(c.form.entrypoint)).toHaveAttribute('readonly')
-  expect(screen.getByText(c.form.languageNotes.go)).toBeVisible()
+  expect(screen.getByText(c.form.languageNotes[language])).toBeVisible()
   fireEvent.click(screen.getByRole('combobox', { name: c.form.runtime }))
   await chooseOption('Python (python:3.12)')
   expect(textbox(c.form.entrypoint).value).toBe('main')
   expect(textbox(c.form.entrypoint)).not.toHaveAttribute('readonly')
-  expect(screen.queryByText(c.form.languageNotes.go)).toBeNull()
+  expect(screen.queryByText(c.form.languageNotes[language])).toBeNull()
 })

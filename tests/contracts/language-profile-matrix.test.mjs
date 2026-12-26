@@ -6,11 +6,11 @@ import { createHash } from 'node:crypto';
 import { LANGUAGE_OWNER_COMMIT, languageProvenance, languageMatrix, FUNCTION_LANGUAGES } from '../../apps/control-plane/function-builds/languages.mjs';
 import { readPythonOwnerImport } from '../../apps/control-plane/python-wasm-preflight.mjs';
 
-test('revision 9 owner matrix is byte-identical and pinned to the later shared-builder revision 9 merge commit', () => {
-  assert.equal(LANGUAGE_OWNER_COMMIT, '38f9e23dbe122442e2279749c6675d2eab460ad2');
-  assert.equal(languageMatrix.matrixVersion, '9');
+test('revision 11 owner matrix is byte-identical and pinned to the later shared-builder revision 11 merge commit', () => {
+  assert.equal(LANGUAGE_OWNER_COMMIT, '68fdc50d019811108b9bddab2d44857a94f342b6');
+  assert.equal(languageMatrix.matrixVersion, '11');
   assert.equal(createHash('sha256').update(readFileSync('docs/contracts/language-profile-provenance.json')).digest('hex'),
-    'd5c288d94da3fb50c847e1f2e6d7505a0dce402c7e964fdf03139124639a1708');
+    '46cf52ff037b0adb7e32a9603e9293cf7fde9098dd2337bdb55361df81355fa7');
   assert.equal(languageProvenance.files.length, 3);
   for (const file of languageProvenance.files) {
     const bytes = readFileSync(file.path);
@@ -20,7 +20,7 @@ test('revision 9 owner matrix is byte-identical and pinned to the later shared-b
       execFileSync('git', ['-C', process.env.FALCONE_SERVERLESS_OWNER_CHECKOUT, 'show', `${LANGUAGE_OWNER_COMMIT}:${file.path}`]));
   }
   assert.deepEqual(languageMatrix.profiles.python, readPythonOwnerImport().matrix.profiles.python);
-  assert.deepEqual(FUNCTION_LANGUAGES.map(item => item.sourceFile), ['source.py', 'source.js', 'source.ts', 'source.go']);
+  assert.deepEqual(FUNCTION_LANGUAGES.map(item => item.sourceFile), ['source.py', 'source.js', 'source.ts', 'source.go', 'Function.java', 'Function.cs']);
 });
 
 test('the flat control-plane image ships every matrix file required at startup', () => {

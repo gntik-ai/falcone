@@ -367,8 +367,8 @@
     "settingsInvalid": "Introduce un objeto JSON con hasta 32 ajustes cuyos valores sean cadenas de texto.",
     "timeoutInvalid": "Introduce un límite de tiempo de 1 a 60 segundos.",
     "memoryInvalid": "Introduce un número entero de 64 a 512 MiB. La memoria efectiva se limita a 256 MiB o al límite inferior de la instalación.",
-    "languages": { "python": "Python", "javascript": "JavaScript", "typescript": "TypeScript", "go": "Go" },
-    "languageNotes": { "go": "Go: solo biblioteca estándar, sin red, sin reloj real y un único archivo de código. El punto de entrada es func Main(params) (result, error) y no se puede renombrar. Una compilación fallida muestra su código, mensaje y línea del código fuente en Compilación del código." },
+    "languages": { "python": "Python", "javascript": "JavaScript", "typescript": "TypeScript", "go": "Go", "java": "Java", "dotnet": ".NET" },
+    "languageNotes": { "go": "Go: solo biblioteca estándar, sin red, sin reloj real y un único archivo de código. El punto de entrada es func Main(params) (result, error) y no se puede renombrar. Una compilación fallida muestra su código, mensaje y línea del código fuente en Compilación del código.", "java": "Java: un subconjunto de Java 21 sin bibliotecas Maven, sin red, sin reloj real y un único archivo de código (Function.java). El punto de entrada es Function.main(Map<String, Object>) y no se puede renombrar.", "dotnet": ".NET: herramientas de compilación preliminares, sin paquetes NuGet, sin red, sin reloj real y un único archivo de código (Function.cs). El punto de entrada es Function.Main(JsonObject) y no se puede renombrar." },
     "typescriptNotChecked": "TypeScript no comprueba los tipos.",
     "settingsAfterCreation": "Después de crear una Function nativa de Python, edítala para añadir ajustes simples y configurar los límites nativos. Guardar los ajustes inicia otra compilación."
   },

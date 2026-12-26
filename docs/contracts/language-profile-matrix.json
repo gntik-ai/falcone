@@ -1,5 +1,5 @@
 {
-  "matrixVersion": "9",
+  "matrixVersion": "11",
   "profiles": {
     "javascript": {
       "id": "javascript-wasi-v1",
@@ -90,8 +90,8 @@
             },
             "baseImage": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
             "architecture": "linux/amd64",
-            "recipeDigest": "sha256:5229ee6f7a6e08bf290e6188525dd9401f361d1dda9ec6288cdc12e9e76c21d7",
-            "digest": "sha256:d3b320b27c16781ac9e26e93a14a189d0926311134654afb6c6a6d63ab51de21"
+            "recipeDigest": "sha256:135b9d3b1cdf5104ee8819e880a1110b37849790f3cc04ff6522b13b488e9433",
+            "digest": "sha256:3615193ef66bfa77c8d6af17c7d72f5f7c27ca888c1bb7c9903607275e745dad"
           }
         }
       }
@@ -240,8 +240,8 @@
             },
             "baseImage": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
             "architecture": "linux/amd64",
-            "recipeDigest": "sha256:0a8303863dadf95611b51b3a0512a0a4b905a566d74b02ac6bf262fc238a63d9",
-            "digest": "sha256:37f5146015ccff3dda0856c73844a99b1e9d955ed8a1a1b20c1deb0c37adcb41"
+            "recipeDigest": "sha256:f852cfaeb7bb9c3c05cbc91322b20bebb908d98ed854d5e4de577c8424e8e82e",
+            "digest": "sha256:5dc159fbb152b1b39186213ea0302b6a5458a995ffbede8b9163c12c2f55524f"
           }
         }
       },
@@ -300,7 +300,83 @@
         "WASM-UNSUPPORTED-API"
       ],
       "eolPolicy": "Unqualified; no support window. Publish an EOL date and migration window before enablement.",
-      "evidence": {},
+      "evidence": {
+        "dotnetBuildAllowance": {
+          "decision": "administrator-2026-12-25",
+          "scope": "non-production",
+          "windowStart": "2026-12-23",
+          "windowEndExclusive": "2027-02-01",
+          "securityQualified": false,
+          "sourceBuilds": false,
+          "profile": "dotnet-wasi-v1",
+          "languages": [
+            "dotnet"
+          ],
+          "engine": "NativeAOT",
+          "entryPoint": "falcone:host/handler@0.2.0#handle",
+          "imports": [
+            "falcone:host/storage@0.2.0",
+            "falcone:host/http@0.2.0",
+            "falcone:host/events@0.2.0",
+            "falcone:host/workflows@0.2.0",
+            "falcone:host/logging@0.2.0",
+            "falcone:host/cancellation@0.2.0",
+            "falcone:host/progress@0.2.0",
+            "falcone:host/invocation-context@0.2.0",
+            "wasi:random/random@0.2.0"
+          ],
+          "readiness": "pinned",
+          "compiler": {
+            "kind": "toolchain",
+            "tools": {
+              "dotnet": {
+                "version": "10.0.403",
+                "sha256": "cd7224fe8e8ba57c15f1601439ff8785a1a72b54ae5c89dd5302a32dcfbddf18"
+              },
+              "componentize": {
+                "version": "0.8.0-preview00011",
+                "sha256": "25271eed912952e253b18b63bc4519f12f1c81639ea4f2e0481ed221553ec004"
+              },
+              "wit_bindgen": {
+                "version": "0.8.0-preview00011",
+                "sha256": "1dc128cefad0e00fe199ba42051780422538b58cf7b6b2325ffb45e19b01383b"
+              },
+              "ilcompiler": {
+                "version": "10.0.0-rc.1.26306.1",
+                "sha256": "bb9ec27f3adfca69c80027537693bb63da1f23fe7b83b740d421b6d35e7274ad"
+              },
+              "ilcompiler_runtime": {
+                "version": "10.0.0-rc.1.26306.1",
+                "sha256": "c5140b04ca00ffb5f15a9e9256426a04edc0f23f670e45fe3e51163163461b3e"
+              },
+              "wasi_sdk": {
+                "version": "29.0",
+                "sha256": "87d1d1a2879d139cdc624b968efad3d4a97b8078cdff95e63ac88ecafd1a0171"
+              },
+              "ilcompiler_wasi": {
+                "version": "10.0.0-rc.1.26306.1",
+                "sha256": "9fe5ee2725fbeb0dca2ded665f90da5a02988f4aa004916d3f85d127423daea6"
+              },
+              "illink": {
+                "version": "10.0.14",
+                "sha256": "e2a71b32b5c135dc2b0c87ea8fba6c9e677332e00bf959fbcdced239b825b75c"
+              },
+              "wasm_tools": {
+                "version": "1.258.3",
+                "sha256": "99b486a9ddc19af0260cd5f98f3b709a60817a3acd20efc9c582d719caebbf6d"
+              },
+              "binaryen": {
+                "version": "132.0.0",
+                "integrity": "sha512-4Usg7yEvwO3FMso3Oov6qkOOHSod1IEv+boKkh77kTljM+eNBouqCTbqWswGzbG+vDNO/b/v2C4gfEh1WgB9Lg=="
+              }
+            },
+            "baseImage": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
+            "architecture": "linux/amd64",
+            "recipeDigest": "sha256:3d6e763bcdc771fbcaec09ca4756963f4376e6d71eb5e1d4ed76db80a0db479a",
+            "digest": "sha256:a425c9d2db900c62e320a7284529c63aa617425a590b95f085a02aa1caae739d"
+          }
+        }
+      },
       "toolchainPins": {
         "dotnet": {
           "name": "dotnet-sdk-10.0.403-linux-x64.tar.gz",
@@ -350,11 +426,22 @@
       "id": "java-wasi-v1",
       "status": "disabled",
       "wasmtimeVersion": "49.0.5",
-      "wasiVersion": "unqualified",
-      "toolchainVersion": "unqualified",
+      "wasiVersion": "none",
+      "toolchainVersion": "0.14.1",
       "packageCatalogueVersion": "unqualified",
-      "allowedInterfaces": [],
-      "testedExamples": [],
+      "allowedInterfaces": [
+        "falcone:host/storage@0.2.0",
+        "falcone:host/http@0.2.0",
+        "falcone:host/events@0.2.0",
+        "falcone:host/workflows@0.2.0",
+        "falcone:host/logging@0.2.0",
+        "falcone:host/cancellation@0.2.0",
+        "falcone:host/progress@0.2.0",
+        "falcone:host/invocation-context@0.2.0"
+      ],
+      "testedExamples": [
+        "json-transform"
+      ],
       "diagnostics": [
         "WASM-NATIVE-LIBRARY",
         "WASM-GPU",
@@ -364,7 +451,99 @@
         "WASM-UNSUPPORTED-API"
       ],
       "eolPolicy": "Unqualified; no support window. Publish an EOL date and migration window before enablement.",
-      "evidence": {}
+      "evidence": {
+        "javaBuildAllowance": {
+          "decision": "administrator-2026-12-25",
+          "scope": "non-production",
+          "windowStart": "2026-12-23",
+          "windowEndExclusive": "2027-02-01",
+          "securityQualified": false,
+          "sourceBuilds": false,
+          "profile": "java-wasi-v1",
+          "javascriptProfile": "javascript-wasi-v1",
+          "languages": [
+            "java"
+          ],
+          "engine": "TeaVM",
+          "entryPoint": "falcone:host/handler@0.2.0#handle",
+          "imports": [
+            "falcone:host/storage@0.2.0",
+            "falcone:host/http@0.2.0",
+            "falcone:host/events@0.2.0",
+            "falcone:host/workflows@0.2.0",
+            "falcone:host/logging@0.2.0",
+            "falcone:host/cancellation@0.2.0",
+            "falcone:host/progress@0.2.0",
+            "falcone:host/invocation-context@0.2.0"
+          ],
+          "readiness": "pinned",
+          "compiler": {
+            "kind": "toolchain",
+            "tools": {
+              "jdk": {
+                "version": "21.0.13.1+2",
+                "sha256": "bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e"
+              },
+              "teavm_cli": {
+                "version": "0.14.1",
+                "sha256": "7677bf653e59a8b515dddaad760bc18c51b3ecc78bec3f98cf2e3314259c2e26"
+              },
+              "teavm_classlib": {
+                "version": "0.14.1",
+                "sha256": "e64a8688d379731ab3af2faea18baf2a42ffa83b2ec8a8dc9d99c9bdb1d03b37"
+              },
+              "teavm_interop": {
+                "version": "0.14.1",
+                "sha256": "ba95d80349e3ba842f6f9cfc834184b0253dfc37f5cae110b7e48d73d2fa8892"
+              },
+              "teavm_jso": {
+                "version": "0.14.1",
+                "sha256": "421b848c79d161c34e9f178d3d37b35e8efaadada487056c3fd3d4d3de1c172c"
+              },
+              "teavm_jso_apis": {
+                "version": "0.14.1",
+                "sha256": "171abaff01d9c029218df911470184ed8e30e6b511be6bb03381a924ec4a8c3c"
+              },
+              "teavm_jso_impl": {
+                "version": "0.14.1",
+                "sha256": "3cf0fabf3c1fbc1362c24d69c7016c31d5a24793e62ea1ffc8eaa3e8fd0d97b3"
+              },
+              "teavm_platform": {
+                "version": "0.14.1",
+                "sha256": "f03d22d0e144980e3d9e98b03ca171aeede260c4de4f1991cae27fa81a846c9e"
+              },
+              "jco": {
+                "version": "1.41.0",
+                "sha256": "abe7ab13d0fb1b6ecc6f7d3fffd6ff27862d158936a11d6f48bcb0ada00af4c6"
+              },
+              "componentizeJs": {
+                "version": "0.23.0",
+                "sha256": "b2e4b6fdee055805370950f127c21d7c549dcc7a1e907f20c5ee769ebba7ad10"
+              },
+              "wasiVirt": {
+                "version": "0.2.0",
+                "sha256": "a2e76ba6fb9fc3a3374fb548f96909f09c198ac79aba5a4877b15234c3576e4d"
+              },
+              "node": {
+                "version": "v26.13.0",
+                "sha256": "d28a96af6c38596f6d9d97c0ee531c13d238d757742387d1928de822d959e997"
+              },
+              "esbuild": {
+                "version": "0.28.2",
+                "sha256": "9573bb2233aab0f9ea7647d5cca9726113cc1768de61d66b17267f4db84488f6"
+              },
+              "libatomic": {
+                "version": "14.2.0-19",
+                "sha256": "9558489f171274c220104894258f483055853ed8a23d4ff754c850ce55765aa2"
+              }
+            },
+            "baseImage": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
+            "architecture": "linux/amd64",
+            "recipeDigest": "sha256:f525aa13ac37691f3758d53d779aca007faa452279586ab63f581ba769fc9542",
+            "digest": "sha256:b0bbb1ac32213407128526e69ab1962484aea4d1a10a914ac24fab3002a243f6"
+          }
+        }
+      }
     }
   }
 }
