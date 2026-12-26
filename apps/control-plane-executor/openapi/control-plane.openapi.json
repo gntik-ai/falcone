@@ -71171,27 +71171,24 @@
         }
       },
       "FunctionActionExecutionConfiguration": {
-        "type": "object",
         "additionalProperties": false,
-        "required": [
-          "runtime",
-          "entrypoint",
-          "parameters",
-          "limits"
-        ],
         "properties": {
-          "runtime": {
-            "type": "string",
-            "minLength": 3,
-            "maxLength": 40
-          },
           "entrypoint": {
-            "type": "string",
+            "maxLength": 120,
             "minLength": 1,
-            "maxLength": 120
+            "type": "string"
+          },
+          "environment": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Plain settings compiled into native components. Not for secrets.",
+            "type": "object"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/FunctionActionExecutionLimits"
           },
           "parameters": {
-            "type": "object",
             "additionalProperties": {
               "type": [
                 "string",
@@ -71202,19 +71199,28 @@
                 "array",
                 "null"
               ]
-            }
-          },
-          "limits": {
-            "$ref": "#/components/schemas/FunctionActionExecutionLimits"
-          },
-          "environment": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "string"
             },
-            "description": "Plain settings compiled into native components. Not for secrets."
+            "type": "object"
+          },
+          "runtime": {
+            "maxLength": 40,
+            "minLength": 3,
+            "type": "string"
+          },
+          "secrets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FunctionSecretDeclaration"
+            }
           }
-        }
+        },
+        "required": [
+          "runtime",
+          "entrypoint",
+          "parameters",
+          "limits"
+        ],
+        "type": "object"
       },
       "FunctionActionPage": {
         "type": "object",
@@ -75291,7 +75297,6 @@
           "execution",
           "activationPolicy",
           "status",
-          "runtimeDependency",
           "provisioning",
           "timestamps",
           "versionCount",
@@ -94975,30 +94980,43 @@
         }
       },
       "FunctionInventory": {
-        "type": "object",
         "additionalProperties": false,
-        "required": [
-          "workspaceId",
-          "serverlessContext",
-          "counts",
-          "quotaStatus",
-          "actions",
-          "packages",
-          "triggers",
-          "rules",
-          "providerCompatibility",
-          "tenantIsolation"
-        ],
         "properties": {
-          "workspaceId": {
-            "type": "string"
-          },
-          "serverlessContext": {
-            "$ref": "#/components/schemas/FunctionServerlessContext"
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/FunctionAction"
+            },
+            "type": "array"
           },
           "counts": {
-            "type": "object",
             "additionalProperties": false,
+            "properties": {
+              "actions": {
+                "maximum": 5000,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "httpExposures": {
+                "maximum": 5000,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "packages": {
+                "maximum": 5000,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "rules": {
+                "maximum": 10000,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "triggers": {
+                "maximum": 5000,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
             "required": [
               "actions",
               "packages",
@@ -95006,68 +95024,54 @@
               "rules",
               "httpExposures"
             ],
-            "properties": {
-              "actions": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 5000
-              },
-              "packages": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 5000
-              },
-              "triggers": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 5000
-              },
-              "rules": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 10000
-              },
-              "httpExposures": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 5000
-              }
-            }
-          },
-          "quotaStatus": {
-            "$ref": "#/components/schemas/FunctionQuotaStatus"
-          },
-          "actions": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FunctionAction"
-            }
+            "type": "object"
           },
           "packages": {
-            "type": "array",
             "items": {
               "$ref": "#/components/schemas/FunctionPackage"
-            }
-          },
-          "triggers": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FunctionTrigger"
-            }
-          },
-          "rules": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FunctionRule"
-            }
+            },
+            "type": "array"
           },
           "providerCompatibility": {
             "$ref": "#/components/schemas/OpenWhiskProviderCompatibility"
           },
+          "quotaStatus": {
+            "$ref": "#/components/schemas/FunctionQuotaStatus"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/FunctionRule"
+            },
+            "type": "array"
+          },
+          "serverlessContext": {
+            "$ref": "#/components/schemas/FunctionServerlessContext"
+          },
           "tenantIsolation": {
             "$ref": "#/components/schemas/FunctionTenantIsolation"
+          },
+          "triggers": {
+            "items": {
+              "$ref": "#/components/schemas/FunctionTrigger"
+            },
+            "type": "array"
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "sourceLanguages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FunctionSourceLanguage"
+            }
           }
-        }
+        },
+        "required": [
+          "workspaceId",
+          "counts",
+          "actions"
+        ],
+        "type": "object"
       },
       "EventBridgeSource": {
         "type": "object",
@@ -106075,6 +106079,41 @@
         "type": [
           "object",
           "null"
+        ]
+      },
+      "FunctionSourceLanguage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "runtimeIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "language": {
+            "type": "string"
+          },
+          "entryPoint": {
+            "type": "string"
+          },
+          "fixedEntryPoint": {
+            "type": "boolean"
+          },
+          "plainSettings": {
+            "type": "boolean"
+          },
+          "starterExample": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "runtimeIds",
+          "language",
+          "entryPoint",
+          "fixedEntryPoint",
+          "plainSettings",
+          "starterExample"
         ]
       }
     }

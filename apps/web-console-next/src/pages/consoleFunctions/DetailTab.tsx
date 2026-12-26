@@ -111,7 +111,7 @@ export function DetailTab({ s }: { s: Fn }) {
       { id: 'httpEnabled', label: t('advanced.httpEnabled'), value: a.httpExposure?.enabled },
       { id: 'httpUrl', label: t('advanced.httpUrl'), value: a.httpExposure?.publicUrl },
       { id: 'httpAuth', label: t('advanced.httpAuth'), value: a.httpExposure?.authPolicy },
-      { id: 'provisioningState', label: t('advanced.provisioningState'), value: a.provisioning?.state },
+      { id: 'provisioningState', label: t('advanced.provisioningState'), value: statusLabel(t, functionState(a, s.builds.data)) },
       { id: 'failureClass', label: t('advanced.failureClass'), value: a.provisioning?.failureClass },
     ])}
     <div className="grid min-w-0 gap-4 lg:grid-cols-2">

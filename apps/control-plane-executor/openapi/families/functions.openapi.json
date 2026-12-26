@@ -366,7 +366,6 @@
           "execution",
           "activationPolicy",
           "status",
-          "runtimeDependency",
           "provisioning",
           "timestamps",
           "versionCount",
@@ -431,6 +430,12 @@
             "maxLength": 40,
             "minLength": 3,
             "type": "string"
+          },
+          "secrets": {
+            "items": {
+              "$ref": "#/components/schemas/FunctionSecretDeclaration"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -1674,6 +1679,12 @@
           "serverlessContext": {
             "$ref": "#/components/schemas/FunctionServerlessContext"
           },
+          "sourceLanguages": {
+            "items": {
+              "$ref": "#/components/schemas/FunctionSourceLanguage"
+            },
+            "type": "array"
+          },
           "tenantIsolation": {
             "$ref": "#/components/schemas/FunctionTenantIsolation"
           },
@@ -1689,15 +1700,8 @@
         },
         "required": [
           "workspaceId",
-          "serverlessContext",
           "counts",
-          "quotaStatus",
-          "actions",
-          "packages",
-          "triggers",
-          "rules",
-          "providerCompatibility",
-          "tenantIsolation"
+          "actions"
         ],
         "type": "object"
       },
@@ -2721,6 +2725,41 @@
           "userManagedSubjectsAllowed",
           "userProvidedPhysicalNamesAllowed",
           "actionPrefix"
+        ],
+        "type": "object"
+      },
+      "FunctionSourceLanguage": {
+        "additionalProperties": false,
+        "properties": {
+          "entryPoint": {
+            "type": "string"
+          },
+          "fixedEntryPoint": {
+            "type": "boolean"
+          },
+          "language": {
+            "type": "string"
+          },
+          "plainSettings": {
+            "type": "boolean"
+          },
+          "runtimeIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "starterExample": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "runtimeIds",
+          "language",
+          "entryPoint",
+          "fixedEntryPoint",
+          "plainSettings",
+          "starterExample"
         ],
         "type": "object"
       },

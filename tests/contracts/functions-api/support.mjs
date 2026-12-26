@@ -75,6 +75,15 @@ export function deepClone(value) {
 export function loadFrozenV1Inventory() {
   const inventory = loadInventory();
   const schemas = inventory.components.schemas;
+  // The frozen v1 snapshot predates the native-response schema corrections.
+  schemas.FunctionAction.required.push('runtimeDependency');
+  delete schemas.FunctionActionExecutionConfiguration.properties.secrets;
+  delete schemas.FunctionInventory.properties.sourceLanguages;
+  delete schemas.FunctionSourceLanguage;
+  schemas.FunctionInventory.required.push(
+    'serverlessContext', 'quotaStatus', 'packages', 'triggers', 'rules',
+    'providerCompatibility', 'tenantIsolation',
+  );
   delete schemas.FunctionAction.properties.nativeEngine;
   schemas.FunctionAction.properties.activeVersionId.type = 'string';
   delete schemas.FunctionAction.properties.latestBuild;

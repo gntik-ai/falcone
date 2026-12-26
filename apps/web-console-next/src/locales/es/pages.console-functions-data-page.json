@@ -108,6 +108,7 @@
   "jsonItems": "{count, plural, one {# elemento} other {# elementos}}",
   "jsonRoot": "raíz",
   "mutationRoleRequired": "Requiere workspace_owner, workspace_admin o workspace_developer vinculado a esta área de trabajo. Pide a un propietario o administrador de la organización que te asigne uno de estos roles del área de trabajo.",
+  "invokeUnavailable": "Esta Function no tiene una versión en servicio. Se necesita una compilación correcta antes de invocarla.",
   "invokeRoleRequired": "Requiere workspace_owner, workspace_admin, workspace_developer, workspace_operator, service_account, workspace_service_account o developer_external con acceso a esta área de trabajo. Pide a un propietario o administrador de la organización que te asigne el rol y acceso al área de trabajo.",
   "permissionDenied": "Acceso denegado."
 }
