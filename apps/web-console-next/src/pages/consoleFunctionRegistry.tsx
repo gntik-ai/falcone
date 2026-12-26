@@ -22,10 +22,10 @@ export interface FunctionRecord {
   source_ref: string | null; runtime_status: string; status: string; created_at: string
 }
 interface ListResponse { items: FunctionRecord[]; total: number }
-type Failure = Pick<Partial<ApiError>, 'status' | 'requestId'>
+type Failure = Pick<Partial<ApiError>, 'status' | 'requestId' | 'message'> & { reason?: string }
 function failureFrom(cause: unknown): Failure {
   const error = (cause && typeof cause === 'object' ? cause : {}) as Partial<ApiError>
-  return { status: error.status, requestId: error.requestId ?? error.correlationId ?? '' }
+  return { status: error.status, message: error.message, reason: typeof error.reason === 'string' ? error.reason : error.detail && typeof error.detail === 'object' && !Array.isArray(error.detail) && typeof error.detail.reason === 'string' ? error.detail.reason : undefined, requestId: error.requestId ?? error.correlationId ?? '' }
 }
 function FailurePanel({ failure, kind, retry, retrying = false }: { failure: Failure; kind: 'list' | 'register' | 'workspace'; retry: () => void; retrying?: boolean }) {
   const { t } = useCopy()
@@ -36,8 +36,8 @@ function FailurePanel({ failure, kind, retry, retrying = false }: { failure: Fai
       buttons?.forEach((button) => { if (button.textContent === t('retry')) button.focus() })
     }
   }, [failure, kind, t])
-  const title = t(`${kind}Error`), message = t(`${kind}ErrorDescription`)
-  return <div ref={root}><ErrorPanel title={title} message={message} code={failure.status ?? null} requestId={failure.requestId ?? ''} details="" secondaryAction={null} titleAs="h2" announce={true} retryLabel={t('retry')} retrying={retrying} onRetry={retry} className="min-w-0"
+  const title = t(`${kind}Error`), message = failure.status === 403 ? failure.reason || failure.message || t('noAccessDescription') : t(`${kind}ErrorDescription`)
+  return <div ref={root}><ErrorPanel title={title} message={message} code={failure.status ?? null} requestId={failure.requestId ?? ''} details="" secondaryAction={null} titleAs="h2" announce={true} retryLabel={t('retry')} retrying={retrying} onRetry={failure.status === 403 ? undefined : retry} className="min-w-0"
     labels={{ title, message, support: t('support'), retry: t('retry'), retrying: t('retrying'), retryingStatus: t('retrying'), requestId: t('requestId'), copyRequestId: t('copyRequestId'), copied: t('copied'), requestIdCopied: t('copied'), details: t('details') }} /></div>
 }
 function Registry({ workspaceId }: { workspaceId: string }) {
@@ -100,13 +100,13 @@ function Registry({ workspaceId }: { workspaceId: string }) {
     { id: 'runtime_status', header: t('runtimeStatus'), sortable: false, cell: (fn) => <Badge tone="neutral" variant="outline" size="sm" shape="rounded" dot={false} onRemove={undefined} removeLabel="">{fn.runtime_status}</Badge> },
     ...(can('workspace.write') ? [{ id: 'actions', header: t('actions'), sortable: false, cell: (fn: FunctionRecord) => <Button type="button" variant="destructive" size="sm" loading={false} disabled={false} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} aria-label={t('deleteNamed', { name: fn.name })} onClick={(event) => { opener.current = event.currentTarget; setDeleting(fn) }}>{t('delete')}</Button> }] : []),
   ]
-  if (listError?.status === 403) return <NoAccessEmpty resource={t('title')} owner="" showRequestAccess={false} onRequestAccess={undefined} action={undefined} defaultRequested={false} titleAs="h2" bordered={false} className="min-w-0" labels={{ title: () => t('noAccess'), description: () => t('noAccessDescription'), request: '', requested: '', sent: '' }} />
+  if (listError?.status === 403) return <NoAccessEmpty resource={t('title')} owner="" showRequestAccess={false} onRequestAccess={undefined} action={undefined} defaultRequested={false} titleAs="h2" bordered={false} className="min-w-0" labels={{ title: () => t('noAccess'), description: () => listError?.reason || listError?.message || t('noAccessDescription'), request: '', requested: '', sent: '' }} />
   if (listError?.status === 404) return <NotFoundEmpty icon={undefined} title={t('notFound')} description={t('notFoundDescription')} action={<Link render={<RouterLink to="/console/overview" />} tone="primary" underline="always" external={false} externalLabel="" className={focus}>{t('backOverview')}</Link>} titleAs="h2" bordered={false} className="min-w-0" />
   return <>
     {deleting && <DeleteDialog key={deleting.id} name={deleting.name}
       copy={{ title: t('deleteTitle', { name: deleting.name }), impact: t('deleteImpact'), typedName: t('deleteTypedName', { name: deleting.name }), cancel: t('cancel'), confirm: t('delete'), pending: t('deleting') }}
       onDelete={() => requestConsoleSessionJson(`${path}/${encodeURIComponent(deleting.id)}`, { method: 'DELETE' })}
-      errorMessage={(failure) => t(failure.status === 403 ? 'deleteForbidden' : failure.status === 404 ? 'deleteMissing' : 'deleteError')}
+      errorMessage={(failure) => failure.status === 403 ? failure.message || t('deleteForbidden') : t(failure.status === 404 ? 'deleteMissing' : 'deleteError')}
       onDeleted={() => {
         const message = t('deleted', { name: deleting.name })
         setDeleting(null)
@@ -115,7 +115,7 @@ function Registry({ workspaceId }: { workspaceId: string }) {
       }}
       onClose={(stale) => { setDeleting(null); if (stale) void load() }}
       finalFocus={() => opener.current?.isConnected ? opener.current : input.current} />}
-    <FormSection title={t('register')} description={null} actions={null} headingLevel="h2" divided={false} labels={{ title: t('register'), description: '' }} className="min-w-0">
+    <FormSection title={t('register')} description={t('registrationScope')} actions={null} headingLevel="h2" divided={false} labels={{ title: t('register'), description: '' }} className="min-w-0">
       <form className="grid min-w-0 gap-4 sm:grid-cols-3" onSubmit={(event) => { event.preventDefault(); void register() }}>
         <Field invalid={false} className="min-w-0"><FieldLabel htmlFor="function-name">{t('name')}</FieldLabel><Input ref={input} id="function-name" type="text" value={name} onChange={(event) => setName(event.target.value)} placeholder={t('namePlaceholder')} required className="w-full min-w-0" /></Field>
         <Field invalid={false} className="min-w-0"><FieldLabel htmlFor="function-runtime">{t('runtime')}</FieldLabel><Input id="function-runtime" type="text" value={runtime} onChange={(event) => setRuntime(event.target.value)} className="w-full min-w-0" /></Field>

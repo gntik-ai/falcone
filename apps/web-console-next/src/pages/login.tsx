@@ -5,7 +5,7 @@ import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-d
 import { useTranslation } from 'react-i18next'
 import { createConsoleLoginSession, getConsoleAccountStatusView, getConsoleSignupPolicy, inferStatusViewFromError, type ConsoleAccountStatusView, type ConsoleLoginRequest, type ConsoleSignupPolicy, type ConsoleStatusViewId } from '@in-falcone/console-api/auth'
 import { consoleAuthConfig } from '@in-falcone/console-api/config'
-import { getConsolePermissions } from '@in-falcone/console-api/permissions'
+import { canOpenNavigationPath, firstPermittedConsolePath } from '../shell/navigation'
 import { consumeConsoleAuthStatusHint, consumeProtectedRouteIntent, ensureConsoleSession, persistConsoleShellSession, readConsoleShellSession } from '@in-falcone/console-api/session'
 import type { ApiError } from '@in-falcone/console-api/http'
 import { routerBasename } from '../router'
@@ -30,8 +30,13 @@ function isAdminIntent(intent: string, adminPath: string) {
 function resolvePostLoginDestination() {
   const intent = consumeProtectedRouteIntent()
   const base = routerBasename() === '/' ? '' : routerBasename()
-  if (intent && !intent.startsWith('//') && (intent.startsWith(`${base}/console/`) || isAdminIntent(intent, `${base}/admin`))) return intent.slice(base.length)
-  return getConsolePermissions(readConsoleShellSession()?.principal?.platformRoles).isReadOnly ? '/console/observability' : '/console/overview'
+  const principal = readConsoleShellSession()?.principal
+  const roles = principal?.platformRoles ?? []
+  if (intent && !intent.startsWith('//') && (intent.startsWith(`${base}/console/`) || isAdminIntent(intent, `${base}/admin`))) {
+    const path = intent.slice(base.length)
+    if (canOpenNavigationPath(path, roles, principal?.workspaceIds) || isAdminIntent(path, '/admin') && roles.includes('superadmin')) return path
+  }
+  return firstPermittedConsolePath(roles)
 }
 
 function Login() {

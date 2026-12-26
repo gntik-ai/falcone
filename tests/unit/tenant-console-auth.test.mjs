@@ -122,3 +122,23 @@ test('unknown organization, unknown account and wrong password have identical pu
     assert.deepEqual(await AUTH_HANDLERS.login(ctx), expected);
   }
 });
+
+for (const [binding, expected] of [
+  [{ workspace_id: 'workspace-a' }, ['workspace-a']],
+  [{ workspace_ids: ['workspace-a', 'workspace-b', 'workspace-a'] }, ['workspace-a', 'workspace-b']],
+  [{ workspace_ids: 'workspace-a, workspace-b' }, ['workspace-a', 'workspace-b']],
+  [{ workspace_id: 'workspace-a', workspace_ids: ['workspace-b'] }, []],
+  [{ workspace_ids: [42] }, []],
+  [{}, []],
+]) test(`console sessions normalize workspace bindings ${JSON.stringify(binding)}`, async () => {
+  const { ctx } = context({ username: 'alice', password: 'example' });
+  ctx._fetch = async () => ({ ok: true, status: 200, json: async () => ({
+    access_token: `e30.${Buffer.from(JSON.stringify({ ...binding, realm_access: {
+      roles: ['workspace_developer', 'service_account', 'developer_external', 'unrelated'],
+    } })).toString('base64url')}.`, expires_in: 300,
+  }) });
+  const result = await AUTH_HANDLERS.login(ctx);
+  assert.equal(result.statusCode, 201);
+  assert.deepEqual(result.body.principal.platformRoles, ['workspace_developer', 'service_account', 'developer_external']);
+  assert.deepEqual(result.body.principal.workspaceIds, expected);
+});

@@ -211,3 +211,23 @@ test('Spanish interface copy has no English labels, untranslated keys or kit sam
   for (const sample of ['Deployments', 'New project', 'Search projects…', 'req_8f2c41d07a9b']) expect(page).not.toHaveTextContent(sample)
   expect(Object.keys(es).sort()).toEqual(Object.keys(en).sort())
 })
+
+test.each(['es', 'en'] as const)('explains registration scope and displays a registration 403 reason without retry in %s', async (locale) => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'es' ? es : en
+  const reason = 'registration is forbidden by workspace policy'
+  setup({ [`POST ${functionsPath}`]: () => Response.json({ code: 'FORBIDDEN', message: reason }, { status: 403 }) })
+  open(); await ready()
+  expect(screen.getByText(copy.registrationScope)).toBeVisible()
+  change(copy.name, 'synthetic-new')
+  fireEvent.submit(field(copy.name).closest('form')!)
+  expect(await screen.findByText(reason)).toBeVisible()
+  expect(screen.queryByRole('button', { name: copy.retry })).toBeNull()
+  expect(screen.queryByText(copy.registerErrorDescription)).toBeNull()
+})
+
+test('a registry list 403 displays the API message without retry advice', async () => {
+  setup({ [`GET ${functionsPath}`]: () => Response.json({ message: 'registry access refused' }, { status: 403 }) }); open()
+  expect(await screen.findByText('registry access refused')).toBeVisible()
+  expect(screen.queryByRole('button', { name: es.retry })).toBeNull()
+})

@@ -144,6 +144,6 @@ the operator elsewhere.
 > read-only tenant role (`tenant_viewer`/`tenant_developer`), a further set of write-only entries
 > (`Gestión de áreas de trabajo`, `DB del área de trabajo`, the `Funciones: *` family, `Cuentas de
 > servicio`, `Secretos del área de trabajo`) is *regrouped* — not hidden — under an "Administración
-> (requiere permisos)" heading, and the post-login/`/console` index landing destination changes to
-> `/console/observability`. See
+> (requiere permisos)" heading, and the post-login/`/console` index landing destination is the first page
+> the role may open, currently `/console/overview`. See
 > `docs/reference/architecture/console-permission-aware-tenant-roles.md`.

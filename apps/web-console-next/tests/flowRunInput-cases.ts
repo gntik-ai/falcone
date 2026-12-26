@@ -125,7 +125,7 @@ export function inputDialogCases(prepare: (inputs: unknown, failure?: boolean | 
     fireEvent.click(within(panel).getByRole('button', { name: 'Run now' }))
     const error = await within(panel).findByRole('alert')
     expect(error).toHaveTextContent('Check the run input as a whole and try again.')
-    expect(error).toHaveFocus()
+    await waitFor(() => expect(error).toHaveFocus())
     expect(panel).toBeVisible()
   })
   test('flows without inputs keep the short confirmation and send the existing empty body', async () => {

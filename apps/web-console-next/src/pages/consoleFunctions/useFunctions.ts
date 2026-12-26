@@ -5,7 +5,7 @@ import {
   type SourceLanguage, type ActivationCollection, type ActivationLog, type BuildCollection, type ActivationResult, type DeployDraft, type Failure, type FunctionAction, type FunctionActivation, type FunctionInventory, type InvocationAccepted,
   type MutationAccepted, type ResponseMode, type RollbackAccepted, type VersionCollection,
 } from './api'
-import { usePermissions } from '../../shell/permissions'
+import { useFunctionPermissions } from '../../shell/permissions'
 import { isMappedStatus, writeDisabledKey } from './copy'
 
 export type Tab = 'detail' | 'versions' | 'activations' | 'triggers' | 'invoke' | 'deploy'
@@ -156,8 +156,10 @@ export function useFunctions({ tenantId, workspaceId, notify, linkedResourceId, 
 
   const selectedRow = inventory.data?.actions.find((item) => item.resourceId === selectedId) ?? null
   const effective = detail.data ?? selectedRow
-  const canInvoke = usePermissions().can('workspace.functions.invoke')
-  const writeReason = writeDisabledKey(effective)
+  const { canMutate, canInvoke } = useFunctionPermissions(tenantId, workspaceId)
+  const runtimeReason = writeDisabledKey(effective)
+  const runtimeBlocked = runtimeReason !== null
+  const writeReason = !canMutate ? 'roleRequired' : runtimeReason
   const writeBlocked = writeReason !== null
   const baseline = mode === 'edit' && detail.data ? draftFrom(detail.data) : EMPTY_DRAFT
   const dirty = (Object.keys(baseline) as (keyof DeployDraft)[]).some((field) => draft[field] !== baseline[field])
@@ -248,7 +250,7 @@ export function useFunctions({ tenantId, workspaceId, notify, linkedResourceId, 
 
   const invoke = async () => {
     const id = selectedId
-    if (!id || invokeOp.busy || writeBlocked || !canInvoke) return
+    if (!id || invokeOp.busy || runtimeBlocked || !canInvoke) return
     const parsed = parametersJson.trim() ? parseJsonObject(parametersJson) : { ok: true as const, value: {} }
     if (!parsed.ok) { setInvokeOp({ ...idleOp<InvocationAccepted>(), validation: parsed.error }); return }
     setInvokeOp({ ...idleOp<InvocationAccepted>(), busy: true, validation: null })
@@ -331,7 +333,7 @@ export function useFunctions({ tenantId, workspaceId, notify, linkedResourceId, 
   return {
     inventory, detail, builds, versions, activations, activation, logs, result,
     selectedId, selectedRow, effective, mode, tab, activationId, rollbackTarget, parametersJson, responseMode,
-    invokeOp, deployOp, rollbackOp, deleteOp, draft, issues, submitCount, notice, writeReason, writeBlocked, canInvoke, dirty,
+    invokeOp, deployOp, rollbackOp, deleteOp, draft, issues, submitCount, notice, writeReason, writeBlocked, runtimeBlocked, runtimeReason, canInvoke, dirty,
     activationIdFor: (invocation: InvocationAccepted) => resolveActivationId(invocation, activations.data),
     setDraft, setParametersJson, setResponseMode, setRollbackTarget, setNotice,
     select, openCreate, changeTab, openActivation, retryPart, invoke, submitDeploy, discardDraft, rollback, openDelete, closeDelete, confirmDelete,

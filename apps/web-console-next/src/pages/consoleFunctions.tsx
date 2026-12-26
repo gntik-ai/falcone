@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useState } from 'react'
 import { Rocket } from 'lucide-react'
 import { Link as RouterLink, useSearchParams } from 'react-router-dom'
-import { Badge, EmptyState, Field, FieldLabel, I18nProvider, Link, LiveAnnouncer, Page, SimpleSelect, Text, ToastProvider, Toaster, useAnnounce, useToast } from '@gntik-ai/ui'
+import { Badge, Button, EmptyState, Field, FieldLabel, I18nProvider, Link, LiveAnnouncer, Page, SimpleSelect, Text, ToastProvider, Toaster, useAnnounce, useToast } from '@gntik-ai/ui'
 import { ErrorPanel, InlineCallout, PageHeader, TableSkeleton } from '@gntik-ai/blocks'
 import { useConsoleContext } from '../shell/context'
 import { usePermissions } from '../shell/permissions'
@@ -29,16 +29,18 @@ function LocalizedToaster() {
   return <><div ref={setContainer} />{container && <Toaster closeLabel={t('closeToast')} container={container} className="max-w-full" />}</>
 }
 
-function Header({ onDeploy }: { onDeploy: (() => void) | null }) {
+function Header({ onDeploy, blocked = false }: { onDeploy: (() => void) | null; blocked?: boolean }) {
   const { t } = useCopy()
   const description = <span className="block space-y-2">
     <span className="block">{t('description')}</span>
     <span className="block">{t('quickPrefix')}{' '}<Link render={<RouterLink to="/console/functions/data" />} tone="primary" underline="always" external={false} externalLabel="" className={focusRing}>{t('quickLink')}</Link>{t('sentenceEnd')}</span>
   </span>
-  return <PageHeader as="div" wrapTitle={true} titleRef={undefined} tab="" defaultTab="" onTabChange={undefined} title={t('title')} description={description} breadcrumbs={[]} status="" statuses={{}} tabs={null}
+  return <div className="flex min-w-0 flex-wrap items-end gap-4"><div className="min-w-0 flex-1"><PageHeader as="div" wrapTitle={true} titleRef={undefined} tab="" defaultTab="" onTabChange={undefined} title={t('title')} description={description} breadcrumbs={[]} status="" statuses={{}} tabs={null}
     meta={[{ label: '', value: <Badge tone="neutral" variant="outline" size="sm" shape="rounded" dot={false} onRemove={undefined} removeLabel="">{t('badge')}</Badge> }]}
-    actions={onDeploy ? [{ id: 'deploy', label: t('deploy'), icon: Rocket as never, variant: 'primary', disabled: false, onClick: onDeploy }] : []}
-    labels={{ title: t('title'), description: t('description'), moreActions: t('title'), sections: t('title') }} />
+    actions={[]}
+    labels={{ title: t('title'), description: t('description'), moreActions: t('title'), sections: t('title') }} /></div>
+    {onDeploy && <Button variant="primary" icon={Rocket as never} disabled={blocked} onClick={onDeploy} aria-describedby={blocked ? 'functions-manage-deploy-denied' : undefined}>{t('deploy')}</Button>}
+  </div>
 }
 
 function Console({ tenantId, workspaceId }: { tenantId: string; workspaceId: string }) {
@@ -56,7 +58,8 @@ function Console({ tenantId, workspaceId }: { tenantId: string; workspaceId: str
   useEffect(() => { if (s.notice?.kind === 'deleted') document.getElementById(INVENTORY_TITLE_ID)?.focus() }, [s.notice])
   const notice = s.notice
   return <>
-    <Header onDeploy={s.openCreate} />
+    <Header onDeploy={s.openCreate} blocked={s.writeReason === 'roleRequired'} />
+    {s.writeReason === 'roleRequired' && <Text id="functions-manage-deploy-denied">{t('write.roleRequired')}</Text>}
     {notice && <div role="status" data-testid="functions-notice" className="min-w-0">
       <InlineCallout tone="success" title={t(notice.kind === 'deleted' ? 'deleted.title' : 'form.acceptedTitle')} labels={{ title: t(notice.kind === 'deleted' ? 'deleted.title' : 'form.acceptedTitle') }}
         description={notice.kind === 'deleted' ? t('deleted.message', { name: notice.name }) : t('form.resource', { id: notice.name })} actions={[]} icon={undefined} dismissible={false} open={true} onDismiss={undefined} className="min-w-0" />

@@ -57,5 +57,6 @@
   "deleted": "Función {name} eliminada.",
   "deleteForbidden": "No tienes permiso para eliminar la función.",
   "deleteMissing": "La función ya no existe.",
-  "deleteError": "No se pudo eliminar la función. Inténtalo de nuevo."
+  "deleteError": "No se pudo eliminar la función. Inténtalo de nuevo.",
+  "registrationScope": "El registro añade una entrada al catálogo. Desplegar una Function requiere además workspace_owner, workspace_admin o workspace_developer vinculado al área de trabajo. Pide a un propietario o administrador de la organización que te asigne ese rol del área de trabajo."
 }

@@ -2,7 +2,7 @@ import { StrictMode } from 'react'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { getConsolePermissions } from '@in-falcone/console-api/permissions'
+import { getConsolePermissions, canPerformFunctionAction } from '@in-falcone/console-api/permissions'
 import ConsoleFunctionsDataPage from '../src/pages/consoleFunctionsData'
 import { actions2, actions3, actions60, activations3, activationsRefreshed, deployAccepted, invokeResult } from './parity/pages/console-functions-data-page.manifest'
 import { login, strictFetch } from './shell-support'
@@ -10,9 +10,12 @@ import i18n from '../src/i18n'
 import es from '../src/locales/es/pages.console-functions-data-page.json'
 import en from '../src/locales/en/pages.console-functions-data-page.json'
 
-const context = vi.hoisted(() => ({ value: {} as Record<string, unknown>, roles: ['superadmin'] }))
+const context = vi.hoisted(() => ({ value: {} as Record<string, unknown>, roles: ['workspace_admin'] }))
 vi.mock('../src/shell/context', () => ({ useConsoleContext: () => context.value }))
-vi.mock('../src/shell/permissions', () => ({ usePermissions: () => getConsolePermissions(context.roles) }))
+vi.mock('../src/shell/permissions', () => ({ usePermissions: () => getConsolePermissions(context.roles), useFunctionPermissions: (tenantId: string, workspaceId: string) => {
+  const identity = { roles: context.roles, tenantId, workspaceIds: [workspaceId] }
+  return { canMutate: canPerformFunctionAction(identity, { id: workspaceId, tenant_id: tenantId }, 'deploy'), canInvoke: canPerformFunctionAction(identity, { id: workspaceId, tenant_id: tenantId }, 'invoke') }
+} }))
 
 const list = '/v1/functions/workspaces/ws-1/actions'
 const deploy = '/v1/functions/actions'
@@ -33,7 +36,7 @@ const polite = () => Array.from(document.querySelectorAll('[aria-live="polite"]'
 const workspaceCopy = es
 
 beforeEach(async () => {
-  await i18n.changeLanguage('es'); login(); context.roles = ['superadmin']
+  await i18n.changeLanguage('es'); login(); context.roles = ['workspace_admin']
   context.value = { activeTenantId: 't1', activeWorkspaceId: 'ws-1', loading: false, error: null, workspaces: [{ workspaceId: 'ws-1', displayName: 'Workspace one' }, { workspaceId: 'ws-2', displayName: 'Workspace two' }], selectWorkspace: vi.fn(), reloadWorkspaces: vi.fn() }
 })
 afterEach(() => requests?.verify())
@@ -325,4 +328,33 @@ test('only the four page endpoints are ever requested', async () => {
   const activations = await screen.findByRole('button', { name: es.viewActivations }); await waitFor(() => expect(activations).toBeEnabled()); fireEvent.click(activations); await screen.findByRole('table', { name: es.activationsLabel })
   const deployButton = await screen.findByRole('button', { name: es.deploy }); await waitFor(() => expect(deployButton).toBeEnabled()); fireEvent.click(deployButton); await waitFor(() => expect(calls().filter((call) => call.method === 'POST' && call.path === deploy)).toHaveLength(1))
   for (const call of calls()) expect([`GET ${list}`, `POST ${deploy}`, `POST ${invokePath}`, `GET ${activationsPath}`]).toContain(`${call.method} ${call.path}`)
+})
+
+test.each(['es', 'en'] as const)('explains disabled Function actions and workspace grants in %s', async (locale) => {
+  await i18n.changeLanguage(locale); context.roles = ['tenant_admin']; setup(); open()
+  await screen.findByRole('table', { name: locale === 'es' ? es.listLegend : en.listLegend })
+  const copy = locale === 'es' ? es : en
+  expect(button(copy.deploy)).toBeDisabled()
+  expect(button(copy.invoke)).toBeDisabled()
+  expect(screen.getByText(copy.mutationRoleRequired)).toBeVisible()
+  expect(screen.getByText(copy.invokeRoleRequired)).toBeVisible()
+  expect(button(copy.deploy)).toHaveAccessibleDescription(copy.mutationRoleRequired)
+  expect(button(copy.invoke)).toHaveAccessibleDescription(copy.invokeRoleRequired)
+  expect(calls().every((call) => call.method === 'GET')).toBe(true)
+})
+
+test.each(['deploy', 'invoke'] as const)('a %s 403 shows the API reason without retry advice', async (action) => {
+  const reason = 'requires a write-capable role bound to this workspace'
+  setup({ [`POST ${action === 'deploy' ? deploy : invokePath}`]: () => Response.json({ code: 'FORBIDDEN', message: reason }, { status: 403 }) })
+  open(); await ready(); if (action === 'invoke') pick(1)
+  fireEvent.click(button(action === 'deploy' ? es.deploy : es.invoke))
+  expect(await screen.findByText(reason)).toBeVisible()
+  expect(screen.queryByRole('button', { name: es.retry })).toBeNull()
+  expect(screen.queryByText(action === 'deploy' ? es.deployErrorDescription : es.invokeErrorDescription)).toBeNull()
+})
+
+test('a list 403 displays the API reason without retry advice', async () => {
+  setup({ [`GET ${list}`]: () => Response.json({ reason: 'workspace access refused' }, { status: 403 }) }); open()
+  expect(await screen.findByText('workspace access refused')).toBeVisible()
+  expect(screen.queryByRole('button', { name: es.retry })).toBeNull()
 })

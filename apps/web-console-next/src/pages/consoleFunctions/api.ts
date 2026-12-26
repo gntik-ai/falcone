@@ -109,7 +109,7 @@ export interface DeployDraft { nativeEngine?: boolean; actionName: string; runti
 export interface Failure { status?: number; code?: string; message?: string; reason?: string; requestId?: string }
 export function failureOf(cause: unknown): Failure {
   const error = (cause && typeof cause === 'object' ? cause : {}) as Partial<ApiError>
-  return { status: typeof error.status === 'number' ? error.status : undefined, message: typeof error.message === 'string' ? error.message : undefined, reason: error.detail && typeof error.detail === 'object' && !Array.isArray(error.detail) && typeof error.detail.reason === 'string' ? error.detail.reason : undefined, code: typeof error.code === 'string' ? error.code : undefined, requestId: error.requestId ?? error.correlationId }
+  return { status: typeof error.status === 'number' ? error.status : undefined, message: typeof error.message === 'string' ? error.message : undefined, reason: typeof error.reason === 'string' ? error.reason : error.detail && typeof error.detail === 'object' && !Array.isArray(error.detail) && typeof error.detail.reason === 'string' ? error.detail.reason : undefined, code: typeof error.code === 'string' ? error.code : undefined, requestId: error.requestId ?? error.correlationId }
 }
 export const isAbort = (cause: unknown) => cause instanceof DOMException && cause.name === 'AbortError'
 

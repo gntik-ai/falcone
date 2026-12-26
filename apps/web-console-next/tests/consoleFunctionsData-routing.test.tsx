@@ -26,7 +26,7 @@ function Probe() {
 }
 function open(route = '/console/functions/data') { return render(<MemoryRouter basename="/next" initialEntries={[`/next${route}`]}><App /><Probe /></MemoryRouter>) }
 function setup(variant = 'success', role = 'superadmin', routes: Record<string, unknown> = {}) {
-  const initial = login([role], ['synthetic-tenant']), fresh = buildConsoleRefreshSessionFixture(); fresh.principal = initial.principal
+  const initial = login([role], ['synthetic-tenant'], ['synthetic-workspace']), fresh = buildConsoleRefreshSessionFixture(); fresh.principal = initial.principal
   let attempt = 0
   requests = strictFetch({ [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), 'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0], [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(),
     [`GET ${actionsPath}`]: () => ++attempt === 1 && variant !== 'success' ? Response.json({}, { status: 401 }) : Response.json(actions2),
@@ -42,6 +42,8 @@ test('the route is migrated', () => { expect(isMigratedRoute('/console/functions
 test.each(['superadmin', 'tenant_viewer', 'workspace_viewer'])('route has no role guard for %s', async (role) => {
   setup('success', role); open(); await screen.findByRole('table', {}, timeout)
   expect(screen.getByRole('textbox', { name: es.deploySpecLabel })).toBeVisible()
+  expect(screen.getByRole('button', { name: es.deploy })).toBeDisabled()
+  expect(screen.getByText(es.mutationRoleRequired)).toBeVisible()
   expect(functionCalls().map(([path]) => path)).toEqual([actionsPath])
 })
 
@@ -78,7 +80,7 @@ test('the cross-link opens the admin route in-router and the page keeps its engl
 
 test('a deploy inside the routed app keeps the legacy request order and focus', async () => {
   let count = 0
-  setup('success', 'superadmin', { [`GET ${actionsPath}`]: () => Response.json(++count === 1 ? actions2 : { items: [...actions2.items, { resourceId: 'synthetic-function-3', actionName: 'hello', execution: { runtime: 'nodejs:20' } }] }), [`POST ${deployPath}`]: deployAccepted })
+  setup('success', 'workspace_admin', { [`GET ${actionsPath}`]: () => Response.json(++count === 1 ? actions2 : { items: [...actions2.items, { resourceId: 'synthetic-function-3', actionName: 'hello', execution: { runtime: 'nodejs:20' } }] }), [`POST ${deployPath}`]: deployAccepted })
   open(); await screen.findByRole('table', {}, timeout)
   const page = within(screen.getByTestId('console-functions-data-page'))
   fireEvent.click(page.getByRole('button', { name: es.deploy }))

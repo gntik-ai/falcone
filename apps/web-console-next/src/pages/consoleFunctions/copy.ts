@@ -17,6 +17,7 @@ export const isMappedStatus = (status?: number) => status === 401 || status === 
 // Mapped statuses use the shared copy; any other status, or none, shows the section's page fallback.
 export function describeFailure(t: TFunction, failure: Failure, section: Section): string {
   const { status } = failure
+  if (status === 403) return failure.reason || failure.message || t('errors.403')
   if (failure.code === 'NO_FUNCTIONS_POOL') return t('errors.noFunctionsPool')
   if (status === 401 || status === 403 || status === 404 || status === 409 || status === 429) return t(`errors.${status}`)
   if (typeof status === 'number' && status >= 500) return t('errors.5xx')

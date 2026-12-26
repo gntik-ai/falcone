@@ -1,6 +1,5 @@
 import { test, expect } from '@playwright/test';
 import { buildConsoleLoginSessionFixture, buildConsoleSignupPolicyFixture } from '@in-falcone/console-api/fixtures';
-import { observabilityEndpoints } from '../parity/pages/console-observability-page.manifest.ts';
 import { flowsEndpoints } from '../parity/pages/console-flows-page.manifest.ts';
 import { functionsEndpoints } from '../parity/pages/console-functions-page.manifest.ts';
 import { endpoints as storageEndpoints } from '../parity/pages/console-storage-page.manifest.ts';
@@ -24,7 +23,7 @@ function session(userId = 'synthetic-user') {
 async function install(page, userId) {
   const contextCalls = [];
   const unmatched = [];
-  const endpoints = Object.values({ ...observabilityEndpoints, ...flowsEndpoints, ...functionsEndpoints, ...storageEndpoints });
+  const endpoints = Object.values({ ...flowsEndpoints, ...functionsEndpoints, ...storageEndpoints });
   await page.route('**/v1/**', async (route) => {
     const request = route.request();
     const { pathname } = new URL(request.url());
@@ -55,7 +54,9 @@ async function signIn(page, userId = 'synthetic-user') {
   await page.getByLabel('Username', { exact: true }).fill(userId);
   await page.getByLabel('Password', { exact: true }).fill('synthetic-password');
   await page.getByRole('button', { name: 'Sign in to the console', exact: true }).click();
-  await expect(page).toHaveURL(/\/console\/observability$/);
+  await expect(page).toHaveURL(/\/console\/overview$/);
+  await expect(page.getByRole('heading', { name: 'Console overview', exact: true })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Active tenant', exact: true })).toContainText('Synthetic Organization');
   await page.goto(server.url('console/settings'));
 }
 async function selectWorkspace(page, workspaceId) {

@@ -4,7 +4,7 @@ import { canManageWorkspaceSecrets } from '@in-falcone/console-api/workspace-sec
 import { RouteState } from './RouteState'
 import { useConsoleContext } from './context'
 import { useSession } from './session'
-import { usePermissions } from './permissions'
+import { firstPermittedConsolePath } from './navigation'
 import type { GuardKind } from './routes'
 
 export function Guard({ kind, children, denialTitle, denialDescription }: { kind: GuardKind; children: ReactNode; denialTitle?: string; denialDescription?: string }) {
@@ -17,6 +17,6 @@ export function Guard({ kind, children, denialTitle, denialDescription }: { kind
   return allowed ? children : <RouteState state="forbidden" title={denialTitle} description={denialDescription} />
 }
 export function ConsoleIndexRedirect() {
-  const permissions = usePermissions()
-  return <Navigate replace to={permissions.isReadOnly ? 'observability' : 'overview'} />
+  const session = useSession()
+  return <Navigate replace to={firstPermittedConsolePath(session?.principal?.platformRoles ?? [])} />
 }

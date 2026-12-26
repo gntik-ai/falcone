@@ -30,12 +30,13 @@ export function InvokeTab({ s }: { s: Fn }) {
         items={[{ value: 'accepted', label: t('invoke.accepted') }, { value: 'wait_for_result', label: t('invoke.wait_for_result') }]} onValueChange={(value) => { if (value) s.setResponseMode(value as ResponseMode) }} />
     </Field>
     <div className="flex min-w-0 flex-wrap items-center gap-2">
-      <Button type="button" variant="primary" size="md" loading={false} disabled={!s.selectedId || s.writeBlocked || !s.canInvoke || invokeOp.busy} iconOnly={false} icon={Play as never} trailingIcon={undefined}
-        aria-describedby={!s.canInvoke ? 'functions-invoke-denied' : s.writeReason ? WRITE_REASON_ID : undefined} aria-busy={invokeOp.busy} className={focusRing} onClick={() => void s.invoke()}>{invokeOp.busy ? t('invoke.busy') : t('invoke.action')}</Button>
+      <Button type="button" variant="primary" size="md" loading={false} disabled={!s.selectedId || s.runtimeBlocked || !s.canInvoke || invokeOp.busy} iconOnly={false} icon={Play as never} trailingIcon={undefined}
+        aria-describedby={!s.canInvoke ? 'functions-invoke-denied' : s.runtimeBlocked ? s.writeReason === 'roleRequired' ? 'functions-invoke-runtime-denied' : WRITE_REASON_ID : undefined} aria-busy={invokeOp.busy} className={focusRing} onClick={() => void s.invoke()}>{invokeOp.busy ? t('invoke.busy') : t('invoke.action')}</Button>
     </div>
+    {s.canInvoke && s.runtimeReason && s.writeReason === 'roleRequired' && <Text as="p" variant="body" tone="muted" id="functions-invoke-runtime-denied">{t(`write.${s.runtimeReason}`)}</Text>}
     {!s.canInvoke && <Text as="p" variant="body" tone="muted" id="functions-invoke-denied">{t('invoke.denied')}</Text>}
     {invokeOp.failure && <div className="min-w-0 space-y-2">
-      <FailurePanel section="invoke" failure={invokeOp.failure} retry={() => void s.invoke()} retrying={invokeOp.busy} canRetry={!s.writeBlocked && s.canInvoke} />
+      <FailurePanel section="invoke" failure={invokeOp.failure} retry={() => void s.invoke()} retrying={invokeOp.busy} canRetry={!s.runtimeBlocked && s.canInvoke} />
       {showLimitsHint(invokeOp.failure) && <Text as="p" variant="body" tone="muted" data-testid="functions-limits-hint">{t('errors.limitsHint')}</Text>}
     </div>}
     {invokeOp.data && <div role="status" data-testid="functions-invoke-result" className="min-w-0 space-y-3">

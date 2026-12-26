@@ -4,6 +4,7 @@
 // We back them with Keycloak ROPC against the selected realm and public client, returning the ConsoleLoginSession
 // shape the SPA expects. Handler contract: async (ctx) => { statusCode, body }.
 import { randomUUID } from 'node:crypto';
+import { normalizeWorkspaceBinding } from '../../packages/internal-contracts/src/workspace-binding.mjs';
 import { kcAdmin } from './kc-admin.mjs';
 import * as store from './tenant-store.mjs';
 import { INVITATION_HANDLERS, signupPasswordMinLength } from './invitation-handlers.mjs';
@@ -83,7 +84,9 @@ function isoIn(secs) { return new Date(Date.now() + secs * 1000).toISOString(); 
 function sessionFromTokenResponse(data, sessionId) {
   const claims = decodeJwt(data.access_token);
   const roles = claims?.realm_access?.roles ?? [];
-  const platformRoles = roles.filter((r) => /^(superadmin|platform_|tenant_|workspace_)/.test(r));
+  const platformRoles = roles.filter((r) => /^(superadmin$|service_account$|developer_external$|platform_|tenant_|workspace_)/.test(r));
+  const binding = normalizeWorkspaceBinding(claims.workspace_id, claims.workspace_ids);
+  const workspaceIds = binding.plural ?? (binding.singular === undefined ? [] : [binding.singular]);
   return {
     sessionId,
     authenticationState: 'active',
@@ -112,7 +115,7 @@ function sessionFromTokenResponse(data, sessionId) {
       username: claims.preferred_username ?? '',
       platformRoles,
       tenantIds: claims.tenant_id ? [claims.tenant_id] : [],
-      workspaceIds: claims.workspace_id ? [claims.workspace_id] : []
+      workspaceIds
     }
   };
 }

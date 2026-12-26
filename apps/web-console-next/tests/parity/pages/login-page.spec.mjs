@@ -88,7 +88,7 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
         await expect(retry(page)).toBeVisible();
         const start = parity.network.requests.length;
         await retry(page).click();
-        if (area === 'login') await expect(page).toHaveURL(server.url(role === 'tenant_viewer' ? 'console/observability' : 'console/overview'));
+        if (area === 'login') await expect(page).toHaveURL(server.url('console/overview'));
         else if (area === 'policy') await expect(page.getByRole('link', { name: copy.labels.signup, exact: true })).toBeFocused();
         else await expect(page.locator('[data-status]')).toBeFocused();
         const expected = area === 'login' ? loginPath : area === 'policy' ? policyPath : pendingPath;
@@ -107,7 +107,7 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
         await expect(page.getByRole('heading', { name: locale === 'es' ? 'Consola In Falcone' : 'In Falcone Console', exact: true })).toBeVisible();
         const before = parity.network.requests.length;
         await page.getByRole('link', { name: locale === 'es' ? 'Ir al login' : 'Go to login', exact: true }).click();
-        await expect(page).toHaveURL(server.url(role === 'tenant_viewer' ? 'console/observability' : 'console/overview'));
+        await expect(page).toHaveURL(server.url('console/overview'));
         const arrival = parity.network.requests.slice(before);
         expect(arrival.filter((request) => request.path === refreshPath)).toHaveLength(expired ? 1 : 0);
         expect(arrival.filter((request) => request.path === loginPath)).toHaveLength(0);
