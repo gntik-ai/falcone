@@ -352,6 +352,7 @@
     "required": "Completa el nombre de acción, el entorno y el punto de entrada.",
     "pattern": "El nombre de la función debe cumplir el patrón requerido.",
     "actionBar": "Acciones del formulario de despliegue",
+    "retryFailedBuild": "La última compilación falló. Puedes desplegar el mismo código de nuevo.",
     "dirty": "Hay cambios sin guardar.",
     "clean": "Sin cambios pendientes.",
     "saving": "Desplegando…",

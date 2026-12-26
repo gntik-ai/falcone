@@ -113,7 +113,7 @@ async function database(run) {
     }
     await pool.query(`CREATE TABLE fn_actions (resource_id text PRIMARY KEY, tenant_id text, workspace_id text, action_name text, source_code text,
       runtime text, entrypoint text, lifecycle_status text DEFAULT 'active', ksvc_name text, version int DEFAULT 1)`);
-    for (const name of ['003-function-backend-selection', '004-function-builds', '005-function-builds-cleanup']) {
+    for (const name of ['003-function-backend-selection', '004-function-builds', '005-function-builds-cleanup', '007-function-build-quota-wait']) {
       await pool.query(readFileSync(new URL(`../../migrations/${name}.sql`, import.meta.url), 'utf8'));
     }
     await pool.query('CREATE TABLE fn_activations (activation_id TEXT)');
@@ -914,4 +914,101 @@ postgres('a source build in a workspace without a Functions pool succeeds and re
     await upload.close();
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+postgres('quota refusals retry until the quota wait deadline; other forbidden responses fail immediately', async pool => {
+  let now = new Date();
+  let refusal = Object.assign(new Error('Kubernetes lifecycle operation failed'), { code: 'KUBE_HTTP_403', quotaExceeded: true });
+  let attempts = 0;
+  const runner = createBuildRunner({ pool, env, clock: () => now, request: async () => { attempts++; throw refusal; } });
+  await post(pool, 'quota-retry');
+  await runner.tick();
+  let row = (await pool.query('SELECT * FROM function_builds')).rows[0];
+  assert.equal(row.status, 'queued');
+  assert.equal(row.upload_token_hash, null);
+  now = new Date(new Date(row.quota_refused_at).getTime() + 599_000);
+  await runner.tick();
+  assert.equal(attempts, 2);
+  assert.equal((await pool.query('SELECT status FROM function_builds')).rows[0].status, 'queued');
+  now = new Date(new Date(row.quota_refused_at).getTime() + 600_000);
+  await runner.tick();
+  row = (await pool.query('SELECT * FROM function_builds')).rows[0];
+  assert.equal(row.status, 'failed');
+  assert.equal(row.code, 'BUILDER_BUSY');
+  assert.equal(attempts, 2);
+
+  now = new Date();
+  refusal = Object.assign(new Error('forbidden by RBAC'), { code: 'KUBE_HTTP_403' });
+  await post(pool, 'forbidden-build');
+  await runner.tick();
+  row = (await pool.query("SELECT * FROM function_builds WHERE code='BUILDER_UNAVAILABLE'")).rows[0];
+  assert.equal(row.status, 'failed');
+});
+
+postgres('stored successful and failed results release Jobs and their source and token objects', async pool => {
+  const kube = fakeKube();
+  const runner = newRunner(pool, kube);
+  const upload = await uploadServer(pool);
+  try {
+    for (const behaviour of ['ok', 'syntax']) {
+      await post(pool, `cleanup-${behaviour}`);
+      await runner.tick();
+      assert.equal(kube.jobs().length, 1);
+      const answer = await runBuilder(kube, upload, kube.jobs()[0].metadata.name, behaviour);
+      assert.equal(answer.status, 200);
+      const rows = (await pool.query('SELECT * FROM function_builds WHERE cleanup_pending')).rows;
+      assert.equal(rows.length, 1);
+      await runner.tick();
+      assert.equal(kube.objects.size, 0);
+      assert.equal((await pool.query('SELECT * FROM function_builds WHERE cleanup_pending')).rows.length, 0);
+    }
+  } finally { await upload.close(); }
+});
+
+postgres('old builds without quota refusals start and get a full quota retry window', async pool => {
+  const now = new Date();
+  const kube = fakeKube();
+  await post(pool, 'old-queued');
+  await pool.query("UPDATE function_builds SET created_at=$1", [new Date(now.getTime() - 1_200_000)]);
+  await createBuildRunner({ pool, env, clock: () => now, request: kube.request }).tick();
+  assert.equal(kube.jobs().length, 1);
+  assert.equal((await pool.query('SELECT status FROM function_builds')).rows[0].status, 'building');
+
+  await post(pool, 'old-first-refusal');
+  await pool.query("UPDATE function_builds SET created_at=$1 WHERE status='queued'", [new Date(now.getTime() - 1_200_000)]);
+  // Release the first build's concurrency slot, as a preceding long build would.
+  await pool.query("UPDATE function_builds SET status='succeeded' WHERE status='building'");
+  let attempts = 0;
+  const runner = createBuildRunner({ pool, env, clock: () => now, request: async () => {
+    attempts++;
+    throw Object.assign(new Error('Kubernetes lifecycle operation failed'), { code: 'KUBE_HTTP_403', quotaExceeded: true });
+  } });
+  await runner.tick();
+  const row = (await pool.query("SELECT * FROM function_builds WHERE status='queued'")).rows[0];
+  assert.equal(new Date(row.quota_refused_at).getTime(), now.getTime());
+  await runner.tick();
+  assert.equal(attempts, 2);
+});
+
+postgres('cleanup releases capacity when dependent object deletion is forbidden but the Job is gone', async pool => {
+  const kube = fakeKube();
+  const denied = [];
+  const request = async (method, path, body) => {
+    if (method === 'DELETE' && /\/(secrets|configmaps)\//.test(path)) {
+      denied.push(path);
+      throw Object.assign(new Error('forbidden by RBAC'), { code: 'KUBE_HTTP_403' });
+    }
+    return kube.request(method, path, body);
+  };
+  const runner = createBuildRunner({ pool, env, request });
+  await post(pool, 'cleanup-rbac');
+  await runner.tick();
+  await pool.query("UPDATE function_builds SET status='failed', cleanup_pending=true WHERE status='building'");
+  await runner.tick();
+  assert.equal(denied.length, 2);
+  assert.equal(kube.objects.size, 0);
+  assert.equal((await pool.query('SELECT * FROM function_builds WHERE cleanup_pending')).rows.length, 0);
+  await post(pool, 'after-cleanup-rbac');
+  await runner.tick();
+  assert.equal(kube.jobs().length, 1);
 });

@@ -746,3 +746,41 @@ test('custom code and entry point survive initial runtime selection and language
     expect(textbox(c.form.entrypoint).value).toBe('customHandler')
   }
 })
+
+test.each(['failed', 'succeeded', 'queued', 'building'])('unchanged source can be deployed again after a failed build: %s', async (status) => {
+  setup({
+    [`GET ${detailPath}`]: { ...action(1, 'synthetic-hello'), execution: { runtime: 'python:3.12', entrypoint: 'main' } },
+    [`GET ${detailPath}/builds`]: { items: [{ buildId: 'bld_retry', status }] },
+  })
+  open(); await select(); await screen.findByTestId('functions-builds'); await openTab(copyNow().tabs.deploy)
+  const save = button(copyNow().form.update)
+  if (status === 'failed') expect(save).toBeEnabled()
+  else expect(save).toBeDisabled()
+})
+
+test('an unchanged failed deployment offers retry with truthful copy and disabled discard', async () => {
+  setup({
+    [`GET ${detailPath}`]: { ...action(1, 'synthetic-hello'), execution: { runtime: 'python:3.12', entrypoint: 'main' } },
+    [`GET ${detailPath}/builds`]: { items: [{ buildId: 'bld_retry', status: 'failed' }] },
+  })
+  open(); await select(); await screen.findByTestId('functions-builds'); await openTab(copyNow().tabs.deploy)
+  expect(button(copyNow().form.update)).toBeEnabled()
+  expect(button(copyNow().form.discard)).toBeDisabled()
+  expect(screen.getByText(copyNow().form.retryFailedBuild)).toBeInTheDocument()
+  expect(screen.queryByText(copyNow().form.dirty)).toBeNull()
+})
+
+test('editing after a failed build enables discard and restores the saved draft', async () => {
+  setup({
+    [`GET ${detailPath}`]: { ...action(1, 'synthetic-hello'), execution: { runtime: 'python:3.12', entrypoint: 'main' } },
+    [`GET ${detailPath}/builds`]: { items: [{ buildId: 'bld_retry', status: 'failed' }] },
+  })
+  open(); await select(); await screen.findByTestId('functions-builds'); await openTab(copyNow().tabs.deploy)
+  fireEvent.change(field(copyNow().form.entrypoint), { target: { value: 'main2' } })
+  expect(screen.getByText(copyNow().form.dirty)).toBeVisible()
+  expect(button(copyNow().form.discard)).toBeEnabled()
+  fireEvent.click(button(copyNow().form.discard))
+  expect(field(copyNow().form.entrypoint)).toHaveValue('main')
+  expect(button(copyNow().form.discard)).toBeDisabled()
+  expect(button(copyNow().form.update)).toBeEnabled()
+})

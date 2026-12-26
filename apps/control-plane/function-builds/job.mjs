@@ -117,7 +117,12 @@ export async function createBuildJob(request, build, source, token, config) {
   const spec = buildJobSpec(build, config);
   const name = spec.metadata.name;
   const base = `/apis/batch/v1/namespaces/${enc(config.namespace)}/jobs`;
-  const created = (await request('POST', base, spec)).body;
+  let created;
+  try { created = (await request('POST', base, spec)).body; }
+  catch (error) {
+    if (error?.code === 'KUBE_HTTP_403' && (error.quotaExceeded || /exceeded quota/i.test(error.message ?? ''))) error.jobQuotaRejected = true;
+    throw error;
+  }
   const job = { ...spec, metadata: { ...spec.metadata, uid: created?.metadata?.uid } };
   try {
     const requestJson = JSON.stringify({
@@ -145,7 +150,8 @@ export async function deleteBuildJob(request, build, config) {
   const name = jobNameFor(build.build_id);
   await request('DELETE', `/apis/batch/v1/namespaces/${enc(config.namespace)}/jobs/${enc(name)}`,
     { apiVersion: 'v1', kind: 'DeleteOptions', propagationPolicy: 'Foreground' });
-  // The owner references remove these with the Job; an explicit delete covers an owner that never existed.
+  // Owner references remove these with the Job even if explicit deletion is forbidden.
+  // Capacity is released only after the runner confirms that the Job is gone.
   await request('DELETE', `/api/v1/namespaces/${enc(config.namespace)}/secrets/${enc(name)}`).catch(() => {});
   await request('DELETE', `/api/v1/namespaces/${enc(config.namespace)}/configmaps/${enc(name)}`).catch(() => {});
 }

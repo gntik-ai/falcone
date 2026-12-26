@@ -142,7 +142,7 @@ export async function fnBuildUpload(ctx, res) {
     });
     await activateRevision(client, scope, snapshot.revision.revision_id);
     await selectNative(client, row, buildId);
-    await client.query(`UPDATE function_builds SET status='succeeded', revision_id=$2, artifact_digest=$3, finished_at=NOW() WHERE build_id=$1`,
+    await client.query(`UPDATE function_builds SET status='succeeded', revision_id=$2, artifact_digest=$3, finished_at=NOW(), cleanup_pending=TRUE WHERE build_id=$1`,
       [buildId, snapshot.revision.revision_id, payload.artifactDigest]);
     await client.query('COMMIT');
     return reply(res, 200, { buildId, status: 'succeeded', revisionId: snapshot.revision.revision_id });

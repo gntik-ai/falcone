@@ -1,10 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import { buildJobConfig, createBuildJob, deleteBuildJob, getBuildJob, jobOutcome } from './job.mjs';
-import { claimQueuedBuilds, clearCleanup, failBuild, openBuilds, pendingCleanups, sourceDigestOf, MAX_BUILDS_PER_WORKSPACE, MAX_CONCURRENT_BUILDS } from './store.mjs';
+import { claimQueuedBuilds, requeueBuild, clearCleanup, failBuild, openBuilds, pendingCleanups, sourceDigestOf, MAX_BUILDS_PER_WORKSPACE, MAX_CONCURRENT_BUILDS } from './store.mjs';
 
 // A claimed build gets its Job within seconds; a missing Job after this grace has been lost.
 const JOB_APPEARANCE_GRACE_MS = 30_000;
 const TOKEN_EXPIRY_GRACE_MS = 30_000;
+const MAX_QUOTA_WAIT_MS = 600_000;
 
 // Drives builds from the database only, so a control-plane restart loses nothing: the next tick
 // finds every open build, looks at its Job, and either waits, fails it as BUILDER_LOST, or starts queued ones.
@@ -75,11 +76,17 @@ export function createBuildRunner({ pool, env = process.env, request, clock = ()
       });
     } catch (error) {
       log('function build could not start', build.build_id, error?.code ?? error?.message);
+      if (error?.jobQuotaRejected) {
+        if (build.quota_refused_at && clock().getTime() - new Date(build.quota_refused_at).getTime() >= MAX_QUOTA_WAIT_MS) {
+          await failBuild(pool, build.build_id, { code: 'BUILDER_BUSY', message: 'Build capacity was unavailable for ten minutes. Deploy again to retry.' });
+        } else await requeueBuild(pool, build.build_id, clock());
+        return;
+      }
       await failBuild(pool, build.build_id, { code: 'BUILDER_UNAVAILABLE', message: 'The build could not be started. Deploy again to retry.' });
     }
   }
 
-  // Deletes the Job of every failed build that still owes it, and releases the obligation only once the
+  // Deletes the Job of every completed build that still owes it, and releases the obligation only once the
   // cluster confirms the Job is gone. A failed DELETE or a restart leaves the obligation for the next tick.
   async function cleanup(cfg) {
     for (const row of await pendingCleanups(pool)) {
@@ -107,6 +114,11 @@ export function createBuildRunner({ pool, env = process.env, request, clock = ()
           : { code: 'BUILDER_UNAVAILABLE', message: 'Source builds are not configured on this installation.' });
       }
       return;
+    }
+    for (const row of open.filter(r => r.status === 'queued')) {
+      if (row.quota_refused_at && clock().getTime() - new Date(row.quota_refused_at).getTime() >= MAX_QUOTA_WAIT_MS) {
+        await failBuild(pool, row.build_id, { onlyQueued: true, code: 'BUILDER_BUSY', message: 'Build capacity was unavailable for ten minutes. Deploy again to retry.' });
+      }
     }
     await cleanup(cfg);
     for (const row of open.filter(r => r.status === 'building')) await reconcileBuilding(row, cfg);

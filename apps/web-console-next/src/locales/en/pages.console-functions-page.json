@@ -352,6 +352,7 @@
     "required": "Complete the action name, the runtime and the entrypoint.",
     "pattern": "The function name must match the required pattern.",
     "actionBar": "Deploy form actions",
+    "retryFailedBuild": "The last build failed. You can deploy the same code again.",
     "dirty": "There are unsaved changes.",
     "clean": "No pending changes.",
     "saving": "Deploying…",
