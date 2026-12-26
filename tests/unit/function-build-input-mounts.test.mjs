@@ -3,9 +3,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildJobConfig, createBuildJob } from '../../apps/control-plane/function-builds/job.mjs';
+import { FUNCTION_LANGUAGES, languageForBuild } from '../../apps/control-plane/function-builds/languages.mjs';
 
 // The languages a Function can be built from source in.
-const LANGUAGES = ['python'];
+const LANGUAGES = FUNCTION_LANGUAGES.map(language => language.builderLanguage);
 
 const config = buildJobConfig({
   FUNCTIONS_BUILD_NAMESPACE: 'fn-builds',
@@ -32,7 +33,7 @@ for (const language of LANGUAGES) {
     const [build] = pod.initContainers;
     // Everything in the ConfigMap except the upload CA is builder input: request.json and the source file.
     const inputs = Object.keys(ConfigMap.data).filter(key => key !== 'ca.crt').sort();
-    assert.ok(inputs.includes('request.json') && inputs.length === 2, `unexpected builder inputs: ${inputs}`);
+    assert.deepEqual(inputs, ['request.json', languageForBuild(language).sourceFile].sort(), `unexpected builder inputs: ${inputs}`);
 
     const folderMounts = build.volumeMounts.filter(mount => mount.mountPath.replace(/\/+$/, '') === '/in');
     assert.deepEqual(folderMounts, [],

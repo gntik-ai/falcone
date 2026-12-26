@@ -1,3 +1,4 @@
+import { languageForBuild } from './languages.mjs';
 import { isIP } from 'node:net';
 import { BUILD_DEADLINE_SECONDS, jobNameFor } from './store.mjs';
 
@@ -55,7 +56,7 @@ export function buildJobSpec(build, config) {
   const podSecurityContext = { runAsNonRoot: true, runAsUser: NON_ROOT_USER, runAsGroup: NON_ROOT_USER, fsGroup: NON_ROOT_USER, seccompProfile: { type: 'RuntimeDefault' } };
   // The builder refuses symbolic links, which is what a ConfigMap mounted as a folder shows: each input
   // gets its own subPath mount, so it is a regular file.
-  const inputs = ['source.py', 'request.json'];
+  const inputs = [languageForBuild(build.language).sourceFile, 'request.json'];
   const common = { image: config.image, imagePullPolicy: 'IfNotPresent', securityContext: structuredClone(containerSecurity) };
   return {
     apiVersion: 'batch/v1', kind: 'Job',
@@ -126,7 +127,7 @@ export async function createBuildJob(request, build, source, token, config) {
       ...(build.environment && Object.keys(build.environment).length ? { environment: build.environment } : {}),
     });
     await request('POST', `/api/v1/namespaces/${enc(config.namespace)}/configmaps`,
-      owned(job, 'ConfigMap', name, config.namespace, { data: { 'source.py': source, 'request.json': requestJson, 'ca.crt': config.caPem ?? '' } }));
+      owned(job, 'ConfigMap', name, config.namespace, { data: { [languageForBuild(build.language).sourceFile]: source, 'request.json': requestJson, 'ca.crt': config.caPem ?? '' } }));
     await request('POST', `/api/v1/namespaces/${enc(config.namespace)}/secrets`,
       owned(job, 'Secret', name, config.namespace, { type: 'Opaque', stringData: { token } }));
   } catch (error) {

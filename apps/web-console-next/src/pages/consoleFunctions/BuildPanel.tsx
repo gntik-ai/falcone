@@ -1,18 +1,18 @@
 import { Alert, Text } from '@gntik-ai/ui'
-import { buildInProgress, isPythonRuntime, type FunctionBuild } from './api'
+import { buildInProgress, isSourceRuntime, type FunctionBuild } from './api'
 import { useCopy } from './copy'
 import type { Fn } from './useFunctions'
 
 type Tone = 'success' | 'warning' | 'destructive' | 'info'
 const toneOf = (build: FunctionBuild): Tone => (build.status === 'succeeded' ? 'success' : build.status === 'failed' ? 'destructive' : 'info')
 
-// The state of the latest source build of a Python Function: running, failed with its line, or published,
+// The state of the latest source build of a Function: running, failed with its line, or published,
 // and whether the previous version keeps serving meanwhile. Nothing shows for Functions without builds.
 export function BuildPanel({ s }: { s: Fn }) {
   const { t } = useCopy()
   const action = s.detail.data
   const items = s.builds.data?.items ?? []
-  if (!action || !isPythonRuntime(action) || !items.length) return null
+  if (!action || !isSourceRuntime(action) || !items.length) return null
   const latest = items[0]!
   const serving = latest.previousVersionServing
   const detail = latest.status === 'failed'
