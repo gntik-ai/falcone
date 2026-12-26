@@ -66,29 +66,29 @@ Two component checks differ from JavaScript because the Go builder differs: its 
 Python must still carry exactly theirs). A published Go revision gets `maxHostCalls: 1024`, the builder's figure,
 because the runtime draws `wasi:random` and each log line is a host call; Python and JavaScript keep 1.
 
-A further language (Java, .NET) is a new table entry with its starter example and catalog strings. A builder with a
-different result shape is described by the entry's `componentPolicy`.
+Java (`java:21`) and .NET (`dotnet:10`) use this same path. Java reads `Function.java` with fixed
+`Function.main(Map<String, Object>)`; it supports a subset of Java 21 without Maven libraries.
+.NET reads `Function.cs` with fixed `Function.Main(JsonObject)` using preview build tools and no NuGet
+packages. Both allow one source file, no network and no real clock. The console offers working examples
+and displays builder failure codes, messages and source lines. Java uses 220,000,000 fuel and 201 host
+calls; .NET uses 500,000,000 fuel and 1024 host calls. The other language budgets stay unchanged.
+The .NET language profile is exactly `dotnet@0.8.0-preview00011`. Its catalog base version is the pinned
+SDK version `10.0.403`, since the frozen worker catalog contract requires a stable three-part version;
+the base digest still authenticates the complete preview compiler record.
 
-The revision 9 owner matrix is imported byte-for-byte at
-`38f9e23dbe122442e2279749c6675d2eab460ad2` into `docs/contracts/language-profile-matrix.*`.
+The revision 11 owner matrix is imported byte-for-byte at
+`68fdc50d019811108b9bddab2d44857a94f342b6` into `docs/contracts/language-profile-matrix.*`.
 `language-profile-provenance.json` records its hashes and Git blobs. Reproduce the import with
-`node scripts/import-language-profiles.mjs OWNER_CHECKOUT 38f9e23dbe122442e2279749c6675d2eab460ad2`.
+`node scripts/import-language-profiles.mjs OWNER_CHECKOUT 68fdc50d019811108b9bddab2d44857a94f342b6`.
 The earlier frozen Python import and its regression tests stay intact; the contract test also checks that
-revision 9 retains exactly the same Python policy.
+revision 11 retains exactly the same Python policy. JavaScript, TypeScript and Go authenticate the updated
+recipe and compiler digests in this matrix. Java and .NET keep the same beta switch, named testers,
+non-production scope and window (2026-12-23 through 2027-01-31) as Python; no production enablement occurs.
 
-This pin deliberately follows the JavaScript/TypeScript revision 8 merge (owner issue #524,
-PR #528) named by the implementation issue. Revision 9 (owner issue #531) changes the shared
-Dockerfile and therefore the JavaScript compiler `recipeDigest` and enclosing `digest`.
-Its JavaScript tools, limits and allowance remain unchanged. The later pin keeps component
-validation aligned with that builder recipe. The same pin enables Go source builds; no matrix file changed for Go.
-
-Existing Node.js Functions keep their stored runtime and backend selection until their owner redeploys.
+Existing Functions keep their stored runtime and backend selection until their owner redeploys.
 Nothing migrates at startup or on reads. A failed redeployment leaves the previous published revision serving.
-Staging needs a builder image built from owner commit
-`38f9e23dbe122442e2279749c6675d2eab460ad2`, or a later commit with the same JavaScript
-compiler identity (and the same Go identity), pinned by image digest through falcone-charts. A revision 8 builder image
-from owner PR #528 is refused with `COMPILER_DIGEST_MISMATCH`: its JavaScript compiler
-`recipeDigest` and `digest` do not match the pinned revision 9 record.
-After administrator sync, a named tester must verify console, API and flow calls on staging for both examples,
-and verify a syntax error reports its source line while the previous revision serves. Revert this merge and
-the image pin to roll back; built revisions remain stored.
+Staging must pin a builder image built from this owner commit, with exactly matching compiler identities,
+in the **same falcone-charts staging sync** as this change. An older builder is refused with
+`COMPILER_DIGEST_MISMATCH`. After sync, a named tester must verify console, API and flow calls on staging
+for both examples, and verify a syntax error reports its source line while the previous revision serves.
+Revert this merge and both image pins to roll back; built revisions remain stored.

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import Ajv2020 from 'ajv/dist/2020.js';
 
 const root = new URL('../../../docs/contracts/', import.meta.url);
-export const LANGUAGE_OWNER_COMMIT = '38f9e23dbe122442e2279749c6675d2eab460ad2';
+export const LANGUAGE_OWNER_COMMIT = '68fdc50d019811108b9bddab2d44857a94f342b6';
 export const languageProvenance = JSON.parse(readFileSync(new URL('language-profile-provenance.json', root)));
 if (languageProvenance.repository !== 'gntik-ai/falcone-serverless' || languageProvenance.commit !== LANGUAGE_OWNER_COMMIT) throw new Error('INVALID_OWNER_PROVENANCE');
 for (const file of languageProvenance.files) {
@@ -14,7 +14,7 @@ for (const file of languageProvenance.files) {
 }
 export const languageMatrix = JSON.parse(readFileSync(new URL('language-profile-matrix.json', root)));
 const schema = JSON.parse(readFileSync(new URL('language-profile-matrix.schema.json', root)));
-if (!new Ajv2020({ strict: false }).compile(schema)(languageMatrix) || languageMatrix.matrixVersion !== '9') throw new Error('INVALID_OWNER_MATRIX');
+if (!new Ajv2020({ strict: false }).compile(schema)(languageMatrix) || languageMatrix.matrixVersion !== '11') throw new Error('INVALID_OWNER_MATRIX');
 const language = ({ allowance, componentPolicy, ...entry }) => {
   const profile = languageMatrix.profiles[entry.matrixProfile];
   return Object.freeze({
@@ -44,6 +44,18 @@ export const FUNCTION_LANGUAGES = Object.freeze([
     starterExample: 'package main\n\nfunc Main(params map[string]any) (any, error) {\n\tname, ok := params["name"].(string)\n\tif !ok {\n\t\tname = "world"\n\t}\n\treturn map[string]any{"hello": name}, nil\n}\n',
     componentPolicy: { checkVariant: 'toolchain', componentLimit: 18 * 1048576, wasmToolsVersion: '1.258.3', maxHostCalls: 1024,
       refusalCode: 'GO_BETA_REFUSED', exactImports: false, buildClaims: { language: undefined, engine: undefined, typeChecked: true } } }),
+  language({ runtimeIds: ['java:21'], builderLanguage: 'java', sourceFile: 'Function.java', matrixProfile: 'java', allowance: 'javaBuildAllowance',
+    fixedEntryPoint: true, settingsRefusal: 'Plain settings are not supported for Java.',
+    starterExample: 'import java.util.Map;\npublic class Function {\n    public static Object main(Map<String, Object> params) {\n        return Map.of("hello", params.getOrDefault("name", "world"));\n    }\n}\n',
+    componentPolicy: { checkVariant: 'toolchain', componentLimit: 18 * 1048576, wasmToolsVersion: '1.240.0', maxHostCalls: 201, fuel: 220000000,
+      refusalCode: 'JAVA_BETA_REFUSED', exactImports: true,
+      buildClaims: { language: 'java', engine: 'TeaVM', javascriptProfile: 'javascript-wasi-v1', typeChecked: true } } }),
+  language({ runtimeIds: ['dotnet:10'], builderLanguage: 'dotnet', sourceFile: 'Function.cs', matrixProfile: 'dotnet', allowance: 'dotnetBuildAllowance',
+    // The catalog base uses the SDK's stable version; languageProfile keeps the exact preview version.
+    catalogVersion: '10.0.403', entryPoint: 'Main', fixedEntryPoint: true, settingsRefusal: 'Plain settings are not supported for .NET.',
+    starterExample: 'using System.Text.Json.Nodes;\npublic static class Function {\n    public static JsonNode? Main(JsonObject p) => new JsonObject { ["hello"] = p["name"]?.DeepClone() ?? JsonValue.Create("world") };\n}\n',
+    componentPolicy: { checkVariant: 'toolchain', componentLimit: 18 * 1048576, wasmToolsVersion: '1.258.3', maxHostCalls: 1024, fuel: 500000000,
+      refusalCode: 'DOTNET_BETA_REFUSED', exactImports: false, buildClaims: { language: undefined, engine: undefined, typeChecked: true } } }),
 ]);
 export const languageForRuntime = runtime => FUNCTION_LANGUAGES.find(item => item.runtimeIds.includes(runtime));
 export const languageForBuild = name => FUNCTION_LANGUAGES.find(item => item.builderLanguage === name);
