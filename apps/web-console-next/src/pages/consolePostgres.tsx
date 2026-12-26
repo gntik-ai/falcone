@@ -9,6 +9,7 @@ import { Inventory } from './consolePostgres/Inventory'
 import { PreviewPanel, Tag } from './consolePostgres/Preview'
 import { Action, Details, Empty, FailureView, Heading, Loading } from './consolePostgres/States'
 import { Snippets } from './consolePostgres/Snippets'
+import { NewTable } from './consolePostgres/NewTable'
 import { LocalizedToaster } from './consolePostgres/Toaster'
 import { useSection, type Collection } from './consolePostgres/useSection'
 import { Wizard } from './consolePostgres/Wizard'
@@ -31,6 +32,8 @@ function TabSet({ value, change, choices, label, children }: { value: string; ch
 function Surface() {
   const { t } = useCopy(), context = useConsoleContext()
   const { activeTenantId: tenant, activeWorkspaceId: workspace } = context
+  const { can } = usePermissions()
+  const [newTableOpener, setNewTableOpener] = useState<HTMLElement | null>(null)
   const [database, setDatabase] = useState<string | null>(null), [schema, setSchema] = useState<string | null>(null), [table, setTable] = useState<string | null>(null)
   const [schemaTab, setSchemaTab] = useState('tables'), [detailTab, setDetailTab] = useState('columns')
   const [wizard, setWizard] = useState(false), [preview, setPreview] = useState<{ kind: Kind; name: string; resource?: PgView | PgMatView; opener: HTMLElement | null } | null>(null)
@@ -48,7 +51,7 @@ function Surface() {
   const policies = useSection<Collection<PgPolicy>>(detailPath ? `${detailPath}/policies` : null)
   const security = useSection<PgSecurity>(detailPath ? `${detailPath}/security` : null, false)
   function clearTable() { setTable(null); setDetailTab('columns'); setPreview(null) }
-  function clearSchema() { setSchema(null); setSchemaTab('tables'); clearTable() }
+  function clearSchema() { setSchema(null); setSchemaTab('tables'); setNewTableOpener(null); clearTable() }
   function chooseDatabase(name: string | null) { setDatabase(name); clearSchema() }
   function chooseSchema(name: string | null) { setSchema(name); setSchemaTab('tables'); clearTable() }
   useLayoutEffect(() => { if (lastWorkspace.current !== workspace) { lastWorkspace.current = workspace; clearSchema(); setWizard(false) } }, [workspace])
@@ -80,10 +83,13 @@ function Surface() {
       ]} />}
     </>}
     {schema && workspace && <section className="min-w-0 space-y-4">{title('schema', schema)}<TabSet value={schemaTab} change={setSchemaTab} choices={['tables', 'views', 'matviews']} label={t('schema', { name: schema })}>
-      {schemaTab === 'tables' && <Inventory state={tables} kind="tables" id={(row) => row.tableName} columns={[
-        { id: 'name', header: t('tableName'), sortable: false, cell: (row) => <Action variant="ghost" aria-pressed={table === row.tableName} onClick={() => { setTable(row.tableName); setDetailTab('columns'); setPreview(null) }}>{row.tableName}</Action> }, stateColumn(),
-        { id: 'columns', header: t('columns'), sortable: false, accessor: (row) => row.columnCount },
-      ]} />}
+      {schemaTab === 'tables' && <>
+        {can('workspace.write') && <Action variant="primary" onClick={(event) => setNewTableOpener(event.currentTarget)}>{t('newTable')}</Action>}
+        <Inventory state={tables} kind="tables" id={(row) => row.tableName} columns={[
+          { id: 'name', header: t('tableName'), sortable: false, cell: (row) => <Action variant="ghost" aria-pressed={table === row.tableName} onClick={() => { setTable(row.tableName); setDetailTab('columns'); setPreview(null) }}>{row.tableName}</Action> }, stateColumn(),
+          { id: 'columns', header: t('columns'), sortable: false, accessor: (row) => row.columnCount },
+        ]} />
+      </>}
       {schemaTab === 'views' && <Inventory state={views} kind="views" id={(row) => row.viewName} columns={[
         { id: 'name', header: t('viewName'), sortable: false, accessor: (row) => row.viewName }, stateColumn(), { id: 'columns', header: t('columns'), sortable: false, cell: (row) => row.columns?.join(', ') || t('none') },
         { id: 'barrier', header: t('securityBarrier'), sortable: false, cell: (row) => <Tag>{yn(Boolean(row.securityBarrier))}</Tag> }, { id: 'preview', header: t('preview'), sortable: false, cell: (row) => previewAction('view', row.viewName, row) },
@@ -109,6 +115,7 @@ function Surface() {
         ]} />}
       </section>}
     </TabSet></section>}
+    {newTableOpener && objectPath && schema && <NewTable path={`${objectPath}/tables`} schema={schema} opener={newTableOpener} close={() => setNewTableOpener(null)} created={tables.retry} />}
     {preview && <PreviewPanel key={`${preview.kind}-${preview.name}`} context={{ tenant, workspace, database, schema }} target={preview} opener={preview.opener} close={() => setPreview(null)} />}
     {wizard && <Wizard close={() => setWizard(false)} opener={wizardOpener.current} />}
   </>

@@ -8,7 +8,7 @@
 import pg from 'pg';
 import { workflowBackendFromEnv } from './workflow-backend.mjs';
 import { createConnectionRegistry } from './connection-registry.mjs';
-import { createWorkspaceDsnResolver, createWorkspaceTenantResolver } from './workspace-dsn-resolver.mjs';
+import { createDatabaseOwnerResolver, createWorkspaceDsnResolver, createWorkspaceTenantResolver } from './workspace-dsn-resolver.mjs';
 import { createControlPlaneServer } from './server.mjs';
 import { createApiKeyStore } from './api-keys.mjs';
 import { createMongoExecutor } from './mongo-data-executor.mjs';
@@ -405,6 +405,7 @@ const mcpEngine = process.env.MCP_ENABLED === 'true'
 const server = createControlPlaneServer({
   registry, apiKeyStore, mongoExecutor, eventsExecutor, functionsExecutor, realtimeExecutor, pgRealtimeExecutor, embeddingExecutor, llmExecutor, mappingStore, flowExecutor, workflowBackend, flowMonitoringExecutor, mcpEngine, jwtVerifier,
   resolveWorkspaceTenant,
+  resolveDatabaseOwner: createDatabaseOwnerResolver({ pool: keyPool }),
   workspaceDocsDb: keyPool,
   idempotencyPool: keyPool,
   controlPlaneUpstream: process.env.CONTROL_PLANE_UPSTREAM,

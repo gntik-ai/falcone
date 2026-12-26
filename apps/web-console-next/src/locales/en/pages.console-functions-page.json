@@ -368,7 +368,8 @@
     "settingsInvalid": "Enter a JSON object with at most 32 settings whose values are strings.",
     "timeoutInvalid": "Enter a time limit from 1 to 60 seconds.",
     "memoryInvalid": "Enter a whole number from 64 to 512 MiB. Effective memory is capped at 256 MiB or the lower installation ceiling.",
-    "languages": { "python": "Python", "javascript": "JavaScript", "typescript": "TypeScript" },
+    "languages": { "python": "Python", "javascript": "JavaScript", "typescript": "TypeScript", "go": "Go", "java": "Java", "dotnet": ".NET" },
+    "languageNotes": { "go": "Go: standard library only, no network, no real clock, one source file. The entry point is func Main(params) (result, error) and cannot be renamed. A failed build shows its code, message and source line under Source build.", "java": "Java: a subset of Java 21 without Maven libraries, no network, no real clock, one source file (Function.java). The entry point is Function.main(Map<String, Object>) and cannot be renamed.", "dotnet": ".NET: preview build tools, no NuGet packages, no network, no real clock, one source file (Function.cs). The entry point is Function.Main(JsonObject) and cannot be renamed." },
     "typescriptNotChecked": "TypeScript is not type-checked.",
     "settingsAfterCreation": "After creating a native Python Function, edit it to add plain settings and configure native limits. Saving settings starts another build."
   },

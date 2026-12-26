@@ -42,7 +42,6 @@ export const CORE_SERVICE_ALIASES = [
   'workflowWorker',
   'eso',
   'openbao',
-  'temporal',
   'mcp'
 ];
 export const REQUIRED_VALUE_LAYERS = ['common', 'environment', 'customer', 'platform', 'airgap', 'localOverride'];
@@ -581,9 +580,17 @@ export function collectDeploymentChartViolations(
       violations.push(`Dependency ${alias} must use the local wrapper repository file://./charts/component-wrapper.`);
     }
 
-    if ('condition' in dependency) {
+    if (alias === 'workflowWorker') {
+      if (dependency.condition !== 'temporal.enabled') {
+        violations.push('Dependency workflowWorker must declare the condition temporal.enabled.');
+      }
+    } else if ('condition' in dependency) {
       violations.push(`Dependency ${alias} must not declare a condition; platform services are core.`);
     }
+  }
+
+  if (typeof values?.temporal?.enabled !== 'boolean') {
+    violations.push('temporal.enabled must be a boolean (true or false).');
   }
 
   for (const alias of CORE_SERVICE_ALIASES) {

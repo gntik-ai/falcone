@@ -4,6 +4,7 @@ const AUTHORITY_ROLES = Object.freeze({
   writer: 'falcone_webhook_key_writer',
   lifecycle: 'falcone_webhook_key_lifecycle',
 });
+const WORKSPACE_DATA_ROLES = Object.freeze(['falcone_service', 'falcone_anon']);
 const WEBHOOK_RELATIONS = Object.freeze([
   'webhook_subscriptions',
   'webhook_signing_secrets',
@@ -199,9 +200,9 @@ async function assertRequiredRolesAndExactGraph(
             rolreplication, rolbypassrls
        FROM pg_roles
       WHERE rolname = ANY($1::name[])`,
-    [requiredRoles],
+    [[...requiredRoles, ...WORKSPACE_DATA_ROLES]],
   );
-  if (roles.length !== requiredRoles.length
+  if (requiredRoles.some((name) => !roles.some((role) => role.rolname === name))
       || roles.some((role) => role.rolcanlogin
         || role.rolsuper
         || role.rolcreatedb
@@ -243,10 +244,17 @@ async function assertRequiredRolesAndExactGraph(
        JOIN pg_roles grantor ON grantor.oid = membership.grantor
       WHERE granted.rolname = ANY($1::name[])
          OR member.rolname = ANY($1::name[])
+         OR member.rolname = ANY($2::name[])
       ORDER BY granted.rolname, member.rolname`,
-    [principals],
+    [principals, WORKSPACE_DATA_ROLES],
   );
-  const actual = memberships.map((row) => (
+  const actual = memberships.filter((row) => !(
+    controlPlaneExecutor
+      && row.member_role === controlPlaneExecutor
+      && WORKSPACE_DATA_ROLES.includes(row.granted_role)
+      && !row.admin_option
+      && row.grantor_role === names.grantor
+  )).map((row) => (
     `${row.granted_role}:${row.member_role}`
       + `:${row.admin_option ? 'admin' : 'no-admin'}`
       + `:${row.inherit_option ? 'inherit' : 'no-inherit'}`

@@ -138,6 +138,30 @@ test('Postgres bearer plugins exactly mirror Mongo verification and gateway hard
   assert.match(bearer, /x-gateway-auth: "\$\{\{GATEWAY_SHARED_SECRET\}\}"/);
 });
 
+test('only POST on the tables collection is opened to the executor for signed-in users (#2326)', () => {
+  const create = route('2005-tables');
+  const collection = '/v1/postgres/databases/database-example/schemas/public/tables';
+  assert.deepEqual(methods(create), ['POST']);
+  const plugins = (block) => block.split('    plugins:\n')[1];
+  assert.equal(plugins(create), plugins(route('2005-data')).replace(/\n  # Create a table[\s\S]*$/, ''),
+    'same verification, limits, header stripping and upstream as 2005-data');
+  for (const headers of [{ authorization: 'Bearer test-token' }, {}, { authorization: 'Bearer invalid' }]) {
+    assert.equal(selectRoute('POST', collection, headers)?.id, '2005-tables');
+  }
+  assert.equal(selectRoute('POST', collection, { apikey: 'flc_test_only' })?.id, '2005-key');
+  const databases = '/v1/postgres/databases';
+  const others = [
+    ['POST', databases], ['POST', `${databases}/database-example/schemas`], ['POST', `${collection}/`],
+    ['POST', `${collection}/table-example`], ['POST', `${collection}/table-example/columns`],
+    ['POST', `${collection}/table-example/indexes`], ['POST', `${collection}/table-example/vector-indexes`],
+    ['POST', `${collection}/table-example/policies`], ['POST', `${collection}/table-example/security`],
+    ...['GET', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'].map((method) => [method, collection]),
+  ];
+  for (const [method, uri] of others) assert.equal(selectRoute(method, uri)?.id, '2005', `${method} ${uri}`);
+  assert.deepEqual(routes.filter(({ id }) => id !== '2005-tables' && vars(route(id))
+    .some(([, , pattern]) => pattern.includes('postgres/databases'))), []);
+});
+
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 const chartPath = process.env.FALCONE_CHART_PATH ?? resolve(repoRoot, '../falcone-charts/charts/in-falcone');
 

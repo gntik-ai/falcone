@@ -88,17 +88,19 @@ export function requirePythonAlpha(env = process.env, clock = () => new Date()) 
 export async function deployPythonComponent(db, scope, input, { env = process.env, clock, objects, readSigningKey = readFile, allowSourceBuild = false, expectedLanguage } = {}) {
   const language = languageForBuild(expectedLanguage ?? 'python');
   if (!language) refuse('WRONG_PROFILE');
-  if (!['python', 'javascript'].includes(language.componentPolicy.checkVariant)) refuse('WRONG_PROFILE');
-  const isJavascript = language.componentPolicy.checkVariant === 'javascript';
+  const policy = language.componentPolicy;
+  if (!['python', 'javascript', 'toolchain'].includes(policy.checkVariant)) refuse('WRONG_PROFILE');
+  // Every language except Python is admitted by its own toolchain compiler record.
+  const isToolchain = policy.checkVariant !== 'python';
   const profileName = language.matrixProfile;
   const profile = language.profile;
   const allowance = language.allowance;
-  const provenance = isJavascript ? languageProvenance : owner.provenance;
+  const provenance = isToolchain ? languageProvenance : owner.provenance;
   const limit = componentLimit(profileName);
-  if (isJavascript) {
+  if (isToolchain) {
     const date = (clock?.() ?? new Date()).toISOString().slice(0, 10);
     if (!allowSourceBuild || !sourceBuildEnabled(env) || allowance.readiness !== 'pinned'
-      || date < allowance.windowStart || date >= allowance.windowEndExclusive) refuse('JAVASCRIPT_BETA_REFUSED');
+      || date < allowance.windowStart || date >= allowance.windowEndExclusive) refuse(policy.refusalCode);
   } else requirePythonAlpha(env, clock);
   const args = scopeArgs(scope);
   // A source build is the one caller that needs no allow-list entry: the control plane produced the
@@ -109,20 +111,23 @@ export async function deployPythonComponent(db, scope, input, { env = process.en
   const { build, manifest } = payload;
   if (payload.runtimeMode !== 'wasm' || payload.profile !== profileName || build?.profile !== profile.id
     || manifest?.languageProfile?.name !== profileName || manifest.languageProfile.version !== profile.toolchainVersion) refuse('WRONG_PROFILE');
-  if (isJavascript) {
+  if (isToolchain) {
     if (!isDeepStrictEqual(build.compiler, allowance.compiler)) refuse('COMPILER_DIGEST_MISMATCH');
-    if (build.language !== language.builderLanguage || build.engine !== allowance.engine
-      || build.wasmtimeVersion !== profile.wasmtimeVersion || build.wasmTools !== language.componentPolicy.wasmToolsVersion
-      || build.typeChecked !== false) refuse('TOOLCHAIN_MISMATCH');
+    if (Object.entries(policy.buildClaims).some(([claim, value]) => build[claim] !== value)
+      || build.wasmtimeVersion !== profile.wasmtimeVersion || build.wasmTools !== policy.wasmToolsVersion) refuse('TOOLCHAIN_MISMATCH');
   } else {
     if (build.compilerImage !== allowance.compiler.image) refuse('COMPILER_DIGEST_MISMATCH');
     if (build.componentizePy !== allowance.componentizePy || build.cpython !== allowance.cpython
     || build.wasmtimeVersion !== profile.wasmtimeVersion) refuse('TOOLCHAIN_MISMATCH');
   }
   if (build.entryPoint !== allowance.entryPoint) refuse('ENTRY_POINT_MISMATCH');
-  if ((isJavascript && build.wrapper === null) || (build.wrapper !== null && (!build.wrapper || typeof build.wrapper.originalEntryPoint !== 'string'
-    || !(isJavascript ? /^[A-Za-z_$][A-Za-z0-9_$]*$/ : /^[A-Za-z_]\w*$/).test(build.wrapper.originalEntryPoint) || !/^sha256:[a-f0-9]{64}$/.test(build.wrapper.digest)))) refuse('INVALID_WRAPPER_EVIDENCE');
-  if (!Array.isArray(manifest.imports) || !isDeepStrictEqual([...manifest.imports].sort(), [...allowance.imports].sort())) refuse('UNSUPPORTED_IMPORTS');
+  if ((isToolchain && build.wrapper === null) || (build.wrapper !== null && (!build.wrapper || typeof build.wrapper.originalEntryPoint !== 'string'
+    || !(isToolchain ? /^[A-Za-z_$][A-Za-z0-9_$]*$/ : /^[A-Za-z_]\w*$/).test(build.wrapper.originalEntryPoint) || !/^sha256:[a-f0-9]{64}$/.test(build.wrapper.digest)))) refuse('INVALID_WRAPPER_EVIDENCE');
+  // Exact-import profiles carry the whole allowance; subset profiles list what they use, never more.
+  const imports = manifest.imports;
+  if (!Array.isArray(imports) || (isToolchain && !policy.exactImports
+    ? new Set(imports).size !== imports.length || imports.some(name => !allowance.imports.includes(name))
+    : !isDeepStrictEqual([...imports].sort(), [...allowance.imports].sort()))) refuse('UNSUPPORTED_IMPORTS');
   if (manifest.engineVersion !== profile.wasmtimeVersion || manifest.wasiVersion !== profile.wasiVersion
     || manifest.interfaceVersion !== '0.2.0') refuse('TOOLCHAIN_MISMATCH');
   // Four grant families exist in the pinned schema; the other host interfaces need none.
@@ -142,7 +147,7 @@ export async function deployPythonComponent(db, scope, input, { env = process.en
     WHERE tenant_id=$1 AND workspace_id=$2 AND resource_id=$3 FOR UPDATE`, args);
   const fn = rows[0];
   if (!fn) refuse('ACTION_NOT_FOUND');
-  if (isJavascript ? languageForRuntime(fn.runtime)?.builderLanguage !== language.builderLanguage : !/^python(?:[:\-]|$)/.test(fn.runtime ?? '')) refuse(isJavascript ? 'WRONG_PROFILE' : 'FUNCTION_NOT_PYTHON');
+  if (isToolchain ? languageForRuntime(fn.runtime)?.builderLanguage !== language.builderLanguage : !/^python(?:[:\-]|$)/.test(fn.runtime ?? '')) refuse(isToolchain ? 'WRONG_PROFILE' : 'FUNCTION_NOT_PYTHON');
   if (digest(Buffer.from(fn.source_code, 'utf8')) !== payload.sourceDigest) refuse('STALE_SOURCE_DIGEST');
   if ((build.wrapper?.originalEntryPoint ?? 'handle') !== fn.entrypoint) refuse('ENTRY_POINT_MISMATCH');
   const evidence = { build, producerProvenance: manifest.provenance, sourceDigest: payload.sourceDigest, artifactDigest: payload.artifactDigest,
@@ -157,7 +162,7 @@ export async function deployPythonComponent(db, scope, input, { env = process.en
     code_digest: payload.sourceDigest, artifact_digest: payload.artifactDigest,
     engine_version: manifest.engineVersion, wasi_version: manifest.wasiVersion, interface_version: manifest.interfaceVersion,
     effective_config: manifest.effectiveConfiguration,
-    base: { kind: 'catalog', id: `${profile.id}@${profile.toolchainVersion}`, digest: isJavascript ? allowance.compiler.digest : allowance.compiler.image.split('@')[1] },
+    base: { kind: 'catalog', id: `${profile.id}@${language.catalogVersion ?? profile.toolchainVersion}`, digest: isToolchain ? allowance.compiler.digest : allowance.compiler.image.split('@')[1] },
     sbom_ref: manifest.sbom.ref, provenance_ref: runtimeManifest.provenance.ref };
   // Separate alpha identity includes artifact + source, without changing #2147's frozen identity algorithm.
   const identity = digest(json({ record, runtimeManifest })).slice(7);

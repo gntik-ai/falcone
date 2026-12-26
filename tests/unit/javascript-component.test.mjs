@@ -47,7 +47,7 @@ test('component profiles and limits come from the language table', async () => {
   assert.equal(componentLimit('unknown'), undefined);
   for (const language of FUNCTION_LANGUAGES) {
     assert.equal(componentLimit(language.matrixProfile), language.componentPolicy.componentLimit);
-    assert.ok(['python', 'javascript'].includes(language.componentPolicy.checkVariant));
+    assert.ok(['python', 'javascript', 'toolchain'].includes(language.componentPolicy.checkVariant));
     if (language.componentPolicy.checkVariant === 'javascript') assert.equal(language.componentPolicy.wasmToolsVersion, '1.240.0');
   }
 });
