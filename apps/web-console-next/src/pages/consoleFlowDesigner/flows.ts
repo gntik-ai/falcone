@@ -67,6 +67,7 @@ export interface ApprovalNode extends FlowNodeBase {
   type: 'approval'
   approvers?: string[]
   timeout?: string
+  onTimeout?: 'fail' | 'reject'
 }
 
 export interface SubFlowNode extends FlowNodeBase {

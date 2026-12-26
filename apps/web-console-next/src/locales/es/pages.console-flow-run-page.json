@@ -138,7 +138,9 @@
       "dismiss": "Cancelar"
     }
   },
+  "commentLabel": "Comentario (opcional)",
   "approval": {
+    "you": "ti",
     "waiting": "El paso {node} espera una decisión.",
     "approved": "Paso {node}: aprobado por {person} el {time}.",
     "rejected": "Paso {node}: rechazado por {person} el {time}.",

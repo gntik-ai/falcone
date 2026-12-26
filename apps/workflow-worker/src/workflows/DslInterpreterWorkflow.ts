@@ -104,6 +104,14 @@ function assertMinimalShape(def: FlowDefinition): void {
   if (!def || !Array.isArray(def.nodes) || def.nodes.length === 0) {
     throw ApplicationFailure.nonRetryable('flow definition has no nodes', 'InvalidFlowDefinition');
   }
+  // Scheduled and child runs start here without passing the API's refusal.
+  const limited = def.nodes.find((node) => node.type === 'approval' && node.onTimeout !== undefined);
+  if (limited) {
+    throw ApplicationFailure.nonRetryable(
+      `approval step '${limited.id}' sets onTimeout, which only the native workflow engine supports`,
+      'APPROVAL_ON_TIMEOUT_UNSUPPORTED',
+    );
+  }
 }
 
 export async function DslInterpreterWorkflow(input: WorkflowInput): Promise<WorkflowResult> {
