@@ -11,7 +11,7 @@ const toneOf = (build: FunctionBuild): Tone => (build.status === 'succeeded' ? '
 export function BuildPanel({ s }: { s: Fn }) {
   const { t } = useCopy()
   const action = s.detail.data
-  const items = s.builds.data?.items ?? []
+  const items = s.builds.data?.items ?? (action?.latestBuild ? [action.latestBuild] : [])
   if (!action || !isSourceRuntime(action) || !items.length) return null
   const latest = items[0]!
   const serving = latest.previousVersionServing

@@ -53,6 +53,17 @@ test('the codes the in-worker executors pass on to a step are all in the table',
   }
 });
 
+// functions.invoke forwards the synchronous invocation refusal codes unchanged.
+test('synchronous invocation refusal codes have a sentence in both languages', () => {
+  const source = read('apps/control-plane/synchronous-native-invoke.mjs');
+  const table = source.split('export function invokeRefusal(')[1].split('const [status, code, message, reason]')[0];
+  const codes = [...table.matchAll(/\[\d{3}, '([A-Z][A-Z0-9_]+)'/g)].map(match => match[1]);
+  assert.ok(codes.includes('FUNCTION_NOT_BUILT'), 'the scan found the unbuilt Function refusal');
+  for (const lang of ['en', 'es']) {
+    assert.deepEqual(codes.filter(code => !sentences(lang)[code]), [], lang);
+  }
+});
+
 test('English and Spanish cover the same codes with one sentence each', () => {
   const en = sentences('en'), es = sentences('es');
   assert.deepEqual(Object.keys(es), Object.keys(en));

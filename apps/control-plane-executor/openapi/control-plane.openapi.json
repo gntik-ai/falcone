@@ -45209,15 +45209,6 @@
     "/v1/functions/actions/{resourceId}/invocations": {
       "post": {
         "operationId": "invokeFunctionAction",
-        "summary": "Invoke one governed function action directly through the control-plane abstraction",
-        "tags": [
-          "Functions"
-        ],
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "parameters": [
           {
             "$ref": "#/components/parameters/XApiVersion"
@@ -45233,150 +45224,156 @@
           }
         ],
         "requestBody": {
-          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/FunctionInvocationWriteRequest"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "202": {
-            "description": "Function invocation accepted.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/FunctionInvocationAccepted"
                 }
               }
-            }
+            },
+            "description": "Function invocation accepted."
           },
           "400": {
-            "description": "The request is malformed or contextually inconsistent.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The request is malformed or contextually inconsistent."
           },
           "403": {
-            "description": "The caller is authenticated but not authorized for this scope.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The caller is authenticated but not authorized for this scope."
           },
           "404": {
-            "description": "The requested resource was not found.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The requested resource was not found."
           },
           "409": {
-            "description": "The requested change conflicts with existing OpenWhisk state or an existing governed exposure.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The requested change conflicts with existing OpenWhisk state or an existing governed exposure. FUNCTION_NOT_BUILT: this Function has no built version yet."
           },
           "413": {
-            "description": "Gateway rejected the request because the body exceeded the configured size budget for this route family.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "Gateway rejected the request because the body exceeded the configured size budget for this route family."
           },
           "422": {
-            "description": "The request is valid JSON but violates logical-context, tenant-isolation, runtime, or policy guardrails.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The request is valid JSON but violates logical-context, tenant-isolation, runtime, or policy guardrails."
           },
           "429": {
-            "description": "Gateway QoS policy rejected the request rate for this route family.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "Gateway QoS policy rejected the request rate for this route family."
           },
           "431": {
-            "description": "Gateway rejected one or more invalid or oversized request headers.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "Gateway rejected one or more invalid or oversized request headers."
           },
           "501": {
-            "description": "The Functions capability is intentionally disabled.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/FunctionsDisabledError"
                 }
               }
-            }
+            },
+            "description": "The Functions capability is intentionally disabled."
           },
           "503": {
-            "description": "The selected Knative runtime cannot serve workloads; no invocation or successful activation was attempted.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/KnativeUnavailableError"
                 }
               }
-            }
+            },
+            "description": "The selected Knative runtime cannot serve workloads; no invocation or successful activation was attempted."
           },
           "504": {
-            "description": "Gateway timed out while waiting for the downstream control-plane or adapter response.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "Gateway timed out while waiting for the downstream control-plane or adapter response."
           },
           "default": {
-            "description": "Unexpected gateway error.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "Unexpected gateway error."
           }
         },
-        "x-family": "functions",
-        "x-scope": "workspace",
-        "x-resource-type": "function_invocation",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Invoke one governed function action directly through the control-plane abstraction",
+        "tags": [
+          "Functions"
+        ],
         "x-audiences": [
           "developer_external",
           "workspace_owner",
@@ -45385,13 +45382,16 @@
           "workspace_service_account",
           "platform_team"
         ],
-        "x-visibility": "public",
-        "x-rate-limit-class": "data-control",
-        "x-owning-service": "control_api",
         "x-downstream-adapters": [
           "knative",
           "local-control-plane"
-        ]
+        ],
+        "x-family": "functions",
+        "x-owning-service": "control_api",
+        "x-rate-limit-class": "data-control",
+        "x-resource-type": "function_invocation",
+        "x-scope": "workspace",
+        "x-visibility": "public"
       }
     },
     "/v1/functions/actions/{resourceId}/activations": {
@@ -71129,12 +71129,14 @@
         }
       },
       "FunctionLifecycleState": {
-        "type": "string",
         "enum": [
           "active",
           "unavailable",
-          "deletion_pending"
-        ]
+          "deletion_pending",
+          "building",
+          "build_failed"
+        ],
+        "type": "string"
       },
       "FunctionProvisioningState": {
         "type": "object",
@@ -75143,8 +75145,143 @@
         }
       },
       "FunctionAction": {
-        "type": "object",
         "additionalProperties": false,
+        "properties": {
+          "actionName": {
+            "pattern": "^[a-z][a-z0-9-]{1,62}$",
+            "type": "string"
+          },
+          "activationPolicy": {
+            "$ref": "#/components/schemas/FunctionActivationPolicy"
+          },
+          "activeVersionId": {
+            "pattern": "^fnv_[0-9a-z]+$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cronTriggers": {
+            "items": {
+              "$ref": "#/components/schemas/FunctionCronTrigger"
+            },
+            "type": "array"
+          },
+          "deploymentDigest": {
+            "maxLength": 255,
+            "minLength": 12,
+            "type": "string"
+          },
+          "execution": {
+            "$ref": "#/components/schemas/FunctionActionExecutionConfiguration"
+          },
+          "httpExposure": {
+            "$ref": "#/components/schemas/FunctionHttpExposure"
+          },
+          "kafkaTriggers": {
+            "items": {
+              "$ref": "#/components/schemas/FunctionKafkaTriggerSummary"
+            },
+            "type": "array"
+          },
+          "latestActivation": {
+            "$ref": "#/components/schemas/FunctionActivation"
+          },
+          "latestBuild": {
+            "$ref": "#/components/schemas/FunctionBuildSummary"
+          },
+          "latestRollbackAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "namespaceName": {
+            "maxLength": 80,
+            "minLength": 3,
+            "type": "string"
+          },
+          "nativeEngine": {
+            "description": "Server-selected native engine. Native limits and plain settings apply only when true.",
+            "readOnly": true,
+            "type": "boolean"
+          },
+          "packageName": {
+            "pattern": "^[a-z][a-z0-9-]{1,62}$",
+            "type": "string"
+          },
+          "providerCompatibility": {
+            "$ref": "#/components/schemas/OpenWhiskProviderCompatibility"
+          },
+          "provisioning": {
+            "$ref": "#/components/schemas/FunctionProvisioningState"
+          },
+          "resourceId": {
+            "pattern": "^(?:fn_[0-9a-f]{8}-[0-9a-f]{3}|res_[0-9a-z]+)$",
+            "type": "string"
+          },
+          "rollbackAvailable": {
+            "type": "boolean"
+          },
+          "runtimeDependency": {
+            "$ref": "#/components/schemas/FunctionRuntimeDependency"
+          },
+          "secretReferences": {
+            "items": {
+              "$ref": "#/components/schemas/FunctionSecretReference"
+            },
+            "type": "array"
+          },
+          "servingRevisionId": {
+            "description": "Revision currently serving, or null before a source build succeeds.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/FunctionDeploymentSource"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "unavailable",
+              "deletion_pending",
+              "building",
+              "build_failed"
+            ],
+            "type": "string"
+          },
+          "storageTriggers": {
+            "items": {
+              "$ref": "#/components/schemas/FunctionStorageTrigger"
+            },
+            "type": "array"
+          },
+          "subjectRef": {
+            "maxLength": 120,
+            "minLength": 3,
+            "type": "string"
+          },
+          "tenantId": {
+            "type": "string"
+          },
+          "timestamps": {
+            "$ref": "#/components/schemas/LifecycleTimestamps"
+          },
+          "unresolvedSecretRefs": {
+            "default": 0,
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "versionCount": {
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "workspaceId": {
+            "type": "string"
+          }
+        },
         "required": [
           "resourceId",
           "tenantId",
@@ -75162,127 +75299,7 @@
           "secretReferences",
           "unresolvedSecretRefs"
         ],
-        "properties": {
-          "resourceId": {
-            "type": "string",
-            "pattern": "^(?:fn_[0-9a-f]{8}-[0-9a-f]{3}|res_[0-9a-z]+)$"
-          },
-          "tenantId": {
-            "type": "string"
-          },
-          "workspaceId": {
-            "type": "string"
-          },
-          "actionName": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{1,62}$"
-          },
-          "source": {
-            "$ref": "#/components/schemas/FunctionDeploymentSource"
-          },
-          "execution": {
-            "$ref": "#/components/schemas/FunctionActionExecutionConfiguration"
-          },
-          "activationPolicy": {
-            "$ref": "#/components/schemas/FunctionActivationPolicy"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "active",
-              "unavailable",
-              "deletion_pending"
-            ]
-          },
-          "runtimeDependency": {
-            "$ref": "#/components/schemas/FunctionRuntimeDependency"
-          },
-          "timestamps": {
-            "$ref": "#/components/schemas/LifecycleTimestamps"
-          },
-          "provisioning": {
-            "$ref": "#/components/schemas/FunctionProvisioningState"
-          },
-          "packageName": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{1,62}$"
-          },
-          "namespaceName": {
-            "type": "string",
-            "minLength": 3,
-            "maxLength": 80
-          },
-          "subjectRef": {
-            "type": "string",
-            "minLength": 3,
-            "maxLength": 120
-          },
-          "providerCompatibility": {
-            "$ref": "#/components/schemas/OpenWhiskProviderCompatibility"
-          },
-          "deploymentDigest": {
-            "type": "string",
-            "minLength": 12,
-            "maxLength": 255
-          },
-          "httpExposure": {
-            "$ref": "#/components/schemas/FunctionHttpExposure"
-          },
-          "kafkaTriggers": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FunctionKafkaTriggerSummary"
-            }
-          },
-          "storageTriggers": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FunctionStorageTrigger"
-            }
-          },
-          "cronTriggers": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FunctionCronTrigger"
-            }
-          },
-          "latestActivation": {
-            "$ref": "#/components/schemas/FunctionActivation"
-          },
-          "activeVersionId": {
-            "pattern": "^fnv_[0-9a-z]+$",
-            "type": "string"
-          },
-          "versionCount": {
-            "minimum": 0,
-            "maximum": 10000,
-            "type": "integer"
-          },
-          "rollbackAvailable": {
-            "type": "boolean"
-          },
-          "latestRollbackAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "secretReferences": {
-            "items": {
-              "$ref": "#/components/schemas/FunctionSecretReference"
-            },
-            "type": "array"
-          },
-          "unresolvedSecretRefs": {
-            "minimum": 0,
-            "maximum": 10000,
-            "type": "integer",
-            "default": 0
-          },
-          "nativeEngine": {
-            "type": "boolean",
-            "readOnly": true,
-            "description": "Server-selected native engine. Native limits and plain settings apply only when true."
-          }
-        }
+        "type": "object"
       },
       "FunctionActionWriteRequest": {
         "type": "object",
@@ -105964,6 +105981,101 @@
             }
           }
         }
+      },
+      "FunctionBuildSummary": {
+        "additionalProperties": false,
+        "description": "Latest source build, or null when no build exists.",
+        "properties": {
+          "buildId": {
+            "type": "string"
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "entrypoint": {
+            "type": "string"
+          },
+          "finishedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "functionId": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string"
+          },
+          "line": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "previousVersionServing": {
+            "type": "boolean"
+          },
+          "revisionId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sourceDigest": {
+            "type": "string"
+          },
+          "startedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "building",
+              "failed",
+              "succeeded"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "buildId",
+          "functionId",
+          "language",
+          "sourceDigest",
+          "entrypoint",
+          "status",
+          "code",
+          "message",
+          "revisionId",
+          "line",
+          "createdAt",
+          "startedAt",
+          "finishedAt",
+          "previousVersionServing"
+        ],
+        "type": [
+          "object",
+          "null"
+        ]
       }
     }
   }

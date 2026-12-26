@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { getConsolePermissions, canPerformFunctionAction } from '@in-falcone/console-api/permissions'
 import ConsoleFunctionsPage from '../src/pages/consoleFunctions'
-import { action, actions60, activationDetail, activationPath, actionPath, actionsPath, activations, counts, createPath, functions3, inventory, inventoryPath, invocation, accepted, logs, query, result, rollbackAccepted, versions3 } from './parity/pages/console-functions-page.manifest'
+import { action, actions60, activationDetail, activationPath, actionPath, actionsPath, activations, counts, createPath, functions3, inventory, inventoryPath, invocation, accepted, logs, pythonAction, query, result, rollbackAccepted, versions3 } from './parity/pages/console-functions-page.manifest'
 import { login, strictFetch } from './shell-support'
 import i18n from '../src/i18n'
 import es from '../src/locales/es/pages.console-functions-page.json'
@@ -307,6 +307,12 @@ test.each([['es', 'Invocar', es], ['en', 'Invoke', en]] as const)('invoke in a w
   await i18n.changeLanguage(language)
   setup({ [`POST ${detailPath}/invocations`]: failure(409, { code: 'NO_FUNCTIONS_POOL' }) }); open(); await select(); await openTab(tabName); fireEvent.click(button(copy.invoke.action))
   const panel = await screen.findByRole('alert'); expect(panel).toHaveTextContent(copy.errors.noFunctionsPool); expect(panel).not.toHaveTextContent(copy.errors['409'])
+})
+
+test.each([['es', 'Invocar', es], ['en', 'Invoke', en]] as const)('invoke before a version is built shows that message in %s', async (language, tabName, copy) => {
+  await i18n.changeLanguage(language)
+  setup({ [`POST ${detailPath}/invocations`]: failure(409, { code: 'FUNCTION_NOT_BUILT' }) }); open(); await select(); await openTab(tabName); fireEvent.click(button(copy.invoke.action))
+  const panel = await screen.findByRole('alert'); expect(panel).toHaveTextContent(copy.errors.functionNotBuilt); expect(panel).not.toHaveTextContent(copy.errors['409'])
 })
 
 test.each([[true], [false]])('the build panel says nothing runs the function when its workspace has no pool: %s', async (noPool) => {
@@ -748,6 +754,80 @@ test('custom code and entry point survive initial runtime selection and language
     expect(textbox(c.form.inlineCode).value).toBe('MY OWN CODE')
     expect(textbox(c.form.entrypoint).value).toBe('customHandler')
   }
+})
+
+
+test.each(['building', 'failed'] as const)('only the active version uses the latest %s build state in history and Versions', async (status) => {
+  await i18n.changeLanguage('en')
+  const latestBuild = { buildId: 'build-latest', status, previousVersionServing: false }
+  const fn = { ...pythonAction, servingRevisionId: null, latestBuild }
+  setup({
+    [`GET ${inventoryPath}`]: { workspaceId: fn.workspaceId, actions: [fn] },
+    [`GET ${detailPath}`]: fn,
+    [`GET ${detailPath}/builds`]: { servingRevisionId: null, items: [latestBuild] },
+  })
+  open(); await select()
+  const expected = status === 'failed' ? en.status.build_failed : en.status.building
+  const history = screen.getByTestId('functions-history')
+  expect(within(history).getAllByText(expected)).toHaveLength(1)
+  expect(within(history).getAllByText(en.status.historical)).toHaveLength(2)
+  await openTab(en.tabs.versions)
+  const table = screen.getByTestId('functions-versions')
+  expect(within(table).getAllByText(expected)).toHaveLength(1)
+  expect(within(table).getAllByText(en.status.historical)).toHaveLength(2)
+  expect(within(table).queryByText(en.status.active)).toBeNull()
+})
+
+test.each([false, true])('Knative Python remains active and invokable with failed native build: %s', async (failed) => {
+  await i18n.changeLanguage('en')
+  const latestBuild = failed ? { buildId: 'failed-native', status: 'failed', previousVersionServing: true } : null
+  const fn = { ...pythonAction, activeVersionId: 'knative-version', servingRevisionId: null, latestBuild }
+  setup({
+    [`GET ${inventoryPath}`]: { workspaceId: fn.workspaceId, actions: [fn] },
+    [`GET ${detailPath}`]: fn,
+    [`GET ${detailPath}/builds`]: { servingRevisionId: null, items: latestBuild ? [latestBuild] : [] },
+  })
+  open(); await ready(); pick(fn.actionName); await screen.findByTestId('functions-detail')
+  await waitFor(() => expect(calls().some(call => call.path === `${detailPath}/builds`)).toBe(true))
+  const row = screen.getByRole('radio', { name: fn.actionName }).closest('tr')!
+  expect(row).toHaveTextContent('Active')
+  expect(row).toHaveTextContent('knative-version')
+  expect(screen.getByTestId('functions-detail-pane')).toHaveTextContent('Active')
+  if (failed) {
+    expect(row).toHaveTextContent(en.builds.previousServes)
+    expect(screen.getByTestId('functions-detail-pane')).toHaveTextContent(en.builds.previousServes)
+  }
+  await openTab(en.tabs.invoke)
+  expect(button(en.invoke.action)).toBeEnabled()
+})
+
+test('a failed build poll preserves Deploy edits and inventory rows during a failed background refresh', async () => {
+  await i18n.changeLanguage('en')
+  const fn = { ...pythonAction, servingRevisionId: null, activeVersionId: null }
+  let finishRefresh: ((response: Response) => void) | undefined
+  let inventoryReads = 0
+  let buildReads = 0
+  setup({
+    [`GET ${inventoryPath}`]: () => ++inventoryReads === 1
+      ? Response.json({ workspaceId: fn.workspaceId, actions: [fn] })
+      : new Promise<Response>((resolve) => { finishRefresh = resolve }),
+    [`GET ${detailPath}`]: fn,
+    [`GET ${actionsPath}?page[size]=50`]: failure(503),
+    [`GET ${detailPath}/builds`]: () => Response.json({ servingRevisionId: null, items: [{
+      buildId: 'polled-build', status: ++buildReads === 1 ? 'building' : 'failed', previousVersionServing: false,
+    }] }),
+  })
+  open(); await ready(); pick(fn.actionName); await screen.findByTestId('functions-builds')
+  await openTab(en.tabs.deploy)
+  const source = document.getElementById('functions-inline-code')!
+  fireEvent.change(source, { target: { value: 'unsaved source' } })
+  await waitFor(() => expect(finishRefresh).toBeDefined(), { timeout: 5000 })
+  expect(screen.getByRole('radio', { name: fn.actionName })).toBeVisible()
+  await act(async () => finishRefresh!(Response.json({ code: 'UNAVAILABLE' }, { status: 503 })))
+  await waitFor(() => expect(screen.getByTestId('functions-inventory')).toHaveAttribute('aria-busy', 'false'))
+  expect(screen.getByRole('radio', { name: fn.actionName })).toBeVisible()
+  expect(source).toHaveValue('unsaved source')
+  expect(calls().filter(call => call.path === detailPath)).toHaveLength(1)
 })
 
 test.each(['failed', 'succeeded', 'queued', 'building'])('unchanged source can be deployed again after a failed build: %s', async (status) => {

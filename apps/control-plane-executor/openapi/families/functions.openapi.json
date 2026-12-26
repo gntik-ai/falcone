@@ -231,7 +231,10 @@
           },
           "activeVersionId": {
             "pattern": "^fnv_[0-9a-z]+$",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "cronTriggers": {
             "items": {
@@ -258,6 +261,9 @@
           },
           "latestActivation": {
             "$ref": "#/components/schemas/FunctionActivation"
+          },
+          "latestBuild": {
+            "$ref": "#/components/schemas/FunctionBuildSummary"
           },
           "latestRollbackAt": {
             "format": "date-time",
@@ -299,6 +305,13 @@
             },
             "type": "array"
           },
+          "servingRevisionId": {
+            "description": "Revision currently serving, or null before a source build succeeds.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "source": {
             "$ref": "#/components/schemas/FunctionDeploymentSource"
           },
@@ -306,7 +319,9 @@
             "enum": [
               "active",
               "unavailable",
-              "deletion_pending"
+              "deletion_pending",
+              "building",
+              "build_failed"
             ],
             "type": "string"
           },
@@ -896,6 +911,101 @@
           "size"
         ],
         "type": "object"
+      },
+      "FunctionBuildSummary": {
+        "additionalProperties": false,
+        "description": "Latest source build, or null when no build exists.",
+        "properties": {
+          "buildId": {
+            "type": "string"
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "entrypoint": {
+            "type": "string"
+          },
+          "finishedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "functionId": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string"
+          },
+          "line": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "previousVersionServing": {
+            "type": "boolean"
+          },
+          "revisionId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sourceDigest": {
+            "type": "string"
+          },
+          "startedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "building",
+              "failed",
+              "succeeded"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "buildId",
+          "functionId",
+          "language",
+          "sourceDigest",
+          "entrypoint",
+          "status",
+          "code",
+          "message",
+          "revisionId",
+          "line",
+          "createdAt",
+          "startedAt",
+          "finishedAt",
+          "previousVersionServing"
+        ],
+        "type": [
+          "object",
+          "null"
+        ]
       },
       "FunctionCronTrigger": {
         "additionalProperties": false,
@@ -1769,7 +1879,9 @@
         "enum": [
           "active",
           "unavailable",
-          "deletion_pending"
+          "deletion_pending",
+          "building",
+          "build_failed"
         ],
         "type": "string"
       },
@@ -5098,7 +5210,7 @@
                 }
               }
             },
-            "description": "The requested change conflicts with existing OpenWhisk state or an existing governed exposure."
+            "description": "The requested change conflicts with existing OpenWhisk state or an existing governed exposure. FUNCTION_NOT_BUILT: this Function has no built version yet."
           },
           "413": {
             "content": {

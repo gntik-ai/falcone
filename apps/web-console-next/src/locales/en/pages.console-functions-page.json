@@ -48,6 +48,7 @@
     "deploy": "Could not deploy the function.",
     "rollback": "Could not request the rollback.",
     "delete": "Could not delete the function.",
+    "functionNotBuilt": "This Function has no built version yet.",
     "noFunctionsPool": "No Functions pool serves this workspace, so the function cannot run here yet. Ask the administrator to add one.",
     "activationGone": "This activation is no longer available.",
     "logsForbidden": "You do not have permission to view the logs for this activation.",
@@ -375,6 +376,8 @@
     "settingsAfterCreation": "After creating a native Python Function, edit it to add plain settings and configure native limits. Saving settings starts another build."
   },
   "status": {
+    "building": "Building",
+    "build_failed": "Build failed",
     "active": "Active",
     "succeeded": "Succeeded",
     "success": "Succeeded",

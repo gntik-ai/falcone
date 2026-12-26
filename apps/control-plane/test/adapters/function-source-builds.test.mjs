@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID, createHash, generateKeyPairSync, sign } from 'node:crypto';
 import pg from 'pg';
-import { FN_HANDLERS } from '../../fn-handlers.mjs';
+import { FN_HANDLERS, runAuthorizedFunction } from '../../fn-handlers.mjs';
 import { fnBuildUpload } from '../../function-builds/upload.mjs';
 import { createBuildRunner } from '../../function-builds/runner.mjs';
 import { buildJobSpec, buildJobConfig } from '../../function-builds/job.mjs';
@@ -922,6 +922,65 @@ postgres('a source build in a workspace without a Functions pool succeeds and re
   }
 });
 
+postgres('an unbuilt source Function exposes build state and refuses invocation with 409', async pool => {
+  const created = await post(pool, 'unbuilt');
+  const id = created.body.resourceId;
+  for (const status of ['queued', 'building', 'failed']) {
+    await pool.query("UPDATE function_builds SET status=$1, message=$2, line=$3 WHERE function_id=$4",
+      [status, status === 'failed' ? 'invalid syntax' : null, status === 'failed' ? 2 : null, id]);
+    const ctx = context(pool, { params: { actionId: id, workspaceId: 'w1' } });
+    ctx.store.latestFnActivation = async () => null;
+    ctx.store.getFnActionVersionSummary = async () => ({ activeVersionId: 'fnv_saved_source', versionCount: 1 });
+    ctx.store.listFnActions = async () => [await ctx.store.getFnAction(pool, id, TENANT)];
+    ctx.store.insertFnActivation = async () => {};
+    const detail = await FN_HANDLERS.fnActionDetail(ctx);
+    const inventory = await FN_HANDLERS.fnInventory(ctx);
+    const collection = await FN_HANDLERS.fnListActions(ctx);
+    for (const action of [detail.body, inventory.body.actions[0], collection.body.items[0]]) {
+      assert.equal(action.status, status === 'failed' ? 'build_failed' : 'building');
+      assert.equal(action.activeVersionId, null);
+      assert.equal(action.servingRevisionId, null);
+      assert.equal(action.latestBuild.status, status);
+      if (status === 'failed') {
+        assert.equal(action.latestBuild.message, 'invalid syntax');
+        assert.equal(action.latestBuild.line, 2);
+      }
+    }
+    const row = await ctx.store.getFnAction(pool, id, TENANT);
+    const result = await runAuthorizedFunction(ctx, row, { params: {}, caller: {} });
+    assert.equal(result.refusal.statusCode, 409);
+    assert.equal(result.refusal.body.code, 'FUNCTION_NOT_BUILT');
+    assert.equal(result.refusal.body.message, 'This Function has no built version yet.');
+  }
+});
+
+postgres('Knative Python keeps its serving version before and after a failed first native build', async pool => {
+  const created = await post(pool, 'knative-python');
+  const id = created.body.resourceId;
+  await pool.query("UPDATE fn_actions SET ksvc_name='fn-old' WHERE resource_id=$1", [id]);
+  await pool.query("DELETE FROM function_backend_selections WHERE resource_id=$1", [id]);
+  const ctx = context(pool, { params: { actionId: id, workspaceId: 'w1' } });
+  ctx.store.latestFnActivation = async () => null;
+  ctx.store.getFnActionVersionSummary = async () => ({ activeVersionId: 'old-version', versionCount: 1 });
+  ctx.store.listFnActions = async () => [await ctx.store.getFnAction(pool, id, TENANT)];
+  await pool.query("DELETE FROM function_builds WHERE function_id=$1", [id]);
+  for (const failed of [false, true]) {
+    const builds = await FN_HANDLERS.fnBuilds(ctx);
+    if (failed) assert.equal(builds.body.items[0].previousVersionServing, true);
+    else assert.deepEqual(builds.body.items, []);
+    for (const action of [(await FN_HANDLERS.fnActionDetail(ctx)).body,
+      (await FN_HANDLERS.fnInventory(ctx)).body.actions[0], (await FN_HANDLERS.fnListActions(ctx)).body.items[0]]) {
+      assert.equal(action.status, 'active');
+      assert.equal(action.provisioning.state, 'active');
+      assert.equal(action.activeVersionId, 'old-version');
+      if (failed) assert.equal(action.latestBuild.previousVersionServing, true);
+      else assert.equal(action.latestBuild, null);
+    }
+    if (!failed) await pool.query(`INSERT INTO function_builds
+      (build_id,tenant_id,workspace_id,function_id,language,status,source_digest,entrypoint)
+      VALUES ('bld_failed','t1','w1',$1,'python','failed','sha256:test','main')`, [id]);
+  }
+});
 postgres('quota refusals retry until the quota wait deadline; other forbidden responses fail immediately', async pool => {
   let now = new Date();
   let refusal = Object.assign(new Error('Kubernetes lifecycle operation failed'), { code: 'KUBE_HTTP_403', quotaExceeded: true });

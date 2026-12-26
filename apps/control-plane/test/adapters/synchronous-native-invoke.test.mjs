@@ -47,6 +47,17 @@ test('synchronous acceptance pins selection and immutable revision in one Postgr
     await writer.query(`INSERT INTO function_backend_selections
       (tenant_id, workspace_id, resource_id, backend, target_mode, generation, actor)
       VALUES ($1,$2,$3,'native','wasm',7,'operator')`, Object.values(scope));
+    const unboundPool = { connect: async () => ({ release() {}, async query(sql, values) {
+      if (sql.includes('function_route_generations')) return { rows: [] };
+      return reader.query(sql, values);
+    } }) };
+    const unboundEnv = { FUNCTIONS_NATIVE_ALPHA: 'true', FUNCTIONS_INSTALLATION_SCOPE: 'non-production',
+      FUNCTIONS_NATIVE_ALPHA_ALLOWLIST: scope.function_id };
+    const unbuilt = await pinSynchronousInvoke({ pool: unboundPool, env: unboundEnv }, {
+      tenant_id: scope.tenant_id, workspace_id: scope.workspace_id, resource_id: scope.function_id,
+    });
+    assert.equal(unbuilt.refusal.statusCode, 409);
+    assert.equal(unbuilt.refusal.body.message, 'This Function has no built version yet.');
     let changed = false;
     const pool = { connect: async () => ({ release() {}, async query(sql, values) {
       const result = await reader.query(sql, values);

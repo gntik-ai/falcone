@@ -268,7 +268,8 @@ test('native Python metadata and unselected invocation do not read Knative statu
     assert.equal(JSON.stringify(result.body).includes('runtimeDependency'), false);
   }
   const result = await FN_HANDLERS.fnInvoke(ctx);
-  assert.equal(result.body.code, 'GW_REVISION_UNAVAILABLE');
+  assert.equal(result.statusCode, 409);
+  assert.equal(result.body.code, 'FUNCTION_NOT_BUILT');
 });
 
 test('native Python registration preserves the disabled Functions gate', async () => {

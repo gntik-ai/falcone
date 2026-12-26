@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  scopedAction, scopedInventory, buildIdempotencyKey, buildInProgress, deleteFunction, deployFunction, failureOf, getAction, getActivation, getActivationLogs, getActivationResult, invokeFunction, isSourceRuntime, listActivations, listBuilds, listVersions, loadInventory,
+  functionState, scopedAction, scopedInventory, buildIdempotencyKey, buildInProgress, deleteFunction, deployFunction, failureOf, getAction, getActivation, getActivationLogs, getActivationResult, invokeFunction, isSourceRuntime, listActivations, listBuilds, listVersions, loadInventory,
   rollbackFunction, ROLLBACK_REASON, InventoryError,
   type SourceLanguage, type ActivationCollection, type ActivationLog, type BuildCollection, type ActivationResult, type DeployDraft, type Failure, type FunctionAction, type FunctionActivation, type FunctionInventory, type InvocationAccepted,
   type MutationAccepted, type ResponseMode, type RollbackAccepted, type VersionCollection,
@@ -135,9 +135,10 @@ export function useFunctions({ tenantId, workspaceId, notify, linkedResourceId, 
   const [submitCount, setSubmitCount] = useState(0)
   const [notice, setNotice] = useState<Notice | null>(null)
 
-  // Idempotency keys (legacy :506-509): one per write, kept after any failed attempt, replaced only after a success.
+  // Invoke submissions get a new key; Retry retains the original request and key.
+  // Deploy and rollback keep their keys after a failed attempt, until success.
   // A delete key belongs to one resource.
-  const invokeKey = useRef('')
+  const invokeRequest = useRef<{ id: string; input: Record<string, unknown>; mode: ResponseMode; key: string } | null>(null)
   const deployKey = useRef('')
   const rollbackKey = useRef('')
   const deleteKey = useRef<{ resourceId: string; key: string } | null>(null)
@@ -146,7 +147,7 @@ export function useFunctions({ tenantId, workspaceId, notify, linkedResourceId, 
   selected.current = selectedId
   const started = useRef(false)
 
-  const loadInventoryNow = useCallback((retry = false) => runInventory(async () => scopedInventory(await loadInventory(workspaceId), tenantId, workspaceId), { retry, failure: inventoryFailure }), [runInventory, tenantId, workspaceId])
+  const loadInventoryNow = useCallback((retry = false) => runInventory(async () => scopedInventory(await loadInventory(workspaceId), tenantId, workspaceId), { retry, keepOnError: true, failure: inventoryFailure }), [runInventory, tenantId, workspaceId])
   useEffect(() => {
     // One load per workspace, also under StrictMode's repeated effect run.
     if (started.current) return
@@ -161,6 +162,7 @@ export function useFunctions({ tenantId, workspaceId, notify, linkedResourceId, 
   const runtimeBlocked = runtimeReason !== null
   const writeReason = !canMutate ? 'roleRequired' : runtimeReason
   const writeBlocked = writeReason !== null
+  const invokeUnavailable = effective ? ['building', 'build_failed'].includes(functionState(effective, builds.data) ?? '') : false
   const baseline = mode === 'edit' && detail.data ? draftFrom(detail.data) : EMPTY_DRAFT
   const dirty = (Object.keys(baseline) as (keyof DeployDraft)[]).some((field) => draft[field] !== baseline[field])
   // The form follows the loaded function (legacy :670-681).
@@ -198,11 +200,16 @@ export function useFunctions({ tenantId, workspaceId, notify, linkedResourceId, 
     if (!pythonId || !buildInProgress(latestBuild) || builds.phase === 'loading') return
     const timer = setTimeout(async () => {
       const next = await loadBuilds(pythonId, true)
-      if (next?.items[0]?.status === 'succeeded' && selected.current === pythonId) { void loadDetail(pythonId, true); void loadVersions(pythonId, true) }
+      if (next && !buildInProgress(next.items[0]) && selected.current === pythonId) {
+        if (next.items[0]?.status === 'succeeded') {
+          void loadDetail(pythonId, true); void loadVersions(pythonId, true)
+        }
+        void loadInventoryNow(true)
+      }
     }, 3000)
     return () => clearTimeout(timer)
   // The poll restarts whenever the latest build or its state changes.
-  }, [pythonId, latestBuild?.buildId, latestStatus, builds.data, builds.phase, loadBuilds, loadDetail, loadVersions])
+  }, [pythonId, latestBuild?.buildId, latestStatus, builds.data, builds.phase, loadBuilds, loadDetail, loadVersions, loadInventoryNow])
 
   const select = (id: string) => {
     setNotice(null); setMode('edit'); setSelectedId(id); resetSelection()
@@ -248,15 +255,19 @@ export function useFunctions({ tenantId, workspaceId, notify, linkedResourceId, 
     if (next === 'versions' && selectedId && versions.phase === 'idle') void loadVersions(selectedId)
   }
 
-  const invoke = async () => {
+  const invoke = async (retry = false) => {
     const id = selectedId
-    if (!id || invokeOp.busy || runtimeBlocked || !canInvoke) return
-    const parsed = parametersJson.trim() ? parseJsonObject(parametersJson) : { ok: true as const, value: {} }
-    if (!parsed.ok) { setInvokeOp({ ...idleOp<InvocationAccepted>(), validation: parsed.error }); return }
+    if (!id || invokeOp.busy || runtimeBlocked || invokeUnavailable || !canInvoke) return
+    if (!retry || invokeRequest.current?.id !== id) {
+      const parsed = parametersJson.trim() ? parseJsonObject(parametersJson) : { ok: true as const, value: {} }
+      if (!parsed.ok) { setInvokeOp({ ...idleOp<InvocationAccepted>(), validation: parsed.error }); return }
+      invokeRequest.current = { id, input: parsed.value, mode: responseMode, key: buildIdempotencyKey() }
+    }
+    const request = invokeRequest.current!
     setInvokeOp({ ...idleOp<InvocationAccepted>(), busy: true, validation: null })
     try {
-      const data = await invokeFunction(id, parsed.value, responseMode, keyOf(invokeKey))
-      invokeKey.current = ''
+      const data = await invokeFunction(id, request.input, request.mode, request.key)
+      invokeRequest.current = null
       setInvokeOp({ ...idleOp<InvocationAccepted>(), data, validation: null })
       notify({ kind: 'invoked' })
       const refreshed = await loadActivations(id)
@@ -333,7 +344,7 @@ export function useFunctions({ tenantId, workspaceId, notify, linkedResourceId, 
   return {
     inventory, detail, builds, versions, activations, activation, logs, result,
     selectedId, selectedRow, effective, mode, tab, activationId, rollbackTarget, parametersJson, responseMode,
-    invokeOp, deployOp, rollbackOp, deleteOp, draft, issues, submitCount, notice, writeReason, writeBlocked, runtimeBlocked, runtimeReason, canInvoke, dirty,
+    invokeOp, deployOp, rollbackOp, deleteOp, draft, issues, submitCount, notice, writeReason, writeBlocked, runtimeBlocked, runtimeReason, invokeUnavailable, canInvoke, dirty,
     activationIdFor: (invocation: InvocationAccepted) => resolveActivationId(invocation, activations.data),
     setDraft, setParametersJson, setResponseMode, setRollbackTarget, setNotice,
     select, openCreate, changeTab, openActivation, retryPart, invoke, submitDeploy, discardDraft, rollback, openDelete, closeDelete, confirmDelete,

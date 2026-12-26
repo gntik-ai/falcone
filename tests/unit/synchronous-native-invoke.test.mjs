@@ -18,7 +18,7 @@ import { nativeFixture, workerResult, tokenResponse, identity } from '../support
 
 import { auditEventForRoute, recordRouteAudit } from '../../apps/control-plane/audit-writer.mjs';
 
-const contract = YAML.parse(readFileSync(new URL('../../docs/contracts/serverless/functions-api/openapi.v1.4.yaml', import.meta.url), 'utf8'));
+const contract = YAML.parse(readFileSync(new URL('../../docs/contracts/serverless/functions-api/openapi.v1.5.yaml', import.meta.url), 'utf8'));
 const refusalResponses = contract.paths['/v1/functions/actions/{resourceId}/invocations'].post.responses;
 const validateError = body => compileSchema(contract,
   (refusalResponses[body.status] ?? refusalResponses.default).content['application/json'].schema)(body);
@@ -186,7 +186,7 @@ for (const changes of [{ missingActive: true }, { missingRevision: true },
   test(`synchronous refusal fails closed for ${JSON.stringify(changes)}`, async t => {
     const f = fixture(t, changes);
     const response = await FN_HANDLERS.fnInvoke(f.ctx);
-    assert.equal(response.body.code, changes.selectionFailure ? 'GW_ADMISSION_UNAVAILABLE' : 'GW_REVISION_UNAVAILABLE');
+    assert.equal(response.body.code, changes.selectionFailure ? 'GW_ADMISSION_UNAVAILABLE' : changes.missingActive ? 'FUNCTION_NOT_BUILT' : 'GW_REVISION_UNAVAILABLE');
     assert.equal(validateError(response.body), true, JSON.stringify(validateError.errors));
     assert.equal(f.calls.worker.length + f.calls.knative.length + f.calls.readiness + f.calls.tokens + f.calls.activations.length, 0);
   });
@@ -456,7 +456,7 @@ test('Revision refusal records trusted scope and a closed audit code without cha
   assert.equal(f.calls.worker.length + f.calls.knative.length + f.calls.readiness, 0);
   assert.equal(f.calls.activations[0].status, 'refused');
   assert.doesNotMatch(JSON.stringify(rows), /spoofed/);
-  for (const [kind, code] of [['revision', 'GW_REVISION_UNAVAILABLE'], ['mode', 'GW_OCI_NOT_AUTHORIZED'], ['admission', 'GW_ADMISSION_UNAVAILABLE']]) {
+  for (const [kind, code] of [['unbuilt', 'FUNCTION_NOT_BUILT'], ['revision', 'GW_REVISION_UNAVAILABLE'], ['mode', 'GW_OCI_NOT_AUTHORIZED'], ['admission', 'GW_ADMISSION_UNAVAILABLE']]) {
     const event = auditEventForRoute(route, f.ctx, invokeRefusal(f.ctx, f.row, kind));
     assert.equal(event.newState.code, code);
   }
@@ -516,7 +516,9 @@ test('a native Function without a ready revision records a refusal separately', 
   const f = fixture(t, { missingActive: true });
   f.row.runtime = 'python:3.12';
   const response = await FN_HANDLERS.fnInvoke(f.ctx);
-  assert.equal(response.body.code, 'GW_REVISION_UNAVAILABLE');
+  assert.equal(response.statusCode, 409);
+  assert.equal(response.body.code, 'FUNCTION_NOT_BUILT');
+  assert.equal(response.body.message, 'This Function has no built version yet.');
   assert.equal(f.calls.worker.length, 0);
   assert.equal(f.calls.activations[0].status, 'refused');
   assert.equal(f.calls.activations[0].callMetadata.error.kind, 'refused');
@@ -532,7 +534,7 @@ test('a refused flow Function call retains the step address for caller attributi
   const f = fixture(t, { missingActive: true });
   f.row.runtime = 'python:3.12';
   await asFlowStep(t, f, {});
-  assert.equal((await fnFlowInvoke(f.ctx)).body.code, 'GW_REVISION_UNAVAILABLE');
+  assert.equal((await fnFlowInvoke(f.ctx)).body.code, 'FUNCTION_NOT_BUILT');
   assert.deepEqual(f.calls.activations[0].payload, {
     flow: { flowId: 'flow-a', runId: 'run-a', operationId: 'op', attemptId: 'attempt' },
   });
@@ -544,7 +546,7 @@ test('refusal insert failures preserve the original refusal', async t => {
   f.row.runtime = 'python:3.12';
   t.mock.method(console, 'warn', () => {});
   f.ctx.store.insertFnActivation = async () => { throw new Error('insert unavailable'); };
-  assert.equal((await FN_HANDLERS.fnInvoke(f.ctx)).body.code, 'GW_REVISION_UNAVAILABLE');
+  assert.equal((await FN_HANDLERS.fnInvoke(f.ctx)).body.code, 'FUNCTION_NOT_BUILT');
   assert.equal(console.warn.mock.callCount(), 1);
   assert.equal(console.warn.mock.calls[0].arguments[1].message, 'insert unavailable');
 });

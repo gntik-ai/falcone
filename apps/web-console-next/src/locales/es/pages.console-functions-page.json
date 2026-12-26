@@ -48,6 +48,7 @@
     "deploy": "No se pudo desplegar la función.",
     "rollback": "No se pudo solicitar la reversión.",
     "delete": "No se pudo eliminar la función.",
+    "functionNotBuilt": "Esta función todavía no tiene ninguna versión compilada.",
     "noFunctionsPool": "Ningún grupo de ejecución de funciones atiende este espacio de trabajo, así que la función todavía no puede ejecutarse aquí. Pide al administrador que añada uno.",
     "activationGone": "Esta activación ya no está disponible.",
     "logsForbidden": "No tienes permisos para ver los registros de esta activación.",
@@ -375,6 +376,8 @@
     "settingsAfterCreation": "Después de crear una Function nativa de Python, edítala para añadir ajustes simples y configurar los límites nativos. Guardar los ajustes inicia otra compilación."
   },
   "status": {
+    "building": "En construcción",
+    "build_failed": "Compilación fallida",
     "active": "Activa",
     "succeeded": "Correcta",
     "success": "Correcta",

@@ -179,6 +179,7 @@
     "POOL_AT_CAPACITY": "The Function workers were all busy.",
     "NO_FUNCTIONS_POOL": "No Functions pool serves this workspace yet.",
     "REVISION_STARTING": "The Function was still starting.",
+    "FUNCTION_NOT_BUILT": "This Function has no built version yet.",
     "GW_REVISION_UNAVAILABLE": "The deployed version of the Function was not available.",
     "GW_OCI_NOT_AUTHORIZED": "This workspace is not authorized to run this kind of Function.",
     "GW_ADMISSION_UNAVAILABLE": "The platform could not admit the call at that moment.",

@@ -447,7 +447,7 @@ test('flows runner uses mounted workspace credentials and records only complete 
     assert.equal(options.rehearsal, true);
     await services.runFlowStaging(config, runEnv, options);
     return { ...data, rehearsal: true, nativeRefused: { executionId: 'native', runId: 'engine', backend: 'native',
-      cohortVersion: 1, status: 'Failed', auditId: 'audit', actorId: 'invoker', code: 'GW_REVISION_UNAVAILABLE', auditStatus: 404,
+      cohortVersion: 1, status: 'Failed', auditId: 'audit', actorId: 'invoker', code: 'FUNCTION_NOT_BUILT', auditStatus: 409,
       rawBody: 'sensitive-value' }, steps: Object.fromEntries(['preflight', 'publish', 'native-refused', 'temporal', 'move-back'].map(name => [name, 'passed'])) };
   } });
   const rehearsal = JSON.parse(h.maps.get('evidence').data['evidence.json']);
@@ -455,7 +455,7 @@ test('flows runner uses mounted workspace credentials and records only complete 
   assert.equal(rehearsal.journey, 'flows-rehearsal');
   assert.deepEqual(rehearsal.notTested, ['successful native run', 'Function result', 'proof']);
   assert.equal(rehearsal.native, undefined);
-  assert.equal(rehearsal.nativeRefused.code, 'GW_REVISION_UNAVAILABLE');
+  assert.equal(rehearsal.nativeRefused.code, 'FUNCTION_NOT_BUILT');
   assert.equal(rehearsal.nativeRefused.rawBody, undefined);
   h.maps.delete('evidence');
   await assert.rejects(main(['run', 'flows-rehearsal'], env, { ...services, runFlowStaging: async (_, __, options) => {

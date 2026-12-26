@@ -71,11 +71,20 @@ export function deepClone(value) {
 }
 
 // Only frozen v1 snapshot comparisons use this compatibility view.
-// Field checks and current expectation generation must use loadInventory().
+// Current field checks and expectation generation must use loadInventory().
 export function loadFrozenV1Inventory() {
   const inventory = loadInventory();
   const schemas = inventory.components.schemas;
   delete schemas.FunctionAction.properties.nativeEngine;
+  schemas.FunctionAction.properties.activeVersionId.type = 'string';
+  delete schemas.FunctionAction.properties.latestBuild;
+  delete schemas.FunctionAction.properties.servingRevisionId;
+  delete schemas.FunctionBuildSummary;
+  for (const status of [schemas.FunctionAction.properties.status, schemas.FunctionLifecycleState]) {
+    status.enum = status.enum.filter(value => !['building', 'build_failed'].includes(value));
+  }
+  inventory.paths['/v1/functions/actions/{resourceId}/invocations'].post.responses['409'].description =
+    'The requested change conflicts with existing OpenWhisk state or an existing governed exposure.';
   delete schemas.FunctionRollbackAccepted.properties.buildId;
   delete schemas.FunctionActionExecutionConfiguration.properties.environment;
   for (const field of ['revisionId', 'workerStatus', 'outcome', 'caller', 'error']) delete schemas.FunctionActivation.properties[field];

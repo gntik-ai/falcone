@@ -179,6 +179,7 @@
     "POOL_AT_CAPACITY": "Todos los workers de Functions estaban ocupados.",
     "NO_FUNCTIONS_POOL": "Todavía ningún pool de Functions atiende este espacio de trabajo.",
     "REVISION_STARTING": "La Function todavía se estaba iniciando.",
+    "FUNCTION_NOT_BUILT": "Esta Function todavía no tiene una versión compilada.",
     "GW_REVISION_UNAVAILABLE": "La versión desplegada de la Function no estaba disponible.",
     "GW_OCI_NOT_AUTHORIZED": "Este espacio de trabajo no está autorizado a ejecutar este tipo de Function.",
     "GW_ADMISSION_UNAVAILABLE": "La plataforma no pudo admitir la llamada en ese momento.",

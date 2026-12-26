@@ -102,7 +102,7 @@ export function auditEventForRoute(route, ctx, result) {
         resourceId: result?.auditScope?.resourceId ?? ctx.params?.actionId,
         ...(ctx.identity?.isServiceAccount === true && ctx.identity?.clientId
           ? { serviceAccountClientId: ctx.identity.clientId } : {}),
-        ...(['GW_REVISION_UNAVAILABLE', 'GW_OCI_NOT_AUTHORIZED', 'GW_ADMISSION_UNAVAILABLE', 'REVISION_STARTING', 'NO_FUNCTIONS_POOL'].includes(result?.auditRefusalCode)
+        ...(['GW_REVISION_UNAVAILABLE', 'GW_OCI_NOT_AUTHORIZED', 'GW_ADMISSION_UNAVAILABLE', 'REVISION_STARTING', 'NO_FUNCTIONS_POOL', 'FUNCTION_NOT_BUILT'].includes(result?.auditRefusalCode)
           ? { code: result.auditRefusalCode }
           : result?.body?.code === 'ACTION_NOT_FOUND' ? { code: 'ACTION_NOT_FOUND' } : {}),
       } : {}),

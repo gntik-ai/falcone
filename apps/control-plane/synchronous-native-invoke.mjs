@@ -2,7 +2,7 @@ import { nativeFunctionSettings } from './native-function-settings.mjs';
 import { nativeEligible } from './function-builds/mode.mjs';
 import { createPublicKey, randomUUID } from 'node:crypto';
 import { readSelection } from './functions-api/backend-selection/index.mjs';
-import { createActiveRevisionBinding } from './functions-api/revisions/active-binding.mjs';
+import { ActiveRevisionNotFound, createActiveRevisionBinding } from './functions-api/revisions/active-binding.mjs';
 import { createRevisionRuntimeReader } from './revision-runtime-manifest.mjs';
 import { createRevisionRouteStore } from './revision-route-store.mjs';
 import { createNativeDispatcherFromEnv, legacyWorkspace, readNativeWorkerPools } from './serverless-native-dispatch.mjs';
@@ -26,6 +26,7 @@ export async function functionsPoolFor(env, { tenantId, workspaceId }) {
 
 export function invokeRefusal(ctx, row, kind) {
   const errors = {
+    unbuilt: [409, 'FUNCTION_NOT_BUILT', 'This Function has no built version yet.', null],
     starting: [503, 'REVISION_STARTING', 'The selected function revision is starting.', 'artifact_unavailable'],
     revision: [404, 'GW_REVISION_UNAVAILABLE', 'The selected function revision is unavailable.', 'revision_unavailable'],
     mode: [403, 'GW_OCI_NOT_AUTHORIZED', 'OCI execution is not authorized for this workspace.', 'oci_not_authorized'],
@@ -58,8 +59,16 @@ export async function pinSynchronousInvoke(ctx, row) {
         return { refusal: invokeRefusal(ctx, row, 'admission') };
       }
       if (selection.backend !== 'native') return { backend: 'knative', generation: selection.generation, alphaEnabled: true };
-      if (env.FUNCTIONS_INSTALLATION_SCOPE !== 'non-production'
-        || !(await nativeEligible(db, env, scope))) {
+      if (env.FUNCTIONS_INSTALLATION_SCOPE !== 'non-production') {
+        return { refusal: invokeRefusal(ctx, row, 'mode') };
+      }
+      if (!(await nativeEligible(db, env, scope))) {
+        try {
+          await createActiveRevisionBinding(db).read({ tenant_id: scope.tenantId, workspace_id: scope.workspaceId, function_id: scope.resourceId });
+        } catch (error) {
+          if (error instanceof ActiveRevisionNotFound) return { refusal: invokeRefusal(ctx, row, 'unbuilt') };
+          throw error;
+        }
         return { refusal: invokeRefusal(ctx, row, 'mode') };
       }
       const target = await functionsPoolFor(env, scope);
@@ -85,7 +94,7 @@ export async function pinSynchronousInvoke(ctx, row) {
           return { refusal: invokeRefusal(ctx, row, 'revision') };
         }
       } catch (error) {
-        return { refusal: invokeRefusal(ctx, row, error.code === 'INVALID_RUNTIME_PROJECTION' ? 'mode' : 'revision') };
+        return { refusal: invokeRefusal(ctx, row, error instanceof ActiveRevisionNotFound ? 'unbuilt' : error.code === 'INVALID_RUNTIME_PROJECTION' ? 'mode' : 'revision') };
       }
       if (runtime.revision.runtime_mode !== 'wasm' || runtime.projection.runtime_mode !== 'wasm') {
         return { refusal: invokeRefusal(ctx, row, 'mode') };

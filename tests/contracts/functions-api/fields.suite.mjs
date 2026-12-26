@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 import {
   CATALOG_ID_INVALID, CATALOG_ID_PATTERN, CATALOG_ID_VALID, CONFIGURATION_SCHEMAS, ERROR_REASONS, FIXTURES_DIR,
-  compileSchema, deepClone, loadContract, loadInventory, readFixture, schemaValidator,
+  compileSchema, deepClone, loadContract, loadFrozenV1Inventory, loadInventory, readFixture, schemaValidator,
 } from './support.mjs';
 import { diffNodes } from './parity.mjs';
 
@@ -225,7 +225,7 @@ function statusProblems(document) {
   if (failureReason?.['x-extensible-enum'] !== true) problems.push('failureReason must be extensible');
   for (const name of ['runtimeMode', 'failureReason']) if (state.required.includes(name)) problems.push(`${name} must be optional`);
   if (JSON.stringify(state.required) !== JSON.stringify(['state'])) problems.push('required');
-  problems.push(...diffNodes(inventory.components.schemas.FunctionLifecycleState, document.components.schemas.FunctionLifecycleState, '/FunctionLifecycleState', new Set()));
+  problems.push(...diffNodes(loadFrozenV1Inventory().components.schemas.FunctionLifecycleState, document.components.schemas.FunctionLifecycleState, '/FunctionLifecycleState', new Set()));
   return problems;
 }
 

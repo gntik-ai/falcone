@@ -126,11 +126,11 @@ export async function runFlowStaging(config, env = process.env, options = {}) {
     if (!call.actor_id || call.actor_id === 'unknown'
       || call.new_state?.serviceAccountClientId !== `sa-alpha-proof-invoker-${config.workspaceId}`
       || [401, 403].includes(call.new_state?.status) || call.new_state?.code === 'ACTION_NOT_FOUND') fail('REFUSED_FOR_IDENTITY');
-    if (call.new_state?.workspaceId !== config.workspaceId || call.new_state?.status !== 404
-      || call.new_state?.code !== 'GW_REVISION_UNAVAILABLE') fail('REFUSED_FOR_ANOTHER_REASON');
+    if (call.new_state?.workspaceId !== config.workspaceId || call.new_state?.status !== 409
+      || call.new_state?.code !== 'FUNCTION_NOT_BUILT') fail('REFUSED_FOR_ANOTHER_REASON');
     return { executionId: receipt.executionId, runId: native.run_id, backend: 'native', cohortVersion: report.cohortVersion,
       status: 'Failed', functionId: config.functionId, serviceAccountClientId: call.new_state.serviceAccountClientId,
-      auditId: call.id, actorId: call.actor_id, code: 'GW_REVISION_UNAVAILABLE', auditStatus: 404 };
+      auditId: call.id, actorId: call.actor_id, code: 'FUNCTION_NOT_BUILT', auditStatus: 409 };
   };
   let currentStep;
   const step = name => { currentStep = name; options.onStep?.(name); };
