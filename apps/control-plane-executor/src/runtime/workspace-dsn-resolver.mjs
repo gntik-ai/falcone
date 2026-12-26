@@ -98,3 +98,18 @@ export function createWorkspaceTenantResolver({ pool }) {
   resolveWorkspaceTenant.invalidate = (workspaceId) => cache.delete(String(workspaceId));
   return resolveWorkspaceTenant;
 }
+
+// Resolve a database NAME to the workspace and tenant that own it, from the same registry (#2326).
+// For database-scoped routes, whose path names no workspace. Deliberately uncached and not
+// error-tolerant: an unreachable registry must fail the request, never guess an owner.
+export function createDatabaseOwnerResolver({ pool }) {
+  if (!pool || typeof pool.query !== 'function') throw new TypeError('createDatabaseOwnerResolver requires a pg pool');
+  return async function resolveDatabaseOwner(databaseName) {
+    const { rows } = await pool.query(
+      'SELECT workspace_id, tenant_id FROM workspace_databases WHERE database_name = $1 LIMIT 1',
+      [String(databaseName)],
+    );
+    const row = rows[0];
+    return row?.workspace_id && row?.tenant_id ? { workspaceId: row.workspace_id, tenantId: row.tenant_id } : undefined;
+  };
+}

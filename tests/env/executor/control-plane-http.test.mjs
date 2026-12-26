@@ -108,7 +108,7 @@ test('GET rows without tenant identity → 401', async () => {
 
 test('POST DDL create table → 201 and the table exists', async () => {
   const res = await fetch(`${baseUrl}/v1/postgres/databases/appdb/schemas/public/tables`, {
-    method: 'POST', headers: authHeaders,
+    method: 'POST', headers: adminAuthHeaders,
     body: JSON.stringify({ tableName: 'http_items', columns: [
       { columnName: 'id', dataType: 'uuid', nullable: false, constraints: { primaryKey: true } },
       { columnName: 'label', dataType: 'text' },
