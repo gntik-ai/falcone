@@ -162,6 +162,7 @@ export function useFunctions({ tenantId, workspaceId, notify, linkedResourceId, 
   const runtimeBlocked = runtimeReason !== null
   const writeReason = !canMutate ? 'roleRequired' : runtimeReason
   const writeBlocked = writeReason !== null
+  const deleteBlocked = !canMutate || (runtimeBlocked && runtimeReason !== 'deletion_pending')
   const invokeUnavailable = effective ? ['building', 'build_failed'].includes(functionState(effective, builds.data) ?? '') : false
   const baseline = mode === 'edit' && detail.data ? draftFrom(detail.data) : EMPTY_DRAFT
   const dirty = (Object.keys(baseline) as (keyof DeployDraft)[]).some((field) => draft[field] !== baseline[field])
@@ -320,11 +321,11 @@ export function useFunctions({ tenantId, workspaceId, notify, linkedResourceId, 
     }
   }
 
-  const openDelete = () => { if (effective && selectedId && !writeBlocked) setDeleteOp({ open: true, ...idleOp<MutationAccepted>() }) }
+  const openDelete = () => { if (effective && selectedId && !deleteBlocked) setDeleteOp({ open: true, ...idleOp<MutationAccepted>() }) }
   const closeDelete = () => { if (!deleteOp.busy) setDeleteOp({ open: false, ...idleOp<MutationAccepted>() }) }
   const confirmDelete = async () => {
     const action = effective
-    if (!action || !selectedId || deleteOp.busy || writeBlocked) return
+    if (!action || !selectedId || deleteOp.busy || deleteBlocked) return
     if (deleteKey.current?.resourceId !== action.resourceId) deleteKey.current = { resourceId: action.resourceId, key: buildIdempotencyKey() }
     setDeleteOp({ open: true, ...idleOp<MutationAccepted>(), busy: true })
     try {
@@ -344,7 +345,7 @@ export function useFunctions({ tenantId, workspaceId, notify, linkedResourceId, 
   return {
     inventory, detail, builds, versions, activations, activation, logs, result,
     selectedId, selectedRow, effective, mode, tab, activationId, rollbackTarget, parametersJson, responseMode,
-    invokeOp, deployOp, rollbackOp, deleteOp, draft, issues, submitCount, notice, writeReason, writeBlocked, runtimeBlocked, runtimeReason, invokeUnavailable, canInvoke, dirty,
+    invokeOp, deployOp, rollbackOp, deleteOp, draft, issues, submitCount, notice, writeReason, writeBlocked, deleteBlocked, runtimeBlocked, runtimeReason, invokeUnavailable, canInvoke, dirty,
     activationIdFor: (invocation: InvocationAccepted) => resolveActivationId(invocation, activations.data),
     setDraft, setParametersJson, setResponseMode, setRollbackTarget, setNotice,
     select, openCreate, changeTab, openActivation, retryPart, invoke, submitDeploy, discardDraft, rollback, openDelete, closeDelete, confirmDelete,

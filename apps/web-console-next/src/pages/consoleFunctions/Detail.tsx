@@ -46,7 +46,7 @@ export function Detail({ s }: { s: Fn }) {
         {action && <FunctionStatus value={state} />}
         {action?.provisioning?.state && !s.invokeUnavailable && <Badge tone="neutral" variant="outline" size="sm" shape="rounded" dot={false} onRemove={undefined} removeLabel="" className="max-w-full">{t('detail.provisioning', { state: formatEnumLabel(action.provisioning.state) })}</Badge>}
       </div>
-      {action && s.selectedId && <Button ref={trigger} type="button" variant="destructive" size="sm" loading={false} disabled={s.writeBlocked || deleting} iconOnly={false} icon={Trash2 as never} trailingIcon={undefined}
+      {action && s.selectedId && <Button ref={trigger} type="button" variant="destructive" size="sm" loading={false} disabled={s.deleteBlocked || deleting} iconOnly={false} icon={Trash2 as never} trailingIcon={undefined}
         aria-busy={deleting} aria-describedby={reason ? WRITE_REASON_ID : undefined} aria-label={t(deleting ? 'delete.ariaBusy' : 'delete.aria', { name: action.actionName })} className={`w-full sm:w-auto ${focusRing}`} onClick={s.openDelete}>{deleting ? t('delete.busy') : t('delete.action')}</Button>}
     </div>
     {action && <RuntimeState action={action} retry={s.retryDetail} />}

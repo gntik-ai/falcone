@@ -685,10 +685,31 @@ export async function deleteFnAction(pool, action) {
     }
     await client.query('DELETE FROM fn_activations WHERE resource_id=$1 AND workspace_id=$2',
       [action.resource_id, action.workspace_id]);
+    const buildScope = [action.tenant_id, action.workspace_id, action.resource_id];
+    await client.query(`DELETE FROM function_builds
+      WHERE tenant_id=$1 AND workspace_id=$2 AND function_id=$3
+        AND status NOT IN ('queued', 'building') AND NOT cleanup_pending`, buildScope);
+    await client.query(`UPDATE function_builds
+      SET status='failed', code='FUNCTION_DELETED', message='The Function was deleted.',
+          finished_at=NOW(), upload_token_hash=NULL,
+          cleanup_pending=(cleanup_pending OR status='building')
+      WHERE tenant_id=$1 AND workspace_id=$2 AND function_id=$3
+        AND status IN ('queued', 'building')`, buildScope);
+    await client.query(`UPDATE function_builds SET environment='{}'::jsonb, upload_token_hash=NULL
+      WHERE tenant_id=$1 AND workspace_id=$2 AND function_id=$3`, buildScope);
     await client.query('DELETE FROM fn_action_versions WHERE resource_id=$1 AND tenant_id=$2',
       [action.resource_id, action.tenant_id]);
     const { rows } = await client.query('DELETE FROM fn_actions WHERE resource_id=$1 AND tenant_id=$2 RETURNING *',
       [action.resource_id, action.tenant_id]);
+    if (rows[0]?.lifecycle_status === 'deletion_pending') {
+      await client.query(`UPDATE runtime_cleanup_obligations
+        SET status='completed', completed_at=COALESCE(completed_at, NOW()),
+            last_error_code=NULL, updated_at=NOW()
+        WHERE resource_type='function' AND operation='delete'
+          AND tenant_id=$1 AND workspace_id=$2 AND resource_id=$3
+          AND status IN ('pending', 'processing')`,
+      [action.tenant_id, action.workspace_id, action.resource_id]);
+    }
     return rows[0] ?? null;
   });
 }
@@ -1382,7 +1403,13 @@ export async function listPendingRuntimeObligations(pool, { tenantId, workspaceI
   const { rows } = await pool.query(
     `SELECT resource_type AS "resourceType", resource_id AS "resourceId"
        FROM runtime_cleanup_obligations
-      WHERE ${where} AND status <> 'completed'`, params,
+      WHERE ${where} AND status <> 'completed'
+        AND NOT (resource_type='function' AND runtime_resource_name IS NULL
+          AND EXISTS (SELECT 1 FROM fn_actions f
+            WHERE f.tenant_id=runtime_cleanup_obligations.tenant_id
+              AND f.workspace_id=runtime_cleanup_obligations.workspace_id
+              AND f.resource_id=runtime_cleanup_obligations.resource_id
+              AND f.ksvc_name IS NULL))`, params,
   );
   return rows;
 }
@@ -1464,6 +1491,15 @@ export async function purgeWorkspace(pool, workspaceId) {
         await client.query('RELEASE SAVEPOINT workspace_purge_optional');
       }
     };
+    await del(`UPDATE runtime_cleanup_obligations o
+      SET status='completed', completed_at=COALESCE(completed_at, NOW()),
+          last_error_code=NULL, updated_at=NOW()
+      FROM fn_actions f
+      WHERE o.workspace_id=$1 AND o.tenant_id=$2 AND o.resource_type='function'
+        AND o.runtime_resource_name IS NULL AND o.status <> 'completed'
+        AND f.tenant_id=o.tenant_id AND f.workspace_id=o.workspace_id
+        AND f.resource_id=o.resource_id AND f.ksvc_name IS NULL`,
+    [workspaceId, workspace?.tenant_id]);
     // Child rows first (every workspace-owned table is keyed by workspace_id), then the workspace.
     for (const t of ['activation_dedup', 'activation_outbox', 'fn_activations', 'function_builds', 'function_backend_selections', 'fn_action_versions', 'fn_actions', 'workspace_functions', 'workspace_topics',
                      'workspace_buckets', 'workspace_databases', 'workspace_mongo_databases',
