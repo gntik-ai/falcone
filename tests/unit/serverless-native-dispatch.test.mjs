@@ -51,8 +51,9 @@ for (const httpStatus of [200, 503]) {
 for (const httpStatus of [200, 503]) {
 test(`worker refusal code and retryability survive HTTP ${httpStatus}`, async () => {
   const { snapshot, input, context } = nativeFixture();
+  let clock = Date.parse(context.deadline) - 60000;
   const refusal = { status: 503, code: 'busy', message: 'At capacity', detail: { reason: 'at_capacity' }, retryable: true };
-  const invoke = createNativeDispatcher({ workerUrl: 'http://worker/execute', identity, fetchImpl: async (url, options) => {
+  const invoke = createNativeDispatcher({ workerUrl: 'http://worker/execute', identity, now: () => clock, sleep: async ms => { clock += ms; }, fetchImpl: async (url, options) => {
     if (String(url) === identity.tokenUrl) {
       assert.equal(options.body.get('audience'), identity.audience);
       assert.equal(options.body.get('grant_type'), 'client_credentials');

@@ -108,3 +108,17 @@ Assertions and inputs are not written to logs or audit records.
 
 The [storage and Events step routes](flow-resource-steps.md) share this assertion,
 active-run check and settings.
+
+## Waiting for native worker capacity
+
+The dispatcher sends the identical execution envelope again only after a validated
+`busy / at_capacity` protocol refusal, a bare HTTP 503 busy refusal, or a connection
+that was never established (`ECONNREFUSED`, `ENOTFOUND`, `EAI_AGAIN`, `EHOSTUNREACH`,
+`UND_ERR_CONNECT_TIMEOUT`). Activation and attempt identities remain unchanged.
+Pauses grow from 100 ms to 1 s with jitter, for at most 30 s and never past the
+call deadline. Dispatcher bearer tokens are renewed when needed during this wait.
+Resets, response timeouts, invalid results and all other failures are never retried:
+the Function may have run. Exhausted capacity or an unreachable worker yields
+`503 POOL_AT_CAPACITY` with `retryable: true` for a flow step. Direct calls receive
+`503 busy`, reason `at_capacity`, `retryable: true`, and `Retry-After: 1`, recorded
+as refused.

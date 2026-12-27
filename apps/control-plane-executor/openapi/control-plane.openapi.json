@@ -45338,11 +45338,27 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/KnativeUnavailableError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/KnativeUnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FunctionWorkerBusyError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "The selected Knative runtime cannot serve workloads; no invocation or successful activation was attempted."
+            "description": "The selected Knative runtime cannot serve workloads; no invocation or successful activation was attempted. Native worker busy or unreachable after waiting at most 30 seconds within the call deadline: busy / at_capacity, retryable true.",
+            "headers": {
+              "Retry-After": {
+                "description": "One second for a native worker capacity refusal.",
+                "schema": {
+                  "type": "string",
+                  "const": "1"
+                }
+              }
+            }
           },
           "504": {
             "content": {
@@ -106115,6 +106131,82 @@
           "plainSettings",
           "starterExample"
         ]
+      },
+      "FunctionWorkerBusyError": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "code",
+          "message",
+          "detail",
+          "retryable",
+          "requestId",
+          "correlationId",
+          "timestamp",
+          "resource"
+        ],
+        "properties": {
+          "status": {
+            "type": "integer",
+            "const": 503
+          },
+          "code": {
+            "type": "string",
+            "const": "busy"
+          },
+          "message": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "reason"
+            ],
+            "properties": {
+              "reason": {
+                "type": "string",
+                "const": "at_capacity"
+              }
+            }
+          },
+          "retryable": {
+            "type": "boolean",
+            "const": true
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "correlationId": {
+            "type": "string"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resource": {
+            "type": "object",
+            "required": [
+              "type",
+              "id",
+              "path"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "function_action"
+              },
+              "id": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
       }
     }
   }

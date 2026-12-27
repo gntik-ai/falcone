@@ -482,9 +482,19 @@ for (const [kind, workerFailure] of [
   ['refused', { class: 'retryable', result: { status: 503, code: 'busy', message: 'capacity', detail: { reason: 'at_capacity' }, retryable: true } }],
 ]) {
   test(`native ${kind} call stores logs, revision, worker error and caller`, async t => {
+    if (kind === 'refused') {
+      let clock = Date.now();
+      t.mock.method(Date, 'now', () => clock);
+      t.mock.method(globalThis, 'setTimeout', (callback, ms) => { clock += ms; queueMicrotask(callback); });
+    }
     const f = fixture(t, { workerFailure });
     const accepted = await FN_HANDLERS.fnInvoke(f.ctx);
-    assert.equal(accepted.statusCode, 202);
+    assert.equal(accepted.statusCode, kind === 'refused' ? 503 : 202);
+    if (kind === 'refused') {
+      assert.equal(accepted.body.code, 'busy');
+      assert.equal(accepted.body.detail.reason, 'at_capacity');
+      assert.equal(accepted.headers['Retry-After'], '1');
+    }
     const call = f.calls.activations[0];
     assert.deepEqual(call.logs, ['before call']);
     assert.equal(call.callMetadata.revisionId, f.record.revision_id);
@@ -772,3 +782,25 @@ test('a wrong pools file stops the control plane start with a clear message', as
   assert.equal(run.status, 1);
   assert.match(run.stderr, /INVALID_WORKER_POOLS: NATIVE_WORKER_POOLS_FILE entry 1 workerUrl must be HTTPS/);
 });
+
+for (const unavailable of ['busy', 'unreachable']) {
+  test(`a flow step receives retryable POOL_AT_CAPACITY when its worker remains ${unavailable}`, async t => {
+    let clock = Date.now();
+    t.mock.method(Date, 'now', () => clock);
+    t.mock.method(globalThis, 'setTimeout', (callback, ms) => { clock += ms; queueMicrotask(callback); });
+    const f = fixture(t, { workerFailure: { class: 'retryable', result: {
+      status: 503, code: 'busy', message: 'At capacity', detail: { reason: 'at_capacity' }, retryable: true,
+    } } });
+    if (unavailable === 'unreachable') t.mock.method(globalThis, 'fetch', async url => {
+      if (String(url) === identity.tokenUrl) return tokenResponse();
+      throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
+    });
+    await asFlowStep(t, f, { answer: 21 });
+    const response = await fnFlowInvoke(f.ctx);
+    assert.equal(response.statusCode, 503);
+    assert.equal(response.body.code, 'POOL_AT_CAPACITY');
+    assert.equal(response.body.retryable, true);
+    assert.equal(f.calls.activations.length, 1);
+    assert.equal(f.calls.activations[0].status, 'refused');
+  });
+}

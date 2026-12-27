@@ -123,3 +123,21 @@ test('an unbuilt Function has a schema-valid plain 409 refusal', () => {
   assert.deepEqual({ ...result.body, requestId: 'req-fixture-0001', timestamp: '2026-11-03T00:00:00Z' },
     JSON.parse(read('refusals.v1.5.json')).cases.function_not_built);
 });
+
+test('native capacity runtime refusal validates against the versioned and generated public 503 contracts', () => {
+  const next = YAML.parse(read('openapi.v1.6.yaml'));
+  const published = JSON.parse(fs.readFileSync(new URL('../../apps/control-plane-executor/openapi/families/functions.openapi.json', import.meta.url)));
+  const unified = JSON.parse(fs.readFileSync(new URL('../../apps/control-plane-executor/openapi/control-plane.openapi.json', import.meta.url)));
+  const runtime = invokeRefusal({ callerContext: { correlationId: 'corr-fixture-0001' } },
+    { resource_id: 'res_abc123', tenant_id: 'tenant-fixture', workspace_id: 'workspace-fixture' }, 'busy');
+  assert.equal(runtime.statusCode, 503);
+  for (const document of [next, published, unified]) {
+    const validate = compileSchema(document, document.paths[route].post.responses['503'].content['application/json'].schema);
+    assert.equal(validate(runtime.body), true, JSON.stringify(validate.errors));
+  }
+  assert.deepEqual({ ...runtime.body, requestId: 'req-fixture-0001', timestamp: '2026-11-03T00:00:00Z' },
+    JSON.parse(read('refusals.v1.6.json')).cases.worker_busy);
+  const { worker_busy, ...retained } = JSON.parse(read('refusals.v1.6.json')).cases;
+  assert.ok(worker_busy);
+  assert.deepEqual(retained, JSON.parse(read('refusals.v1.5.json')).cases);
+});

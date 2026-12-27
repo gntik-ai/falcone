@@ -10,7 +10,7 @@ fields; nothing is removed, narrowed or widened.
 No runtime component consumes this contract yet. The facade and CLI tasks pin major version 1 when they do.
 
 The source family also contains the later native beta call/settings extensions from
-issue #2292. The frozen v1 parity suites use the explicit legacy inventory view in
+issue #2292 and the native capacity refusal from #2354. The frozen v1 parity suites use the explicit legacy inventory view in
 `tests/contracts/functions-api/support.mjs`; current native fields and the 64 MiB
 minimum are verified separately in `tests/unit/native-function-settings.test.mjs`.
 
@@ -126,3 +126,6 @@ route in `openapi.v1.4.yaml` for #2294. It preserves the 1.3.0 operations and re
 [Synchronous invoke refusals 1.5.0](refusals.v1.5.md) adds `409 FUNCTION_NOT_BUILT`
 for a Function without an active revision binding. `openapi.v1.5.yaml` also documents
 the serving revision and latest build summary in action responses for #2332.
+
+[Synchronous invoke refusals 1.6.0](refusals.v1.6.md) adds the native worker
+`503 busy` capacity refusal, including an unreachable worker, with `Retry-After: 1`.
