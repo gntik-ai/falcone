@@ -22,6 +22,7 @@ for (const file of load('docs/contracts/worker-execution-api.manifest.json').fil
 ajv.addSchema(load('docs/contracts/serverless/revision-record/revision-record.v1.schema.json'));
 const internal = ajv.compile(load('docs/contracts/serverless/dispatch-envelope/dispatch-envelope.v1.schema.json'));
 const resultSchema = ajv.getSchema('urn:falcone:contracts:worker-execution-api:1:result');
+const refusalSchema = ajv.compile({ $ref: 'urn:falcone:contracts:worker-execution-api:1:common#/$defs/failure' });
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 
 // The execute envelope has no caller claim: a native Function reads identity from the
@@ -230,51 +231,92 @@ export function createDispatcherTokenSource(identity, fetchImpl = fetch, now = D
 // Non-enumerable, so the recorded and public result shapes do not change.
 const notDispatched = result => Object.defineProperty(result, 'notDispatched', { value: true });
 
-export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetimeMs = 300000, fetchImpl = fetch, now = Date.now }) {
+export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetimeMs = 300000, fetchImpl = fetch, now = Date.now,
+  sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), random = Math.random }) {
   if (!Number.isSafeInteger(maxAttemptLifetimeMs) || maxAttemptLifetimeMs < 60000) fail('INVALID_DISPATCHER_CONFIGURATION');
   const url = new URL(workerUrl);
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) fail('INVALID_WORKER_ADDRESS');
-  const dispatcherToken = createDispatcherTokenSource(identity, fetchImpl);
+  const dispatcherToken = createDispatcherTokenSource(identity, fetchImpl, now);
   // The adapter has no cancel call; if one is added it must send this same bearer token.
   return async function invokeNative(snapshot, input, context) {
-    const started = Date.now();
+    const started = now();
+    const retryUntil = Math.min(started + 30000, Date.parse(context.deadline));
+    let delay = 100;
+    let busy = { status: 503, code: 'busy', message: 'The worker has no free execution capacity.',
+      detail: { reason: 'at_capacity' }, retryable: true };
+    let busyLogs = [];
+    const exhausted = () => notDispatched({ status: 'failure', ...nativeCallOutcome({ status: 'failure', result: busy }),
+      class: 'retryable', workerStatus: 'failure', result: busy, logs: busyLogs,
+      durationMs: now() - started, statusCode: 503 });
+    const pause = async () => {
+      const remaining = retryUntil - now();
+      if (remaining <= 0) return false;
+      await sleep(Math.min(remaining, Math.min(1000, Math.floor(delay * (1 + random() * 0.2)))));
+      delay = Math.min(1000, delay * 2);
+      return now() < retryUntil;
+    };
     const envelope = buildNativeDispatch(snapshot, input, context);
     let token;
+    const tokens = new Set();
     try {
-      token = await dispatcherToken();
-      // Allow the worker one second to report a deadline result, within the configured lifetime bound.
-      const response = await fetchImpl(url, {
-        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(Math.min(maxAttemptLifetimeMs,
-          Math.max(60000, Date.parse(context.deadline) - now() + 1000))),
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-        body: JSON.stringify(envelope.execute),
-      });
-      // Protocol refusals carry identity too, even on non-2xx responses.
-      const body = JSON.parse((await response.text()).split(token).join('[REDACTED]'));
-      // Authentication can be refused before the worker has a protocol request.
-      // Never use this transport mapping for a purported protocol result.
-      if ([401, 403].includes(response.status) && body?.type !== 'result') {
-        return { ...platformFailure('NATIVE_WORKER_AUTH_FAILED', `Native worker authentication failed (HTTP ${response.status}).`), result: { error: `runtime HTTP ${response.status}` },
-          logs: [], durationMs: Date.now() - started, statusCode: 502 };
+      for (;;) {
+        token = undefined;
+        token = await dispatcherToken();
+        tokens.add(token);
+        if (delay > 100 && now() >= retryUntil) return exhausted();
+        // Allow the worker one second to report a deadline result, within the configured lifetime bound.
+        let response;
+        try { response = await fetchImpl(url, {
+          method: 'POST', redirect: 'error', signal: AbortSignal.timeout(Math.min(maxAttemptLifetimeMs,
+            Math.max(60000, Date.parse(context.deadline) - now() + 1000))),
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+          body: JSON.stringify(envelope.execute),
+        }); } catch (error) {
+          if (!['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT'].includes(error.cause?.code)) throw error;
+          if (await pause()) continue;
+          return exhausted();
+        }
+        // Protocol refusals carry identity too, even on non-2xx responses.
+        const body = JSON.parse([...tokens].reduce((text, value) => text.split(value).join('[REDACTED]'), await response.text()));
+        // Authentication can be refused before the worker has a protocol request.
+        // Never use this transport mapping for a purported protocol result.
+        if ([401, 403].includes(response.status) && body?.type !== 'result') {
+          return { ...platformFailure('NATIVE_WORKER_AUTH_FAILED', `Native worker authentication failed (HTTP ${response.status}).`), result: { error: `runtime HTTP ${response.status}` },
+            logs: [], durationMs: now() - started, statusCode: 502 };
+        }
+        const isBusy = value => value?.status === 503 && value.code === 'busy'
+          && value.detail?.reason === 'at_capacity' && value.retryable === true
+          && typeof value.message === 'string';
+        if (response.status === 503 && body?.type !== 'result' && refusalSchema(body) && isBusy(body)) {
+          busy = body;
+          if (await pause()) continue;
+          return exhausted();
+        }
+        const result = validateNativeResult(body, envelope.execute);
+        if (result.status === 'failure' && isBusy(result.result)) {
+          busy = result.result;
+          busyLogs = result.logs;
+          if (await pause()) continue;
+          return exhausted();
+        }
+        if (result.status === 'failure' && result.result.code === 'execution_failed'
+          && result.result.detail.reason === 'artifact_unavailable') return { revisionStarting: true };
+        const output = result.status === 'success' ? (result.result.body ?? {})
+          : result.result.code === 'execution_failed' && result.result.detail.reason === 'handler_failed'
+            ? { error: result.result.message } : result.result;
+        return { status: result.status, result: output, logs: result.logs, ...nativeCallOutcome(result), workerStatus: result.status,
+          durationMs: now() - started, statusCode: result.status === 'success' ? 200 : 502,
+        };
       }
-      const result = validateNativeResult(body, envelope.execute);
-      if (result.status === 'failure' && result.result.code === 'execution_failed'
-        && result.result.detail.reason === 'artifact_unavailable') return { revisionStarting: true };
-      const output = result.status === 'success' ? (result.result.body ?? {})
-        : result.result.code === 'execution_failed' && result.result.detail.reason === 'handler_failed'
-          ? { error: result.result.message } : result.result;
-      return { status: result.status, result: output, logs: result.logs, ...nativeCallOutcome(result), workerStatus: result.status,
-        durationMs: Date.now() - started, statusCode: result.status === 'success' ? 200 : 502,
-      };
     } catch (error) {
       if (error.code === 'DISPATCHER_TOKEN_UNAVAILABLE') {
         return notDispatched({ ...platformFailure('DISPATCHER_TOKEN_UNAVAILABLE'), class: 'retryable',
           result: { error: 'DISPATCHER_TOKEN_UNAVAILABLE', retryable: true },
-          logs: [], durationMs: Date.now() - started, statusCode: 503 });
+          logs: [], durationMs: now() - started, statusCode: 503 });
       }
       const code = ['INVALID_DISPATCHER_CONFIGURATION', 'INVALID_DISPATCHER_TOKEN', 'INVALID_WORKER_RESULT', 'WORKER_IDENTITY_MISMATCH'].includes(error.code) ? error.code : 'NATIVE_DISPATCH_FAILED';
       const failure = { ...platformFailure(code), result: { error: code },
-        logs: [], durationMs: Date.now() - started, statusCode: error.name === 'TimeoutError' ? 504 : 502 };
+        logs: [], durationMs: now() - started, statusCode: error.name === 'TimeoutError' ? 504 : 502 };
       // A timeout or transport failure while acquiring the token: the worker was never called.
       // A refused configuration or issued token is not transient and is not marked.
       return token === undefined && !['INVALID_DISPATCHER_CONFIGURATION', 'INVALID_DISPATCHER_TOKEN'].includes(error.code)

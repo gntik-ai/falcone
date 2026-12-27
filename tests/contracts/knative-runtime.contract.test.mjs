@@ -41,10 +41,12 @@ test('knative-contract-02: every Function Knative mutation publishes disabled/un
       operation.responses['501'].content['application/json'].schema.$ref,
       '#/components/schemas/FunctionsDisabledError',
     );
-    assert.equal(
-      operation.responses['503'].content['application/json'].schema.$ref,
-      '#/components/schemas/KnativeUnavailableError',
-    );
+    const response = operation.responses['503'].content['application/json'].schema;
+    if (operation === functions.paths['/v1/functions/actions/{resourceId}/invocations'].post) {
+      assert.deepEqual(response.oneOf.map(branch => branch.$ref), [
+        '#/components/schemas/KnativeUnavailableError', '#/components/schemas/FunctionWorkerBusyError',
+      ]);
+    } else assert.equal(response.$ref, '#/components/schemas/KnativeUnavailableError');
   }
   const deletion = functions.paths['/v1/functions/actions/{resourceId}'].delete.responses;
   assert.equal(deletion['501'].content['application/json'].schema.$ref, '#/components/schemas/FunctionsDisabledError');

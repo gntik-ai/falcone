@@ -90,3 +90,17 @@ property, so an in-process caller can tell that no worker call was made.
   `NATIVE_WORKER_AUDIENCE`, `NATIVE_DISPATCHER_SECRET_FILE`, `NATIVE_WORKER_URL`, and the
   deployment's audience bindings `NATIVE_ADMISSION_AUDIENCE`, `NATIVE_OCI_SHIM_AUDIENCE`,
   `NATIVE_IMAGE_INTAKE_AUDIENCE`, `NATIVE_IMAGE_ASSEMBLER_AUDIENCE`.
+
+## Waiting for native worker capacity
+
+The dispatcher sends the identical execution envelope again only after a validated
+`busy / at_capacity` protocol refusal, a bare HTTP 503 busy refusal, or a connection
+that was never established (`ECONNREFUSED`, `ENOTFOUND`, `EAI_AGAIN`, `EHOSTUNREACH`,
+`UND_ERR_CONNECT_TIMEOUT`). Activation and attempt identities remain unchanged.
+Pauses grow from 100 ms to 1 s with jitter, for at most 30 s and never past the
+call deadline. Dispatcher bearer tokens are renewed when needed during this wait.
+Resets, response timeouts, invalid results and all other failures are never retried:
+the Function may have run. Exhausted capacity or an unreachable worker yields
+`503 POOL_AT_CAPACITY` with `retryable: true` for a flow step. Direct calls receive
+`503 busy`, reason `at_capacity`, `retryable: true`, and `Retry-After: 1`, recorded
+as refused.

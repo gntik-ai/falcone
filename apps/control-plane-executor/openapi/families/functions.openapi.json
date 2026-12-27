@@ -3151,6 +3151,82 @@
         ],
         "type": "object"
       },
+      "FunctionWorkerBusyError": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "const": "busy",
+            "type": "string"
+          },
+          "correlationId": {
+            "type": "string"
+          },
+          "detail": {
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "const": "at_capacity",
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason"
+            ],
+            "type": "object"
+          },
+          "message": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "resource": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "type": {
+                "const": "function_action",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "id",
+              "path"
+            ],
+            "type": "object"
+          },
+          "retryable": {
+            "const": true,
+            "type": "boolean"
+          },
+          "status": {
+            "const": 503,
+            "type": "integer"
+          },
+          "timestamp": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "code",
+          "message",
+          "detail",
+          "retryable",
+          "requestId",
+          "correlationId",
+          "timestamp",
+          "resource"
+        ],
+        "type": "object"
+      },
       "FunctionWorkspaceSecret": {
         "additionalProperties": false,
         "properties": {
@@ -5305,11 +5381,27 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/KnativeUnavailableError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/KnativeUnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FunctionWorkerBusyError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "The selected Knative runtime cannot serve workloads; no invocation or successful activation was attempted."
+            "description": "The selected Knative runtime cannot serve workloads; no invocation or successful activation was attempted. Native worker busy or unreachable after waiting at most 30 seconds within the call deadline: busy / at_capacity, retryable true.",
+            "headers": {
+              "Retry-After": {
+                "description": "One second for a native worker capacity refusal.",
+                "schema": {
+                  "const": "1",
+                  "type": "string"
+                }
+              }
+            }
           },
           "504": {
             "content": {

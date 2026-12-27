@@ -94,6 +94,12 @@ export function loadFrozenV1Inventory() {
   }
   inventory.paths['/v1/functions/actions/{resourceId}/invocations'].post.responses['409'].description =
     'The requested change conflicts with existing OpenWhisk state or an existing governed exposure.';
+  // Frozen v1 predates the native capacity refusal published in 1.6.
+  const invokeUnavailable = inventory.paths['/v1/functions/actions/{resourceId}/invocations'].post.responses['503'];
+  invokeUnavailable.content['application/json'].schema = { $ref: '#/components/schemas/KnativeUnavailableError' };
+  invokeUnavailable.description = 'The selected Knative runtime cannot serve workloads; no invocation or successful activation was attempted.';
+  delete invokeUnavailable.headers;
+  delete schemas.FunctionWorkerBusyError;
   delete schemas.FunctionRollbackAccepted.properties.buildId;
   delete schemas.FunctionActionExecutionConfiguration.properties.environment;
   for (const field of ['revisionId', 'workerStatus', 'outcome', 'caller', 'error']) delete schemas.FunctionActivation.properties[field];

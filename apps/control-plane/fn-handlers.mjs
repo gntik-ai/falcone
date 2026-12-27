@@ -899,6 +899,9 @@ async function fnInvoke(ctx) {
   const outcome = await runAuthorizedFunction(ctx, r, { params: invocationInput(ctx.body), caller });
   if (outcome.refusal) return outcome.refusal;
   const { activationId, run, startedAt } = outcome;
+  if (outcome.backend === 'native' && run.notDispatched && run.result?.code === 'busy') {
+    return { ...invokeRefusal(ctx, r, 'busy'), headers: { 'Retry-After': '1' } };
+  }
   return auditedFunctionOk(202, {
     invocationId: activationId, resourceId: r.resource_id,
     status: run.status === 'success' ? 'completed' : 'failed', acceptedAt: startedAt

@@ -253,7 +253,12 @@ test('bbx-933-functions-unavailable-03: public Function deploy contract exposes 
 test('bbx-933-functions-external-04: public invoke contract represents external incompatibility without activation success', () => {
   const invokeOperation = operation('post', INVOCATIONS_PATH);
   const invokeRoute = catalogRoute('post', INVOCATIONS_PATH);
-  const unavailableSchemaName = responseSchemaRef('post', INVOCATIONS_PATH, 503);
+  const alternatives = invokeOperation.responses['503'].content['application/json'].schema.oneOf;
+  assert.deepEqual(alternatives.map(branch => branch.$ref), [
+    '#/components/schemas/KnativeUnavailableError', '#/components/schemas/FunctionWorkerBusyError',
+  ]);
+  assert.equal(schema('FunctionWorkerBusyError').properties.code.const, 'busy');
+  const unavailableSchemaName = alternatives[0].$ref.split('/').at(-1);
   const unavailableSchema = schema(unavailableSchemaName);
   const statusSchema = schema('KnativeRuntimeStatus');
 
