@@ -267,7 +267,7 @@ that change before setting `NATIVE_WORKER_INVOKE_URL`. Its contract is documente
 in `docs/contracts/flow-function-invocation.md` on main. The assertion uses EdDSA,
 the configured key ID and a single invoke audience, and includes the run ID,
 a unique `jti` and the lower-case SHA-256 hash of the exact request bytes.
-The client allows 55 seconds for admission and execution, including the route's
+The client allows 90 seconds for admission and execution, including the route's
 up-to-15-second wait for a starting run. It preserves refusal codes and their
 `retryable` classification while omitting response messages from errors and logs.
 The control plane determines authority from the run, verifies its tenant and
@@ -333,9 +333,11 @@ terminal metadata updates are best-effort and do not break status reads.
 
 The worker serves workspaces in turn, polls idle queues with backoff up to two
 seconds, begins before execution, and renews at a third of the remaining lease.
-Function invocation has a 55-second HTTP deadline, allowing the route’s 15-second
-admission wait plus Function start and execution within the 60-second assertion
-lifetime. Lease loss and shutdown also abort it. An ambiguous transport failure is
+Function invocation has a 90-second HTTP deadline, allowing the route’s 15-second
+admission wait, the Function’s full 60-second deadline, one second for the worker’s
+report, and a margin. The assertion retains its 60-second lifetime and is checked
+on request arrival, without revalidation after the call. Lease loss and shutdown
+also abort it. An ambiguous transport failure is
 `FUNCTION_INVOKE_OUTCOME_UNKNOWN`, non-retryable, to avoid repeating side effects.
 Heartbeat transport failures retry until lease expiry.
 A task the engine offers again after its step had begun (`ambiguous: true`) is not
