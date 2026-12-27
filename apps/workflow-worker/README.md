@@ -339,10 +339,13 @@ lifetime. Lease loss and shutdown also abort it. An ambiguous transport failure 
 `FUNCTION_INVOKE_OUTCOME_UNKNOWN`, non-retryable, to avoid repeating side effects.
 Heartbeat transport failures retry until lease expiry.
 A task the engine offers again after its step had begun (`ambiguous: true`) is not
-begun or executed: the worker reports it failed once with the non-retryable code
+begun or executed: the worker reports it failed with the non-retryable code
 `AMBIGUOUS_INVOKE`.
 A refused begin, refused heartbeat or expired lease aborts the step and suppresses
-reporting. Outputs above 1 MiB fail with `OUTPUT_TOO_LARGE`. Error reports use
+reporting. Completion and failure reports retry connection failures and 5xx responses
+with jittered exponential pauses from 250 ms up to 2 s, keeping the same body and
+renewing the lease until it expires or shutdown grace ends. A 4xx or refusal ends
+reporting; the step itself is never repeated. Outputs above 1 MiB fail with `OUTPUT_TOO_LARGE`. Error reports use
 stable codes as messages to avoid leaking task/provider secrets; the engine owns
 retry decisions. SIGTERM stops claims immediately and drains until the configured
 grace deadline, then aborts remaining steps. Set the pod termination grace longer

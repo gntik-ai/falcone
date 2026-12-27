@@ -106,11 +106,17 @@ export function createEngineClient(config, assertion, fetchImpl = fetch, answere
         method: 'POST', redirect: 'error', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(config.requestTimeoutMs)]) : AbortSignal.timeout(config.requestTimeoutMs),
         headers: { authorization: `Bearer ${assertion(scope)}`, 'content-type': 'application/json' }, body: JSON.stringify(body),
       });
-      if (!response.ok) { await response.body?.cancel(); throw fail('ENGINE_UNAVAILABLE', true); }
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw fail('ENGINE_UNAVAILABLE', response.status >= 500);
+      }
       const result = await response.json();
       answered(true);
       return result;
-    } catch { answered(false); throw fail('ENGINE_UNAVAILABLE', true); }
+    } catch (error) {
+      answered(false);
+      throw error instanceof TaskError ? error : fail('ENGINE_UNAVAILABLE', true);
+    }
   };
 }
 export function createFunctionInvoker(config, assertion, scope, task, signal, fetchImpl = fetch, timeoutSignal = AbortSignal.timeout) {
@@ -198,19 +204,33 @@ export async function executeNativeTask({ scope, task, engine, store, deps = {},
     log(JSON.stringify({ event: 'native_worker_task_failed', code, runId: task.runId, operationId: task.operationId, attemptId: task.attemptId, ...scope }));
     return { code, message: code, reason: code, retryable };
   };
+  const report = async (operation, body) => {
+    let pause = 250;
+    while (!controller.signal.aborted && Date.now() < until) {
+      try {
+        // A refusal also ends reporting: a lost answer may have already committed it.
+        await engine(scope, operation, body, controller.signal);
+        return;
+      } catch (error) {
+        if (error?.code !== 'ENGINE_UNAVAILABLE' || error.retryable !== true) return;
+        await delay(Math.min(until - Date.now(), pause * (0.5 + Math.random() * 0.5)), undefined, { signal: controller.signal });
+        pause = Math.min(2000, pause * 2);
+      }
+    }
+  };
   const execute = async () => {
     try {
       if (!task || task.tenantId !== scope.tenantId || task.workspaceId !== scope.workspaceId ||
         !NATIVE_TASK_TYPES.includes(task.type) || !['runId', 'rootRunId', 'operationId', 'attemptId'].every(k => text(task[k])) ||
         !/^[1-9][0-9]*$/.test(task.fencingToken) || !/^[0-9]+$/.test(task.expectedRevision) || !(until > Date.now())) return;
       // The step of a reclaimed task may already have run. The engine refuses begin for it, so report
-      // the unknown outcome instead, once, and never execute the step.
+      // the unknown outcome instead and never execute the step.
+      schedule();
       if (task.ambiguous) {
         if (controller.signal.aborted) return;
-        await engine(scope, 'fail', { ...identity(task), error: failureReport('AMBIGUOUS_INVOKE', false) }, controller.signal);
+        await report('fail', { ...identity(task), error: failureReport('AMBIGUOUS_INVOKE', false) });
         return;
       }
-      schedule();
       if (controller.signal.aborted || (await engine(scope, 'begin', identity(task), controller.signal))?.accepted !== true) { loseLease(); return; }
       let output, failure;
       try {
@@ -252,11 +272,10 @@ export async function executeNativeTask({ scope, task, engine, store, deps = {},
         const code = outputTooLarge ? 'OUTPUT_TOO_LARGE' : error instanceof TaskError && /^[A-Z][A-Z0-9_]{0,80}$/.test(error.code) ? error.code : 'TASK_FAILED';
         failure = failureReport(code, error instanceof TaskError ? error.retryable : true);
       }
-      clearTimeout(heartbeatTimer);
       await heartbeatPending;
       if (controller.signal.aborted || Date.now() >= until) return;
-      // Never retry an effect or report: the engine owns attempts and fencing.
-      await engine(scope, failure ? 'fail' : 'complete', { ...identity(task), ...(failure ? { error: failure } : { output: output ?? null }) }, controller.signal);
+      // Never retry the effect. Repeat only its identical report while renewing the lease.
+      await report(failure ? 'fail' : 'complete', { ...identity(task), ...(failure ? { error: failure } : { output: output ?? null }) });
     } catch { loseLease(); }
   };
   let onAbort;
