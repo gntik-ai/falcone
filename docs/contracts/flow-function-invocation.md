@@ -54,8 +54,9 @@ run's `flow_execution_credentials` row has not expired. Otherwise the answer is
 A start records the run only after the engine has accepted it, so the first step can call before
 that. While a native start of the same workspace is in flight (an unbound execution credential at
 most 30 seconds old), a run that is not yet active is looked up again for at most 15 seconds before
-it is refused. With no start in flight the refusal is immediate. The step's request must allow for
-this wait, within the assertion's lifetime.
+it is refused. With no start in flight the refusal is immediate. The assertion must be valid when
+the request arrives; it is not checked again when the call finishes. The caller's wait must cover the 15-second admission wait plus the Function's deadline
+and may outlast the assertion's lifetime.
 
 The Function is looked up by `actionId` within that tenant and workspace; anything else is
 `404 ACTION_NOT_FOUND`. It then runs exactly as a public invocation does after its permission check

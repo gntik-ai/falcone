@@ -654,7 +654,7 @@ test('Function client sends exact contract bytes and hash, preserves refusals an
   const keepAlive = setTimeout(() => {}, 1000);
   try { await assert.rejects(timed({ name: 'fn', payload: {} }), e => e.code === 'FUNCTION_INVOKE_OUTCOME_UNKNOWN' && e.retryable === false); }
   finally { clearTimeout(keepAlive); }
-  assert.equal(timeout, 55000);
+  assert.equal(timeout, 90000);
 });
 
 test('readiness probes empty and finished-only routing tables without claiming and recovers after database loss', { skip: !process.env.DATABASE_URL }, async t => {

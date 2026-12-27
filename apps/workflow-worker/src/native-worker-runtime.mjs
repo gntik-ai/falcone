@@ -124,8 +124,8 @@ export function createFunctionInvoker(config, assertion, scope, task, signal, fe
     const body = JSON.stringify({ operationId: task.operationId, attemptId: task.attemptId, actionId: name, params: payload ?? {} });
     let response;
     try {
-      // Allow the route admission wait and Function start within the assertion lifetime.
-      const deadline = timeoutSignal(55000);
+      // Allow 15 s admission, 60 s execution, 1 s reporting, and a response margin.
+      const deadline = timeoutSignal(90000);
       response = await fetchImpl(`${config.invokeOrigin}/v1/internal/flow-runs/${encodeURIComponent(task.rootRunId)}/function-invocations`, {
         method: 'POST', redirect: 'error', signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
         headers: { 'content-type': 'application/json', authorization: `Bearer ${assertion(scope, config.invokeAudience, {
