@@ -447,8 +447,8 @@ const typedDelete = async (name = 'synthetic-hello') => {
   const dialog = await screen.findByRole('alertdialog'); return { dialog, input: within(dialog).getByRole('textbox', { name: es.delete.typed }) as HTMLInputElement, confirm: within(dialog).getByRole('button', { name: es.delete.confirm }) as HTMLButtonElement }
 }
 
-test('delete stays disabled until the exact name is typed, then sends DELETE with an Idempotency-Key', async () => {
-  setup({ [`DELETE ${detailPath}`]: accepted(), [`GET ${inventoryPath}`]: sequence(Response.json(inventory()), Response.json({ ...inventory(), actions: functions3.slice(1) })) }); open(); await select()
+test.each(['active', 'deletion_pending'] as const)('delete in %s requires the exact name, then sends DELETE with an Idempotency-Key', async (state) => {
+  setup({ [`GET ${detailPath}`]: action(1, 'synthetic-hello', state), [`DELETE ${detailPath}`]: accepted(), [`GET ${inventoryPath}`]: sequence(Response.json(inventory()), Response.json({ ...inventory(), actions: functions3.slice(1) })) }); open(); await select()
   const { input, confirm } = await typedDelete(); expect(confirm).toBeDisabled()
   fireEvent.change(input, { target: { value: 'synthetic-hell' } }); expect(confirm).toBeDisabled(); fireEvent.change(input, { target: { value: 'Synthetic-hello' } }); expect(confirm).toBeDisabled()
   fireEvent.change(input, { target: { value: 'synthetic-hello' } }); expect(confirm).toBeEnabled(); fireEvent.click(confirm)
@@ -477,10 +477,13 @@ test('a failed delete keeps its key for the same function and a different functi
   expect(keys()[0]).toBe(keys()[1]); expect(keys()[2]).not.toBe(keys()[1])
 })
 
-test.each(['provisioning', 'degraded', 'suspended', 'unavailable', 'deletion_pending'] as const)('%s blocks every write action and describes them with the reason', async (state) => {
+test.each(['provisioning', 'degraded', 'suspended', 'unavailable', 'deletion_pending'] as const)('%s blocks writes and permits deletion retries only when pending', async (state) => {
   setup({ [`GET ${detailPath}`]: action(1, 'synthetic-hello', state) }); open(); await select()
   const reason = es.write[state]; const notice = await screen.findByTestId('functions-write-disabled'); expect(notice).toHaveTextContent(reason); expect(notice).toHaveTextContent(es.write.blocked)
-  const del = screen.getByRole('button', { name: es.delete.aria.replace('{name}', 'synthetic-hello') }); expect(del).toBeDisabled(); expect(del.getAttribute('aria-describedby')).toBe(notice.id)
+  const del = screen.getByRole('button', { name: es.delete.aria.replace('{name}', 'synthetic-hello') });
+  if (state === 'deletion_pending') expect(del).toBeEnabled()
+  else expect(del).toBeDisabled()
+  expect(del.getAttribute('aria-describedby')).toBe(notice.id)
   await openTab('Versiones'); const rollback = button(es.versions.rollback); expect(rollback).toBeDisabled(); expect(rollback.getAttribute('aria-describedby')).toBe(notice.id)
   await openTab('Invocar'); const invoke = button(es.invoke.action); expect(invoke).toBeDisabled(); expect(invoke.getAttribute('aria-describedby')).toBe(notice.id)
   await openTab('Desplegar'); fireEvent.change(field(es.form.entrypoint), { target: { value: 'changed' } })

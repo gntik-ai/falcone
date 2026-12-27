@@ -71,7 +71,11 @@ effect. Cross-tenant or missing actions return not found without revealing exist
 action, the delete path removes the current `fn_actions` row, retained `fn_action_versions`, and
 `fn_activations`, and requests deletion of the associated Knative service when `ksvc_name` is known.
 The Knative delete helper treats an already-absent service as a clean success so retries do not leave
-the console stuck on cluster garbage-collection timing.
+the console stuck on cluster garbage-collection timing. A Function with `ksvc_name` null is deleted
+immediately regardless of Knative availability. Repeating DELETE on a `deletion_pending` native
+Function finishes deletion and completes its cleanup obligation in the same transaction. The console
+keeps Delete available for pending Functions. Deletion also removes finished build records with no
+cleanup owed and fails unfinished builds, retaining Job cleanup state for the runner.
 
 ## Authorization and isolation
 
@@ -104,7 +108,9 @@ Create and update return HTTP `202` with the exact seven-field `GatewayMutationA
 Service has already disappeared.
 
 Direct and aggregate teardown use stable tenant/function ownership labels, GET verification, and
-UID/resourceVersion delete preconditions. An outage, ownership mismatch, replacement, or conflict
+UID/resourceVersion delete preconditions for Functions with a Knative service. Functions without a
+Knative service and their native-only obligations do not block workspace or tenant teardown. For
+resources requiring runtime cleanup, an outage, ownership mismatch, replacement, or conflict
 fails closed: the API returns `202 cleanup_pending`, retains metadata and ownership rows, and
 creates/reuses an owner-scoped durable obligation. Recovery is idempotent and never selects an
 adjacent owner's resource by an unscoped name. Hosted MCP state is the durable `falcone_mcp_state`

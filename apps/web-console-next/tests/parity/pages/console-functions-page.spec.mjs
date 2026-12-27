@@ -112,7 +112,10 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
       for (const state of writeStates) {
         await parity.open(manifest.route, { 'functions-detail': state }); await select(parity);
         const notice = surface(parity).getByTestId('functions-write-disabled'); await expect(notice).toContainText(c.write[state]);
-        const del = button(parity, c.delete.aria.replace('{name}', 'synthetic-hello')); await expect(del).toBeDisabled(); await expect(del).toHaveAttribute('aria-describedby', 'functions-write-disabled-reason');
+        const del = button(parity, c.delete.aria.replace('{name}', 'synthetic-hello'));
+        if (state === 'deletion_pending') await expect(del).toBeEnabled();
+        else await expect(del).toBeDisabled();
+        await expect(del).toHaveAttribute('aria-describedby', 'functions-write-disabled-reason');
         await openTab(parity, 'versions'); await expect(button(parity, c.versions.rollback)).toBeDisabled();
         await openTab(parity, 'invoke'); await expect(button(parity, c.invoke.action)).toBeDisabled();
         await openTab(parity, 'deploy'); await surface(parity).getByLabel(c.form.entrypoint, { exact: true }).fill('changed'); await expect(button(parity, c.form.update)).toBeDisabled();

@@ -38,6 +38,12 @@ function database() {
       actions.delete(params[0]);
       return { rows: [row] };
     }
+    if (sql.startsWith('DELETE FROM function_builds') || sql.startsWith('UPDATE function_builds')) {
+      assert.equal(params[0], ws.tenant_id);
+      assert.equal(params[1], ws.id);
+      assert.ok(actions.has(params[2]));
+      return { rows: [] };
+    }
     // Version history/activations are outside this fixture's lifecycle assertions.
     if (sql.includes('fn_action_versions') || sql.includes('fn_activations')) return { rows: [] };
     assert.fail(`Unexpected database statement: ${sql}`);

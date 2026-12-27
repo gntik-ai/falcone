@@ -111,9 +111,9 @@ test('runtime-teardown-03: workspace tenant binding and pending obligation looku
   const pool = { query: async (sql, params) => {
     seen.push({ sql, params });
     if (sql.includes('FROM workspaces')) return { rows: [{ tenant_id: 't1' }] };
+    if (sql.includes('FROM runtime_cleanup_obligations')) return { rows: [{ resourceType: 'mcp', resourceId: 'm1' }] };
     if (sql.includes('FROM fn_actions')) return { rows: [] };
     if (sql.includes('FROM falcone_mcp_state')) return { rows: [{ state: { servers: [] } }] };
-    if (sql.includes('FROM runtime_cleanup_obligations')) return { rows: [{ resourceType: 'mcp', resourceId: 'm1' }] };
     throw new Error('unexpected query');
   } };
   const ownership = await listRuntimeOwnership(pool, { workspaceId: 'w1' });

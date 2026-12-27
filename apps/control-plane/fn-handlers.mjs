@@ -770,7 +770,7 @@ async function fnDelete(ctx) {
       },
     };
   };
-  if (!runtime.canServeWorkloads(runtimeStatus)) return deferCleanup();
+  if (r.ksvc_name && !runtime.canServeWorkloads(runtimeStatus)) return deferCleanup();
 
   if (r.ksvc_name) {
     try {
