@@ -105431,6 +105431,10 @@
               "integer",
               "null"
             ]
+          },
+          "nativeFlow": {
+            "type": "boolean",
+            "description": "Whether the flow currently uses the native engine. Included in definition get and update responses for editor validation."
           }
         }
       },

@@ -585,3 +585,41 @@ test('editing after a refused publish save allows Publish again without a separa
   fireEvent.click(screen.getByTestId('publish-button'))
   await waitFor(() => expect(calls().some(({ path }) => path === versionPath)).toBe(true))
 })
+
+test.each(['es', 'en'] as const)('task input template problems identify their owning step in %s', (locale) => {
+  const definition = { apiVersion: 'v1.0', name: 'Template flow', nodes: [
+    { id: 'summary', type: 'task', taskType: 'llm.complete', input: { prompt: '${input.text}' }, next: 'save' },
+    { id: 'save', type: 'task', taskType: 'db.query', input: { values: [{ name: '${nodes.summary.output.format}' }] } },
+  ] } as import('../src/pages/consoleFlowDesigner/flows').FlowDefinition
+  const yaml = serializeFlowToYaml(definition)
+  const markers = runFlowSemantics({ yaml, locale, nativeFlow: true }).markers
+  expect(markers).toHaveLength(1)
+  expect(markers[0].nodeId).toBe('save')
+  expect(yaml.split('\n')[markers[0].line - 1]).toContain('save')
+  const copy = locale === 'es' ? es : en
+  expect(markers[0].message).toContain(copy.validationPropertyName
+    .replace('{expression}', 'nodes.summary.output.format').replaceAll('{propertyName}', 'format'))
+})
+
+test.each(['es', 'en'] as const)('unclosed native templates explain the missing brace in %s', (locale) => {
+  const yaml = serializeFlowToYaml({ apiVersion: 'v1.0', name: 'Unclosed template', nodes: [
+    { id: 'save', type: 'task', taskType: 'db.query', input: { value: '${input.text' } },
+  ] })
+  const markers = runFlowSemantics({ yaml, locale, nativeFlow: true }).markers
+  expect(markers).toHaveLength(1)
+  expect(markers[0].nodeId).toBe('save')
+  expect(markers[0].message).toContain((locale === 'es' ? es : en).validationUnclosedTemplate.replace('{expression}', 'input.text'))
+  expect(runFlowSemantics({ yaml, locale, nativeFlow: false }).markers).toHaveLength(0)
+})
+
+test.each([true, false])('the designer uses the flow engine for task templates (native=%s)', async (nativeFlow) => {
+  const definition = { apiVersion: 'v1.0', name: flowRecord.name, nodes: [
+    { id: 'save', type: 'task', taskType: 'synthetic-task', input: { value: '${input.format}' } },
+  ] }
+  setup({ [`GET ${flowPath}`]: { ...flowRecord, nativeFlow, definition } })
+  open(); await ready()
+  await waitFor(() => expect(screen.getByTestId('publish-button').hasAttribute('disabled')).toBe(nativeFlow))
+  if (nativeFlow) expect(canvas.nodes.find(({ id }) => id === 'save')?.data.validationErrors).toEqual([
+    expect.objectContaining({ code: 'FLW-E005', nodeId: 'save' }),
+  ])
+})

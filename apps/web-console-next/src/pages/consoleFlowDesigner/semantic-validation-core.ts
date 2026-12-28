@@ -11,6 +11,7 @@ import { parseYamlToFlow } from './yaml-serialiser'
 import { toFlowMarkers, type FlowMarker } from './semantic-markers'
 
 export interface SemanticRequest {
+  nativeFlow?: boolean
   locale?: string
   yaml: string
   taskTypeCatalog?: string[]
@@ -36,6 +37,7 @@ export function runFlowSemantics(request: SemanticRequest): SemanticResult {
     return { parseable: false, markers: [] }
   }
   const errors = validateFlowSemantics(definition, {
+    nativeFlow: request.nativeFlow,
     taskTypeCatalog:
       request.taskTypeCatalog && request.taskTypeCatalog.length > 0
         ? request.taskTypeCatalog

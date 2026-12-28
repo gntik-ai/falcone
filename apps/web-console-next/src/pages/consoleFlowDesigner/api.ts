@@ -18,6 +18,7 @@ export interface FlowSummary {
 }
 
 export interface FlowDefinitionRecord {
+  nativeFlow?: boolean
   publishedVersion?: number | null
   flowId: string
   name: string

@@ -28,7 +28,7 @@ const ctx = self as unknown as {
 }
 
 ctx.onmessage = (event: MessageEvent<SemanticWorkerRequest>) => {
-  const { requestId, yaml, taskTypeCatalog, locale } = event.data
-  const result = runFlowSemantics({ yaml, taskTypeCatalog, locale })
+  const { requestId, yaml, taskTypeCatalog, locale, nativeFlow } = event.data
+  const result = runFlowSemantics({ yaml, taskTypeCatalog, locale, nativeFlow })
   ctx.postMessage({ requestId, ...result })
 }

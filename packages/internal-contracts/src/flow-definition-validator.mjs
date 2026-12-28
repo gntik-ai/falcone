@@ -60,6 +60,27 @@ export const defaultExpressionEngine = Object.freeze({
   }
 });
 
+// cel-js parse() omits lexer errors. Its public CST retains token offsets, so check
+// that every gap contains only the lexer's skipped whitespace or line comments.
+// This uses the public entry point and also works in the console browser bundle.
+function hasValidTemplateTokens(source) {
+  const result = celParse(source);
+  if (!result.isSuccess) return false;
+  const tokens = [];
+  const visit = (node) => {
+    if (node.children) Object.values(node.children).flat().forEach(visit);
+    else if (typeof node.startOffset === 'number') tokens.push(node);
+  };
+  visit(result.cst);
+  tokens.sort((a, b) => a.startOffset - b.startOffset);
+  let end = 0;
+  for (const token of tokens) {
+    if (source.slice(end, token.startOffset).replace(/\s+|\/\/[^\n]*/g, '')) return false;
+    end = token.endOffset + 1;
+  }
+  return !source.slice(end).replace(/\s+|\/\/[^\n]*/g, '');
+}
+
 /**
  * The step an expression names whose id the engine cannot read as a name (cel-js takes a leading
  * `as`, `true`, `null`, … as a keyword). The engine itself is asked, so no word list can drift.
@@ -122,15 +143,45 @@ function outgoingEdges(node) {
   return edges;
 }
 
-function collectExpressions(node) {
+function collectExpressions(node, nativeFlow) {
   const expressions = [];
   if (node?.type === 'branch') {
     for (const arm of node.arms ?? []) {
       if (typeof arm?.when === 'string') {
-        expressions.push(arm.when);
+        expressions.push({ expression: arm.when });
       }
     }
   }
+  if (!nativeFlow) return expressions;
+  // Walk values only: object keys are literals in the native engine.
+  const visit = (value) => {
+    if (typeof value === 'string') {
+      for (let i = 0; i < value.length;) {
+        if (value.startsWith('$${', i) || value.startsWith('\\${', i)) { i += 3; continue; }
+        if (!value.startsWith('${', i)) { i++; continue; }
+        const start = i;
+        const begin = i + 2;
+        let depth = 1;
+        let quote = '';
+        i = begin;
+        for (; i < value.length; i++) {
+          const ch = value[i];
+          if (quote) {
+            if (ch === '\\') i++;
+            else if (ch === quote) quote = '';
+          } else if (ch === '"' || ch === "'") quote = ch;
+          else if (ch === '{') depth++;
+          else if (ch === '}' && --depth === 0) break;
+        }
+        expressions.push({ expression: value.slice(begin, i), malformed: depth !== 0, template: true, start, end: i + 1 });
+        i++;
+      }
+    } else if (value && typeof value === 'object') {
+      for (const child of Object.values(value)) visit(child);
+    }
+  };
+  if (node?.type === 'task') visit(node.input);
+  if (node?.type === 'wait' && typeof node.duration === 'string' && node.duration.startsWith('${')) visit(node.duration);
   return expressions;
 }
 
@@ -143,6 +194,7 @@ function error(code, nodeId, message, params) {
  *
  * @param {object} definition Parsed flow document (already structurally valid, ideally).
  * @param {object} [options]
+ * @param {boolean} [options.nativeFlow=false] Check native task and wait templates.
  * @param {{ parse(expression: string): { ok: boolean } }} [options.expressionEngine]
  *        Expression engine for FLW-E005. Defaults to CEL (cel-js).
  * @param {(ref: { flowId: string, flowVersion: string }) => boolean} [options.resolveSubFlow]
@@ -222,14 +274,19 @@ export function validateFlowDefinition(definition, options = {}) {
 
   // FLW-E005: expression strings must parse.
   for (const node of nodes) {
-    for (const expression of collectExpressions(node)) {
-      const { ok } = expressionEngine.parse(expression);
+    for (const { expression, malformed, template } of collectExpressions(node, options.nativeFlow)) {
+      const ok = !malformed && (!template || (expression.length > 0 && expression.length <= 4096)) && expressionEngine.parse(expression).ok
+        && (!template || hasValidTemplateTokens(expression));
       if (!ok) {
         const engine = expressionEngine.name ?? 'configured';
         const stepName = findUnusableStepName(expression, nodeById.keys(), expressionEngine);
-        const hint = stepName ? ` The step name "${stepName}" cannot be used in expressions; rename the step.` : '';
+        const code = expression.replace(/"(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?/g, '""');
+        const propertyName = [...code.matchAll(/\.([A-Za-z_][\w]*)/g)]
+          .map((match) => match[1]).find((name) => !expressionEngine.parse(`value.${name}`).ok);
+        const hint = stepName ? ` The step name "${stepName}" cannot be used in expressions; rename the step.` : propertyName
+          ? ` The name "${propertyName}" cannot be used in expressions; rename the step or the input, or access an output field as output["${propertyName}"].` : '';
         errors.push(
-          error('FLW-E005', node?.id ?? null, `Expression "${expression}" cannot be parsed by the ${engine} engine.${hint}`, { expression, engine, ...(stepName ? { stepName } : {}) })
+          error('FLW-E005', node?.id ?? null, `Expression "${expression}" ${malformed ? "is missing the closing '}' of its template" : `cannot be parsed by the ${engine} engine`}.${hint}`, { expression, engine, ...(malformed ? { reason: 'unclosedTemplate' } : {}), ...(stepName ? { stepName } : propertyName ? { propertyName } : {}) })
         );
       }
     }
@@ -263,7 +320,10 @@ export function validateFlowDefinition(definition, options = {}) {
   // FLW-E008: wait node duration must be a valid ISO 8601 duration.
   for (const node of nodes) {
     if (node?.type !== 'wait') continue;
-    if (!isValidIso8601Duration(node.duration)) {
+    const templates = collectExpressions(node, options.nativeFlow);
+    const singleTemplate = templates.length === 1 && !templates[0].malformed
+      && templates[0].start === 0 && templates[0].end === node.duration.length;
+    if (!singleTemplate && !isValidIso8601Duration(node.duration)) {
       errors.push(
         error('FLW-E008', node.id ?? null, `Duration "${node.duration}" of wait node "${node.id}" is not a valid ISO 8601 duration.`, { duration: node.duration, nodeId: node.id })
       );
