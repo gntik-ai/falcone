@@ -148,11 +148,16 @@ names that cannot be used are:
   `var`, `void` or `while` (for example `ask`, `asset`, `format`, `letter`, `nullable`);
 - the name `in`.
 
-The match is case-sensitive (`Ask` works).
+The match is case-sensitive (`Ask` works). This rule also applies to expressions in
+step inputs (including nested objects and lists) and wait durations on the native engine. Rename an input
+whose name cannot be used; for an output field, use bracket access such as
+`nodes.summary.output["format"]`. Escaped `$${` and `\${` remain literal text.
 
 ### `wait`
 
-Durable timer for an ISO-8601 duration, then `next`.
+Durable timer for an ISO-8601 duration, then `next`. On the native engine,
+`duration` may instead be one `${...}` expression spanning the whole value,
+for example `duration: '${input.delay}'`.
 
 ```yaml
 - id: cool-off

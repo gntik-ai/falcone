@@ -31,6 +31,7 @@ export interface FlowEditorValidity {
 export interface FlowYamlEditorProps {
   value: string
   onChange: (value: string) => void
+  nativeFlow?: boolean
   taskTypeCatalog?: string[]
   // Reports document validity after each change; the host uses `valid` as the draft-save guard.
   onValidityChange?: (validity: FlowEditorValidity) => void
@@ -54,6 +55,7 @@ export function FlowYamlEditor({
   value,
   onChange,
   taskTypeCatalog,
+  nativeFlow,
   onValidityChange,
   readOnly
 }: FlowYamlEditorProps) {
@@ -93,10 +95,10 @@ export function FlowYamlEditor({
       const requestId = (requestIdRef.current += 1)
       const worker = workerRef.current
       if (worker) {
-        worker.postMessage({ requestId, yaml: text, taskTypeCatalog: catalog, locale: i18n.language })
+        worker.postMessage({ requestId, yaml: text, taskTypeCatalog: catalog, locale: i18n.language, nativeFlow })
         return
       }
-      const result = runFlowSemantics({ yaml: text, taskTypeCatalog: catalog, locale: i18n.language })
+      const result = runFlowSemantics({ yaml: text, taskTypeCatalog: catalog, locale: i18n.language, nativeFlow })
       setMarkers(result.markers)
       onValidityRef.current?.({
         parseable: result.parseable,
@@ -104,7 +106,7 @@ export function FlowYamlEditor({
         markers: result.markers
       })
     },
-    [catalog, i18n.language]
+    [catalog, i18n.language, nativeFlow]
   )
 
   useEffect(() => {

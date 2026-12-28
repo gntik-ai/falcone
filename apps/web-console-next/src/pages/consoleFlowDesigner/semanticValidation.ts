@@ -15,6 +15,7 @@ import { nodesToDefinition } from './flowGraphModel'
 import type { FlowDefinition, ValidationError } from './flows'
 
 export interface SemanticValidationOptions {
+  nativeFlow?: boolean
   // Known task types (descriptor ids) for FLW-E006; omitted -> rule not enforced.
   taskTypeCatalog?: Iterable<string>
 }
@@ -26,7 +27,8 @@ export function validateFlowSemantics(
   options: SemanticValidationOptions = {}
 ): ValidationError[] {
   const { errors } = validateFlowDefinition(definition, {
-    taskTypeCatalog: options.taskTypeCatalog
+    taskTypeCatalog: options.taskTypeCatalog,
+    nativeFlow: options.nativeFlow
   })
   return errors
 }

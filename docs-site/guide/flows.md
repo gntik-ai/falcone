@@ -469,7 +469,7 @@ The validator returns stable codes (`FLW-E001`…`FLW-E009`) — the same set in
 | `FLW-E005` | Expressions must parse (CEL) |
 | `FLW-E006` | `taskType` must be in the catalog |
 | `FLW-E007` | A cron `schedule` must be a valid POSIX cron (5 or 6 fields) |
-| `FLW-E008` | A wait `duration` must be a valid ISO-8601 duration |
+| `FLW-E008` | A wait `duration` must be a valid ISO-8601 duration, or one `${...}` expression on the native engine |
 | `FLW-E009` | A branch needs ≥2 arms, or 1 arm + a `default` |
 
 See also: [Flows Architecture](/architecture/flows) · [Flows Runbook](/architecture/flows-runbook).

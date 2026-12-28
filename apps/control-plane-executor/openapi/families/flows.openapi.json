@@ -103,6 +103,10 @@
           "name": {
             "type": "string"
           },
+          "nativeFlow": {
+            "description": "Whether the flow currently uses the native engine. Included in definition get and update responses for editor validation.",
+            "type": "boolean"
+          },
           "publishedVersion": {
             "description": "Latest published version, or null when no version has been published. Included in definition get and list responses.",
             "minimum": 1,

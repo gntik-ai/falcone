@@ -206,11 +206,11 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
   const validation = useMemo(() => {
     try {
       const definition = viewMode === 'canvas' ? currentDefinition : parseYamlToFlow(yamlText)
-      return validateFlowSemantics(definition, { taskTypeCatalog: taskTypeIds })
+      return validateFlowSemantics(definition, { taskTypeCatalog: taskTypeIds, nativeFlow: record?.nativeFlow === true })
     } catch {
       return null
     }
-  }, [viewMode, yamlText, currentDefinition, taskTypeIds])
+  }, [viewMode, yamlText, currentDefinition, taskTypeIds, record?.nativeFlow])
   const semanticErrors = useMemo(() => validation ?? [], [validation])
 
   const allProblems = useMemo(
@@ -534,7 +534,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
       // A refusal of the earlier text does not describe this one.
       setServerErrors([])
       setInteractionProblems([])
-    }} taskTypeCatalog={taskTypeIds} onValidityChange={setYamlValidity} readOnly={false} />
+    }} nativeFlow={record?.nativeFlow === true} taskTypeCatalog={taskTypeIds} onValidityChange={setYamlValidity} readOnly={false} />
   </div>
   if (loadFailure && record === null) return <section><h1 className="text-lg font-semibold">{t('title')}</h1><LoadFailure error={loadFailure} retry={() => void load()} /></section>
   if (loading && record === null) return <Loading />

@@ -113,6 +113,8 @@
   "onTimeout": "When the time limit passes",
   "onTimeoutFail": "The run fails",
   "onTimeoutReject": "The step is rejected",
+  "validationUnclosedTemplate": "The template expression \"{expression}\" is missing its closing brace.",
+  "validationPropertyName": "Expression \"{expression}\" cannot be parsed: the name \"{propertyName}\" cannot be used in expressions. Rename the step or the input, or access an output field as output[\"{propertyName}\"].",
   "validationStepName": "Expression \"{expression}\" cannot be parsed: the step name \"{stepName}\" cannot be used in expressions. Rename the step to solve it.",
   "expressionStepNameError": "FLW-E005: the step name \"{stepName}\" cannot be used in expressions. Rename the step to solve it.",
   "timeoutPlaceholder": "P1D",

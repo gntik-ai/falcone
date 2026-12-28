@@ -579,7 +579,7 @@ function resolveParsedDefinition(record) {
 // An injected `resolveSubFlow` takes precedence over the scoped store-backed default.
 // FLW-E006 remains optional through `taskTypeCatalog`. Returns
 // `{ ok, kind, errors }` where kind is 'schema' (→ 400) or 'semantic' (→ 422) on failure.
-async function runValidation(definition, { taskTypeCatalog, resolveSubFlow, store, identity }) {
+async function runValidation(definition, { taskTypeCatalog, resolveSubFlow, store, identity, nativeFlow }) {
   const schema = validateFlowDefinitionSchema(definition);
   if (!schema.ok) return { ok: false, kind: 'schema', errors: schema.errors };
   if (!resolveSubFlow) {
@@ -599,7 +599,7 @@ async function runValidation(definition, { taskTypeCatalog, resolveSubFlow, stor
     }
     resolveSubFlow = (ref) => resolved.has(key(ref));
   }
-  const semantic = validateFlowDefinition(definition, { taskTypeCatalog, resolveSubFlow });
+  const semantic = validateFlowDefinition(definition, { taskTypeCatalog, resolveSubFlow, nativeFlow });
   if (!semantic.ok) return { ok: false, kind: 'semantic', errors: semantic.errors };
   return { ok: true, kind: null, errors: [] };
 }
@@ -1302,7 +1302,7 @@ export function createFlowExecutor({
   async function validateDraft({ identity, flowId, nativeFlow }) {
     const def = await getDefinitionOr404({ identity, flowId });
     const parsed = resolveParsedDefinition(def);
-    const result = await runValidation(parsed, { taskTypeCatalog, resolveSubFlow, store, identity });
+    const result = await runValidation(parsed, { taskTypeCatalog, resolveSubFlow, store, identity, nativeFlow });
     if (!result.ok) throw validationError(result);
     if (nativeFlow) assertNativeStepsAvailable(parsed);
     return { valid: true };
@@ -1311,7 +1311,7 @@ export function createFlowExecutor({
   async function publishVersion({ identity, flowId, correlationId, nativeFlow }) {
     const def = await getDefinitionOr404({ identity, flowId });
     const parsed = resolveParsedDefinition(def);
-    const result = await runValidation(parsed, { taskTypeCatalog, resolveSubFlow, store, identity });
+    const result = await runValidation(parsed, { taskTypeCatalog, resolveSubFlow, store, identity, nativeFlow });
     if (!result.ok) throw validationError(result);
     if (nativeFlow) assertNativeStepsAvailable(parsed);
     // Published-version quota gate (per flow). Usage = current published versions of this flow.
@@ -1548,7 +1548,7 @@ export function createFlowExecutor({
         // the validate/publish endpoints enforce against.
         return { items: buildTaskTypeCatalog() };
       case 'get_definition':
-        return getDefinitionOr404({ identity, flowId });
+        return { ...await getDefinitionOr404({ identity, flowId }), nativeFlow };
       case 'update_definition': {
         await getDefinitionOr404({ identity, flowId });
         const { definitionYaml, definition } = parseDefinitionInput(params.body ?? {});
@@ -1564,7 +1564,7 @@ export function createFlowExecutor({
         };
         const updated = await mutateWithAudit(FLOW_AUDIT_EVENT_TYPES.DEFINITION_UPDATED, identity, flowId, params.correlationId,
           (tx) => tx.updateDefinition({ tenantId: identity.tenantId, workspaceId: identity.workspaceId, flowId, changes }));
-        return updated;
+        return { ...updated, nativeFlow };
       }
       case 'delete_definition': {
         await getDefinitionOr404({ identity, flowId });

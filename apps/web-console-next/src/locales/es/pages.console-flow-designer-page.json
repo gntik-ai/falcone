@@ -113,6 +113,8 @@
   "onTimeout": "Al vencer el tiempo límite",
   "onTimeoutFail": "La ejecución falla",
   "onTimeoutReject": "El paso se rechaza",
+  "validationUnclosedTemplate": "A la expresión de plantilla \"{expression}\" le falta la llave de cierre.",
+  "validationPropertyName": "La expresión \"{expression}\" no puede analizarse: el nombre \"{propertyName}\" no se puede usar en expresiones. Cambia el nombre del paso o de la entrada, o accede al campo de salida como output[\"{propertyName}\"].",
   "validationStepName": "La expresión \"{expression}\" no puede analizarse: el nombre de paso \"{stepName}\" no se puede usar en expresiones. Cambia el nombre del paso para resolverlo.",
   "expressionStepNameError": "FLW-E005: el nombre de paso \"{stepName}\" no se puede usar en expresiones. Cambia el nombre del paso para resolverlo.",
   "timeoutPlaceholder": "P1D",

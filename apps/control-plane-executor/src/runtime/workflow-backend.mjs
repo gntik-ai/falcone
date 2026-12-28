@@ -21,7 +21,7 @@ const validate = (name, value) => {
 };
 const failure = (statusCode, code, message) => Object.assign(new Error(message), { statusCode, code });
 const unavailable = () => failure(503, 'WORKFLOW_BACKEND_UNAVAILABLE', 'Recorded workflow backend is temporarily unavailable.');
-const nativeChecked = new Set(['create_definition', 'update_definition', 'validate', 'publish_version']);
+const nativeChecked = new Set(['get_definition', 'create_definition', 'update_definition', 'validate', 'publish_version']);
 const lifecycle = new Set(['start_execution', 'get_execution', 'list_executions', 'cancel_execution', 'terminate_execution', 'retry_execution', 'send_signal']);
 
 /**
@@ -350,7 +350,7 @@ export function createWorkflowBackend({ nativeAlpha = false, temporalAvailable =
   const temporal = createTemporalWorkflowBackend();
   const backend = {
     async execute(params, dispatch, services) {
-      // Save and publish learn whether the flow would run natively, to refuse steps that cannot.
+      // Definition reads and writes learn whether the flow would run natively for editor and server validation.
       if (nativeAlpha && nativeChecked.has(params.operation)) {
         const flowId = params.flowId ?? params.body?.flow_id ?? params.body?.flowId;
         if (!temporalAvailable || await cohort(params.identity, flowId)) return dispatch(params, { nativeFlow: true });

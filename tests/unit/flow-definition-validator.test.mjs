@@ -354,6 +354,8 @@ test('all five canonical fixtures pass the semantic validator with the proper se
     const doc = JSON.parse(readFileSync(resolve(FIXTURE_DIR, file), 'utf8'));
     const result = validateFlowDefinition(doc, { taskTypeCatalog, resolveSubFlow: () => true });
     assert.equal(result.ok, true, `${file}: ${JSON.stringify(result.errors)}`);
+    const native = validateFlowDefinition(doc, { nativeFlow: true, taskTypeCatalog, resolveSubFlow: () => true });
+    assert.equal(native.ok, true, `${file}: ${JSON.stringify(native.errors)}`);
   }
 });
 
@@ -365,4 +367,58 @@ test('an unterminated string literal full of escaped quotes is scanned once', { 
   }
   assert.equal(findUnusableStepName('x == "nodes.ask"', ['ask']), undefined);
   assert.equal(findUnusableStepName("x == 'a\\'' && nodes.ask.output", ['ask']), 'ask');
+});
+
+test('task templates scan nested values with native escapes, strings and map braces', () => {
+  const validate = (input) => validateFlowDefinition({ nodes: [{ id: 'save', type: 'task', input }] }, { nativeFlow: true });
+  for (const literal of ['$${nodes.ask.output}', '\\${nodes.ask.output}', 'plain { text', '${{"key": "}"}["key"]}', '${input["format"]}', '${nodes.summary.output["format"]}']) {
+    assert.equal(validate({ nested: [literal] }).ok, true, literal);
+  }
+  for (const expression of ['nodes.ask.output', 'input.format', 'nodes.summary.output.format']) {
+    const result = validate({ nested: [{ value: '${' + expression + '}' }] });
+    const diagnostic = result.errors.find((error) => error.code === 'FLW-E005');
+    assert.equal(diagnostic.nodeId, 'save');
+    assert.equal(diagnostic.params.expression, expression);
+    assert.match(diagnostic.message, /rename/i);
+  }
+  assert.equal(validate('${input.text').errors[0].code, 'FLW-E005');
+});
+
+test('wait duration templates are parsed while literal durations retain their validation', () => {
+  const validate = (duration) => validateFlowDefinition({ nodes: [{ id: 'pause', type: 'wait', duration }] }, { nativeFlow: true });
+  assert.equal(validate('${input.delay}').ok, true);
+  assert.equal(validate('PT1S').ok, true);
+  assert.equal(validate('${input.format}').errors[0].code, 'FLW-E005');
+  assert.ok(validate('${input.delay').errors.some((error) => error.code === 'FLW-E005'));
+  assert.ok(validate('invalid').errors.some((error) => error.code === 'FLW-E008'));
+});
+
+test('native templates reject lexer errors without changing branch parsing', () => {
+  const branch = { nodes: [
+    { id: 'check', type: 'branch', arms: [{ when: 'input.a @', next: 'done' }], default: 'done' },
+    { id: 'done', type: 'task', taskType: 't' },
+  ] };
+  assert.equal(validateFlowDefinition(branch).ok, true);
+  assert.equal(validateFlowDefinition(branch, { nativeFlow: true }).ok, true);
+  for (const expression of ['input.a @', 'input.a;', '@input.a', 'input.a && `x`']) {
+    const task = { nodes: [{ id: 'save', type: 'task', input: '${' + expression + '}' }] };
+    assert.equal(validateFlowDefinition(task).ok, true);
+    assert.equal(validateFlowDefinition(task, { nativeFlow: true }).errors[0].code, 'FLW-E005');
+  }
+  for (const expression of ['input.a // comment @', 'input.a + 1', 'input.a == "@;`"']) {
+    assert.equal(validateFlowDefinition({ nodes: [{ id: 'save', type: 'task', input: '${' + expression + '}' }] }, { nativeFlow: true }).ok, true);
+  }
+});
+
+test('native wait templates must span the entire duration exactly once', () => {
+  for (const duration of ['${a}${b}', '${a} ${b}', '${a}}']) {
+    const result = validateFlowDefinition({ nodes: [{ id: 'pause', type: 'wait', duration }] }, { nativeFlow: true });
+    assert.ok(result.errors.some(({ code }) => code === 'FLW-E008'), duration);
+  }
+});
+
+test('an unclosed native template explains the missing closing brace', () => {
+  const result = validateFlowDefinition({ nodes: [{ id: 'save', type: 'task', input: '${input.text' }] }, { nativeFlow: true });
+  assert.equal(result.errors[0].params.reason, 'unclosedTemplate');
+  assert.ok(result.errors[0].message.includes("missing the closing '}'"));
 });
