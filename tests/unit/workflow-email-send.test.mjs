@@ -299,14 +299,14 @@ test('the configuration loader reads the FLOW_SMTP settings', async () => {
   await assert.rejects(loadConfig({ ...env, FLOW_SMTP_HOST: 'mail' }), { code: 'SMTP_CONFIG_INVALID' });
 });
 
-test('email.send is claimed only with a mail server, and readiness does not depend on it', async t => {
+test('email.send is claimed with or without a mail server, and readiness does not depend on it', async t => {
   for (const smtp of [undefined, { host: '127.0.0.1', port: 1, security: 'none', from: 'flows@sender.example' }]) {
     const claimed = [];
     const host = await startNativeHost({ config: { ...config, smtp }, store, assertion, probeEngine: async () => {},
       readKey: async () => {}, engine: async (s, op, body) => { claimed.push(body.taskTypes); return null; } });
     t.after(() => host.stop());
     while (!claimed.length) await delay(5);
-    assert.equal(claimed[0].includes('email.send'), Boolean(smtp));
+    assert.ok(claimed[0].includes('email.send'));
     assert.equal((await fetch(`http://127.0.0.1:${host.server.address().port}/readyz`)).status, 200);
     host.stop(); await host.done;
   }

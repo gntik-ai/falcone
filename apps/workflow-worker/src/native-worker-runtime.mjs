@@ -44,7 +44,7 @@ export async function loadConfig(env = process.env) {
     requestTimeoutMs: integer('REQUEST_TIMEOUT_MS', 10000),
     excludeFunctions: String(value('EXCLUDE_FUNCTIONS_WORKSPACES') ?? '').split(',').map(s => s.trim()).filter(Boolean),
     healthPort: Number(env.WORKER_HEALTH_PORT ?? 8080),
-    // Environment only; absent settings leave email.send unclaimed.
+    // Environment only; without settings email.send fails with CAPABILITY_UNAVAILABLE.
     smtp: await loadSmtpSettings(env),
   };
   if (![config.issuer, config.audience, config.caller, config.keyId, config.actorSubject, config.signingKeyFile].every(text) ||
@@ -351,8 +351,8 @@ export function createNativeWorker({ config, store, engine, deps, assertion, fet
           if (claiming.has(key) || (nextClaim.get(key) ?? 0) > Date.now() ||
             (counts.get(key) ?? 0) >= config.workspaceConcurrency) continue;
           cursor = key;
-          const taskTypes = NATIVE_TASK_TYPES.filter(type => (type !== 'email.send' || config.smtp) &&
-            (type !== 'functions.invoke' || (config.invokeOrigin && !config.excludeFunctions.includes(scope.workspaceId))));
+          const taskTypes = NATIVE_TASK_TYPES.filter(type =>
+            type !== 'functions.invoke' || (config.invokeOrigin && !config.excludeFunctions.includes(scope.workspaceId)));
           // Pending claims reserve capacity too. A slow workspace cannot block a peer.
           claiming.add(key);
           counts.set(key, (counts.get(key) ?? 0) + 1);

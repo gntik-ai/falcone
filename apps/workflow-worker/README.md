@@ -254,8 +254,8 @@ Mount secrets using the existing installation secret mechanism. Never put signin
 keys, database passwords or execution tokens in the JSON configuration file.
 Existing activity settings and workspace database routing also apply.
 
-Claims include http.request, db.query, storage.put, storage.get, events.publish
-and llm.complete, plus email.send when a mail server is configured (see
+Claims include http.request, db.query, storage.put, storage.get, events.publish,
+email.send and llm.complete (without a mail server `email.send` is refused, see
 [Email step](#email-step)). They additionally include functions.invoke only when
 its internal origin and audience are configured and the workspace is not excluded.
 Functions use exactly one POST per attempt to
@@ -306,7 +306,8 @@ is always `FLOW_SMTP_FROM`. The result is `{status, messageId}`. Addresses,
 subject, body and server reply texts are not logged or reported.
 
 Without `FLOW_SMTP_HOST` and `FLOW_SMTP_FROM` (and no other `FLOW_SMTP_*` value)
-the step type is not claimed. A partial or invalid configuration stops the worker
+the step is still claimed and fails once, non-retryably, with
+`CAPABILITY_UNAVAILABLE`. A partial or invalid configuration stops the worker
 at start with a `native_worker_config_invalid` log line that names the setting and
 shows no value. `/readyz` never contacts the mail server. Certificates are always
 verified; use `NODE_EXTRA_CA_CERTS` for a private certificate authority.
