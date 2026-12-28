@@ -1667,6 +1667,12 @@ export function createControlPlaneServer({ registry, apiKeyStore, mongoExecutor,
       if (structuralWrite && resolveWorkspaceTenant && workspaceToCheck && checkedWorkspaceTenant && !owningTenantId) {
         return sendJson(res, 404, { code: 'WORKSPACE_NOT_FOUND', message: `workspace ${workspaceToCheck} not found` });
       }
+      // The AI provider record belongs to one workspace (#2365): a caller scoped to other workspaces
+      // may not read it either.
+      if (!opts?.noAuth && method === 'GET' && /^\/v1\/workspaces\/[^/]+\/llm-provider$/.test(url.pathname)
+          && workspaceScopeDeniesStructuralWrite(identity, workspaceInPath)) {
+        return sendJson(res, 403, { code: 'FORBIDDEN', message: 'Caller workspace scope does not include the requested workspace' });
+      }
       // API-key scope enforcement (#624): a scoped credential may only perform operations its scopes
       // permit (data:write for writes, ddl:write for DDL). Defense-in-depth for profiles where the gateway
       // scope-enforcement plugin is not wired. Applies ONLY to API-key credentials (identity.dbRole

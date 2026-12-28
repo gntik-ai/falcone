@@ -153,6 +153,7 @@
     "observability": "Observability",
     "service-accounts": "Service accounts",
     "workspace-secrets": "Workspace secrets",
+    "ai-provider": "AI provider",
     "quotas": "Quotas",
     "mcp-servers": "MCP servers"
   }

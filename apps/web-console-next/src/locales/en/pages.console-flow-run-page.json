@@ -192,7 +192,7 @@
     "MODEL_CAPABILITY_UNAVAILABLE": "The model does not support something this step asks for.",
     "MODEL_NOT_ALLOWED": "The model is not allowed for this connection.",
     "MODEL_RETIRED": "The model has been retired.",
-    "LLM_PROVIDER_MISSING": "No model provider is configured for this workspace.",
+    "LLM_PROVIDER_MISSING": "No model provider is configured for this workspace. A tenant owner or administrator can set one on the AI provider page.",
     "LLM_PROVIDER_SECRET_UNRESOLVED": "The key of the model provider could not be read.",
     "LLM_CONFIG": "The model provider is not configured correctly.",
     "LLM_BUDGET_EXCEEDED": "The model spending budget is used up.",

@@ -1,7 +1,8 @@
 import { hasWorkspaceSecretsPrivilegedRole } from '@in-falcone/console-api/workspace-secrets-access'
 import { matchPath } from 'react-router-dom'
 import { pendingConsoleRoutes } from './routes'
-import { Activity, Database, FolderKanban, Gauge, KeyRound, KeySquare, LayoutDashboard, LogIn, PieChart, Rocket, Server, Settings, Shield, Users, Workflow } from 'lucide-react'
+import { hasAiProviderAccess } from './aiProviderAccess'
+import { Activity, Database, FolderKanban, Gauge, KeyRound, KeySquare, LayoutDashboard, LogIn, PieChart, Rocket, Server, Settings, Shield, Sparkles, Users, Workflow } from 'lucide-react'
 
 // Application destinations and role visibility for the console shell.
 export const navigation = [
@@ -34,6 +35,7 @@ export const navigation = [
   { path: '/console/observability', key: 'observability', group: 'operations', icon: Activity },
   { path: '/console/service-accounts', key: 'service-accounts', group: 'operations', icon: KeySquare, restrictedForAction: 'workspace.write' },
   { path: '/console/workspace-secrets', key: 'workspace-secrets', group: 'operations', icon: KeyRound, requiresWorkspaceSecretsAccess: true, restrictedForAction: 'workspace.write' },
+  { path: '/console/ai-provider', key: 'ai-provider', group: 'operations', icon: Sparkles, requiresAiProviderAccess: true },
   { path: '/console/quotas', key: 'quotas', group: 'operations', icon: Activity }
 ] as const
 
@@ -61,9 +63,11 @@ export function canOpenNavigationPath(path: string, roles: readonly string[], wo
     if (!route) return false
     if (route.guard === 'superadmin') return roles.includes('superadmin')
     if (route.guard === 'observer') return roles.some((role) => ['superadmin', 'platform_admin', 'platform_operator', 'platform_auditor'].includes(role))
+    if (route.guard === 'ai-provider') return hasAiProviderAccess(roles)
     return route.guard !== 'secrets' || hasWorkspaceSecretsPrivilegedRole(roles) || workspaceIds.length > 0
   }
   if ('requiresWorkspaceSecretsAccess' in item && !hasWorkspaceSecretsPrivilegedRole(roles) && workspaceIds.length === 0) return false
+  if ('requiresAiProviderAccess' in item && !hasAiProviderAccess(roles)) return false
   if ('requiresSuperadminAccess' in item && !roles.includes('superadmin')) return false
   if ('requiresPlatformInventoryAccess' in item && !roles.some((role) => ['superadmin', 'platform_admin', 'platform_operator'].includes(role))) return false
   if ('requiresObserverAccess' in item && !roles.some((role) => ['superadmin', 'platform_admin', 'platform_operator', 'platform_auditor'].includes(role))) return false

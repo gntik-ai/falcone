@@ -1,4 +1,4 @@
-export type GuardKind = 'superadmin' | 'observer' | 'secrets'
+export type GuardKind = 'superadmin' | 'observer' | 'secrets' | 'ai-provider'
 
 interface PendingConsoleRoute {
   path: string
@@ -52,5 +52,6 @@ export const pendingConsoleRoutes: PendingConsoleRoute[] = [
   { path: 'secrets', migrated: true },
   { path: 'secrets/:encodedSecretPath/rotate' },
   { path: 'workspace-secrets', migrated: true, guard: 'secrets' },
+  { path: 'ai-provider', migrated: true, guard: 'ai-provider' },
   { path: 'profile', migrated: true },
 ]

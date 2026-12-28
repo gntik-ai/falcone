@@ -11,6 +11,7 @@ import { RouteState, ShellErrorBoundary } from './shell/RouteState'
 import { SignupFeedbackLayout } from './pages/signupFeedback'
 import { pendingConsoleRoutes, type GuardKind } from './shell/routes'
 import { SecretsGuard } from './pages/consoleWorkspaceSecrets/guard'
+import { AiProviderGuard } from './pages/consoleAiProvider/guard'
 
 declare const __SHELL_TEST_FIXTURES__: boolean
 const AdminLayout = lazy(() => import('./shell/AdminLayout'))
@@ -125,6 +126,7 @@ export const appRoutes: RouteObject[] = [
         if (route.path === 'secrets' && route.migrated) return { ...route, element: lazyPage('pages.console-secrets-page', () => import('./pages/consoleSecrets')) }
         if (route.path === 'storage' && route.migrated) return { ...route, element: lazyPage('pages.console-storage-page', () => import('./pages/consoleStorage')) }
         if (route.path === 'workspace-secrets' && route.migrated) return { ...route, element: <SecretsGuard>{lazyPage('pages.console-workspace-secrets-page', () => import('./pages/consoleWorkspaceSecrets'))}</SecretsGuard> }
+        if (route.path === 'ai-provider' && route.migrated) return { ...route, element: <AiProviderGuard>{lazyPage('pages.console-ai-provider-page', () => import('./pages/consoleAiProvider'))}</AiProviderGuard> }
         if (route.path === 'auth-config' && route.migrated) return { ...route, element: lazyPage('pages.console-auth-config-page', () => import('./pages/consoleAuthConfig')) }
         if (route.path === 'realtime/changes' && route.migrated) return { ...route, element: lazyPage('pages.console-realtime-changes-page', () => import('./pages/consoleRealtimeChanges')) }
         if (route.path === 'flows' && route.migrated) return { ...route, element: lazyPage('pages.console-flows-page', () => import('./pages/consoleFlows')) }

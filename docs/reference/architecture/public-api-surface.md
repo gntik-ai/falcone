@@ -623,6 +623,7 @@ Workspace lifecycle, application inventory, workload identities, and managed-res
 | GET | `/v1/workspaces/{workspaceId}/functions` | workspace | workspaces | List workspace function definitions |
 | POST | `/v1/workspaces/{workspaceId}/functions` | workspace | workspaces | Register a workspace function definition |
 | DELETE | `/v1/workspaces/{workspaceId}/functions/{functionId}` | workspace | workspaces | Delete one registered workspace function |
+| GET | `/v1/workspaces/{workspaceId}/llm-provider` | workspace | workspace | Read the workspace default llm provider |
 | PUT | `/v1/workspaces/{workspaceId}/llm-provider` | workspace | workspace | Configure the workspace llm provider credential reference |
 | POST | `/v1/workspaces/{workspaceId}/managed-resources` | workspace | managed_resource | Submit a canonical managed resource write request |
 | GET | `/v1/workspaces/{workspaceId}/managed-resources/{resourceId}` | workspace | managed_resource | Fetch one canonical managed resource entity |

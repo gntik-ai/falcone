@@ -192,7 +192,7 @@
     "MODEL_CAPABILITY_UNAVAILABLE": "El modelo no admite algo que pide este paso.",
     "MODEL_NOT_ALLOWED": "El modelo no está permitido para esta conexión.",
     "MODEL_RETIRED": "El modelo se ha retirado.",
-    "LLM_PROVIDER_MISSING": "No hay ningún proveedor de modelos configurado para este espacio de trabajo.",
+    "LLM_PROVIDER_MISSING": "No hay ningún proveedor de modelos configurado para este espacio de trabajo. Quien sea propietario o administrador de la organización puede configurarlo en la página Proveedor de IA.",
     "LLM_PROVIDER_SECRET_UNRESOLVED": "No se pudo leer la clave del proveedor de modelos.",
     "LLM_CONFIG": "El proveedor de modelos no está bien configurado.",
     "LLM_BUDGET_EXCEEDED": "Se agotó el presupuesto de gasto en modelos.",

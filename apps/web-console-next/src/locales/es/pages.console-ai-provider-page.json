@@ -1,0 +1,76 @@
+{
+  "title": "Proveedor de IA",
+  "description": "El proveedor de IA por defecto del área de trabajo activa, que usan los pasos de texto con IA de sus flujos. La clave permanece en un secreto del área de trabajo y aquí nunca se escribe ni se muestra.",
+  "activeWorkspace": "Área de trabajo activa",
+  "guardDenied": "Sin acceso al proveedor de IA",
+  "guardDeniedDescription": "Solo pueden configurarlo quienes son propietarios o administradores de la organización, o superadministradores de la plataforma.",
+  "loading": "Cargando el proveedor de IA",
+  "loadError": "No se pudo cargar el proveedor de IA",
+  "none": "Esta área de trabajo todavía no tiene un proveedor por defecto.",
+  "fields": {
+    "providerType": "Tipo de proveedor",
+    "endpoint": "Punto de conexión",
+    "secret": "Secreto del área de trabajo con la clave",
+    "models": "Modelos permitidos",
+    "defaultModel": "Modelo por defecto"
+  },
+  "providerTypes": {
+    "openai": "OpenAI",
+    "openai-compatible": "Compatible con OpenAI",
+    "openai-responses": "OpenAI Responses",
+    "anthropic": "Anthropic",
+    "gemini": "Google Gemini"
+  },
+  "placeholders": {
+    "providerType": "Selecciona un tipo de proveedor…",
+    "secret": "Selecciona un secreto…",
+    "defaultModel": "Selecciona un modelo…"
+  },
+  "help": {
+    "endpoint": "La dirección https de la API del proveedor.",
+    "secret": "Solo se guarda el nombre del secreto.",
+    "noSecrets": "Esta área de trabajo todavía no tiene secretos. Añade uno para guardar la clave.",
+    "models": "Un modelo por línea."
+  },
+  "addSecret": "Añadir un secreto en Secretos del área de trabajo",
+  "secretMissing": "{name} (no está entre los secretos del área de trabajo)",
+  "replacesAuth": "Este proveedor se configuró por la API con OAuth o una identidad de carga de trabajo. Al guardar aquí se sustituye por un secreto del área de trabajo.",
+  "replacesOperatorKey": "Este proveedor usa la clave {name} aprovisionada por el operador. Al guardar aquí se sustituye por un secreto del área de trabajo.",
+  "validation": {
+    "providerType": "Elige un tipo de proveedor.",
+    "endpoint": "Escribe una dirección que empiece por https://.",
+    "secret": "Elige el secreto del área de trabajo que guarda la clave.",
+    "models": "Escribe entre 1 y {max} modelos.",
+    "defaultModel": "Elige el modelo por defecto."
+  },
+  "save": "Guardar proveedor",
+  "saved": "Proveedor de IA guardado.",
+  "errors": {
+    "title": "No se guardó el proveedor",
+    "secretNotFound": "Secreto no encontrado: esta área de trabajo no tiene un secreto con ese nombre. Elige otro o añádelo en Secretos del área de trabajo.",
+    "secretUnchecked": "No se pudo comprobar el secreto y no se guardó nada. Inténtalo más tarde.",
+    "secretNotAllowed": "Ese secreto no puede usarse como clave de un proveedor.",
+    "endpointBlocked": "Punto de conexión no permitido: esta dirección se rechaza por seguridad.",
+    "network": "No se pudo contactar con el servicio. Comprueba la conexión e inténtalo de nuevo.",
+    "forbidden": "No tienes permiso para esta acción en esta área de trabajo.",
+    "notFound": "El área de trabajo no está disponible.",
+    "unavailable": "Los proveedores de IA no están habilitados en esta instalación.",
+    "failed": "La operación falló. Inténtalo más tarde."
+  },
+  "errorPanel": {
+    "support": "Contacta con soporte si el problema persiste.",
+    "retry": "Reintentar",
+    "retrying": "Reintentando…",
+    "requestId": "Identificador de la petición",
+    "copyRequestId": "Copiar el identificador de la petición",
+    "copied": "Identificador copiado",
+    "details": "Detalles técnicos"
+  },
+  "workspace": {
+    "title": "Selecciona un área de trabajo",
+    "description": "Cada área de trabajo tiene su propio proveedor de IA.",
+    "loading": "Cargando áreas de trabajo",
+    "label": "Seleccionar área de trabajo",
+    "placeholder": "Selecciona un área de trabajo…"
+  }
+}
