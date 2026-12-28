@@ -358,3 +358,11 @@ from `flow_native_runs`, including finished rows, and POST `/worker/begin` with
 claiming. With no rows it uses
 GET `/readyz` on `NATIVE_WORKER_ENGINE_HEALTH_URL`. Database connection errors do
 not erase engine state; each readiness request probes both dependencies again.
+
+Native `llm.complete` requires `NATIVE_WORKER_INVOKE_URL` and its invoke audience;
+without the origin it fails with `CAPABILITY_UNAVAILABLE`. It calls the internal
+control-plane AI completion route once per attempt. Provider keys, including
+workspace secrets, are resolved in the control plane, never in the worker.
+Completion cancellation follows the task lease and abort signal. Ambiguous
+transport outcomes are non-retryable to avoid billing twice. See
+[the AI completion contract](../../docs/contracts/flow-resource-steps.md#ai-text-completions).

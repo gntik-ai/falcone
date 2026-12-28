@@ -144,6 +144,31 @@ export function createFunctionInvoker(config, assertion, scope, task, signal, fe
   };
 }
 
+export function createAiCompletionInvoker(config, assertion, scope, task, signal, fetchImpl = fetch) {
+  return async request => {
+    if (!config.invokeOrigin) throw fail('CAPABILITY_UNAVAILABLE');
+    const { signal: ignoredSignal, tenantId, workspaceId, ...params } = request;
+    if (tenantId !== scope.tenantId || workspaceId !== scope.workspaceId) throw fail('FORBIDDEN');
+    const body = JSON.stringify({ operationId: task.operationId, attemptId: task.attemptId, params });
+    let response, result;
+    try {
+      // AI completions follow the task lease and cancellation signal; model latency varies.
+      response = await fetchImpl(`${config.invokeOrigin}/v1/internal/flow-runs/${encodeURIComponent(task.rootRunId)}/ai-completions`, {
+        method: 'POST', redirect: 'error', signal,
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${assertion(scope, config.invokeAudience, {
+          runId: task.rootRunId, jti: randomUUID(), bodySha256: createHash('sha256').update(body).digest('hex'),
+        })}` }, body,
+      });
+      result = await response.json();
+    } catch { throw fail('LLM_COMPLETION_OUTCOME_UNKNOWN'); }
+    if (response.status !== 200) {
+      throw fail(typeof result?.code === 'string' && /^[A-Z][A-Z0-9_]{0,80}$/.test(result.code) ? result.code : 'LLM_COMPLETION_OUTCOME_UNKNOWN', result?.retryable === true);
+    }
+    if (typeof result?.content !== 'string' || !result.usage || typeof result.usage !== 'object') throw fail('LLM_COMPLETION_OUTCOME_UNKNOWN');
+    return result;
+  };
+}
+
 export function createResourceStepClient(config, assertion, scope, task, signal, fetchImpl = fetch) {
   return async (type, params) => {
     if (!config.invokeOrigin) throw fail('RESOURCE_STEP_DISABLED');
@@ -263,7 +288,9 @@ export async function executeNativeTask({ scope, task, engine, store, deps = {},
         if (controller.signal.aborted) return;
         output = await run({ taskType: task.type, params: isFunction ? { actionId: task.target, params: task.input } : task.input,
           tenant: { ...scope, ...(token ? { executionToken: token } : {}) }, context }, {
-          ...deps, nativeResourceStep: createResourceStepClient(config, assertion, scope, task, controller.signal, fetchImpl), ...(isFunction ? { nativeFunctionsInvoke: createFunctionInvoker(config, assertion, scope, task, controller.signal, fetchImpl) } : {}),
+          ...deps,
+          ...(task.type === 'llm.complete' ? { executeLlmComplete: createAiCompletionInvoker(config, assertion, scope, task, controller.signal, fetchImpl) } : {}),
+          nativeResourceStep: createResourceStepClient(config, assertion, scope, task, controller.signal, fetchImpl), ...(isFunction ? { nativeFunctionsInvoke: createFunctionInvoker(config, assertion, scope, task, controller.signal, fetchImpl) } : {}),
         });
         if (Buffer.byteLength(JSON.stringify(output) ?? '') > 1024 * 1024) throw fail('OUTPUT_TOO_LARGE');
       } catch (error) {

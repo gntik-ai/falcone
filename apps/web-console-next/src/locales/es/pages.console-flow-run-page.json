@@ -172,6 +172,7 @@
     "FUNCTION_INVOKE_DISABLED": "Los pasos de Function no están habilitados para este espacio de trabajo.",
     "FUNCTION_INVOKE_FAILED": "No se pudo llamar a la Function.",
     "FUNCTION_INVOKE_OUTCOME_UNKNOWN": "No se sabe si la Function llegó a ejecutarse.",
+    "LLM_COMPLETION_OUTCOME_UNKNOWN": "No se sabe si se ejecutó la respuesta de IA.",
     "FUNCTION_INVOKE_INVALID_RESPONSE": "No se pudo interpretar la respuesta a la llamada de la Function.",
     "INVOCATION_FAILED": "No se pudo completar la llamada a la Function.",
     "FUNCTIONS_DISABLED": "Las Functions no están habilitadas en esta instalación.",
