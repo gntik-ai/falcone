@@ -570,7 +570,7 @@ test('dispatcher failures persist a readable platform error in the actual call r
   assert.match(error.message, /dispatcher token unavailable/);
 });
 
-test('artifact unavailable returns REVISION_STARTING and records a refusal without a second call', async t => {
+test('artifact unavailable waits before returning REVISION_STARTING and recording a refusal', async t => {
   const f = fixture(t, { artifactUnavailable: true });
   f.row.runtime = 'python:3.12';
   const response = await FN_HANDLERS.fnInvoke(f.ctx);
@@ -581,7 +581,8 @@ test('artifact unavailable returns REVISION_STARTING and records a refusal witho
   const audit = auditEventForRoute({ method: 'POST', path: '/v1/functions/actions/{actionId}/invocations',
     audit: 'workspace.function.invoke' }, f.ctx, response);
   assert.equal(audit.newState.code, 'REVISION_STARTING');
-  assert.equal(f.calls.worker.length, 1);
+  assert.ok(f.calls.worker.length > 1);
+  for (const request of f.calls.worker) assert.deepEqual(request, f.calls.worker[0]);
   assert.equal(f.calls.activations.length, 1);
   assert.equal(f.calls.activations[0].status, 'refused');
   assert.equal(f.calls.activations[0].callMetadata.error.kind, 'refused');

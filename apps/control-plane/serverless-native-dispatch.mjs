@@ -245,7 +245,8 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
     let busy = { status: 503, code: 'busy', message: 'The worker has no free execution capacity.',
       detail: { reason: 'at_capacity' }, retryable: true };
     let busyLogs = [];
-    const exhausted = () => notDispatched({ status: 'failure', ...nativeCallOutcome({ status: 'failure', result: busy }),
+    let revisionStarting = false;
+    const exhausted = () => revisionStarting ? { revisionStarting: true } : notDispatched({ status: 'failure', ...nativeCallOutcome({ status: 'failure', result: busy }),
       class: 'retryable', workerStatus: 'failure', result: busy, logs: busyLogs,
       durationMs: now() - started, statusCode: 503 });
     const pause = async () => {
@@ -273,6 +274,7 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
           body: JSON.stringify(envelope.execute),
         }); } catch (error) {
           if (!['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT'].includes(error.cause?.code)) throw error;
+          revisionStarting = false;
           if (await pause()) continue;
           return exhausted();
         }
@@ -289,6 +291,7 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
           && typeof value.message === 'string';
         if (response.status === 503 && body?.type !== 'result' && refusalSchema(body) && isBusy(body)) {
           busy = body;
+          revisionStarting = false;
           if (await pause()) continue;
           return exhausted();
         }
@@ -296,11 +299,16 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
         if (result.status === 'failure' && isBusy(result.result)) {
           busy = result.result;
           busyLogs = result.logs;
+          revisionStarting = false;
           if (await pause()) continue;
           return exhausted();
         }
         if (result.status === 'failure' && result.result.code === 'execution_failed'
-          && result.result.detail.reason === 'artifact_unavailable') return { revisionStarting: true };
+          && result.result.detail.reason === 'artifact_unavailable') {
+          revisionStarting = true;
+          if (await pause()) continue;
+          return exhausted();
+        }
         const output = result.status === 'success' ? (result.result.body ?? {})
           : result.result.code === 'execution_failed' && result.result.detail.reason === 'handler_failed'
             ? { error: result.result.message } : result.result;

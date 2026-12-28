@@ -110,10 +110,11 @@ Assertions and inputs are not written to logs or audit records.
 The [storage and Events step routes](flow-resource-steps.md) share this assertion,
 active-run check and settings.
 
-## Waiting for native worker capacity
+## Waiting for native worker readiness and capacity
 
 The dispatcher sends the identical execution envelope again only after a validated
-`busy / at_capacity` protocol refusal, a bare HTTP 503 busy refusal, or a connection
+`busy / at_capacity` protocol refusal, a validated
+`execution_failed / artifact_unavailable` result, a bare HTTP 503 busy refusal, or a connection
 that was never established (`ECONNREFUSED`, `ENOTFOUND`, `EAI_AGAIN`, `EHOSTUNREACH`,
 `UND_ERR_CONNECT_TIMEOUT`). Activation and attempt identities remain unchanged.
 Pauses grow from 100 ms to 1 s with jitter, for at most 30 s and never past the
@@ -122,4 +123,8 @@ Resets, response timeouts, invalid results and all other failures are never retr
 the Function may have run. Exhausted capacity or an unreachable worker yields
 `503 POOL_AT_CAPACITY` with `retryable: true` for a flow step. Direct calls receive
 `503 busy`, reason `at_capacity`, `retryable: true`, and `Retry-After: 1`, recorded
-as refused.
+as refused. If the last refusal is `artifact_unavailable`, the answer is
+`503 REVISION_STARTING`, reason `artifact_unavailable`, `retryable: true`, and
+`Retry-After: 2`, with no failed activation stored. These readiness and capacity
+refusals share one wait bound, retaining the same revision, input and activation;
+the last refusal determines the answer when the bound is reached.

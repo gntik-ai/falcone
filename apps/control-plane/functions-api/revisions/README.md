@@ -164,9 +164,12 @@ Signatures are also stored per revision. When several revisions have identical
 component bytes, the digest-based signature route returns the active revision's
 signature. Legacy digest-only signatures remain readable when their provenance
 matches the selected revision. A worker refusal with `execution_failed` and
-`artifact_unavailable` returns HTTP 503, code `REVISION_STARTING`, retryable true,
-and `Retry-After: 2`. The platform makes no second worker call and stores no
-failed user activation for this readiness refusal.
+`artifact_unavailable` waits and retries the identical execution envelope using the
+same backoff and shared bound as worker capacity refusals: at most 30 seconds from
+the call start or its deadline, whichever is earlier. If the last refusal at that
+bound is artifact unavailability, the platform returns HTTP 503, code
+`REVISION_STARTING`, retryable true, and `Retry-After: 2`, and stores no failed
+user activation for this readiness refusal.
 Turning the switch off leaves signature objects inert. Removing the Secret
 refuses alpha deploys.
 
