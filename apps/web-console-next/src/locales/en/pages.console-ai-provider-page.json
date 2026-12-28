@@ -1,0 +1,76 @@
+{
+  "title": "AI provider",
+  "description": "The default AI provider of the active workspace, used by the AI text steps of its flows. The key stays in a workspace secret and is never typed or shown here.",
+  "activeWorkspace": "Active workspace",
+  "guardDenied": "No access to the AI provider",
+  "guardDeniedDescription": "Only tenant owners, tenant administrators and platform superadministrators can configure it.",
+  "loading": "Loading the AI provider",
+  "loadError": "Could not load the AI provider",
+  "none": "This workspace has no default provider yet.",
+  "fields": {
+    "providerType": "Provider type",
+    "endpoint": "Endpoint",
+    "secret": "Workspace secret with the key",
+    "models": "Allowed models",
+    "defaultModel": "Default model"
+  },
+  "providerTypes": {
+    "openai": "OpenAI",
+    "openai-compatible": "OpenAI-compatible",
+    "openai-responses": "OpenAI Responses",
+    "anthropic": "Anthropic",
+    "gemini": "Google Gemini"
+  },
+  "placeholders": {
+    "providerType": "Select a provider type…",
+    "secret": "Select a secret…",
+    "defaultModel": "Select a model…"
+  },
+  "help": {
+    "endpoint": "The https address of the provider's API.",
+    "secret": "Only the name of the secret is saved.",
+    "noSecrets": "This workspace has no secrets yet. Add one to hold the key.",
+    "models": "One model per line."
+  },
+  "addSecret": "Add a secret in Workspace secrets",
+  "secretMissing": "{name} (not among the workspace secrets)",
+  "replacesAuth": "This provider was set up through the API with OAuth or a workload identity. Saving here replaces that with a workspace secret.",
+  "replacesOperatorKey": "This provider uses the operator-provisioned key {name}. Saving here replaces it with a workspace secret.",
+  "validation": {
+    "providerType": "Choose a provider type.",
+    "endpoint": "Enter an address that starts with https://.",
+    "secret": "Choose the workspace secret that holds the key.",
+    "models": "Enter between 1 and {max} models.",
+    "defaultModel": "Choose the default model."
+  },
+  "save": "Save provider",
+  "saved": "AI provider saved.",
+  "errors": {
+    "title": "The provider was not saved",
+    "secretNotFound": "Secret not found: this workspace has no secret with that name. Choose another one or add it in Workspace secrets.",
+    "secretUnchecked": "The secret could not be checked, so nothing was saved. Try again later.",
+    "secretNotAllowed": "That secret cannot be used as a provider key.",
+    "endpointBlocked": "Endpoint not allowed: this address is refused for security reasons.",
+    "network": "The service could not be reached. Check the connection and try again.",
+    "forbidden": "You do not have permission for this action in this workspace.",
+    "notFound": "The workspace is not available.",
+    "unavailable": "AI providers are not enabled in this installation.",
+    "failed": "The operation failed. Try again later."
+  },
+  "errorPanel": {
+    "support": "Contact support if the problem persists.",
+    "retry": "Retry",
+    "retrying": "Retrying…",
+    "requestId": "Request identifier",
+    "copyRequestId": "Copy request identifier",
+    "copied": "Identifier copied",
+    "details": "Technical details"
+  },
+  "workspace": {
+    "title": "Select a workspace",
+    "description": "Each workspace has its own AI provider.",
+    "loading": "Loading workspaces",
+    "label": "Select workspace",
+    "placeholder": "Select a workspace…"
+  }
+}

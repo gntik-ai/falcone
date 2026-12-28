@@ -33,4 +33,5 @@ export interface ParityManifest {
 // New console surfaces have no legacy page for screenshot comparison.
 export const newPages = {
   'console-mcp-servers-page': { route: '/console/mcp/servers', legacyRoute: null },
+  'console-ai-provider-page': { route: '/console/ai-provider', legacyRoute: null },
 } as const

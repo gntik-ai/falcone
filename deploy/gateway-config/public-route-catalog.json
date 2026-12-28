@@ -177,6 +177,11 @@
     "privilege_domain": "structural_admin"
   },
   {
+    "method": "GET",
+    "path": "/v1/workspaces/{id}/llm-provider",
+    "privilege_domain": "structural_admin"
+  },
+  {
     "method": "PUT",
     "path": "/v1/workspaces/{id}/llm-provider",
     "privilege_domain": "structural_admin"

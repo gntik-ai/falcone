@@ -153,6 +153,7 @@
     "observability": "Observabilidad",
     "service-accounts": "Cuentas de servicio",
     "workspace-secrets": "Secretos del área de trabajo",
+    "ai-provider": "Proveedor de IA",
     "quotas": "Cuotas",
     "mcp-servers": "Servidores MCP"
   }
