@@ -594,8 +594,13 @@ test('lost lease reaches the LLM provider HTTP transport through runTask', async
   await executor.setProvider(scope.workspaceId, { tenantId: scope.tenantId, providerType: 'openai',
     endpoint: 'https://provider.example/chat', allowedModels: ['model'], defaultModel: 'model', secretRef: { name: 'BYOK_TEST' } });
   await executeNativeTask({ scope, task: task({ type: 'llm.complete', input: { model: 'model', prompt: 'hello' }, leaseUntil: new Date(Date.now() + 600).toISOString() }),
-    config, assertion, store: { ...store, credential: async () => mintExecutionToken(scope.tenantId, scope.workspaceId) },
-    deps: { executeLlmComplete: req => executor.complete(req.workspaceId, req) },
+    config: { ...config, invokeOrigin: 'https://control.example', invokeAudience: 'internal' }, assertion,
+    store: { ...store, credential: async () => mintExecutionToken(scope.tenantId, scope.workspaceId) },
+    fetchImpl: async (url, init) => {
+      assert.equal(new URL(url).pathname, '/v1/internal/flow-runs/run-a/ai-completions');
+      const { params } = JSON.parse(init.body);
+      return Response.json(await executor.complete(scope.workspaceId, { ...params, ...scope, signal: init.signal }));
+    },
     engine: async (s, op) => {
       if (op === 'begin') return { accepted: true };
       if (op === 'heartbeat') return { accepted: false };

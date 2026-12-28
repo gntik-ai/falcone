@@ -50,3 +50,31 @@ worker never retries a request itself.
 Audit records (`workspace.flow.resource-step`) use the existing route audit path and trusted run scope, naming the
 flow, run, operation and attempt. Assertions, object content and message payloads
 are excluded from audit records.
+
+## AI text completions
+
+`llm.complete` uses `POST /v1/internal/flow-runs/{runId}/ai-completions`, with the
+same settings, signed assertion, exact body binding, active-run checks and body
+size limit as Function invocation. Its body is `{operationId, attemptId, params}`.
+Params accept `connectionId`, `model`, `messages`, `prompt`, `system`, `maxTokens`,
+`temperature`, `responseFormat` and `promptCache`. Optional `invocation` contains
+`executionId`, `runId`, `nodeId`, `activityId` and `attempt`: identifiers must be
+nonempty strings up to 256 characters and attempt a positive safe integer.
+`executionId` must match the verified root run; `runId` may name a child run.
+These dimensions preserve usage attribution and request/attempt de-duplication.
+Tenant and workspace authority come only from the verified run. A conflicting
+scope or execution ID is `403 FORBIDDEN`; malformed input is `400 INVALID_REQUEST`.
+
+The control plane resolves provider keys from workspace secrets and reuses the
+LLM executor's model allow-list, endpoint guard, budget and usage ledger. HTTP 200
+returns the executor completion, including `content` and `usage`. The worker never
+receives provider keys. Missing providers, unresolved secrets and disallowed models
+retain `LLM_PROVIDER_MISSING`, `LLM_PROVIDER_SECRET_UNRESOLVED` and
+`MODEL_NOT_ALLOWED`, all non-retryable. Provider 429, 502, 503 and 504 refusals may
+be retried, except `LLM_PROVIDER_RESPONSE_INVALID`: a successful provider response
+may already be billed. Network or body transport failures become non-retryable
+`LLM_COMPLETION_OUTCOME_UNKNOWN`; the worker never repeats the call itself.
+Cancellation follows the task lease and abort signal, without an extra fixed AI
+deadline. Logs contain only run, operation and attempt identifiers and error codes,
+never assertions, keys, prompts, answers or provider error messages.
+`llm.batch` and Temporal execution are unchanged.

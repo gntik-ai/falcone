@@ -31,6 +31,7 @@ import { KAFKA_HANDLERS } from './kafka-handlers.mjs';
 import { FN_HANDLERS } from './fn-handlers.mjs';
 import { fnBuildUpload } from './function-builds/upload.mjs';
 import { flowStoragePut, flowStorageGet, flowEventsPublish } from './flow-resource-steps.mjs';
+import { flowAiCompletion } from './flow-ai-completions.mjs';
 import { fnFlowInvoke } from './flow-function-invoke.mjs';
 import { WEBHOOK_HANDLERS } from './webhook-handlers.mjs';
 import { REALTIME_HANDLERS } from './realtime-handlers.mjs';
@@ -1848,7 +1849,7 @@ export const LOCAL_HANDLERS = {
   ...PG_HANDLERS,
   ...KAFKA_HANDLERS,
   ...FN_HANDLERS,
-  fnFlowInvoke, flowStoragePut, flowStorageGet, flowEventsPublish, fnBuildUpload,
+  flowAiCompletion, fnFlowInvoke, flowStoragePut, flowStorageGet, flowEventsPublish, fnBuildUpload,
   ...WEBHOOK_HANDLERS,
   ...REALTIME_HANDLERS,
   ...APPLICATION_HANDLERS,

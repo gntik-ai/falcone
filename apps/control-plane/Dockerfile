@@ -82,7 +82,7 @@ COPY apps/control-plane/server.mjs apps/control-plane/routes.mjs \
      apps/control-plane/remediate-function-secrets.mjs \
      apps/control-plane/function-invocation-auth.mjs \
      apps/control-plane/flow-function-invoke.mjs apps/control-plane/flow-run-authority.mjs \
-     apps/control-plane/flow-resource-steps.mjs \
+     apps/control-plane/flow-resource-steps.mjs apps/control-plane/flow-ai-completions.mjs \
      apps/control-plane/application-handlers.mjs \
      apps/control-plane/vault-secrets.mjs apps/control-plane/secret-rotation-deps.mjs \
      apps/control-plane/realtime-handlers.mjs \

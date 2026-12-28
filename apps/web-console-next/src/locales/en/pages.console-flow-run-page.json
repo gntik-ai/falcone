@@ -172,6 +172,7 @@
     "FUNCTION_INVOKE_DISABLED": "Function steps are not enabled for this workspace.",
     "FUNCTION_INVOKE_FAILED": "The Function could not be called.",
     "FUNCTION_INVOKE_OUTCOME_UNKNOWN": "It is not known whether the Function ran.",
+    "LLM_COMPLETION_OUTCOME_UNKNOWN": "It is not known whether the AI completion ran.",
     "FUNCTION_INVOKE_INVALID_RESPONSE": "The answer to the Function call could not be understood.",
     "INVOCATION_FAILED": "The Function call could not be completed.",
     "FUNCTIONS_DISABLED": "Functions are not enabled in this installation.",

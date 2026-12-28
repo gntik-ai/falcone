@@ -5,6 +5,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
+import { createServer, request as httpRequest } from 'node:http';
+import { once } from 'node:events';
 import { fnFlowInvoke, invocationAnswer } from '../../flow-function-invoke.mjs';
 import * as tenantStore from '../../tenant-store.mjs';
 import { applyGovernanceSchema } from '../../governance-schema.mjs';
@@ -453,4 +455,183 @@ database('flow lookup and resource failures log only operation identifiers and e
   } finally {
     console.error = originalError;
   }
+});
+
+database('AI completions authorize the run and resolve workspace secrets only in the control plane', async ({ pool }) => {
+  const { flowAiCompletion } = await import('../../flow-ai-completions.mjs');
+  const { createLlmExecutor, createLlmProviderStore, createLlmUsageStore } = await import('../../../control-plane-executor/src/runtime/llm-executor.mjs');
+  const providerStore = createLlmProviderStore();
+  const usageStore = createLlmUsageStore();
+  const secret = randomUUID();
+  let calls = 0, writes = 0, available = true, providerStatus = 200, transportPhase, invalidResponse = false, structuredResponse = false, onProvider;
+  const record = usageStore.recordUsage.bind(usageStore);
+  usageStore.recordUsage = async (...args) => { writes++; return record(...args); };
+  const llmExecutor = createLlmExecutor({ providerStore, usageStore,
+    workspaceSecretStore: {
+      exists: async () => true,
+      getValue: async (tenantId, workspaceId, name) => {
+        assert.deepEqual([tenantId, workspaceId, name], ['tenant-a', 'ws-a', 'provider-key']);
+        return available ? secret : null;
+      },
+    },
+    endpointResolver: async () => ['93.184.216.34'],
+    fetchImpl: async (url, init) => {
+      calls++;
+      if (onProvider) return onProvider(init.signal);
+      if (transportPhase === 'body') return new Response('{');
+      if (transportPhase === 'network') throw new Error(INPUT);
+      if (invalidResponse) return Response.json({});
+      if (structuredResponse) return Response.json({ status: 'completed', model: 'model-a',
+        output: [{ type: 'message', content: [{ type: 'output_text', text: 'not JSON' }] }],
+        usage: { input_tokens: 2, output_tokens: 3, total_tokens: 5 } });
+      assert.equal(new Headers(init.headers).get('authorization'), `Bearer ${secret}`);
+      if (providerStatus !== 200) return Response.json({}, { status: providerStatus });
+      return Response.json({ choices: [{ message: { content: 'Hello' }, finish_reason: 'stop' }], model: 'model-a',
+        usage: { prompt_tokens: 2, completion_tokens: 3, total_tokens: 5 } });
+    },
+  });
+  await llmExecutor.setProvider('ws-a', { tenantId: 'tenant-a', providerType: 'openai',
+    endpoint: 'https://provider.example.test/v1/chat/completions', allowedModels: ['model-a'],
+    defaultModel: 'model-a', secretRef: { workspaceSecret: 'provider-key' } });
+  const complete = async ({ params = { model: 'model-a', prompt: INPUT }, claims = {}, token } = {}) => {
+    const body = JSON.stringify({ operationId: 'step-a', attemptId: 'attempt-a', params });
+    return flowAiCompletion({ pool, env: settings, params: { runId: 'run-a' }, rawBody: Buffer.from(body), llmExecutor,
+      req: { headers: { authorization: `Bearer ${token ?? assertion({ body, claims })}` } } });
+  };
+  const answer = await complete();
+  assert.equal(answer.statusCode, 200);
+  assert.equal(answer.body.content, 'Hello');
+  assert.equal(answer.body.usage.totalTokens, 5);
+  assert.equal(calls, 1);
+  assert.equal(writes, 1);
+  assert.ok(!JSON.stringify(answer).includes(secret));
+  for (const claims of [{ runId: 'run-b' }, { bodySha256: sha256('another body') }]) {
+    assert.equal((await complete({ claims })).statusCode, 401);
+  }
+  for (const claims of [{ tenantId: 'tenant-b' }, { workspaceId: 'ws-b' }]) {
+    assert.equal((await complete({ claims })).statusCode, 403);
+  }
+  assert.equal((await complete({ params: { model: 'model-a', workspaceId: 'ws-b' } })).statusCode, 403);
+  assert.equal(calls, 1);
+  const disallowed = await complete({ params: { model: 'disallowed' } });
+  assert.equal(disallowed.body.code, 'MODEL_NOT_ALLOWED');
+  assert.equal(disallowed.body.retryable, false);
+  assert.equal(calls, 1);
+  available = false;
+  const unresolved = await complete();
+  assert.equal(unresolved.body.code, 'LLM_PROVIDER_SECRET_UNRESOLVED');
+  assert.equal(unresolved.body.retryable, false);
+  assert.equal(calls, 1);
+  available = true;
+  for (const status of [429, 503]) {
+    providerStatus = status;
+    const refused = await complete();
+    assert.equal(refused.statusCode, status);
+    assert.equal(refused.body.retryable, true);
+    assert.ok(!JSON.stringify(refused).includes(secret));
+  }
+  providerStatus = 200;
+  for (const attempt of [1, 2]) {
+    const result = await complete({ params: { prompt: INPUT, invocation: {
+      executionId: 'run-a', runId: 'child-a', nodeId: 'node-a', activityId: 'activity-a', attempt,
+    } } });
+    assert.equal(result.statusCode, 200);
+  }
+  const ledger = await usageStore.getLedger('ws-a', { tenantId: 'tenant-a' });
+  const attributed = ledger.items.filter(row => row.executionId === 'run-a');
+  assert.equal(attributed.length, 2);
+  assert.deepEqual(attributed.map(row => row.attempt).sort(), [1, 2]);
+  for (const row of attributed) {
+    assert.equal(row.nodeId, 'node-a');
+    assert.equal(row.requestId, 'flow:run-a:child-a:node-a:activity-a');
+  }
+  for (const invocation of [
+    { executionId: 'other', runId: 'child', nodeId: 'n', activityId: 'a', attempt: 1 },
+    { executionId: 'run-a', runId: 'child', nodeId: 1, activityId: 'a', attempt: 1 },
+    { executionId: 'run-a', runId: 'child', nodeId: 'n', activityId: 'a', attempt: '2' },
+  ]) assert.ok([400, 403].includes((await complete({ params: { invocation } })).statusCode));
+  for (const phase of ['network', 'body']) {
+    transportPhase = phase;
+    const before = calls;
+    const failed = await complete();
+    assert.equal(failed.body.code, 'LLM_COMPLETION_OUTCOME_UNKNOWN');
+    assert.equal(failed.body.retryable, false);
+    assert.equal(calls, before + 1);
+  }
+  transportPhase = undefined;
+  invalidResponse = true;
+  const invalid = await complete();
+  assert.equal(invalid.body.code, 'LLM_PROVIDER_RESPONSE_INVALID');
+  assert.equal(invalid.body.retryable, false);
+  invalidResponse = false;
+  const configure = providerType => llmExecutor.setProvider('ws-a', { tenantId: 'tenant-a', providerType,
+    endpoint: 'https://provider.example.test/v1/chat/completions', allowedModels: ['model-a'],
+    defaultModel: 'model-a', secretRef: { workspaceSecret: 'provider-key' } });
+  await configure('openai-responses');
+  structuredResponse = true;
+  const beforeStructured = calls;
+  const structured = await complete({ params: { prompt: INPUT,
+    responseFormat: { type: 'json_schema', name: 'answer', schema: { type: 'object' } } } });
+  assert.equal(structured.body.code, 'LLM_PROVIDER_RESPONSE_INVALID');
+  assert.equal(structured.body.retryable, false);
+  assert.equal(calls, beforeStructured + 1);
+  assert.equal(writes, 4);
+  structuredResponse = false;
+  await configure('openai');
+
+  let entered, aborted;
+  const started = new Promise(resolve => { entered = resolve; });
+  const cancelled = new Promise(resolve => { aborted = resolve; });
+  onProvider = signal => new Promise((resolve, reject) => {
+    entered();
+    signal.addEventListener('abort', () => { aborted(); reject(signal.reason); }, { once: true });
+  });
+  const body = JSON.stringify({ operationId: 'step-a', attemptId: 'attempt-a', params: { prompt: INPUT } });
+  const server = createServer(async (req, res) => {
+    const chunks = [];
+    await new Promise(resolve => { req.on('data', chunk => chunks.push(chunk)); req.on('end', resolve); });
+    const answer = await flowAiCompletion({ pool, env: settings, params: { runId: 'run-a' },
+      rawBody: Buffer.concat(chunks), req, llmExecutor });
+    res.writeHead(answer.statusCode).end(JSON.stringify(answer.body));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const req = httpRequest({ hostname: '127.0.0.1', port: server.address().port, method: 'POST',
+      headers: { authorization: `Bearer ${assertion({ body })}` } });
+    req.on('error', () => {});
+    req.end(body);
+    await started;
+    req.destroy();
+    await Promise.race([cancelled, new Promise((_, reject) => {
+      const timer = setTimeout(() => reject(new Error('Provider was not cancelled')), 3000);
+      timer.unref();
+    })]);
+  } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+  onProvider = undefined;
+  await llmExecutor.removeProvider('ws-a', 'tenant-a');
+  const beforeMissing = calls;
+  const missing = await complete();
+  assert.equal(calls, beforeMissing);
+  assert.equal(missing.body.code, 'LLM_PROVIDER_MISSING');
+  assert.equal(missing.body.retryable, false);
+  assert.equal(writes, 4);
+});
+
+database('unexpected AI failures log only safe identifiers and code', async ({ pool }) => {
+  const { flowAiCompletion } = await import('../../flow-ai-completions.mjs');
+  const logged = [];
+  const original = console.error;
+  console.error = (...args) => logged.push(args);
+  try {
+    const body = JSON.stringify({ operationId: 'op', attemptId: 'attempt', params: { prompt: INPUT } });
+    const result = await flowAiCompletion({ pool, env: settings, params: { runId: 'run-a' }, rawBody: Buffer.from(body),
+      req: { headers: { authorization: `Bearer ${assertion({ body })}` } },
+      llmExecutor: { complete: async () => { throw Object.assign(new Error(INPUT), { code: 'DATABASE_UNAVAILABLE' }); } } });
+    assert.equal(result.body.retryable, false);
+    assert.deepEqual(logged, [['[control-plane] flow AI completion failed', {
+      runId: 'run-a', operationId: 'op', attemptId: 'attempt', code: 'DATABASE_UNAVAILABLE',
+    }]]);
+    assert.ok(!JSON.stringify([result, logged]).includes(INPUT));
+  } finally { console.error = original; }
 });
