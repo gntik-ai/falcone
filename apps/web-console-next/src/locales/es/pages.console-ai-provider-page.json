@@ -30,7 +30,15 @@
     "endpoint": "La dirección https de la API del proveedor.",
     "secret": "Solo se guarda el nombre del secreto.",
     "noSecrets": "Esta área de trabajo todavía no tiene secretos. Añade uno para guardar la clave.",
-    "models": "Un modelo por línea."
+    "models": "Un modelo por línea.",
+    "endpoints": {
+      "openai": "La dirección HTTPS completa terminada en /chat/completions, por ejemplo https://api.openai.com/v1/chat/completions.",
+      "openai-compatible": "La dirección HTTPS completa terminada en /chat/completions, por ejemplo https://openrouter.ai/api/v1/chat/completions.",
+      "openai-responses": "La dirección HTTPS completa terminada en /v1/responses, por ejemplo https://api.openai.com/v1/responses.",
+      "anthropic": "La dirección HTTPS completa terminada en /v1/messages, por ejemplo https://api.anthropic.com/v1/messages.",
+      "gemini": "La dirección HTTPS terminada en /models, por ejemplo https://generativelanguage.googleapis.com/v1beta/models. El servidor añade el nombre del modelo."
+    },
+    "endpointHint": "Terminación esperada: {ending}. Puedes guardar esta dirección si tu proveedor usa otra ruta."
   },
   "addSecret": "Añadir un secreto en Secretos del área de trabajo",
   "secretMissing": "{name} (no está entre los secretos del área de trabajo)",

@@ -7,6 +7,17 @@ import { useCopy } from './consoleAiProvider/copy'
 
 const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring'
 const MAX_MODELS = 256
+const ENDPOINT_SUFFIXES: Record<string, string> = {
+  openai: '/chat/completions',
+  'openai-compatible': '/chat/completions',
+  'openai-responses': '/v1/responses',
+  anthropic: '/v1/messages',
+  gemini: '/models',
+}
+
+function hasEndpointSuffix(endpoint: string, suffix: string) {
+  try { return new URL(endpoint.trim()).pathname.endsWith(suffix) } catch { return false }
+}
 
 interface Draft { providerType: string; endpoint: string; secret: string; models: string; defaultModel: string }
 type FieldName = keyof Draft
@@ -55,6 +66,8 @@ function Form({ workspaceId, provider, secrets }: { workspaceId: string; provide
   const form = useRef<HTMLFormElement>(null)
 
   const models = parseModels(draft.models)
+  const endpointSuffix = ENDPOINT_SUFFIXES[draft.providerType]
+  const endpointHint = Boolean(endpointSuffix && draft.endpoint.trim() && !hasEndpointSuffix(draft.endpoint, endpointSuffix))
   // A stored value this list does not offer stays selectable, so opening the page never changes it.
   const types: string[] = [...PROVIDER_TYPES]
   if (draft.providerType && !types.includes(draft.providerType)) types.push(draft.providerType)
@@ -118,10 +131,10 @@ function Form({ workspaceId, provider, secrets }: { workspaceId: string; provide
       </Field>
       <Field invalid={Boolean(errors.endpoint)} disabled={false} className="min-w-0">
         <FieldLabel htmlFor={`${id}-endpoint`}>{t('fields.endpoint')}</FieldLabel>
-        <Input id={`${id}-endpoint`} type="url" size="md" value={draft.endpoint} readOnly={pending} invalid={Boolean(errors.endpoint)} aria-invalid={errors.endpoint ? true : undefined} aria-describedby={described('endpoint', true)}
-          autoComplete="off" spellCheck={false} leadingIcon={undefined} trailingIcon={undefined} leadingAddon={undefined} trailingAddon={undefined} className={`w-full min-w-0 ${focusRing}`}
+        <Input id={`${id}-endpoint`} type="url" size="md" inputClassName={endpointHint ? 'h-9' : undefined} value={draft.endpoint} readOnly={pending} invalid={Boolean(errors.endpoint)} aria-invalid={errors.endpoint ? true : undefined} aria-describedby={[described('endpoint', true), endpointHint ? `${id}-endpoint-hint` : null].filter(Boolean).join(' ')}
+          autoComplete="off" spellCheck={false} leadingIcon={undefined} trailingIcon={undefined} leadingAddon={undefined} trailingAddon={endpointHint ? <Text as="span" variant="supporting" tone="muted" id={`${id}-endpoint-hint`}>{t('help.endpointHint', { ending: endpointSuffix })}</Text> : undefined} className={`w-full min-w-0 ${endpointHint ? 'h-auto flex-wrap gap-y-0 [&>span]:w-full [&>span]:shrink [&>span]:pb-2' : ''} ${focusRing}`}
           onChange={(event) => set('endpoint', event.target.value)} />
-        <Text as="span" variant="supporting" tone="muted" id={`${id}-endpoint-help`}>{t('help.endpoint')}</Text>
+        <Text as="span" variant="supporting" tone="muted" id={`${id}-endpoint-help`}>{t(endpointSuffix ? `help.endpoints.${draft.providerType}` : 'help.endpoint')}</Text>
         {message('endpoint')}
       </Field>
       <Field invalid={Boolean(errors.secret)} disabled={false} className="min-w-0">

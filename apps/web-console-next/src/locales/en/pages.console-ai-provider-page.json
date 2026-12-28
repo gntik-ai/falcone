@@ -30,7 +30,15 @@
     "endpoint": "The https address of the provider's API.",
     "secret": "Only the name of the secret is saved.",
     "noSecrets": "This workspace has no secrets yet. Add one to hold the key.",
-    "models": "One model per line."
+    "models": "One model per line.",
+    "endpoints": {
+      "openai": "The full HTTPS address ending in /chat/completions, for example https://api.openai.com/v1/chat/completions.",
+      "openai-compatible": "The full HTTPS address ending in /chat/completions, for example https://openrouter.ai/api/v1/chat/completions.",
+      "openai-responses": "The full HTTPS address ending in /v1/responses, for example https://api.openai.com/v1/responses.",
+      "anthropic": "The full HTTPS address ending in /v1/messages, for example https://api.anthropic.com/v1/messages.",
+      "gemini": "The HTTPS address ending in /models, for example https://generativelanguage.googleapis.com/v1beta/models. The server adds the model name."
+    },
+    "endpointHint": "Expected ending: {ending}. You can still save this address if your provider uses a different path."
   },
   "addSecret": "Add a secret in Workspace secrets",
   "secretMissing": "{name} (not among the workspace secrets)",
