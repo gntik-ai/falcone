@@ -13,7 +13,7 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { promisify } from 'node:util';
-import { brotliCompress, gzip } from 'node:zlib';
+import { brotliCompress, gzip, constants } from 'node:zlib';
 
 const ROOT = process.env.WEB_CONSOLE_STATIC_ROOT || '/app/dist';
 const configuredPort = Number.parseInt(process.env.PORT ?? '3000', 10);
@@ -43,6 +43,51 @@ const SECURITY_HEADERS = {
 };
 const gzipAsync = promisify(gzip);
 const brotliAsync = promisify(brotliCompress);
+
+// Immutable assets share in-flight work as well as finished compressed bytes.
+// Reserve space before starting work so concurrent requests cannot grow the cache unbounded.
+const compressedAssets = new Map();
+const MAX_COMPRESSION_CACHE_BYTES = 32 * 1024 * 1024;
+const MAX_COMPRESSION_CACHE_ENTRIES = 256;
+let compressionCacheBytes = 0;
+
+function compress(body, encoding) {
+  return encoding === 'br'
+    ? brotliAsync(body, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } })
+    : gzipAsync(body);
+}
+
+function compressedAsset(filePath, body, encoding) {
+  if (!filePath.startsWith('/assets/')) return compress(body, encoding);
+  const key = `${encoding}:${filePath}`;
+  const cached = compressedAssets.get(key);
+  if (cached) return cached.promise;
+  const reservation = body.length * 2 + 1024;
+  if (reservation > MAX_COMPRESSION_CACHE_BYTES) return compress(body, encoding);
+  for (const [oldKey, entry] of compressedAssets) {
+    if (compressionCacheBytes + reservation <= MAX_COMPRESSION_CACHE_BYTES &&
+        compressedAssets.size < MAX_COMPRESSION_CACHE_ENTRIES) break;
+    if (!entry.finished) continue;
+    compressedAssets.delete(oldKey);
+    compressionCacheBytes -= entry.bytes;
+  }
+  if (compressionCacheBytes + reservation > MAX_COMPRESSION_CACHE_BYTES ||
+      compressedAssets.size >= MAX_COMPRESSION_CACHE_ENTRIES) return compress(body, encoding);
+  const entry = { bytes: reservation, finished: false, promise: null };
+  compressionCacheBytes += reservation;
+  entry.promise = compress(body, encoding).then((result) => {
+    compressionCacheBytes += result.length - entry.bytes;
+    entry.bytes = result.length;
+    entry.finished = true;
+    return result;
+  }, (error) => {
+    compressedAssets.delete(key);
+    compressionCacheBytes -= entry.bytes;
+    throw error;
+  });
+  compressedAssets.set(key, entry);
+  return entry.promise;
+}
 
 function headerString(value) {
   return Array.isArray(value) ? value.join(',') : (value ?? '');
@@ -81,10 +126,10 @@ async function sendStatic(req, res, filePath, body, contentType) {
 
   const encoding = chooseCompression(req, filePath);
   if (encoding === 'br') {
-    body = await brotliAsync(body);
+    body = await compressedAsset(filePath, body, 'br');
     headers['content-encoding'] = 'br';
   } else if (encoding === 'gzip') {
-    body = await gzipAsync(body);
+    body = await compressedAsset(filePath, body, 'gzip');
     headers['content-encoding'] = 'gzip';
   }
 
@@ -175,6 +220,7 @@ const server = http.createServer(async (req, res) => {
   if (pathname === '/legacy' || pathname.startsWith('/legacy/')) return notFound(res);
   let p = normalize(pathname).replace(/^(\.\.[/\\])+/, '');
   if (p === '/' || p === '\\') p = '/index.html';
+  if (p.endsWith('.br') || p.endsWith('.gz')) return notFound(res);
   try {
     const body = await readFile(join(ROOT, p));
     await sendStatic(req, res, p, body, MIME[extname(p)] ?? 'application/octet-stream');

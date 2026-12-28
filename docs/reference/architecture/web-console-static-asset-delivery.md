@@ -96,6 +96,9 @@ built-ins and does not write precompressed files to disk. It inspects `Accept-En
 - otherwise return gzip (`content-encoding: gzip`) when the client accepts `gzip`;
 - leave non-compressible assets such as PNG, ICO, and WOFF2 uncompressed.
 
+Brotli uses quality 5. Compressed `/assets/` variants share in-flight compression and are cached in
+memory, bounded by 32 MiB and 256 entries; addresses ending in `.br` or `.gz` return 404.
+
 The Node static server sets `Vary: Accept-Encoding` on compressible asset responses so caches do not
 serve a compressed variant to a client that did not request it.
 
