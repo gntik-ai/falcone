@@ -82,5 +82,67 @@
   "notFoundDescription": "The requested workspace was not found.",
   "back": "Back to workspaces",
   "closeToast": "Close notification",
-  "notifications": "Notifications"
+  "notifications": "Notifications",
+  "credentialHints": {
+    "postgres-uri": "Use the database user credential shown in the workspace console.",
+    "postgres-node-pg": "Use the database user credential shown in the workspace console.",
+    "postgres-python-psycopg2": "Use the database user credential shown in the workspace console.",
+    "postgres-query": "Run the query using the workspace PostgreSQL connection.",
+    "mongo-uri": "Use the password or API key of the Mongo user provisioned for this workspace.",
+    "mongo-node-mongoose": "Use the password or API key of the Mongo user provisioned for this workspace.",
+    "mongo-python-pymongo": "Use the password or API key of the Mongo user provisioned for this workspace.",
+    "mongo-find": "Run the example with your workspace Mongo credentials.",
+    "kafka-produce-node": "Use the Kafka credentials provisioned for this workspace.",
+    "kafka-consume-node": "Use the Kafka credentials provisioned for this workspace.",
+    "kafka-list-topics": "Configure SASL/TLS with the workspace Kafka credentials before running this command.",
+    "storage-aws-cli": "Replace the placeholders with your workspace access keys or temporary credentials.",
+    "storage-node-sdk": "Replace the placeholders with your workspace access keys or temporary credentials.",
+    "storage-python-boto3": "Replace the placeholders with your workspace access keys or temporary credentials.",
+    "storage-list-objects": "Authenticate with the workspace access keys before listing objects.",
+    "function-curl": "Add your real token/API key according to the HTTP policy exposed by the function.",
+    "function-node-fetch": "Add your real token/API key according to the HTTP policy exposed by the function.",
+    "function-python-requests": "Add your real token/API key according to the HTTP policy exposed by the function.",
+    "function-list": "Configure your OpenWhisk context with the workspace credentials before listing actions.",
+    "realtime-js-browser-basic": "Obtain your access token from Keycloak before opening the subscription.",
+    "realtime-receive-events": "Authenticate first and reuse the active realtime connection.",
+    "realtime-unsubscribe": "Use the same authenticated workspace connection to cancel the subscription.",
+    "webhooks-curl": "Use a workspace bearer token.",
+    "scheduling-curl": "Use a workspace bearer token.",
+    "postgres-http": "Use a workspace bearer token and replace the database, schema and table placeholders.",
+    "mongo-http": "Use a workspace bearer token and replace the database and collection placeholders."
+  },
+  "snippetLabels": {
+    "postgres-uri": "PostgreSQL URI",
+    "postgres-query": "Query example",
+    "mongo-uri": "MongoDB URI",
+    "mongo-find": "Find documents",
+    "kafka-produce-node": "Produce event (Node.js)",
+    "kafka-consume-node": "Consume events (Node.js)",
+    "kafka-list-topics": "List topics",
+    "storage-list-objects": "List objects",
+    "function-list": "List actions",
+    "realtime-receive-events": "Receive events",
+    "realtime-unsubscribe": "Unsubscribe"
+  },
+  "dependencyNotes": {
+    "eventStreaming": "Requires Event Streaming (kafka-events) to be enabled."
+  },
+  "credentialLocation": "Settings → Applications → [your application] → Credentials",
+  "serviceLabels": {
+    "postgres-database": "PostgreSQL",
+    "mongo-collection": "MongoDB",
+    "storage-bucket": "Storage bucket",
+    "serverless-function": "Serverless Function",
+    "realtime-subscription": "Realtime",
+    "webhooks": "Webhooks",
+    "scheduling": "Scheduling"
+  },
+  "categories": {
+    "data": "Data",
+    "storage": "Storage",
+    "functions": "Functions",
+    "realtime": "Realtime",
+    "webhooks": "Webhooks",
+    "scheduling": "Scheduling"
+  }
 }
