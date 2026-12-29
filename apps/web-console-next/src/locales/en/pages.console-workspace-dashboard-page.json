@@ -50,5 +50,8 @@
   "copied": "Copied to clipboard",
   "copyLabel": "Copy {label}",
   "copiedLabel": "{label} copied",
-  "actions": "Actions"
+  "actions": "Actions",
+  "workspaceNavigation": "Workspace navigation",
+  "documentation": "Documentation",
+  "realtime": "Realtime"
 }

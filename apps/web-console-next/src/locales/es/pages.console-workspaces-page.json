@@ -5,7 +5,7 @@
   "noTenantSelected": "Sin organización seleccionada",
   "create": "Nueva área de trabajo",
   "inventory": "Inventario",
-  "inventoryDescription": "Crea áreas de trabajo nuevas sin salir de la consola administrativa.",
+  "inventoryDescription": "Consulta y abre las áreas de trabajo de tu organización.",
   "readOnly": "Solo lectura · tu rol ({role}) no puede crear áreas de trabajo",
   "noTenant": "Sin organización activa",
   "tenantRequired": "Selecciona una organización.",
@@ -85,5 +85,20 @@
   },
   "badge": "Áreas de trabajo",
   "notifications": "Notificaciones",
-  "notConfigured": "No configurado"
+  "notConfigured": "No configurado",
+  "inventoryLoading": "Cargando áreas de trabajo…",
+  "inventoryError": "No se pudieron cargar las áreas de trabajo.",
+  "inventoryEmpty": "No hay áreas de trabajo",
+  "inventoryEmptyDescription": "Crea un área de trabajo para comenzar.",
+  "environment": "Entorno",
+  "status": "Estado",
+  "inventoryEmptyReadOnlyDescription": "Esta organización aún no tiene áreas de trabajo.",
+  "workspaceStates": {
+    "active": "Activa",
+    "provisioning": "En aprovisionamiento",
+    "suspended": "Suspendida",
+    "disabled": "Deshabilitada",
+    "deleted": "Eliminada",
+    "failed": "Fallida"
+  }
 }

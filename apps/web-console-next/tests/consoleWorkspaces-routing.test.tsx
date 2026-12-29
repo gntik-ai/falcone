@@ -61,3 +61,25 @@ test('renders English with no stored locale and switches the page to Spanish', a
   expect(screen.getByRole('button', { name: es.create })).toBeVisible()
   expect(screen.getByRole('heading', { name: es.inventory })).toBeVisible()
 })
+
+test.each(['workspaces', 'tenants'])('recovers Inventory after the initial %s request fails', async (resource) => {
+  let respond!: (response: Response) => void
+  const pending = new Promise<Response>((resolve) => { respond = resolve })
+  let attempts = 0
+  const workspace = { workspaceId: 'inventory-recovery', tenantId, displayName: 'Recovered workspace' }
+  const path = resource === 'tenants' ? `/v1/tenants/${tenantId}` : workspaceUrl(tenantId)
+  setup({
+    [`GET ${workspaceUrl(tenantId)}`]: { items: [workspace] },
+    [`GET ${path}`]: () => ++attempts === 1 ? pending : Response.json(resource === 'tenants' ? { tenant } : { items: [workspace] }),
+  })
+  open('/console/workspaces')
+  const inventory = await screen.findByTestId('console-workspaces-page', {}, { timeout: 10000 })
+  await waitFor(() => expect(attempts).toBe(1))
+  expect(within(inventory).getByText(es.inventoryLoading)).toBeVisible()
+  expect(within(inventory).queryByText(es.noTenant)).toBeNull()
+  respond(Response.json({ code: 'INTERNAL_ERROR' }, { status: 500 }))
+  expect(await within(inventory).findByText(es.inventoryError)).toBeVisible()
+  fireEvent.click(within(inventory).getByRole('button', { name: es.retry }))
+  expect(await screen.findByRole('link', { name: workspace.displayName })).toBeVisible()
+  expect(attempts).toBe(2)
+})
