@@ -15,13 +15,13 @@ const config = buildJobConfig({
 }, 'CA');
 
 // Returns the Job and the ConfigMap exactly as the control plane sends them to Kubernetes.
-async function createdObjects(language) {
+async function createdObjects(language, environment) {
   const sent = {};
   const request = async (method, path, body) => {
     sent[body.kind] = body;
     return { status: 201, body: { ...body, metadata: { ...body.metadata, uid: 'job-uid' } } };
   };
-  const build = { build_id: 'bld_0123456789abcdef01234567', language, entrypoint: 'main', source_digest: `sha256:${'b'.repeat(64)}` };
+  const build = { environment, build_id: 'bld_0123456789abcdef01234567', language, entrypoint: 'main', source_digest: `sha256:${'b'.repeat(64)}` };
   await createBuildJob(request, build, 'def main(args):\n    return args\n', 'one-time-token', config);
   return sent;
 }
@@ -53,3 +53,23 @@ for (const language of LANGUAGES) {
     }
   });
 }
+
+for (const language of LANGUAGES) test(`${language} request.json preserves maximum settings with JSON expansion`, async () => {
+  const { nativeFunctionSettings } = await import('../../apps/control-plane/native-function-settings.mjs');
+  const environment = Object.fromEntries(Array.from({ length: 32 }, (_, index) => [`Setting_${index}`, '\u0001'.repeat(512)]));
+  const settings = nativeFunctionSettings({ environment });
+  const { ConfigMap } = await createdObjects(language, settings.environment);
+  const request = ConfigMap.data['request.json'];
+  assert.ok(Buffer.byteLength(request) > 16 * 1024);
+  assert.ok(Buffer.byteLength(request) < 128 * 1024);
+  assert.deepEqual(JSON.parse(request).environment, environment);
+});
+
+for (const name of ['python', 'javascript', 'typescript']) test(`${name} upload budgets distinguish exact HTTP helper imports`, async () => {
+  const { builtFunctionPolicy } = await import('../../apps/control-plane/function-builds/upload.mjs');
+  const language = languageForBuild(name);
+  const imports = [...language.allowance.sourceImports, ...language.allowance.httpHelperImports];
+  assert.equal(builtFunctionPolicy({ language: name }, imports).budgets.maxHostCalls, 221);
+  assert.equal(builtFunctionPolicy({ language: name }, language.allowance.imports).budgets.maxHostCalls, 201);
+  assert.equal(builtFunctionPolicy({ language: name }, [...imports, imports[0]]).budgets.maxHostCalls, 201);
+});

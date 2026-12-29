@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:falcone:contracts:language-profile-matrix:11",
-  "title": "ctr-language-profile-matrix v11",
+  "$id": "urn:falcone:contracts:language-profile-matrix:12",
+  "title": "ctr-language-profile-matrix v12",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -915,6 +915,19 @@
               "$ref": "#/$defs/alphaCompiler"
             }
           ]
+        },
+        "sourceImports": {
+          "const": [
+            "falcone:host/cancellation@0.2.0",
+            "falcone:host/logging@0.2.0"
+          ],
+          "description": "Base exact imports for HTTP-helper source worlds only; plain sources use imports unchanged."
+        },
+        "httpHelperImports": {
+          "const": [
+            "falcone:host/http@0.2.0"
+          ],
+          "description": "Additional exact imports for HTTP-helper source worlds only."
         }
       },
       "allOf": [
@@ -1061,6 +1074,19 @@
         },
         "compiler": {
           "$ref": "#/$defs/toolchainIdentity"
+        },
+        "sourceImports": {
+          "const": [
+            "falcone:host/cancellation@0.2.0",
+            "falcone:host/logging@0.2.0"
+          ],
+          "description": "Base exact imports for HTTP-helper source worlds only; plain sources use imports unchanged."
+        },
+        "httpHelperImports": {
+          "const": [
+            "falcone:host/http@0.2.0"
+          ],
+          "description": "Additional exact imports for HTTP-helper source worlds only."
         }
       }
     },
@@ -2035,5 +2061,58 @@
         }
       }
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "matrixVersion": {
+            "enum": [
+              "13",
+              "14"
+            ]
+          }
+        },
+        "required": [
+          "matrixVersion"
+        ]
+      },
+      "then": {
+        "properties": {
+          "profiles": {
+            "properties": {
+              "python": {
+                "properties": {
+                  "evidence": {
+                    "properties": {
+                      "januaryAlphaAllowance": {
+                        "required": [
+                          "sourceImports",
+                          "httpHelperImports"
+                        ]
+                      }
+                    }
+                  }
+                }
+              },
+              "javascript": {
+                "properties": {
+                  "evidence": {
+                    "properties": {
+                      "javascriptBuildAllowance": {
+                        "required": [
+                          "sourceImports",
+                          "httpHelperImports"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

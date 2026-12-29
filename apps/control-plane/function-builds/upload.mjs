@@ -1,4 +1,4 @@
-import { languageForBuild, componentLimit } from './languages.mjs';
+import { languageForBuild, usesHttpHelper, componentLimit } from './languages.mjs';
 import { createHash } from 'node:crypto';
 import { deployPythonComponent } from '../functions-api/revisions/python-component.mjs';
 import { sourceBuildEnabled } from './mode.mjs';
@@ -42,11 +42,12 @@ export function parseMultipart(body, contentType) {
 }
 
 // Grants, budgets and configuration are Falcone's decision for this Function's own tenant and
-// workspace (same shape as the approved json-transform sample); nothing is read from the upload.
-export function builtFunctionPolicy(row) {
+// workspace. Only the exact validated HTTP-helper import form increases the host-call budget.
+export function builtFunctionPolicy(row, imports) {
+  const language = languageForBuild(row.language);
   const path = `source-builds/${row.tenant_id}/${row.workspace_id}/${row.function_id}`;
   return {
-    budgets: { fuel: languageForBuild(row.language)?.componentPolicy.fuel ?? 100000000, timeoutMs: row.timeout_ms ?? 120000, memoryBytes: (row.memory_mb ?? 256) * 1048576, maxHostCalls: languageForBuild(row.language)?.componentPolicy.maxHostCalls ?? 1 },
+    budgets: { fuel: language?.componentPolicy.fuel ?? 100000000, timeoutMs: row.timeout_ms ?? 120000, memoryBytes: (row.memory_mb ?? 256) * 1048576, maxHostCalls: usesHttpHelper(language, imports) ? 221 : language?.componentPolicy.maxHostCalls ?? 201 },
     grants: [
       { family: 'storage', interface: 'falcone:host/storage@0.2.0', scope: { prefixes: [path] } },
       { family: 'http', interface: 'falcone:host/http@0.2.0', scope: { hosts: ['source-build.invalid'] } },
@@ -81,7 +82,7 @@ function publishPayload(row, result, bytes) {
   const artifactDigest = digest(bytes);
   return { runtimeMode: 'wasm', profile: language.matrixProfile, componentBase64: bytes.toString('base64'),
     artifactDigest, sourceDigest: row.source_digest, build: result.build,
-    manifest: { ...structuredClone(result.manifest), artifactDigest, ...builtFunctionPolicy(row) } };
+    manifest: { ...structuredClone(result.manifest), artifactDigest, ...builtFunctionPolicy(row, result.manifest.imports) } };
 }
 
 // POST /v1/internal/function-builds/{buildId}/result — the builder's only door. The caller proves
@@ -116,6 +117,7 @@ export async function fnBuildUpload(ctx, res) {
     if (result.status === 'failed') {
       const settingsUnsupported = Object.keys(row.environment ?? {}).length > 0
         && (result.code === 'SETTINGS_NOT_SUPPORTED'
+          || typeof result.message === 'string' && result.message.startsWith('Plain settings are not supported for ')
           || result.message === 'Environment settings are only supported for Python by this builder');
       await failBuild(client, buildId, settingsUnsupported
         ? { code: 'SETTINGS_NOT_SUPPORTED', message: `This installation's builder does not support plain settings for ${row.language}.` }
