@@ -4,6 +4,7 @@ import { flowsEndpoints } from '../parity/pages/console-flows-page.manifest.ts';
 import { functionsEndpoints } from '../parity/pages/console-functions-page.manifest.ts';
 import { endpoints as storageEndpoints } from '../parity/pages/console-storage-page.manifest.ts';
 import { capabilitiesPath, capabilityFixtures } from '../parity/pages/console-realtime-page.manifest.ts';
+import { overviewEndpoints } from '../parity/pages/overview.manifest.ts';
 import { startServer } from './server.mjs';
 
 // Only synthetic credentials are entered; do not retain credential-entry traces.
@@ -23,7 +24,7 @@ function session(userId = 'synthetic-user') {
 async function install(page, userId) {
   const contextCalls = [];
   const unmatched = [];
-  const endpoints = Object.values({ ...flowsEndpoints, ...functionsEndpoints, ...storageEndpoints });
+  const endpoints = Object.values({ ...flowsEndpoints, ...functionsEndpoints, ...storageEndpoints, ...overviewEndpoints });
   await page.route('**/v1/**', async (route) => {
     const request = route.request();
     const { pathname } = new URL(request.url());
