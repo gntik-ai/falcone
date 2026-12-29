@@ -19,7 +19,7 @@ test('the Go table entry uses the owner allowance, a fixed Main and its own budg
   assert.equal(go.allowance, languageMatrix.profiles.go.evidence.goBuildAllowance);
   assert.equal(go.allowance.compiler.kind, 'toolchain');
   assert.deepEqual([go.builderLanguage, go.sourceFile, go.entryPoint, go.fixedEntryPoint, go.plainSettings],
-    ['go', 'source.go', 'Main', true, false]);
+    ['go', 'source.go', 'Main', true, true]);
   assert.equal(go.componentPolicy.wasmToolsVersion, go.allowance.compiler.tools.wasm_tools.version);
   assert.equal(go.componentPolicy.componentLimit, 18 * 1048576);
   assert.match(go.starterExample, /func Main\(params map\[string\]any\) \(any, error\)/);

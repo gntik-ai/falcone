@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  functionState, scopedAction, scopedInventory, buildIdempotencyKey, buildInProgress, deleteFunction, deployFunction, failureOf, getAction, getActivation, getActivationLogs, getActivationResult, invokeFunction, isSourceRuntime, listActivations, listBuilds, listVersions, loadInventory,
+  usesNativeLimits, functionState, scopedAction, scopedInventory, buildIdempotencyKey, buildInProgress, deleteFunction, deployFunction, failureOf, getAction, getActivation, getActivationLogs, getActivationResult, invokeFunction, isSourceRuntime, listActivations, listBuilds, listVersions, loadInventory,
   rollbackFunction, ROLLBACK_REASON, InventoryError,
   type SourceLanguage, type ActivationCollection, type ActivationLog, type BuildCollection, type ActivationResult, type DeployDraft, type Failure, type FunctionAction, type FunctionActivation, type FunctionInventory, type InvocationAccepted,
   type MutationAccepted, type ResponseMode, type RollbackAccepted, type VersionCollection,
@@ -49,7 +49,7 @@ export type DraftIssue = { fieldId: string; message: 'required' | 'pattern' | 's
 export const EMPTY_DRAFT: DeployDraft = { actionName: '', runtime: '', entrypoint: '', inlineCode: '', timeoutMs: '', memoryMb: '', environment: '' }
 export const draftFrom = (action: FunctionAction): DeployDraft => ({
   nativeEngine: action.nativeEngine === true,
-  environment: action.execution?.runtime?.startsWith('python') && action.execution?.environment ? JSON.stringify(action.execution.environment, null, 2) : '',
+  environment: action.execution?.environment ? JSON.stringify(action.execution.environment, null, 2) : '',
   actionName: action.actionName,
   runtime: action.execution?.runtime ?? '',
   entrypoint: action.execution?.entrypoint ?? '',
@@ -59,8 +59,7 @@ export const draftFrom = (action: FunctionAction): DeployDraft => ({
 })
 export const FIELD_IDS = { actionName: 'functions-action-name', runtime: 'functions-runtime', entrypoint: 'functions-entrypoint', timeoutMs: 'functions-timeout-ms', memoryMb: 'functions-memory-mb', inlineCode: 'functions-inline-code' } as const
 
-export const usesNativeLimits = (draft: DeployDraft, languages: readonly SourceLanguage[] = []) =>
-  draft.nativeEngine && (draft.runtime === 'python:3.12' || languages.some(language => language.runtimeIds.includes(draft.runtime)))
+export { usesNativeLimits } from './api'
 
 // Legacy :781-790: required fields, then the name pattern. The summary lists every problem, so all are collected.
 export function validateDraft(draft: DeployDraft, languages: readonly SourceLanguage[] = []): DraftIssue[] {
@@ -73,10 +72,10 @@ export function validateDraft(draft: DeployDraft, languages: readonly SourceLang
       if (draft[field].trim() && (!Number.isInteger(value) || value < min || value > max)) issues.push({ fieldId: FIELD_IDS[field], message })
     }
   }
-  if (draft.nativeEngine && draft.runtime === 'python:3.12' && draft.environment?.trim()) {
+  if (usesNativeLimits(draft, languages) && draft.environment?.trim()) {
     try {
       const settings = JSON.parse(draft.environment)
-      if (!settings || typeof settings !== 'object' || Array.isArray(settings) || Object.keys(settings).length > 32 || Object.entries(settings).some(([name, value]) => !/^[A-Z0-9_]+$/.test(name) || /SECRET|PASSWORD|TOKEN|KEY|CREDENTIAL/.test(name) || typeof value !== 'string' || value.includes('\0')) || new TextEncoder().encode(JSON.stringify(settings)).length > 4096) issues.push({ fieldId: 'functions-environment', message: 'settingsInvalid' })
+      if (!settings || typeof settings !== 'object' || Array.isArray(settings) || Object.keys(settings).length > 32 || Object.entries(settings).some(([name, value]) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || /SECRET|PASSWORD|TOKEN|KEY|CREDENTIAL/i.test(name) || typeof value !== 'string' || value.includes('\0') || new TextEncoder().encode(value).length > 4096) || Object.values(settings).reduce<number>((total, value) => total + new TextEncoder().encode(value as string).length, 0) > 16384) issues.push({ fieldId: 'functions-environment', message: 'settingsInvalid' })
     } catch { issues.push({ fieldId: 'functions-environment', message: 'settingsInvalid' }) }
   }
   if (draft.actionName.trim() && !/^[a-z][a-z0-9-]{1,62}$/.test(draft.actionName.trim())) issues.push({ fieldId: FIELD_IDS.actionName, message: 'pattern' })
@@ -288,7 +287,7 @@ export function useFunctions({ tenantId, workspaceId, notify, linkedResourceId, 
     setDeployOp({ ...idleOp<MutationAccepted>(), busy: true })
     const creating = mode === 'create'
     try {
-      const data = await deployFunction(mode, { tenantId, workspaceId, resourceId: selectedId, activationPolicy: detail.data?.activationPolicy }, draft, keyOf(deployKey))
+      const data = await deployFunction(mode, { tenantId, workspaceId, resourceId: selectedId, activationPolicy: detail.data?.activationPolicy }, draft, keyOf(deployKey), inventory.data?.sourceLanguages)
       deployKey.current = ''
       setDeployOp({ ...idleOp<MutationAccepted>(), data })
       notify({ kind: creating ? 'created' : 'deployed', name: draft.actionName.trim() })

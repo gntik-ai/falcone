@@ -49,14 +49,17 @@ for (const [name, runtime, entryPoint, label] of [['java', 'java:21', 'main', 'J
       await expect(surface(parity).getByLabel(c.form.entrypoint, { exact: true })).toHaveValue(entryPoint)
       await expect(surface(parity).getByLabel(c.form.entrypoint, { exact: true })).toHaveAttribute('readonly', '')
       await expect(surface(parity).getByText(c.form.languageNotes[name], { exact: true })).toBeVisible()
+      await surface(parity).getByLabel(c.form.settings, { exact: true }).fill('{"color":"blue"}')
+      await expect(surface(parity).getByText(`${c.form.settingsHelp} ${c.form.settingsRead[name]}`, { exact: true })).toBeVisible()
       await check.assertAccessibility(parity)
       for (const width of [375, 768, 1280]) {
         await check.assertResponsive(parity, width)
+        await surface(parity).getByLabel(c.form.settings, { exact: true }).scrollIntoViewIfNeeded()
         await info.attach(`${name}-${locale}-${width}-language-choice`, { body: await parity.page.screenshot({ fullPage: true }), contentType: 'image/png' })
       }
       await button(parity, c.form.create).click()
       await expect.poll(() => calls(parity).filter(call => call.method === 'POST' && call.path === createPath).length).toBe(1)
-      expect(calls(parity).find(call => call.method === 'POST' && call.path === createPath)?.body).toMatchObject({ execution: { runtime, entrypoint: entryPoint }, source: { inlineCode: language.starterExample } })
+      expect(calls(parity).find(call => call.method === 'POST' && call.path === createPath)?.body).toMatchObject({ execution: { runtime, entrypoint: entryPoint, environment: { color: 'blue' } }, source: { inlineCode: language.starterExample } })
       await expect(surface(parity).getByTestId('functions-builds')).toContainText(c.builds.state.succeeded)
       await surface(parity).getByRole('tab', { name: c.tabs.invoke, exact: true }).click()
       await button(parity, c.invoke.action).click()
@@ -71,11 +74,12 @@ for (const [name, runtime, entryPoint, label] of [['java', 'java:21', 'main', 'J
       await expect(panel.getByTestId('functions-build-line')).toHaveText(copy.builds.line.replace('{line}', '2'))
       await expect(panel.getByTestId('functions-build-serving')).toHaveText(copy.builds.previousServes)
       await surface(parity).getByRole('tab', { name: copy.tabs.deploy, exact: true }).click()
+      await surface(parity).getByLabel(copy.form.settings, { exact: true }).fill('{"color":"blue"}')
       await surface(parity).getByLabel(copy.form.inlineCode, { exact: true }).fill(language.starterExample)
       await button(parity, copy.form.update).click()
       await expect(panel).toHaveAttribute('data-build-status', 'succeeded')
       expect(calls(parity).find(call => call.method === 'PATCH' && call.path === actionPath(1))?.body).toMatchObject({
-        execution: { runtime, entrypoint: entryPoint }, source: { inlineCode: language.starterExample } })
+        execution: { runtime, entrypoint: entryPoint, environment: { color: 'blue' } }, source: { inlineCode: language.starterExample } })
     })
 
   })

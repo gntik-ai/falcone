@@ -32,7 +32,7 @@ test('PostgreSQL restores the plain settings saved with a rolled back version', 
   }
 });
 
-for (const backend of ['native', 'knative']) test(`PostgreSQL ${backend} rollback acquires the secret lock with native alpha enabled`, { skip: !process.env.DATABASE_URL }, async t => {
+for (const backend of ['native', 'knative', 'native-invalid-settings']) test(`PostgreSQL ${backend} rollback validates its target under the secret lock with native alpha enabled`, { skip: !process.env.DATABASE_URL }, async t => {
   const schema = `rollback_lock_${randomUUID().replaceAll('-', '')}`;
   const admin = new pg.Pool({ connectionString: process.env.DATABASE_URL });
   await admin.query(`CREATE SCHEMA ${schema}`);
@@ -42,11 +42,11 @@ for (const backend of ['native', 'knative']) test(`PostgreSQL ${backend} rollbac
   const definition = { resourceId: 'fn-settings', workspaceId: 'ws-settings', tenantId: 'tenant-settings', actionName: 'settings',
     runtime: 'python:3.12', entrypoint: 'main', sourceCode: 'def main(args): return args', memoryMb: 128, timeoutMs: 1000,
     ksvcName: 'fn-settings-service' };
-  await upsertFnAction(pool, { ...definition, plainSettings: { COLOR: 'blue' } });
+  await upsertFnAction(pool, { ...definition, plainSettings: backend === 'native-invalid-settings' ? { '1COLOR': 'blue' } : { COLOR: 'blue' } });
   const target = (await listFnActionVersions(pool, definition.resourceId))[0];
   await upsertFnAction(pool, { ...definition, sourceCode: 'def main(args): return {}', plainSettings: { COLOR: 'red' } });
   await pool.query(`INSERT INTO function_backend_selections (tenant_id, workspace_id, resource_id, backend, target_mode, generation, actor)
-    VALUES ($1,$2,$3,$4,'wasm',1,'operator')`, [definition.tenantId, definition.workspaceId, definition.resourceId, backend]);
+    VALUES ($1,$2,$3,$4,'wasm',1,'operator')`, [definition.tenantId, definition.workspaceId, definition.resourceId, backend === 'native-invalid-settings' ? 'native' : backend]);
   let deployments = 0;
   const result = await FN_HANDLERS.fnRollback({
     pool, params: { actionId: definition.resourceId }, body: { versionId: target.version_id },
@@ -58,6 +58,14 @@ for (const backend of ['native', 'knative']) test(`PostgreSQL ${backend} rollbac
     deployKnativeService: async name => { assert.equal(name, definition.ksvcName); deployments++; },
     functionBuildRunner: { cancel: async () => {}, kick() {} },
   });
+  assert.equal((await pool.query('SELECT count(*)::int AS count FROM pg_locks WHERE locktype=\'advisory\' AND pid=pg_backend_pid()')).rows[0].count, 0);
+  if (backend === 'native-invalid-settings') {
+    assert.equal(result.statusCode, 400);
+    assert.equal(result.body.code, 'SETTING_NOT_ALLOWED');
+    assert.equal((await pool.query('SELECT plain_settings FROM fn_actions WHERE resource_id=$1', [definition.resourceId])).rows[0].plain_settings.COLOR, 'red');
+    assert.equal((await pool.query('SELECT * FROM function_builds')).rows.length, 0);
+    return;
+  }
   assert.equal(result.statusCode, 202);
   assert.equal(deployments, backend === 'knative' ? 1 : 0);
   const builds = (await pool.query('SELECT * FROM function_builds')).rows;
@@ -67,5 +75,4 @@ for (const backend of ['native', 'knative']) test(`PostgreSQL ${backend} rollbac
     assert.deepEqual(builds[0].environment, { COLOR: 'blue' });
     assert.equal(builds[0].timeout_ms, 1000);
   }
-  assert.equal((await pool.query('SELECT count(*)::int AS count FROM pg_locks WHERE locktype=\'advisory\' AND pid=pg_backend_pid()')).rows[0].count, 0);
 });

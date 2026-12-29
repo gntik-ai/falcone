@@ -590,9 +590,6 @@ async function fnDeploy(ctx) {
   }
   const buildSource = registerNative && sourceBuildEnabled(ctx.env ?? process.env);
   const language = languageForRuntime(runtime);
-  if (buildSource && !language.plainSettings && b.execution?.environment !== undefined) {
-    return err(400, 'VALIDATION_ERROR', language.settingsRefusal);
-  }
   const fixedEntryPoint = buildSource && language.fixedEntryPoint ? language.entryPoint : null;
   if (fixedEntryPoint && (b.execution?.entrypoint ?? fixedEntryPoint) !== fixedEntryPoint) {
     return err(400, 'VALIDATION_ERROR', `The entry point of this language is ${fixedEntryPoint}.`);
@@ -608,7 +605,7 @@ async function fnDeploy(ctx) {
   const limits = b.execution?.limits ?? {};
   let nativeSettings;
   if (registerNative) {
-    try { nativeSettings = nativeFunctionSettings(b.execution, language?.plainSettings ? existing ?? {} : { ...existing, plain_settings: {} }, ctx.env ?? process.env); }
+    try { nativeSettings = nativeFunctionSettings(b.execution, existing ?? {}, ctx.env ?? process.env); }
     catch (error) { return err(400, error.code, error.message); }
   }
   const memoryMb = nativeSettings?.memoryMb ?? (Number(limits.memoryMb) || 256);
@@ -1040,6 +1037,14 @@ async function fnRollback(ctx) {
   if (native && !isSourceBuildTester(ctx.identity, ctx.env ?? process.env)) {
     return err(403, 'SOURCE_BUILD_NOT_ALLOWED', 'Building a Function from source is limited to the testers named for this installation.');
   }
+  let settings;
+  if (native) {
+    try {
+      settings = nativeFunctionSettings({}, { ...target, plain_settings: target.plain_settings ?? {} }, ctx.env ?? process.env);
+    } catch (error) {
+      return err(400, error.code ?? 'VALIDATION_ERROR', error.message);
+    }
+  }
   const refs = normalizedSecretRefs(target);
   const { secretEnv, error: resolutionError } = await resolveDeclaredFunctionSecrets(ctx, r.tenant_id, r.workspace_id, refs);
   if (resolutionError) return resolutionError;
@@ -1063,7 +1068,6 @@ async function fnRollback(ctx) {
   if (!updated) return err(409, 'ROLLBACK_STATE_CONFLICT', 'function version could not be activated');
   let buildId;
   if (native) {
-    const settings = nativeFunctionSettings({}, { ...target, plain_settings: target.plain_settings ?? {} }, ctx.env ?? process.env);
     const { build, superseded } = await createBuild(ctx.pool, {
       tenantId: r.tenant_id, workspaceId: r.workspace_id, functionId: r.resource_id,
     }, {

@@ -268,8 +268,10 @@ test('native call diagnostics and settings are validated by the current generate
   for (const document of [inventory, loadInventory('apps/control-plane-executor/openapi/control-plane.openapi.json')]) {
     const execution = schemaValidator(document, 'FunctionActionExecutionConfiguration');
     const configuration = { runtime: 'python:3.12', entrypoint: 'main', parameters: {}, limits: { timeoutMs: 1000, memoryMb: 64 }, environment: { COLOR: 'blue' } };
-    assert.equal(execution(configuration), true, JSON.stringify(execution.errors));
-    assert.equal(execution({ ...configuration, environment: { COLOR: 123 } }), false);
+    for (const runtime of ['python:3.12', 'nodejs:20', 'typescript', 'go:1.26', 'java:21', 'dotnet:10']) {
+      assert.equal(execution({ ...configuration, runtime, environment: { lower: 'value' } }), true, JSON.stringify(execution.errors));
+      assert.equal(execution({ ...configuration, runtime, environment: { COLOR: 123 } }), false);
+    }
     const activation = schemaValidator(document, 'FunctionActivation');
     const call = {
       activationId: 'act_abc123', resourceId: 'res_abc123', status: 'failed', startedAt: '2026-12-24T00:00:00Z',

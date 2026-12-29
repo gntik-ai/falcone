@@ -117,12 +117,19 @@ plain settings. Knative Functions retain their existing limit editor and reject
 nonempty plain settings with `SETTINGS_REQUIRE_NATIVE_ENGINE` instead of silently
 discarding them.
 
-In the non-production native Python path, `execution.environment` accepts up to
-32 plain string settings (4 KiB total). Settings are compiled into the component
-and are **not for secrets**. Names use capital letters, digits and underscore;
+In the non-production native source-build path for all six languages, `execution.environment` accepts up to
+32 plain string settings (4 KiB per value, 16 KiB combined values). Settings are compiled into the component
+and are **not for secrets**. Names match `[A-Za-z_][A-Za-z0-9_]*`;
 names containing SECRET, PASSWORD, TOKEN, KEY or CREDENTIAL are refused.
 Redeploying settings queues a source build; the active revision continues serving
-its compiled settings until the new build succeeds.
+its compiled settings until the new build succeeds. A builder that does not support
+settings fails the deployment with one sentence naming the language; the active
+revision stays unchanged. Updating a setting creates a new version, and rollback
+restores that version's settings. Versions without settings restore an empty environment.
+
+Read a setting with `os.environ` in Python, `process.env` in JavaScript and
+TypeScript, `os.Getenv` in Go, `System.getenv` in Java, or
+`Environment.GetEnvironmentVariable` in .NET. Settings are not for passwords.
 
 `execution.limits.timeoutMs` accepts 1000–60000 and `memoryMb` accepts 64–512.
 Installation ceilings are `FUNCTIONS_NATIVE_MAX_TIMEOUT_MS` (default 60000) and

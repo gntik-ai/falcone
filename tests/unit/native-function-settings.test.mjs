@@ -11,8 +11,8 @@ for (const limits of [{ timeoutMs: 0 }, { timeoutMs: 61000 }, { memoryMb: 63 }, 
 }
 test('native settings enforce the builder limits and secret-name refusal', () => {
   assert.throws(() => nativeFunctionSettings({ environment: Object.fromEntries(Array.from({ length: 33 }, (_, i) => [`A${i}`, 'x'])) }), { code: 'VALIDATION_ERROR' });
-  assert.throws(() => nativeFunctionSettings({ environment: { A: 'x'.repeat(4096) } }), { code: 'VALIDATION_ERROR' });
-  for (const name of ['SECRET', 'PASSWORD', 'TOKEN', 'API_KEY', 'CREDENTIAL', 'lower']) {
+  assert.throws(() => nativeFunctionSettings({ environment: { A: 'x'.repeat(4097) } }), { code: 'VALIDATION_ERROR' });
+  for (const name of ['SECRET', 'PASSWORD', 'TOKEN', 'API_KEY', 'CREDENTIAL', '1invalid']) {
     assert.throws(() => nativeFunctionSettings({ environment: { [name]: 'value' } }), { code: 'SETTING_NOT_ALLOWED' });
   }
   assert.throws(() => nativeFunctionSettings({ environment: { A: 'a\0b' } }), { code: 'VALIDATION_ERROR' });
@@ -110,4 +110,16 @@ test('Function reads advertise native controls only for the server selected runt
   assert.equal((await FN_HANDLERS.fnActionDetail({ ...ctx, env: {} })).body.nativeEngine, undefined);
   row.runtime = 'python:3.11';
   assert.equal((await FN_HANDLERS.fnActionDetail(ctx)).body.nativeEngine, undefined);
+});
+
+test('plain settings accept mixed-case identifiers and enforce per-value and combined byte boundaries', () => {
+  const environment = { lower: 'é'.repeat(2048), _Name2: 'x'.repeat(4096) };
+  assert.deepEqual(nativeFunctionSettings({ environment }).environment, environment);
+  const full = Object.fromEntries(['A', 'B', 'C', 'D'].map(name => [name, 'x'.repeat(4096)]));
+  assert.deepEqual(nativeFunctionSettings({ environment: full }).environment, full);
+  assert.throws(() => nativeFunctionSettings({ environment: { ...full, E: 'x' } }), { code: 'VALIDATION_ERROR' });
+});
+
+for (const name of ['db_password', 'apiToken', 'Secret', 'aws_secret_access_key']) test(`plain settings reject secret-like name ${name}`, () => {
+  assert.throws(() => nativeFunctionSettings({ environment: { [name]: 'value' } }), { code: 'SETTING_NOT_ALLOWED' });
 });

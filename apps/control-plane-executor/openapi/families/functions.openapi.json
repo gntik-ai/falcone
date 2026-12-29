@@ -406,7 +406,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Plain settings compiled into native components. Not for secrets.",
+            "description": "Plain settings for Python, JavaScript, TypeScript, Go, Java and .NET native components. At most 32 names matching [A-Za-z_][A-Za-z0-9_]*; names containing SECRET, PASSWORD, TOKEN, KEY or CREDENTIAL are refused. Values are strings of at most 4 KiB UTF-8 each; the combined values are at most 16 KiB. Settings are compiled into each version; rollback restores its settings, including an empty environment for older versions. Not for passwords. A builder that does not support settings fails the build while the running version stays active.",
             "type": "object"
           },
           "limits": {

@@ -9,7 +9,6 @@ export interface FunctionLanguage {
   matrixProfile: string;
   catalogVersion?: string;
   plainSettings: boolean;
-  settingsRefusal: string;
   starterExample: string;
 }
 export const FUNCTION_LANGUAGES: readonly FunctionLanguage[];
