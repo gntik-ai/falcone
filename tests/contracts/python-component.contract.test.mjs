@@ -26,6 +26,15 @@ async function database(run) {
     }
     await db.query('CREATE TABLE fn_actions (tenant_id text,workspace_id text,resource_id text,source_code text,runtime text,entrypoint text)');
     await db.query('INSERT INTO fn_actions VALUES ($1,$2,$3,$4,$5,$6)', [...Object.values(scope), source, 'python:3.12', 'handle']);
+    for (const name of ['003-function-backend-selection', '004-function-builds', '005-function-builds-cleanup',
+      '006-native-function-settings', '007-function-build-quota-wait', '008-function-preparations']) {
+      // 006 also alters the activations table of the Function store.
+      if (name.startsWith('006')) {
+        await db.query('CREATE TABLE fn_activations (activation_id text)');
+        await db.query('CREATE TABLE fn_action_versions (version_id text,resource_id text,tenant_id text,version_number integer,status text)');
+      }
+      await db.query(readFileSync(`apps/control-plane/migrations/${name}.sql`, 'utf8'));
+    }
     await db.query('BEGIN');
     await run(db);
     await db.query('ROLLBACK');

@@ -9,6 +9,11 @@ export function sourceBuildEnabled(env = process.env) {
     && env.FUNCTIONS_INSTALLATION_SCOPE === 'non-production';
 }
 
+// Preparation needs no source builds: prebuilt components wait for the worker under the native alpha alone.
+export function preparationEnabled(env = process.env) {
+  return env.FUNCTIONS_NATIVE_ALPHA === 'true' && env.FUNCTIONS_INSTALLATION_SCOPE === 'non-production';
+}
+
 export function sourceBuildTesters(env = process.env) {
   return String(env.FUNCTIONS_SOURCE_BUILD_TESTERS ?? '').split(',').map(name => name.trim()).filter(Boolean);
 }
@@ -23,14 +28,14 @@ export function isSourceBuildTester(identity, env = process.env) {
 }
 
 // The one rule for who may run on the native engine, as SQL: the operator listed the Function, or (in
-// this mode) its active revision came from a succeeded build of this Function. nativeEligible() and the
+// this mode) its active revision came from a succeeded build of this Function, or from one being prepared. nativeEligible() and the
 // worker's component list both use it. The arguments are SQL expressions of the calling statement, never
 // user input; allowed is the parameter bound to the operator's list.
 export function nativeEligibleSql(env, { allowed, tenantId, workspaceId, functionId, activeRevisionId }) {
   const listed = `${functionId}=ANY(${allowed}::text[])`;
   if (!sourceBuildEnabled(env)) return listed;
   return `(${listed} OR EXISTS (SELECT 1 FROM function_builds b WHERE b.tenant_id=${tenantId}
-    AND b.workspace_id=${workspaceId} AND b.function_id=${functionId} AND b.status='succeeded'
+    AND b.workspace_id=${workspaceId} AND b.function_id=${functionId} AND b.status IN ('succeeded','preparing') AND NOT b.prebuilt
     AND b.revision_id=${activeRevisionId}))`;
 }
 

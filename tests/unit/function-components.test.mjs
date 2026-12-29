@@ -39,6 +39,7 @@ test('component list SQL isolates scopes, lists active then previous, bounds siz
       tenant_id text,workspace_id text,function_id text,generation bigint,targets jsonb,created_at timestamptz DEFAULT now())`);
     await db.query('CREATE TEMP TABLE function_revisions (tenant_id text,workspace_id text,function_id text,revision_id text,record jsonb,runtime_manifest jsonb)');
     await db.query('CREATE TEMP TABLE fn_actions (tenant_id text,workspace_id text,resource_id text,runtime text)');
+    await db.query('CREATE TEMP TABLE function_builds (tenant_id text,workspace_id text,function_id text,status text,revision_id text,prepare_started_at timestamptz,prebuilt boolean DEFAULT false)');
     const evidence = Buffer.from(JSON.stringify({ componentSize: 8 }));
     const manifest = { ...fixture().manifest, provenance: { ref: 'artifact://evidence', digest: hash(evidence) } };
     const options = { env, clock, objects: { get: async () => evidence } };
@@ -111,7 +112,7 @@ test('component list includes Functions built from source exactly as nativeEligi
       tenant_id text,workspace_id text,function_id text,generation bigint,targets jsonb,created_at timestamptz DEFAULT now())`);
     await db.query('CREATE TEMP TABLE function_revisions (tenant_id text,workspace_id text,function_id text,revision_id text,record jsonb,runtime_manifest jsonb)');
     await db.query('CREATE TEMP TABLE fn_actions (tenant_id text,workspace_id text,resource_id text,runtime text)');
-    await db.query(`CREATE TEMP TABLE function_builds (tenant_id text,workspace_id text,function_id text,status text,revision_id text)`);
+    await db.query(`CREATE TEMP TABLE function_builds (tenant_id text,workspace_id text,function_id text,status text,revision_id text,prepare_started_at timestamptz,prebuilt boolean DEFAULT false)`);
     const evidence = Buffer.from(JSON.stringify({ componentSize: 8 }));
     const manifest = { ...fixture().manifest, provenance: { ref: 'artifact://evidence', digest: hash(evidence) } };
     const options = { env, clock, objects: { get: async () => evidence } };

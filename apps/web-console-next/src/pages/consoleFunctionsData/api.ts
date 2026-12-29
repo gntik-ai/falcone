@@ -13,7 +13,8 @@ export interface FunctionRecord {
   actionName: string
   activeVersionId?: string | null
   servingRevisionId?: string | null
-  latestBuild?: { status?: 'queued' | 'building' | 'succeeded' | 'failed'; previousVersionServing?: boolean } | null
+  latestBuild?: { status?: 'queued' | 'building' | 'preparing' | 'succeeded' | 'failed'; previousVersionServing?: boolean; versionNumber?: number | null; code?: string | null; message?: string | null } | null
+  activeVersionNumber?: number | null
   execution?: { runtime?: string } & Record<string, JsonValue | undefined>
 }
 

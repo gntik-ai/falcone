@@ -100,10 +100,13 @@ export async function pinSynchronousInvoke(ctx, row) {
       if (runtime.revision.runtime_mode !== 'wasm' || runtime.projection.runtime_mode !== 'wasm') {
         return { refusal: invokeRefusal(ctx, row, 'mode') };
       }
-      const storedLimitsOutOfRange = (Number.isInteger(row.timeout_ms) && (row.timeout_ms < 1000 || row.timeout_ms > 60000))
-        || (Number.isInteger(row.memory_mb) && (row.memory_mb < 64 || row.memory_mb > 512));
-      if (row.plain_settings != null || storedLimitsOutOfRange) {
-        const limits = nativeFunctionSettings({}, row, env);
+      // The row holds the newest definition; while another version answers, its own settings apply.
+      const settings = (await db.query(`SELECT timeout_ms, memory_mb, plain_settings FROM fn_action_versions
+        WHERE resource_id=$1 AND tenant_id=$2 AND status='active' LIMIT 1`, [scope.resourceId, scope.tenantId]))?.rows?.[0] ?? row;
+      const storedLimitsOutOfRange = (Number.isInteger(settings.timeout_ms) && (settings.timeout_ms < 1000 || settings.timeout_ms > 60000))
+        || (Number.isInteger(settings.memory_mb) && (settings.memory_mb < 64 || settings.memory_mb > 512));
+      if (settings.plain_settings != null || storedLimitsOutOfRange) {
+        const limits = nativeFunctionSettings({}, settings, env);
         runtime.projection.budgets.timeout_ms = limits.timeoutMs;
         runtime.projection.budgets.memory_bytes = limits.memoryMb * 1048576;
       }

@@ -1,10 +1,9 @@
 import { languageForBuild, componentLimit } from './languages.mjs';
 import { createHash } from 'node:crypto';
 import { deployPythonComponent } from '../functions-api/revisions/python-component.mjs';
-import { createRevisionRouteStore } from '../revision-route-store.mjs';
-import { createActiveRevisionBinding } from '../functions-api/revisions/active-binding.mjs';
 import { sourceBuildEnabled } from './mode.mjs';
-import { failBuild, getBuildById, tokenMatches } from './store.mjs';
+import { failBuild, getBuildById, lockFunction, tokenMatches } from './store.mjs';
+import { activePreparer, publishBuild } from './preparer.mjs';
 
 export const RESULT_JSON_LIMIT = 1048576;
 // The server reads this route's body with PYTHON_DEPLOY_BODY_LIMIT (route.bodyLimit), which exceeds
@@ -85,22 +84,6 @@ function publishPayload(row, result, bytes) {
     manifest: { ...structuredClone(result.manifest), artifactDigest, ...builtFunctionPolicy(row) } };
 }
 
-// deployPythonComponent only binds a revision it creates; a rebuild that reproduces an older revision
-// returns it unchanged, so the binding is moved explicitly inside the same transaction.
-async function activateRevision(db, scope, revisionId) {
-  const state = await createRevisionRouteStore(db).getRouteState(scope);
-  if (state?.targets?.length === 1 && state.targets[0].weight === 100 && state.targets[0].revision_id === revisionId) return;
-  await createActiveRevisionBinding(db).record(scope, revisionId, { expected_generation: state?.generation ?? 0 });
-}
-
-async function selectNative(db, row, buildId) {
-  await db.query(`INSERT INTO function_backend_selections (tenant_id, workspace_id, resource_id, backend, target_mode, generation, actor)
-    VALUES ($1,$2,$3,'native','wasm',1,$4)
-    ON CONFLICT (tenant_id, workspace_id, resource_id) DO UPDATE
-    SET backend='native', target_mode='wasm', generation=function_backend_selections.generation+1, actor=$4, selected_at=NOW()`,
-  [row.tenant_id, row.workspace_id, row.function_id, `build:${buildId}`]);
-}
-
 // POST /v1/internal/function-builds/{buildId}/result — the builder's only door. The caller proves
 // itself with the build's one-time token and nothing else; scope always comes from the stored build.
 export async function fnBuildUpload(ctx, res) {
@@ -117,6 +100,8 @@ export async function fnBuildUpload(ctx, res) {
     const result = readResult(parts);
     client = await ctx.pool.connect();
     await client.query('BEGIN');
+    // The Function row first, then the build: the lock order of every Function change.
+    const action = await lockFunction(client, { tenantId: known.tenant_id, workspaceId: known.workspace_id, functionId: known.function_id });
     const row = (await client.query('SELECT * FROM function_builds WHERE build_id=$1 FOR UPDATE', [buildId])).rows[0];
     if (!row || !tokenMatches(row, bearer)) { await client.query('ROLLBACK'); return deny(); }
     const bytes = parts.get('component.wasm');
@@ -138,18 +123,14 @@ export async function fnBuildUpload(ctx, res) {
       await client.query('COMMIT');
       return reply(res, 200, { buildId, status: 'failed' });
     }
-    // function_backend_selections (and the component tables) are row-level-secured by transaction-local scope.
-    await client.query("SELECT set_config('app.tenant_id', $1, true), set_config('app.workspace_id', $2, true)", [row.tenant_id, row.workspace_id]);
     const payload = publishPayload(row, result, bytes);
     const scope = { tenant_id: row.tenant_id, workspace_id: row.workspace_id, function_id: row.function_id };
     const snapshot = await deployPythonComponent(client, scope, payload, {
-      env, clock: ctx.pythonAlphaClock, objects: ctx.pythonComponentObjects, readSigningKey: ctx.pythonSigningKeyReader, allowSourceBuild: true, expectedLanguage: row.language,
+      env, clock: ctx.pythonAlphaClock, objects: ctx.pythonComponentObjects, readSigningKey: ctx.pythonSigningKeyReader, allowSourceBuild: true, expectedLanguage: row.language, bind: false,
     });
-    await activateRevision(client, scope, snapshot.revision.revision_id);
-    await selectNative(client, row, buildId);
-    await client.query(`UPDATE function_builds SET status='succeeded', revision_id=$2, artifact_digest=$3, finished_at=NOW(), cleanup_pending=TRUE WHERE build_id=$1`,
-      [buildId, snapshot.revision.revision_id, payload.artifactDigest]);
+    await publishBuild(client, env, row, action, { revisionId: snapshot.revision.revision_id, artifactDigest: payload.artifactDigest });
     await client.query('COMMIT');
+    void activePreparer()?.tick();
     return reply(res, 200, { buildId, status: 'succeeded', revisionId: snapshot.revision.revision_id });
   } catch (error) {
     if (client) await client.query('ROLLBACK').catch(() => {});

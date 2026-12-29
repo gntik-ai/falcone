@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
+import { readFileSync } from 'node:fs';
+import { forwardMigration } from '../../governance-schema.mjs';
 import { FN_HANDLERS } from '../../fn-handlers.mjs';
 import { ensureSchema, upsertFnAction, listFnActionVersions, activateFnActionVersion } from '../../tenant-store.mjs';
 
@@ -39,6 +41,8 @@ for (const backend of ['native', 'knative', 'native-invalid-settings']) test(`Po
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, options: `-c search_path=${schema},public` });
   t.after(async () => { await pool.end(); await admin.query(`DROP SCHEMA ${schema} CASCADE`); await admin.end(); });
   await ensureSchema(pool);
+  // The route tables are applied at boot, before any rollback can run.
+  await pool.query(forwardMigration(readFileSync(new URL('../../../../packages/provisioning-orchestrator/src/migrations/126-revision-route-storage.sql', import.meta.url), 'utf8')));
   const definition = { resourceId: 'fn-settings', workspaceId: 'ws-settings', tenantId: 'tenant-settings', actionName: 'settings',
     runtime: 'python:3.12', entrypoint: 'main', sourceCode: 'def main(args): return args', memoryMb: 128, timeoutMs: 1000,
     ksvcName: 'fn-settings-service' };

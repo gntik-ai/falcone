@@ -1,5 +1,5 @@
 import { Alert, Text } from '@gntik-ai/ui'
-import { buildInProgress, isSourceRuntime, type FunctionBuild } from './api'
+import { buildInProgress, isSourceRuntime, preparationMessage, type FunctionBuild } from './api'
 import { useCopy } from './copy'
 import type { Fn } from './useFunctions'
 
@@ -15,7 +15,11 @@ export function BuildPanel({ s }: { s: Fn }) {
   if (!action || !isSourceRuntime(action) || !items.length) return null
   const latest = items[0]!
   const serving = latest.previousVersionServing
-  const detail = latest.status === 'failed'
+  const preparation = latest.status === 'preparing'
+    ? preparationMessage(latest, s.builds.data?.activeVersionNumber ?? action.activeVersionNumber) : null
+  const detail = preparation
+    ? <span data-testid="functions-build-serving">{t(`builds.${preparation.key}`, preparation.values)}</span>
+    : latest.status === 'failed'
     ? <span className="flex min-w-0 flex-col gap-1">
       <span data-testid="functions-build-message" className="break-words">{latest.message || t('builds.noMessage')}</span>
       {typeof latest.line === 'number' && <span data-testid="functions-build-line" className="font-mono">{t('builds.line', { line: latest.line })}</span>}

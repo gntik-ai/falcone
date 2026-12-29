@@ -300,6 +300,7 @@ export async function ensureSchema(pool) {
   await pool.query('CREATE INDEX IF NOT EXISTS fn_activations_resource_started_idx ON fn_activations (resource_id, started_at DESC, activation_id DESC)');
   await pool.query(readFileSync(new URL('./migrations/006-native-function-settings.sql', import.meta.url), 'utf8'));
   await pool.query(readFileSync(new URL('./migrations/007-function-build-quota-wait.sql', import.meta.url), 'utf8'));
+  await pool.query(readFileSync(new URL('./migrations/008-function-preparations.sql', import.meta.url), 'utf8'));
   await pool.query("ALTER TABLE fn_activations ADD COLUMN IF NOT EXISTS backend TEXT CHECK (backend IN ('knative','native'))");
   await pool.query(readFileSync(new URL('./migrations/002-activation-acceptance.sql', import.meta.url), 'utf8'));
   await pool.query(readFileSync(new URL('./migrations/006-function-flow-run-index.sql', import.meta.url), 'utf8'));
@@ -523,7 +524,8 @@ function legacyFnVersionSummary(action) {
   };
 }
 
-async function snapshotFnActionVersion(pool, row, { createdBy = null, originType = 'publish', originVersionId = null } = {}) {
+// activate=false saves the version while another one keeps answering (the route decides which).
+async function snapshotFnActionVersion(pool, row, { createdBy = null, originType = 'publish', originVersionId = null, activate = true } = {}) {
   const versionId = newFnVersionId();
   const { rows } = await pool.query(
     `INSERT INTO fn_action_versions (
@@ -568,6 +570,7 @@ async function snapshotFnActionVersion(pool, row, { createdBy = null, originType
     ]);
   const version = rows[0];
   if (!version) return null;
+  if (!activate) return version;
   await pool.query(
     `UPDATE fn_action_versions
         SET status='historical', updated_at=NOW()
@@ -615,7 +618,7 @@ export async function upsertFnAction(pool, a) {
       [JSON.stringify(a.plainSettings), row.tenant_id, row.workspace_id, row.resource_id]);
     row.plain_settings = a.plainSettings;
   }
-  if (row) await snapshotFnActionVersion(pool, row, { createdBy: a.createdBy, originType: 'publish' });
+  if (row) await snapshotFnActionVersion(pool, row, { createdBy: a.createdBy, originType: 'publish', activate: !a.keepActiveVersion });
   return row;
 }
 export async function getFnAction(pool, resourceId, tenantId = null) {
@@ -678,6 +681,9 @@ export async function getFnActionVersionSummary(pool, action) {
 export async function deleteFnAction(pool, action) {
   if (!action?.resource_id || !action?.tenant_id || !action?.workspace_id) return null;
   return withFnActivationScope(pool, action, async client => {
+    // Lock order of every Function change: the Function row first, then builds, then routes.
+    await client.query('SELECT 1 FROM fn_actions WHERE resource_id=$1 AND tenant_id=$2 FOR UPDATE',
+      [action.resource_id, action.tenant_id]);
     for (const table of ['activation_dedup', 'activation_outbox']) {
       await client.query(`DELETE FROM ${table} WHERE workspace_id=$1 AND activation_id IN
         (SELECT activation_id FROM fn_activations WHERE resource_id=$2 AND workspace_id=$1)`,
@@ -688,13 +694,13 @@ export async function deleteFnAction(pool, action) {
     const buildScope = [action.tenant_id, action.workspace_id, action.resource_id];
     await client.query(`DELETE FROM function_builds
       WHERE tenant_id=$1 AND workspace_id=$2 AND function_id=$3
-        AND status NOT IN ('queued', 'building') AND NOT cleanup_pending`, buildScope);
+        AND status NOT IN ('queued', 'building', 'preparing') AND NOT cleanup_pending`, buildScope);
     await client.query(`UPDATE function_builds
       SET status='failed', code='FUNCTION_DELETED', message='The Function was deleted.',
           finished_at=NOW(), upload_token_hash=NULL,
           cleanup_pending=(cleanup_pending OR status='building')
       WHERE tenant_id=$1 AND workspace_id=$2 AND function_id=$3
-        AND status IN ('queued', 'building')`, buildScope);
+        AND status IN ('queued', 'building', 'preparing')`, buildScope);
     await client.query(`UPDATE function_builds SET environment='{}'::jsonb, upload_token_hash=NULL
       WHERE tenant_id=$1 AND workspace_id=$2 AND function_id=$3`, buildScope);
     await client.query('DELETE FROM fn_action_versions WHERE resource_id=$1 AND tenant_id=$2',
@@ -713,22 +719,28 @@ export async function deleteFnAction(pool, action) {
     return rows[0] ?? null;
   });
 }
-export async function activateFnActionVersion(pool, action, version) {
-  if (!action || !version || action.resource_id !== version.resource_id || action.tenant_id !== version.tenant_id) {
-    return null;
-  }
+// The status flip of fn_action_versions: always in the transaction that moves the route.
+export async function setActiveFnActionVersion(pool, resourceId, versionId) {
   await pool.query(
     `UPDATE fn_action_versions
         SET status='historical', updated_at=NOW()
       WHERE resource_id=$1 AND version_id<>$2 AND status='active'`,
-    [action.resource_id, version.version_id]);
-  const { rows: versionRows } = await pool.query(
+    [resourceId, versionId]);
+  const { rows } = await pool.query(
     `UPDATE fn_action_versions
         SET status='active', activated_at=NOW(), updated_at=NOW()
       WHERE resource_id=$1 AND version_id=$2
       RETURNING *`,
-    [action.resource_id, version.version_id]);
-  const activeVersion = versionRows[0] ?? version;
+    [resourceId, versionId]);
+  return rows[0] ?? null;
+}
+
+// keepActiveVersion copies the version into the definition without saying that it answers yet.
+export async function activateFnActionVersion(pool, action, version, { keepActiveVersion = false } = {}) {
+  if (!action || !version || action.resource_id !== version.resource_id || action.tenant_id !== version.tenant_id) {
+    return null;
+  }
+  const activeVersion = (keepActiveVersion ? null : await setActiveFnActionVersion(pool, action.resource_id, version.version_id)) ?? version;
   const { rows } = await pool.query(
     `UPDATE fn_actions SET
        source_code=$3,
