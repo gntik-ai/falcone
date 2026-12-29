@@ -14,6 +14,12 @@ export const NATIVE_TASK_TYPES = Object.freeze(['functions.invoke', 'http.reques
 export const NATIVE_NODE_KINDS = Object.freeze(['task', 'sequence', 'branch', 'parallel', 'wait', 'approval']);
 // The native worker has no MongoDB executor. Checked when a native flow is saved or published.
 export function assertNativeStepsAvailable(definition) {
+  for (const trigger of definition?.triggers ?? []) {
+    if (trigger.kind === 'cron' && trigger.options?.overlap !== undefined && trigger.options.overlap !== 'skip') {
+      throw Object.assign(new Error('Native cron schedules support only options.overlap "skip"'), { statusCode: 422, code: 'FLOW_VALIDATION_FAILED',
+        errors: [{ code: 'NATIVE_SCHEDULE_OVERLAP_UNSUPPORTED', message: 'Native cron schedules support only options.overlap "skip"' }] });
+    }
+  }
   const nodes = Array.isArray(definition?.nodes) ? definition.nodes : [];
   const errors = nodes.flatMap((node, index) => node?.type === 'task' && node.taskType === 'db.query' && node.input?.engine === 'mongo'
     ? [{ code: 'NATIVE_MONGO_UNAVAILABLE', nodeId: node.id, path: `/nodes/${index}/input/engine`, message: 'MongoDB steps are not available yet', params: { nodeId: node.id } }]
@@ -70,6 +76,11 @@ function translateGraph(d) {
 
 // Translate only semantics the alpha interpreter can preserve exactly.
 export function translateNativeDefinition(body) {
+  // Triggers are executor metadata, outside the engine's immutable graph contract.
+  if (body.definition && Object.hasOwn(body.definition, 'triggers')) {
+    const { triggers: _triggers, ...definition } = body.definition;
+    body = { ...body, definition };
+  }
   try { return translateLegacy(body); } catch (error) {
     if (error?.code !== 'NATIVE_DEFINITION_REJECTED') throw error;
     const { flowId, version, definition: d } = body;

@@ -57,6 +57,8 @@ COPY packages/workspace-docs-service/src /app/packages/workspace-docs-service/sr
 COPY docs/contracts/workflow/upstream/packages/engine-api/contracts/engine-run-v1-alpha2/schema.json /app/docs/contracts/workflow/upstream/packages/engine-api/contracts/engine-run-v1-alpha2/schema.json
 COPY docs/contracts/workflow/upstream-additive/packages/engine-api/contracts/engine-run-v1-alpha2/schema.json /app/docs/contracts/workflow/upstream-additive/packages/engine-api/contracts/engine-run-v1-alpha2/schema.json
 
+COPY docs/contracts/workflow/upstream-additive/packages/engine-api/contracts/engine-run-controls-v1/schema.json /app/docs/contracts/workflow/upstream-additive/packages/engine-api/contracts/engine-run-controls-v1/schema.json
+
 ENV NODE_ENV=production \
     PORT=8080 \
     KNATIVE_RUNTIME_MODE=disabled \

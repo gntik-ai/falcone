@@ -30,6 +30,7 @@
 // lazy gateway and may be injected directly (tests) to bypass a real connection.
 
 import { randomUUID } from 'node:crypto';
+import { nextFlowCron, parseFlowCron, flowCatchupMs } from '../../../../packages/internal-contracts/src/flow-cron.mjs';
 import {
   generateSigningSecret,
   verifyIncomingWebhook,
@@ -537,6 +538,7 @@ export function createFlowTriggerRegistry({
   temporalClient,
   getTemporalClient,
   temporalTaskQueue = 'flows-main',
+  nativeScheduleGateway,
   // Master key for encrypting per-trigger HMAC secrets at rest with the executor-local codec.
   // Resolved fail-closed (#636): a real key MUST be supplied via FLOW_TRIGGER_SECRET_KEY in
   // production; absent it, this is null and trigger-secret operations are refused (never a
@@ -553,7 +555,7 @@ export function createFlowTriggerRegistry({
   timers = { setTimeout, clearTimeout },
   logger = console,
 } = {}) {
-  const schedules = createScheduleGateway({ temporalClient, getTemporalClient, logger });
+  const schedules = nativeScheduleGateway ?? createScheduleGateway({ temporalClient, getTemporalClient, logger });
   let consumer = null;
   let consumerSubscriptions = new Set();
   const deferred = new Map();
@@ -573,6 +575,7 @@ export function createFlowTriggerRegistry({
   // -- Cron -----------------------------------------------------------------------------------
 
   async function registerCronTrigger({ identity, flowId, version, trigger }) {
+    if (nativeScheduleGateway) return; // Written atomically by the publisher, never by a late sync.
     const scheduleId = scheduleIdFor(identity.tenantId, identity.workspaceId, flowId);
     const opts = trigger.options ?? {};
     return schedules.upsertSchedule({
@@ -806,7 +809,7 @@ export function createFlowTriggerRegistry({
     const scheduleId = scheduleIdFor(identity.tenantId, identity.workspaceId, flowId);
     let scheduleResult = { deleted: false };
     try {
-      scheduleResult = await schedules.deleteSchedule({ scheduleId });
+      if (!nativeScheduleGateway) scheduleResult = await schedules.deleteSchedule({ scheduleId });
     } catch (err) {
       logger?.error?.('[flow-trigger-registry] deregister schedule failed:', err?.message ?? err);
     }
@@ -884,15 +887,27 @@ export async function wireFlowTriggers({
   temporalClient,
   getTemporalClient,
   temporalTaskQueue = 'flows-main',
+  nativeScheduleGateway,
   secretMasterKey,
   kafkaConsumerFactory,
   logger = console,
 } = {}) {
+  if (nativeScheduleGateway) {
+    // Native publication already writes cron rows atomically. Other listeners still require Temporal.
+    const registry = { scheduleGateway: nativeScheduleGateway,
+      async registerTriggers() { return { cron: [], webhooks: [], events: [] }; },
+      async swapTriggers() { return { cron: [], webhooks: [], events: [] }; },
+      async deregisterTriggers() {},
+    };
+    flowExecutor.setTriggerRegistry(registry);
+    return registry;
+  }
   const registry = createFlowTriggerRegistry({
     store,
     temporalClient,
     getTemporalClient,
     temporalTaskQueue,
+    nativeScheduleGateway,
     secretMasterKey,
     kafkaConsumerFactory,
     // The platform-event consumer starts the bound flow through the executor's single start path.
@@ -911,3 +926,352 @@ export async function wireFlowTriggers({
 }
 
 export { WORKFLOW_TYPE };
+
+// Native schedules use the metadata database. Network calls never hold a pool connection.
+export async function ensureNativeScheduleSchema(pool) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    // Serialize replica bootstraps and expose the tables only after RLS is installed.
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':flow-native-schedules',0))");
+    await client.query(`CREATE TABLE IF NOT EXISTS flow_schedules (
+      tenant_id text NOT NULL, workspace_id text NOT NULL, flow_id text NOT NULL, trigger_id text NOT NULL,
+      version integer NOT NULL, cron text NOT NULL, timezone text NOT NULL DEFAULT 'UTC',
+      catchup_ms integer NOT NULL DEFAULT 60000, paused boolean NOT NULL DEFAULT false,
+      next_run_at timestamptz NOT NULL, last_planned_at timestamptz, last_result text, last_run_id text,
+      PRIMARY KEY (tenant_id, workspace_id, flow_id, trigger_id));
+      CREATE INDEX IF NOT EXISTS flow_schedules_due ON flow_schedules(next_run_at) WHERE NOT paused;
+      CREATE TABLE IF NOT EXISTS flow_schedule_state (
+        tenant_id text NOT NULL, workspace_id text NOT NULL, flow_id text NOT NULL,
+        pending jsonb, active jsonb, PRIMARY KEY (tenant_id, workspace_id, flow_id));
+      ALTER TABLE flow_schedule_state ADD COLUMN IF NOT EXISTS preparation_retry_at timestamptz;
+      CREATE TABLE IF NOT EXISTS flow_schedule_occurrences (
+        tenant_id text NOT NULL, workspace_id text NOT NULL, flow_id text NOT NULL, trigger_id text NOT NULL,
+        planned_at timestamptz NOT NULL, result text NOT NULL, run_id text,
+        PRIMARY KEY (tenant_id, workspace_id, flow_id, trigger_id, planned_at));
+      CREATE INDEX IF NOT EXISTS flow_schedule_occurrences_age ON flow_schedule_occurrences(planned_at);
+      CREATE INDEX IF NOT EXISTS flow_schedule_occurrences_run ON flow_schedule_occurrences
+        (tenant_id,workspace_id,flow_id,planned_at DESC) WHERE run_id IS NOT NULL;`);
+    for (const table of ['flow_schedules', 'flow_schedule_state', 'flow_schedule_occurrences']) {
+      await client.query(`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`);
+      await client.query(`DO $$ BEGIN
+        IF NOT EXISTS (SELECT FROM pg_policies WHERE schemaname=current_schema() AND tablename='${table}' AND policyname='flow_schedule_scope') THEN
+          CREATE POLICY flow_schedule_scope ON ${table} USING
+            (tenant_id=current_setting('app.tenant_id', true) AND workspace_id=current_setting('app.workspace_id', true))
+            WITH CHECK (tenant_id=current_setting('app.tenant_id', true) AND workspace_id=current_setting('app.workspace_id', true));
+        END IF;
+        IF EXISTS (SELECT FROM pg_roles WHERE rolname='falcone_app') THEN
+          GRANT SELECT, INSERT, UPDATE, DELETE ON ${table} TO falcone_app;
+        END IF;
+      END $$`);
+      await client.query(`REVOKE ALL ON ${table} FROM PUBLIC`);
+    }
+
+    await client.query('COMMIT');
+  } catch (error) { await client.query('ROLLBACK'); throw error; }
+  finally { client.release(); }
+}
+
+// Called with the publisher's transaction, after locking the flow definition.
+export async function syncNativeSchedules(client, scope, version, triggers, now = Date.now()) {
+  const { tenantId, workspaceId, flowId } = scope;
+  // Validate legacy publications before changing any schedule rows.
+  for (const trigger of triggers ?? []) {
+    if (trigger.kind !== 'cron') continue;
+    try {
+      if (trigger.options?.overlap !== undefined && trigger.options.overlap !== 'skip') throw new Error('Native cron supports only options.overlap "skip"');
+      parseFlowCron(trigger.schedule, trigger.options?.timezone ?? 'UTC');
+      flowCatchupMs(trigger.options?.catchupWindow);
+    } catch (error) { throw clientError(error.message, 422, 'FLOW_VALIDATION_FAILED'); }
+  }
+  const ids = [], counts = new Map();
+  const paused = (await client.query('SELECT bool_and(paused) AS paused FROM flow_schedules WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3', [tenantId, workspaceId, flowId])).rows[0]?.paused === true;
+  for (const trigger of triggers ?? []) {
+    if (trigger.kind !== 'cron') continue;
+    const baseId = triggerIdFor(flowId, trigger), ordinal = counts.get(baseId) ?? 0;
+    counts.set(baseId, ordinal + 1);
+    const id = ordinal ? `${baseId}:${ordinal}` : baseId, timezone = trigger.options?.timezone ?? 'UTC';
+    ids.push(id);
+    await client.query(`INSERT INTO flow_schedules
+      (tenant_id,workspace_id,flow_id,trigger_id,version,cron,timezone,catchup_ms,next_run_at,paused)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+      ON CONFLICT (tenant_id,workspace_id,flow_id,trigger_id) DO UPDATE SET
+        version=EXCLUDED.version, cron=EXCLUDED.cron, timezone=EXCLUDED.timezone, catchup_ms=EXCLUDED.catchup_ms,
+        next_run_at=CASE WHEN flow_schedules.timezone=EXCLUDED.timezone THEN flow_schedules.next_run_at ELSE EXCLUDED.next_run_at END`,
+    [tenantId, workspaceId, flowId, id, version, trigger.schedule, timezone,
+      flowCatchupMs(trigger.options?.catchupWindow), nextFlowCron(trigger.schedule, timezone, now), paused]);
+  }
+  await client.query(`DELETE FROM flow_schedules WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3 AND NOT (trigger_id=ANY($4::text[]))`, [tenantId, workspaceId, flowId, ids]);
+}
+
+export function createNativeScheduleRunner({ pool, prepare, send, accept, status, cancel, now = Date.now, logger = console }) {
+  const scope = row => [row.tenant_id, row.workspace_id, row.flow_id];
+  const identity = row => ({ tenantId: row.tenant_id, workspaceId: row.workspace_id, actorId: 'flow-scheduler', roleName: 'service' });
+  async function transaction(row, callback) {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SELECT set_config('app.tenant_id',$1,true),set_config('app.workspace_id',$2,true)", scope(row).slice(0, 2));
+      const flow = (await client.query(`SELECT * FROM flow_definitions WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3 FOR UPDATE`, scope(row))).rows[0];
+      await client.query(`INSERT INTO flow_schedule_state (tenant_id,workspace_id,flow_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, scope(row));
+      const state = (await client.query(`SELECT * FROM flow_schedule_state WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3 FOR UPDATE`, scope(row))).rows[0];
+      const result = await callback(client, flow, state);
+      await client.query('COMMIT');
+      return result;
+    } catch (error) { await client.query('ROLLBACK'); throw error; }
+    finally { client.release(); }
+  }
+  async function outcome(client, row, planned, result, runId = null) {
+    await client.query(`INSERT INTO flow_schedule_occurrences (tenant_id,workspace_id,flow_id,trigger_id,planned_at,result,run_id)
+      VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`, [...scope(row), row.trigger_id, planned, result, runId]);
+    await client.query(`UPDATE flow_schedules SET
+        last_result=CASE WHEN last_planned_at IS NULL OR last_planned_at <= $5 THEN $6 ELSE last_result END,
+        last_planned_at=GREATEST(last_planned_at,$5),last_run_id=COALESCE($7,last_run_id)
+      WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3 AND trigger_id=$4`, [...scope(row), row.trigger_id, planned, result, runId]);
+  }
+  async function settle(row) {
+    const pending = row.pending;
+    if (!pending) return;
+    const permitted = await transaction(row, async (client, flow, state) => {
+      if (state.pending?.key !== pending.key) return false;
+      const schedule = (await client.query(`SELECT paused,version FROM flow_schedules WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3 AND trigger_id=$4`, [...scope(row), pending.triggerId])).rows[0];
+      return +new Date(pending.startBefore) <= now() || (!state.pending.suspended && flow && flow.published_version === pending.version && schedule && (pending.manual || !schedule.paused) && schedule.version === pending.version);
+    });
+    if (!permitted) return;
+    let receipt, result;
+    try {
+      receipt = await send(pending.prepared);
+    } catch (error) {
+      if (!error.statusCode || error.statusCode >= 500 || error.statusCode === 429) return;
+      result = error.code === 'START_EXPIRED' ? 'missed' : error.reason ?? error.code ?? 'START_REFUSED';
+    }
+    if (receipt) {
+      // Receipt persistence failures never turn an accepted run into a refusal.
+      try { await accept(pending.prepared, receipt); } catch { return; }
+      result = 'started';
+    }
+    await transaction(row, async (client, _flow, state) => {
+      if (state.pending?.key !== pending.key) return;
+      await outcome(client, { ...row, trigger_id: pending.triggerId }, pending.planned, result, receipt?.runId);
+      await client.query(`UPDATE flow_schedule_state SET pending=NULL,active=$4 WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3`,
+        [...scope(row), receipt ? { prepared: pending.prepared, receipt } : null]);
+    });
+    return result;
+  }
+  async function reconcileActive(row) {
+    if (!row.active) return;
+    const params = row.active;
+    const flow = (await pool.query(`SELECT flow_id FROM flow_definitions WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3`, scope(row))).rows[0];
+    if (!flow) {
+      try { await cancel(params.prepared, params.receipt); }
+      catch (error) { if (error.statusCode !== 404) throw error; }
+    }
+    const current = await status(params.prepared, params.receipt);
+    if (current === 'Running' || current === 'Cancelling') return;
+    await transaction(row, async (client, _flow, state) => {
+      if (state.active?.receipt.runId === params.receipt.runId) await client.query(`UPDATE flow_schedule_state SET active=NULL WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3`, scope(row));
+    });
+  }
+  async function due(row, statusUnknown = false) {
+    // Admission may query quota/credential stores and the engine, with no checked-out connection.
+    let prepared, preparationError;
+    const snapshot = (await pool.query('SELECT pending,active FROM flow_schedule_state WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3', scope(row))).rows[0];
+    try {
+      if (!snapshot?.pending && !snapshot?.active && await transaction(row, async (client, flow, state) => {
+        if (!flow || state.pending || state.active || +state.preparation_retry_at > now()) return false;
+        const current = (await client.query('SELECT * FROM flow_schedules WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3 AND trigger_id=$4', [...scope(row), row.trigger_id])).rows[0];
+        if (!current || current.paused || current.version !== row.version || flow.published_version !== current.version || +current.next_run_at > now()) return false;
+        let planned = current.next_run_at;
+        let next = nextFlowCron(current.cron, current.timezone, planned);
+        while (+next <= now()) { planned = next; next = nextFlowCron(current.cron, current.timezone, planned); }
+        if (Math.min(+next, +planned + current.catchup_ms) <= now()) return false;
+        // Share the preparation backoff across pods; expiry is still evaluated on every pass.
+        await client.query('UPDATE flow_schedule_state SET preparation_retry_at=$4 WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3', [...scope(row), new Date(now() + 10000)]);
+        return true;
+      })) prepared = await prepare({ identity: identity(row), flowId: row.flow_id, version: row.version, triggerType: 'cron' });
+    } catch (error) { preparationError = error; }
+    await transaction(row, async (client, flow, state) => {
+      const current = (await client.query(`SELECT * FROM flow_schedules WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3 AND trigger_id=$4 FOR UPDATE SKIP LOCKED`, [...scope(row), row.trigger_id])).rows[0];
+      if (!current || current.version !== row.version || current.paused || +current.next_run_at > now() || !flow || flow.published_version !== current.version) return;
+      let planned = current.next_run_at;
+      let next = nextFlowCron(current.cron, current.timezone, planned);
+      // An open start skips every due instant, including the backlog from an outage.
+      while (+next <= now()) {
+        await outcome(client, current, planned, state.pending || (!statusUnknown && state.active) ? 'skipped' : 'missed');
+        planned = next;
+        next = nextFlowCron(current.cron, current.timezone, planned);
+      }
+      const startBefore = new Date(Math.min(+next, +planned + current.catchup_ms)).toISOString();
+      if (state.pending) await outcome(client, current, planned, 'skipped');
+      else if (statusUnknown) {
+        if (+new Date(startBefore) > now()) return;
+        await outcome(client, current, planned, 'missed');
+      } else if (state.active) await outcome(client, current, planned, 'skipped');
+      else if (+new Date(startBefore) <= now()) await outcome(client, current, planned, 'missed');
+      else if (preparationError) {
+        if (!preparationError.statusCode || preparationError.statusCode >= 500 || preparationError.statusCode === 429) return;
+        await outcome(client, current, planned, preparationError.code ?? 'START_REFUSED');
+      } else if (!prepared) {
+        // Another runner may have settled the snapshot during admission.
+        return;
+      } else {
+        const key = `cron:${current.tenant_id}:${current.workspace_id}:${current.trigger_id}:${planned.toISOString()}`;
+        prepared.body.idempotencyKey = key;
+        prepared.body.startBefore = startBefore;
+        await client.query(`UPDATE flow_schedule_state SET pending=$4,preparation_retry_at=NULL WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3`,
+          [...scope(row), { key, planned, startBefore, triggerId: current.trigger_id, version: current.version, prepared }]);
+      }
+      await client.query(`UPDATE flow_schedules SET next_run_at=$5 WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3 AND trigger_id=$4`, [...scope(row), row.trigger_id, next]);
+    });
+  }
+  let running = false;
+  let reconcileAt = 0;
+  const reconciliationErrors = new Map();
+  async function tick() {
+    if (running) return;
+    running = true;
+    try {
+      const unknown = new Set();
+      // The service metadata pool owns cross-tenant discovery; all mutations are explicitly scoped.
+      for (const row of (await pool.query('SELECT * FROM flow_schedule_state WHERE pending IS NOT NULL')).rows) {
+        try { await settle(row); } catch (error) { unknown.add(JSON.stringify(scope(row))); logger.error?.('[flow-schedules] settlement failed', error.code); }
+      }
+      // Settlement may have recovered an already completed run. Read its new state before overlap.
+      for (const row of (await pool.query('SELECT * FROM flow_schedule_state WHERE active IS NOT NULL')).rows) {
+        try { await reconcileActive(row); } catch (error) { unknown.add(JSON.stringify(scope(row))); logger.error?.('[flow-schedules] reconciliation failed', error.code); }
+      }
+      for (const row of (await pool.query('SELECT * FROM flow_schedules WHERE NOT paused AND next_run_at <= $1 ORDER BY next_run_at', [new Date(now())])).rows) {
+        try { await due(row, unknown.has(JSON.stringify(scope(row)))); } catch (error) { logger.error?.('[flow-schedules] preparation failed', error.code); }
+      }
+      for (const row of (await pool.query('SELECT * FROM flow_schedule_state WHERE pending IS NOT NULL')).rows) {
+        try { await settle(row); } catch (error) { logger.error?.('[flow-schedules] settlement failed', error.code); }
+      }
+      if (now() >= reconcileAt) {
+        reconcileAt = now() + 3600000;
+        try { await cleanup(); await reconcilePublished(); } catch (error) { logger.error?.('[flow-schedules] discovery failed', error.code); }
+      }
+    } finally { running = false; }
+  }
+  async function trigger(row, callerIdentity) {
+    const planned = new Date(now()), startBefore = new Date(now() + row.catchup_ms).toISOString();
+    const prepared = await prepare({ identity: callerIdentity ?? identity(row), flowId: row.flow_id, version: row.version, triggerType: 'cron' });
+    const key = `cron:manual:${randomUUID()}`;
+    prepared.body.idempotencyKey = key;
+    prepared.body.startBefore = startBefore;
+    const pending = { key, planned, startBefore, triggerId: row.trigger_id, version: row.version, prepared, manual: true };
+    await transaction(row, async (client, flow, state) => {
+      if (!flow || flow.published_version !== row.version) throw clientError('Schedule not found', 404, 'SCHEDULE_NOT_FOUND');
+      if (state.pending || state.active) throw clientError('A scheduled start or run is active', 409, 'SCHEDULE_RUN_ACTIVE');
+      await client.query('UPDATE flow_schedule_state SET pending=$4,preparation_retry_at=NULL WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3', [...scope(row), pending]);
+    });
+    const result = await settle({ ...row, pending });
+    if (result && result !== 'started') throw clientError('Scheduled start refused', result === 'missed' ? 409 : 422, result);
+  }
+  async function cleanup() {
+    // Bound each hourly sweep and preserve the latest run exposed by schedule routes.
+    await pool.query(`DELETE FROM flow_schedule_occurrences WHERE ctid IN (
+      SELECT o.ctid FROM flow_schedule_occurrences o
+      WHERE (o.planned_at < $1 OR NOT EXISTS (
+        SELECT 1 FROM flow_definitions d WHERE d.tenant_id=o.tenant_id AND d.workspace_id=o.workspace_id AND d.flow_id=o.flow_id))
+      AND (EXISTS (SELECT 1 FROM flow_definitions d WHERE d.tenant_id=o.tenant_id AND d.workspace_id=o.workspace_id AND d.flow_id=o.flow_id)
+        OR NOT EXISTS (SELECT 1 FROM flow_schedule_state s WHERE s.tenant_id=o.tenant_id AND s.workspace_id=o.workspace_id AND s.flow_id=o.flow_id AND (s.pending IS NOT NULL OR s.active IS NOT NULL)))
+      AND (NOT EXISTS (SELECT 1 FROM flow_definitions d WHERE d.tenant_id=o.tenant_id AND d.workspace_id=o.workspace_id AND d.flow_id=o.flow_id)
+        OR o.run_id IS NULL OR EXISTS (SELECT 1 FROM flow_schedule_occurrences newer WHERE newer.tenant_id=o.tenant_id AND newer.workspace_id=o.workspace_id AND newer.flow_id=o.flow_id AND newer.run_id IS NOT NULL AND newer.planned_at>o.planned_at))
+      ORDER BY o.planned_at LIMIT 1000)`, [new Date(now() - 30 * 86400000)]);
+    await pool.query(`DELETE FROM flow_schedule_state WHERE ctid IN (
+      SELECT s.ctid FROM flow_schedule_state s WHERE s.pending IS NULL AND s.active IS NULL
+      AND NOT EXISTS (SELECT 1 FROM flow_definitions d WHERE d.tenant_id=s.tenant_id AND d.workspace_id=s.workspace_id AND d.flow_id=s.flow_id)
+      LIMIT 1000)`);
+  }
+  async function reconcilePublished() {
+    reconcileAt = now() + 3600000;
+    for (const row of (await pool.query(`SELECT d.tenant_id,d.workspace_id,d.flow_id FROM flow_definitions d JOIN flow_versions v ON v.tenant_id=d.tenant_id AND v.workspace_id=d.workspace_id AND v.flow_id=d.flow_id AND v.version=d.published_version WHERE v.definition_json->'triggers' @> '[{"kind":"cron"}]'::jsonb`)).rows) {
+      let failedVersion;
+      try {
+        await transaction(row, async (client, flow) => {
+          if (!flow) return;
+          failedVersion = flow.published_version;
+          const version = (await client.query('SELECT definition_json FROM flow_versions WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3 AND version=$4', [...scope(row), flow.published_version])).rows[0];
+          if (version) await syncNativeSchedules(client, { ...identity(row), flowId: row.flow_id }, flow.published_version, version.definition_json?.triggers, now());
+        });
+        reconciliationErrors.delete(JSON.stringify(scope(row)));
+      } catch (error) {
+        reconciliationErrors.set(JSON.stringify(scope(row)), { code: error.code, message: error.message });
+        logger.error?.('[flow-schedules] published flow reconciliation failed', ...scope(row), error.message);
+        if (error.code === 'FLOW_VALIDATION_FAILED') {
+          // Older executors may have installed unsupported legacy options as skip.
+          // Keep pending/active state for recovery, but stop dispatching these schedules.
+          try { await transaction(row, (client, flow) => flow?.published_version === failedVersion ? client.query('DELETE FROM flow_schedules WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3', scope(row)) : undefined); }
+          catch (cleanupError) { logger.error?.('[flow-schedules] invalid schedule cleanup failed', ...scope(row), cleanupError.code); }
+        }
+      }
+    }
+  }
+  return { tick, transaction, trigger, reconcilePublished, reconciliationErrors };
+}
+
+export function createNativeScheduleGateway({ pool, runner, now = Date.now }) {
+  const scopeFor = scheduleId => {
+    const [tenantId, workspaceId, ...flow] = scheduleId.split(':');
+    return { tenantId, workspaceId, flowId: flow.join(':') };
+  };
+  const values = s => [s.tenantId, s.workspaceId, s.flowId];
+  function describe(rows) {
+    if (!rows.length) return null;
+    const first = rows[0], times = [];
+    for (const row of rows) {
+      let time = +row.next_run_at <= now() ? nextFlowCron(row.cron, row.timezone, now()) : row.next_run_at;
+      for (let i = 0; i < 5; i++) { times.push(time); time = nextFlowCron(row.cron, row.timezone, time); }
+    }
+    const last = rows.filter(row => row.last_planned_at).sort((a, b) => +b.last_planned_at - +a.last_planned_at)[0];
+    return { scheduleId: scheduleIdFor(first.tenant_id, first.workspace_id, first.flow_id),
+      state: { paused: rows.every(row => row.paused) }, spec: { cronExpressions: rows.map(row => row.cron) },
+      info: { nextActionTimes: times.sort((a, b) => +a - +b).slice(0, 5) },
+      lastResult: last?.last_result ?? null, lastRunId: first.latest_run_id ?? last?.last_run_id ?? null,
+      lastPlannedAt: last?.last_planned_at?.toISOString() ?? null };
+  }
+  async function rowsFor(scope) {
+    return (await pool.query(`SELECT s.*, (SELECT o.run_id FROM flow_schedule_occurrences o
+        WHERE o.tenant_id=s.tenant_id AND o.workspace_id=s.workspace_id AND o.flow_id=s.flow_id AND o.run_id IS NOT NULL
+        ORDER BY o.planned_at DESC LIMIT 1) AS latest_run_id
+      FROM flow_schedules s JOIN flow_definitions d USING (tenant_id,workspace_id,flow_id)
+      WHERE s.tenant_id=$1 AND s.workspace_id=$2 AND s.flow_id=$3 AND s.version=d.published_version ORDER BY trigger_id`, values(scope))).rows;
+  }
+  async function pause(scheduleId, paused) {
+    const scope = scopeFor(scheduleId), rows = await rowsFor(scope);
+    if (!rows.length) return null;
+    await runner.transaction(rows[0], async (client) => {
+      const current = (await client.query('SELECT * FROM flow_schedules WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3', values(scope))).rows;
+      if (paused && current.some(row => !row.paused)) await client.query("UPDATE flow_schedule_state SET pending=jsonb_set(pending,'{suspended}','true'::jsonb) WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3 AND pending IS NOT NULL", values(scope));
+      for (const row of current) {
+        if (row.paused === paused) continue;
+        await client.query(`UPDATE flow_schedules SET paused=$5,next_run_at=$6 WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3 AND trigger_id=$4`,
+        [...values(scope), row.trigger_id, paused, paused ? row.next_run_at : nextFlowCron(row.cron, row.timezone, now())]);
+      }
+    });
+    return describe(await rowsFor(scope));
+  }
+  return {
+    native: true,
+    async listSchedulesByPrefix({ prefix }) {
+      const [tenantId, workspaceId] = prefix.split(':');
+      const rows = (await pool.query(`SELECT s.*, (SELECT o.run_id FROM flow_schedule_occurrences o
+        WHERE o.tenant_id=s.tenant_id AND o.workspace_id=s.workspace_id AND o.flow_id=s.flow_id AND o.run_id IS NOT NULL
+        ORDER BY o.planned_at DESC LIMIT 1) AS latest_run_id
+      FROM flow_schedules s JOIN flow_definitions d USING (tenant_id,workspace_id,flow_id)
+        WHERE s.tenant_id=$1 AND s.workspace_id=$2 AND s.version=d.published_version ORDER BY flow_id,trigger_id`, [tenantId, workspaceId])).rows;
+      const groups = new Map();
+      for (const row of rows) { const group = groups.get(row.flow_id) ?? []; group.push(row); groups.set(row.flow_id, group); }
+      return [...groups.values()].map(describe);
+    },
+    async describeSchedule({ scheduleId }) { return describe(await rowsFor(scopeFor(scheduleId))); },
+    pauseSchedule: ({ scheduleId }) => pause(scheduleId, true),
+    unpauseSchedule: ({ scheduleId }) => pause(scheduleId, false),
+    async triggerSchedule({ scheduleId, identity }) {
+      const scope = scopeFor(scheduleId), rows = await rowsFor(scope);
+      if (!rows.length) return false;
+      await runner.trigger(rows[0], identity);
+      return true;
+    },
+  };
+}

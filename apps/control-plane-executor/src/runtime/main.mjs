@@ -24,7 +24,7 @@ import { createApprovalRoleReader } from './approval-role-reader.mjs';
 import { createFlowExecutor, createFlowStore } from './flow-executor.mjs';
 import { createFlowAuditRelay } from './flow-audit-relay.mjs';
 import { createFlowMonitoringExecutor, createTemporalHistoryProvider } from './flow-monitoring-executor.mjs';
-import { wireFlowTriggers, createTriggerStore } from './flow-trigger-registry.mjs';
+import { wireFlowTriggers, createNativeScheduleRunner, createNativeScheduleGateway, createTriggerStore } from './flow-trigger-registry.mjs';
 import { createFlowQuotaGate } from './flow-quota-gate.mjs';
 import { createFlowQuotaEvaluator } from './flow-quota-evaluator.mjs';
 import { createJwtVerifier, deriveRealmTopology, jwtVerifierOptionsFromEnv } from './jwt-verify.mjs';
@@ -311,11 +311,27 @@ const flowExecutor = (process.env.TEMPORAL_ADDRESS || process.env.FLOWS_NATIVE_A
 // omitted it), so publishing a flow with a platform-event/webhook trigger 502'd with
 // `relation "flow_trigger_registrations" does not exist` (fix-flow-trigger-schema, C3).
 const triggerStore = createTriggerStore({ pool: keyPool });
+let nativeScheduleTimer;
 async function bootFlowTriggers() {
-  if (!flowExecutor || !process.env.TEMPORAL_ADDRESS) return;
+  if (!flowExecutor) return;
+  let nativeScheduleGateway;
+  if (!process.env.TEMPORAL_ADDRESS && process.env.FLOWS_NATIVE_URL) {
+    const runner = createNativeScheduleRunner({ pool: keyPool,
+      prepare: params => flowExecutor.prepareScheduledStart(params, workflowBackend),
+      send: prepared => workflowBackend.sendScheduledStart(prepared),
+      accept: (prepared, receipt) => flowExecutor.acceptScheduledStart(prepared, receipt, workflowBackend),
+      status: (prepared, receipt) => workflowBackend.scheduledStatus(prepared, receipt),
+      cancel: (prepared, receipt) => workflowBackend.scheduledCancel(prepared, receipt),
+    });
+    await runner.reconcilePublished().catch(error => console.error('[flow-schedules] boot discovery failed', error.code));
+    nativeScheduleGateway = createNativeScheduleGateway({ pool: keyPool, runner });
+    nativeScheduleTimer = setInterval(() => runner.tick().catch(error => console.error('[flow-schedules]', error.code)), 1000);
+    nativeScheduleTimer.unref();
+  } else if (!process.env.TEMPORAL_ADDRESS) return;
   await wireFlowTriggers({
     flowExecutor,
     store: triggerStore,
+    nativeScheduleGateway,
     temporalTaskQueue: process.env.TEMPORAL_TASK_QUEUE ?? 'flows-main',
     secretMasterKey: process.env.FLOW_TRIGGER_SECRET_KEY,
     // Dedicated Temporal connection factory (its client's `.schedule` is the ScheduleClient).
@@ -471,6 +487,7 @@ async function shutdown(signal) {
   flowAuditRelay?.stop();
   await llmExecutor.batchReconciler.stop();
   await flowAuditProducerP?.then((producer) => producer.disconnect()).catch(() => {});
+  clearInterval(nativeScheduleTimer);
   server.close(() => {});
   await registry.end().catch(() => {});
   // keyPool backs BOTH apiKeyStore and embeddingStore; ending it once covers both.

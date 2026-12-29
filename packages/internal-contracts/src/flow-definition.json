@@ -100,17 +100,18 @@
           "type": "string"
         },
         "options": {
-          "description": "Scheduling options (cron trigger). Mapped to the Temporal Schedule overlap policy + catch-up window by the trigger registry; the friendly lowercase overlap value is normalized to the SDK enum.",
+          "description": "Scheduling options for cron triggers. Native schedules accept only skip overlap and a catchupWindow of at most 1 hour (default 1 minute). Temporal retains its existing overlap policies.",
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "timezone": { "type": "string", "description": "IANA time zone for native cron schedules only; defaults to UTC." },
             "overlap": {
               "description": "Overlap policy for concurrent fires. Friendly lowercase names mapped to the Temporal ScheduleOverlapPolicy enum.",
               "type": "string",
               "enum": ["skip", "allow", "allow_all", "buffer", "buffer_one", "buffer_all", "cancel_other", "terminate_other"]
             },
             "catchupWindow": {
-              "description": "Catch-up window for missed fires, as a duration string (e.g. '5m').",
+              "description": "Catch-up window as a positive duration string (e.g. '5m'); native default 1m, maximum 1h.",
               "type": "string"
             }
           }

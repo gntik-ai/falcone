@@ -258,7 +258,7 @@ Declare triggers in the document's `triggers[]`. They become live when you **pub
 ```yaml
 triggers:
   - kind: cron
-    schedule: "0 * * * *"   # POSIX cron, 5 or 6 fields (validated by FLW-E007)
+    schedule: "0 * * * *"   # POSIX cron, 5 fields for native schedules (Temporal also accepts 6) (validated by FLW-E007)
 ```
 
 The platform creates a durable schedule scoped to your workspace; the default overlap policy is
@@ -479,8 +479,13 @@ The validator returns stable codes (`FLW-E001`…`FLW-E009`) — the same set in
 | `FLW-E004` | A sub-flow's `flowId` + `flowVersion` must resolve |
 | `FLW-E005` | Expressions must parse (CEL) |
 | `FLW-E006` | `taskType` must be in the catalog |
-| `FLW-E007` | A cron `schedule` must be a valid POSIX cron (5 or 6 fields) |
+| `FLW-E007` | A cron `schedule` must be a valid POSIX cron (5 fields for native schedules (Temporal also accepts 6)) |
 | `FLW-E008` | A wait `duration` must be a valid ISO-8601 duration, or one `${...}` expression on the native engine |
 | `FLW-E009` | A branch needs ≥2 arms, or 1 arm + a `default` |
 
 See also: [Flows Architecture](/architecture/flows) · [Flows Runbook](/architecture/flows-runbook).
+
+Native cron schedules accept `options.timezone` (IANA name, default `UTC`) and
+`options.catchupWindow` (default `1m`, maximum `1h`). Native overlap supports only
+`skip`. A missing civil time runs at the next valid minute; a repeated time runs
+once. Temporal flows reject the native-only timezone option.
