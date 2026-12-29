@@ -1233,7 +1233,15 @@ for (const name of ['go', 'java', 'dotnet']) {
 
 }
 
-for (const refusal of ['legacy message', 'specific code']) for (const language of FUNCTION_LANGUAGES) postgres(`${language.builderLanguage} rebuilds settings and preserves a legacy running version on old-builder refusal by ${refusal}`, async pool => {
+const presentSettingsRefusals = {
+  javascript: 'Plain settings are not supported for JavaScript',
+  typescript: 'Plain settings are not supported for JavaScript',
+  go: 'Plain settings are not supported for Go',
+  java: 'Plain settings are not supported for Java',
+  dotnet: 'Plain settings are not supported for .NET',
+};
+
+for (const refusal of ['legacy message', 'present message', 'specific code']) for (const language of FUNCTION_LANGUAGES.filter(language => refusal !== 'present message' || presentSettingsRefusals[language.builderLanguage])) postgres(`${language.builderLanguage} rebuilds settings and preserves a legacy running version on old-builder refusal by ${refusal}`, async pool => {
   const kube = fakeKube();
   const upload = await uploadServer(pool);
   try {
@@ -1261,9 +1269,10 @@ for (const refusal of ['legacy message', 'specific code']) for (const language o
     assert.deepEqual(JSON.parse(kube.objects.get(`configmaps/fn-builds/${changedJob}`).data['request.json']).environment, body.execution.environment);
     const token = kube.objects.get(`secrets/fn-builds/${changedJob}`).stringData.token;
     assert.equal((await postResult(`${upload.url}/v1/internal/function-builds/${changed.body.buildId}/result`, token,
-      { result: { status: 'failed', code: refusal === 'specific code' ? 'SETTINGS_NOT_SUPPORTED' : 'INVALID_REQUEST', message: refusal === 'specific code' ? 'Unsupported language settings' : 'Environment settings are only supported for Python by this builder' } })).status, 200);
+      { result: { status: 'failed', code: refusal === 'specific code' ? 'SETTINGS_NOT_SUPPORTED' : refusal === 'present message' ? 'SETTING_NOT_ALLOWED' : 'INVALID_REQUEST', message: refusal === 'specific code' ? 'Unsupported language settings' : refusal === 'present message' ? presentSettingsRefusals[language.builderLanguage] : 'Environment settings are only supported for Python by this builder' } })).status, 200);
     kube.end(changedJob, 'Complete');
     const failed = (await getBuilds(pool, fn, changed.body.buildId)).body;
+    assert.equal(failed.code, 'SETTINGS_NOT_SUPPORTED');
     assert.equal(failed.message, `This installation's builder does not support plain settings for ${language.builderLanguage}.`);
     assert.equal(await active(), original);
     const retried = await FN_HANDLERS.fnDeploy(context(pool, { params: { actionId: fn }, body }));
@@ -1276,6 +1285,7 @@ for (const environment of [{}, { COLOR: 'blue' }]) {
   for (const failure of [
     { code: 'COMPILE_ERROR', message: "Function.cs(3,9): error CA1416: 'Environment.Exit(int)' is unsupported on: 'wasi'", line: 3 },
     { code: 'SETTING_NOT_ALLOWED', message: 'Setting name is refused', line: 1 },
+    { code: 'SETTING_NOT_ALLOWED', message: 'Invalid plain settings', line: 1 },
     ...(Object.keys(environment).length ? [] : [{ code: 'SETTINGS_NOT_SUPPORTED', message: 'Environment settings are only supported for Python by this builder', line: 2 }]),
   ]) postgres(`builder preserves ${failure.code} with ${Object.keys(environment).length} settings`, async pool => {
     const kube = fakeKube();

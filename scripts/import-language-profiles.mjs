@@ -14,4 +14,4 @@ const files = inputs.map(({ path, bytes }) => {
   writeFileSync(path, bytes);
   return { path, sha256: createHash('sha256').update(bytes).digest('hex'), gitBlob: createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex') };
 });
-writeFileSync('docs/contracts/language-profile-provenance.json', JSON.stringify({ repository: 'gntik-ai/falcone-serverless', commit, files }, null, 2) + '\n');
+writeFileSync('docs/contracts/language-profile-provenance.json', JSON.stringify({ repository: 'gntik-ai/falcone-serverless', commit, matrixVersion: JSON.parse(inputs[0].bytes).matrixVersion, files }, null, 2) + '\n');

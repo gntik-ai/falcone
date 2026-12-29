@@ -68,8 +68,10 @@ Go (`go:1.26`, input `source.go`) is one more table entry, with profile `go-wasi
 A refused import such as `net/http` fails the build with the builder's code and line.
 Two component checks differ from JavaScript because the Go builder differs: its result carries no `language` or
 `engine` claim and reports `typeChecked: true`, and its imports are any subset of the allowance (JavaScript and
-Python must still carry exactly theirs). A published Go revision gets `maxHostCalls: 1024`, the builder's figure,
-because the runtime draws `wasi:random` and each log line is a host call; Python and JavaScript keep 1.
+Python accept exactly their plain import list, or the HTTP-helper import list with the current compiler).
+A published Go revision gets `maxHostCalls: 1024`, the builder's figure, because the runtime draws
+`wasi:random` and each log line is a host call. Python, JavaScript and TypeScript receive 201 host calls
+for plain sources, or 221 for HTTP-helper sources. HTTP imports do not grant access to any host.
 
 Java (`java:21`) and .NET (`dotnet:10`) use this same path. Java reads `Function.java` with fixed
 `Function.main(Map<String, Object>)`; it supports a subset of Java 21 without Maven libraries.
@@ -81,19 +83,21 @@ The .NET language profile is exactly `dotnet@0.8.0-preview00011`. Its catalog ba
 SDK version `10.0.403`, since the frozen worker catalog contract requires a stable three-part version;
 the base digest still authenticates the complete preview compiler record.
 
-The revision 11 owner matrix is imported byte-for-byte at
-`68fdc50d019811108b9bddab2d44857a94f342b6` into `docs/contracts/language-profile-matrix.*`.
+The revision 14 owner matrix is imported byte-for-byte at
+`ad8caabe9029240249839b22ed10e3f961fb0c81` into `docs/contracts/language-profile-matrix.*`.
 `language-profile-provenance.json` records its hashes and Git blobs. Reproduce the import with
-`node scripts/import-language-profiles.mjs OWNER_CHECKOUT 68fdc50d019811108b9bddab2d44857a94f342b6`.
-The earlier frozen Python import and its regression tests stay intact; the contract test also checks that
-revision 11 retains exactly the same Python policy. JavaScript, TypeScript and Go authenticate the updated
-recipe and compiler digests in this matrix. Java and .NET keep the same beta switch, named testers,
+`node scripts/import-language-profiles.mjs OWNER_CHECKOUT ad8caabe9029240249839b22ed10e3f961fb0c81`.
+The previous compiler records from revision 11 at `68fdc50d019811108b9bddab2d44857a94f342b6`
+remain accepted with their own pinned provenance. Source builds must match either record exactly;
+matching records count as current. See [Function builder compatibility](../../contracts/language-profile-compatibility.md)
+for compiler matching, import forms and budgets. Java and .NET keep the same beta switch, named testers,
 non-production scope and window (2026-12-23 through 2027-01-31) as Python; no production enablement occurs.
 
 Existing Functions keep their stored runtime and backend selection until their owner redeploys.
 Nothing migrates at startup or on reads. A failed redeployment leaves the previous published revision serving.
-Staging must pin a builder image built from this owner commit, with exactly matching compiler identities,
-in the **same falcone-charts staging sync** as this change. An older builder is refused with
-`COMPILER_DIGEST_MISMATCH`. After sync, a named tester must verify console, API and flow calls on staging
-for both examples, and verify a syntax error reports its source line while the previous revision serves.
-Revert this merge and both image pins to roll back; built revisions remain stored.
+Deploy this compatibility change to staging before releasing the next builder, which must use exactly
+the compiler records of the imported revision 14 commit. The present revision 11 builder remains accepted;
+other compiler records are refused with `COMPILER_DIGEST_MISMATCH`. An administrator verifies six builds
+with the present builder, calls and rollback of a previous version, then six builds after pinning the new builder.
+Before pinning the new builder, rollback is a revert; afterwards, pin the present builder first, then revert.
+Versions built by the new builder may need rebuilding after revert.

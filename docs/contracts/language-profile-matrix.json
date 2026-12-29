@@ -1,5 +1,5 @@
 {
-  "matrixVersion": "11",
+  "matrixVersion": "14",
   "profiles": {
     "javascript": {
       "id": "javascript-wasi-v1",
@@ -90,9 +90,16 @@
             },
             "baseImage": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
             "architecture": "linux/amd64",
-            "recipeDigest": "sha256:135b9d3b1cdf5104ee8819e880a1110b37849790f3cc04ff6522b13b488e9433",
-            "digest": "sha256:3615193ef66bfa77c8d6af17c7d72f5f7c27ca888c1bb7c9903607275e745dad"
-          }
+            "recipeDigest": "sha256:6ff3a88428432182cedaccb45573e209e368161d69d2f915c20cab3927e9d182",
+            "digest": "sha256:f21ede4fa8343ca72a385ef6207e27f2c811c656354457acea283b8c9b3a28ea"
+          },
+          "sourceImports": [
+            "falcone:host/cancellation@0.2.0",
+            "falcone:host/logging@0.2.0"
+          ],
+          "httpHelperImports": [
+            "falcone:host/http@0.2.0"
+          ]
         }
       }
     },
@@ -157,7 +164,14 @@
             "componentDigest": "sha256:f63d6873ef71b0759698011967748a3fd57bb4ca19db29fd76ec5e3e64139d1f",
             "componentSize": 18361759,
             "evidenceKind": "non-production-compatibility-only"
-          }
+          },
+          "sourceImports": [
+            "falcone:host/cancellation@0.2.0",
+            "falcone:host/logging@0.2.0"
+          ],
+          "httpHelperImports": [
+            "falcone:host/http@0.2.0"
+          ]
         }
       }
     },
@@ -240,8 +254,8 @@
             },
             "baseImage": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
             "architecture": "linux/amd64",
-            "recipeDigest": "sha256:f852cfaeb7bb9c3c05cbc91322b20bebb908d98ed854d5e4de577c8424e8e82e",
-            "digest": "sha256:5dc159fbb152b1b39186213ea0302b6a5458a995ffbede8b9163c12c2f55524f"
+            "recipeDigest": "sha256:f3ac745fb9a1b9e73ad80308c80ba1436565604897f3e2253166959fd0b33f00",
+            "digest": "sha256:4a7aa752bfe0c9fd669a9307b0e6ea7bb70f76e1db6079a51000105eb56f1125"
           }
         }
       },
@@ -372,8 +386,8 @@
             },
             "baseImage": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
             "architecture": "linux/amd64",
-            "recipeDigest": "sha256:3d6e763bcdc771fbcaec09ca4756963f4376e6d71eb5e1d4ed76db80a0db479a",
-            "digest": "sha256:a425c9d2db900c62e320a7284529c63aa617425a590b95f085a02aa1caae739d"
+            "recipeDigest": "sha256:426a390171bee90010f92501523054b6d3b72cef5ebdc015ee6190e776235a6d",
+            "digest": "sha256:66bc45a98dc57964c4aff3d1922aeba2abeb21d072b27a89dd46c096fdcaf9df"
           }
         }
       },
@@ -539,8 +553,8 @@
             },
             "baseImage": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
             "architecture": "linux/amd64",
-            "recipeDigest": "sha256:f525aa13ac37691f3758d53d779aca007faa452279586ab63f581ba769fc9542",
-            "digest": "sha256:b0bbb1ac32213407128526e69ab1962484aea4d1a10a914ac24fab3002a243f6"
+            "recipeDigest": "sha256:06dca8ee93e98f3424bb466c83cf7d525a9774b0a821a04876ee857eab20a750",
+            "digest": "sha256:cbccb384b9696c6f39403b459b07603fcf463be35696f5abcb672bdd8087cff9"
           }
         }
       }

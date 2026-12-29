@@ -250,3 +250,60 @@ test('native Python registration supports a following prebuilt PATCH without Kna
   assert.equal(deployed.statusCode, 200, JSON.stringify(deployed.body));
   assert.equal(deployed.body.revision.function_id, row.resource_id);
 }));
+
+// Exercise both real pinned compiler records through storage, activation and the call projection.
+for (const name of ['python', 'javascript', 'typescript', 'go', 'java', 'dotnet']) {
+  test(`${name} accepts current and previous compiler records and preserves previous catalog identity`, { skip: !process.env.DATABASE_URL && 'PostgreSQL unavailable' }, () => database(async db => {
+    const { languageForBuild } = await import('../../apps/control-plane/function-builds/languages.mjs');
+    const { javascriptFixture } = await import('../support/javascript-component.mjs');
+    const { goFixture } = await import('../support/go-component.mjs');
+    const { managedFixture } = await import('../support/managed-component.mjs');
+    const language = languageForBuild(name);
+    const make = () => name === 'python' ? fixture() : ['javascript', 'typescript'].includes(name)
+      ? javascriptFixture(name) : name === 'go' ? goFixture() : managedFixture(name);
+    const entrypoint = name === 'python' ? 'handle' : make().build.wrapper.originalEntryPoint;
+    await db.query('UPDATE fn_actions SET runtime=$1,entrypoint=$2', [language.runtimeIds[0], entrypoint]);
+    const options = { env: { ...env, FUNCTIONS_SOURCE_BUILD: 'beta' }, clock, objects: memoryObjects(), readSigningKey, allowSourceBuild: true, expectedLanguage: name };
+    const revisions = [];
+    for (const allowance of [language.previousAllowance, language.allowance]) {
+      const payload = make();
+      if (name === 'python') payload.build.compilerImage = allowance.compiler.image;
+      else payload.build.compiler = structuredClone(allowance.compiler);
+      payload.manifest.budgets.maxHostCalls = language.componentPolicy.maxHostCalls;
+      const snapshot = await deployPythonComponent(db, scope, payload, options);
+      revisions.push(snapshot.revision.revision_id);
+      assert.equal(snapshot.projection.base.digest, allowance.compiler.digest ?? allowance.compiler.image.split('@')[1]);
+      const bad = structuredClone(payload);
+      if (name === 'python') bad.build.compilerImage += 'x';
+      else bad.build.compiler.recipeDigest += 'x';
+      await assert.rejects(deployPythonComponent(db, scope, bad, options), { code: 'COMPILER_DIGEST_MISMATCH' });
+    }
+    const binding = createActiveRevisionBinding(db);
+    await binding.record(scope, revisions[0], { expected_generation: (await binding.read(scope)).generation });
+    assert.equal((await binding.read(scope)).revision_id, revisions[0]);
+    const previous = await createRevisionRuntimeReader(db)(scope, revisions[0]);
+    assert.equal(previous.projection.base.digest, language.previousAllowance.compiler.digest ?? language.previousAllowance.compiler.image.split('@')[1]);
+    assert.deepEqual(await fetchPythonComponent(db, worker, scope, previous.projection.artifact_digest, options), Buffer.from(make().componentBase64, 'base64'));
+    if (!language.allowance.sourceImports) return;
+    const http = make();
+    http.manifest.imports = [...language.allowance.sourceImports, ...language.allowance.httpHelperImports];
+    http.manifest.grants = [];
+    http.manifest.budgets.maxHostCalls = 221;
+    const accepted = await deployPythonComponent(db, scope, http, options);
+    assert.equal(accepted.projection.budgets.max_host_calls, 221);
+    assert.deepEqual(accepted.projection.grants, []);
+    const plain = make();
+    plain.manifest.budgets.maxHostCalls = 221;
+    await assert.rejects(deployPythonComponent(db, scope, plain, options), { code: 'HOST_CALL_BUDGET_EXCEEDED' });
+    if (JSON.stringify(language.previousAllowance.compiler) !== JSON.stringify(language.allowance.compiler)) {
+      http.build.compiler = structuredClone(language.previousAllowance.compiler);
+      http.manifest.budgets.maxHostCalls = 221;
+      await assert.rejects(deployPythonComponent(db, scope, http, options), { code: 'UNSUPPORTED_IMPORTS' });
+    }
+    for (const imports of [[], [...http.manifest.imports, http.manifest.imports[0]], [...language.allowance.sourceImports]]) {
+      const bad = make();
+      bad.manifest.imports = imports;
+      await assert.rejects(deployPythonComponent(db, scope, bad, options), { code: 'UNSUPPORTED_IMPORTS' });
+    }
+  }));
+}
