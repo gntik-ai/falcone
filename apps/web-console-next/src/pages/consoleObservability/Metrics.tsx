@@ -12,7 +12,7 @@ import { formatDimensionValue, type Dimension, type MetricsView } from './model'
 type Row = Record<string, string | number>
 const stat = (values: number[], pick: (values: number[]) => number) => values.length ? pick(values) : 0
 
-function Series({ view, window, loading }: { view: MetricsView | null; window: MetricWindow; loading: boolean }) {
+function Series({ view, window, loading, onRetry }: { view: MetricsView | null; window: MetricWindow; loading: boolean; onRetry?: () => void }) {
   const { t, i18n } = useTranslation('pages.console-observability-page')
   const locale = i18n.language
   const numbers = new Intl.NumberFormat(locale)
@@ -33,7 +33,7 @@ function Series({ view, window, loading }: { view: MetricsView | null; window: M
   return <ChartCard<Row> title={t('series.title')} description={t('series.description')} titleAs="h2" kind="area" stacked={false} height={240}
     ranges={[{ value: window, label: windowText }]} dataByRange={{ [window]: rows }} range={window} defaultRange={window} onRangeChange={undefined} showRangeToggle={false}
     index={period} categories={[label]} colors={['primary']} showLegend={true} valueFormatter={(value) => numbers.format(value)}
-    state={loading ? 'loading' : rows.length ? 'ready' : 'empty'} emptyMessage={t('series.empty')} errorMessage={undefined} onRetry={undefined} dataTable={true}
+    state={loading ? 'loading' : rows.length ? 'ready' : view?.seriesFailed ? 'error' : 'empty'} emptyMessage={t('series.empty')} errorMessage={t('series.error')} onRetry={onRetry} dataTable={true}
     action={undefined} footer={summary ? <span>{summary}</span> : undefined} className="min-w-0" />
 }
 
@@ -94,7 +94,7 @@ export function MetricsPanel({ scope, window, onWindow, metrics }: { scope: Scop
       </section>
       : data.status === 'error' ? <FailureState area="metrics" failure={data.failure} onRetry={retry} />
       : <>
-        <Series view={view} window={workspaceScope ? window : '24h'} loading={false} />
+        <Series view={view} window={workspaceScope ? window : '24h'} loading={false} onRetry={retry} />
         <section aria-labelledby="observability-dimensions" className="min-w-0 space-y-2">
           <h2 id="observability-dimensions" className="text-base font-semibold">{t('metrics.dimensions')}</h2>
           <Text variant="body" tone="muted" className="block"><span className="font-medium">{t('metrics.lastUpdated')}</span>{' '}<Timestamp value={view!.generatedAt} locale={i18n.language} format="absolute" dateOptions={{ dateStyle: 'medium', timeStyle: 'short' }} live={false} tooltip={false} fallback={t('metrics.unavailable')} /></Text>

@@ -6,7 +6,7 @@ export interface Dimension {
   isWarning: boolean; isExceeded: boolean; unit?: string
 }
 export interface MetricsView {
-  generatedAt: string; overallPosture: string | null; dimensions: Dimension[]; seriesPoints: Array<{ timestamp: string; value: number }>
+  generatedAt: string; overallPosture: string | null; dimensions: Dimension[]; seriesPoints: Array<{ timestamp: string; value: number }>; seriesFailed?: boolean
 }
 export interface AuditRecord {
   eventId: string; eventTimestamp: string; correlationId: string | null

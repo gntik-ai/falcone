@@ -19,7 +19,7 @@ export function useMetrics(scope: Scope | null, window: MetricWindow) {
     const gen = ++generation.current
     setData({ key, gen, status: 'loading' })
     void loadMetrics(scope, applied).then(
-      ({ overview, usage, series }) => { if (gen === generation.current) setData({ key, gen, status: 'ready', view: normalizeMetrics(overview, usage, series) }) },
+      ({ overview, usage, series, seriesFailed }) => { if (gen === generation.current) setData({ key, gen, status: 'ready', view: { ...normalizeMetrics(overview, usage, series), seriesFailed } }) },
       (cause: unknown) => { if (gen === generation.current) setData({ key, gen, status: 'error', failure: failureOf(cause) }) })
     return () => { generation.current++ }
   }, [key, attempt]) // eslint-disable-line react-hooks/exhaustive-deps

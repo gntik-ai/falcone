@@ -38,14 +38,17 @@ export function failureOf(cause: unknown): Failure {
 const base = (scope: Scope) => scope.workspaceId ? `/v1/metrics/workspaces/${scope.workspaceId}` : `/v1/metrics/tenants/${scope.tenantId}`
 
 // Overview and usage carry no query string. Only the workspace series carries the window.
+// The series is optional: its failure is reported apart and does not discard overview and usage.
 export async function loadMetrics(scope: Scope, window: MetricWindow | null) {
   const root = base(scope)
+  let seriesFailed = false
   const [overview, usage, series] = await Promise.all([
     requestConsoleSessionJson<OverviewResponse>(`${root}/overview`),
     requestConsoleSessionJson<UsageResponse>(`${root}/usage`),
-    scope.workspaceId && window ? requestConsoleSessionJson<SeriesResponse>(`${root}/series?metricKey=api_requests&window=${window}`) : Promise.resolve(null),
+    scope.workspaceId && window ? requestConsoleSessionJson<SeriesResponse>(`${root}/series?metricKey=http_requests_per_second&window=${window}`)
+      .catch(() => { seriesFailed = true; return null }) : Promise.resolve(null),
   ])
-  return { overview, usage, series }
+  return { overview, usage, series, seriesFailed }
 }
 
 export async function loadAuditPage(scope: Scope, filters: AuditFilters, after?: string) {

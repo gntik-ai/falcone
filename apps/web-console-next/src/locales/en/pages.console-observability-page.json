@@ -58,11 +58,12 @@
   },
   "series": {
     "title": "API requests",
-    "description": "api_requests series for the selected window",
+    "description": "http_requests_per_second series for the selected window",
     "label": "API requests",
     "period": "Period",
     "loading": "Loading series",
     "empty": "No series data in this period",
+    "error": "The series could not be loaded",
     "summary": "Latest value: {latest}. Minimum: {min}. Maximum: {max}. Window: {window}.",
     "window24h": "24 h",
     "window7d": "7 d",
