@@ -10,7 +10,8 @@
 // This module applies the route-serving provisioning-orchestrator migration set at
 // boot so the actions resolve.
 //
-// Ordering is dependency-safe (and numeric): 073/074/075/076/078 (async operations
+// Ordering is dependency-safe (and numeric): 022 (secret_metadata) and 092 (secret rotation state;
+// both standalone, read by the secret inventory and rotation routes, #2247) → 073/074/075/076/078 (async operations
 // base tables, logs, retry/idempotency, timeout/cancel/recovery, intervention schema;
 // 074+ depend on 073)
 // → 080 (pg_capture_configs + pg_capture_quotas + pg_capture_audit_log — read by
@@ -29,12 +30,14 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 export const GOVERNANCE_MIGRATIONS = [
+  'packages/provisioning-orchestrator/src/migrations/022-secret-metadata.sql',
   'packages/provisioning-orchestrator/src/migrations/073-async-operation-tables.sql',
   'packages/provisioning-orchestrator/src/migrations/074-async-operation-log-entries.sql',
   'packages/provisioning-orchestrator/src/migrations/075-idempotency-retry-tables.sql',
   'packages/provisioning-orchestrator/src/migrations/076-timeout-cancel-recovery.sql',
   'packages/provisioning-orchestrator/src/migrations/078-retry-semantics-intervention.sql',
   'packages/provisioning-orchestrator/src/migrations/080-pg-capture-config.sql',
+  'packages/provisioning-orchestrator/src/migrations/092-secret-rotation.sql',
   'packages/provisioning-orchestrator/src/migrations/093-scope-enforcement.sql',
   'packages/provisioning-orchestrator/src/migrations/097-plan-entity-tenant-assignment.sql',
   'packages/provisioning-orchestrator/src/migrations/098-plan-base-limits.sql',

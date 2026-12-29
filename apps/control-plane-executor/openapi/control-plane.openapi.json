@@ -58393,6 +58393,16 @@
               }
             }
           },
+          "503": {
+            "description": "The inventory store is not available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretInventoryUnavailable"
+                }
+              }
+            }
+          },
           "504": {
             "description": "Gateway timed out while waiting for the downstream control-plane or adapter response.",
             "content": {
@@ -103062,6 +103072,25 @@
               "invalid pagination",
               "forbidden"
             ]
+          }
+        }
+      },
+      "SecretInventoryUnavailable": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "SECRET_INVENTORY_UNAVAILABLE"
+            ]
+          },
+          "message": {
+            "type": "string"
           }
         }
       },

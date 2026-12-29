@@ -45,8 +45,10 @@ export async function secretInventory(params = {}, { query = async () => ({ rows
     tenantId = auth.tenantId;
   }
 
-  const result = await query(
-    `WITH inventory AS (
+  let result;
+  try {
+    result = await query(
+      `WITH inventory AS (
        SELECT secret_name, domain, secret_path, created_at, updated_at,
               status, secret_type, tenant_id FROM secret_metadata
         WHERE domain = $1
@@ -71,8 +73,15 @@ export async function secretInventory(params = {}, { query = async () => ({ rows
           LIMIT 1
        ) v ON true
       ORDER BY m.updated_at DESC, m.secret_path ASC`,
-    [domain, tenantId, offset, limit]
-  );
+      [domain, tenantId, offset, limit]
+    );
+  } catch (error) {
+    // 42P01 (undefined_table): the inventory tables were never created in this database.
+    if (error.code !== '42P01') throw error;
+    return { statusCode: 503, body: {
+      code: 'SECRET_INVENTORY_UNAVAILABLE', message: 'The secret inventory store is not available.'
+    } };
+  }
 
   const secrets = result.rows.map((row) => {
     ensureNoSecretMaterial(row);

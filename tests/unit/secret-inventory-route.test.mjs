@@ -49,3 +49,16 @@ test('HTTP inventory denies invalid requests and untrusted roles before querying
   }
   assert.equal(queries, 0);
 });
+
+test('HTTP inventory names an unavailable store instead of an internal error (#2247)', async () => {
+  const databasePool = { async connect() { return this; }, release() {}, async query(sql) {
+    if (sql.includes('WITH inventory')) throw Object.assign(new Error('relation does not exist'), { code: '42P01' });
+    return { rows: [] };
+  } };
+  const server = await startMetricsServer({ databasePool });
+  const bearer = server.token({ iss: 'http://fixture/realms/platform', realm_access: { roles: ['superadmin'] } });
+  const response = await server.request('/v1/secrets/inventory?domain=platform', { bearer });
+  assert.equal(response.status, 503, response.body);
+  assert.deepEqual(JSON.parse(response.body),
+    { code: 'SECRET_INVENTORY_UNAVAILABLE', message: 'The secret inventory store is not available.' });
+});
