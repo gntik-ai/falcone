@@ -14,7 +14,7 @@ let requests: ReturnType<typeof strictFetch>
 afterEach(() => { requests?.verify(); cleanup() })
 const workspace = '/v1/metrics/workspaces/synthetic-workspace'
 const reads = { [`GET ${workspace}/overview`]: overviewMixed, [`GET ${workspace}/usage`]: usageSnapshot,
-  [`GET ${workspace}/series?metricKey=api_requests&window=24h`]: series24h, [`GET ${workspace}/audit-records?page%5Bsize%5D=50&sort=-eventTimestamp`]: firstPage }
+  [`GET ${workspace}/series?metricKey=http_requests_per_second&window=24h`]: series24h, [`GET ${workspace}/audit-records?page%5Bsize%5D=50&sort=-eventTimestamp`]: firstPage }
 const children = appRoutes.find((route) => route.path === '/console')!.children!
 function setup(role = 'tenant_viewer', extra: Parameters<typeof strictFetch>[0] = {}, withReads = true) {
   login([role], ['synthetic-tenant'])

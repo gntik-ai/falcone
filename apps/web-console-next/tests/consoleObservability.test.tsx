@@ -23,7 +23,7 @@ let requests: ReturnType<typeof strictFetch>
 const tenant = '/v1/metrics/tenants/synthetic-tenant'
 const workspace = '/v1/metrics/workspaces/synthetic-workspace'
 const audit = 'page%5Bsize%5D=50&sort=-eventTimestamp'
-const series = (window = '24h') => `${workspace}/series?metricKey=api_requests&window=${window}`
+const series = (window = '24h') => `${workspace}/series?metricKey=http_requests_per_second&window=${window}`
 const list = () => requests.mock.mock.calls.map(([url, init]) => `${init?.method ?? 'GET'} ${String(url)}`)
 const posts = () => requests.mock.mock.calls.filter(([, init]) => init?.method === 'POST')
 const json = (value: unknown, status = 200) => Response.json(value, { status })
@@ -121,6 +121,20 @@ test.each([
   setup({ [`GET ${series()}`]: seriesBody, [`GET ${workspace}/usage`]: usage }); open(); await ready()
   if (plotted) { expect(screen.queryByText(es.series.empty)).not.toBeInTheDocument(); expect(screen.getByText(/Último valor/)).toBeVisible() }
   else { expect(screen.getByText(es.series.empty)).toBeVisible(); expect(screen.queryByText(/Último valor/)).not.toBeInTheDocument() }
+})
+
+test.each(['es', 'en'] as const)('a series 400 keeps overview and usage on screen and offers a retry in %s', async (locale) => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'es' ? es : en
+  let count = 0
+  setup({ [`GET ${series()}`]: () => ++count === 1 ? failure(400) : json(series24h) }); open(); await ready()
+  expect(screen.getAllByRole('meter')).not.toHaveLength(0)
+  expect(screen.getByText(copy.series.error)).toBeVisible()
+  expect(screen.queryByText(copy.series.empty)).not.toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: copy.metrics.errorTitle })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: copy.error.retry }))
+  await waitFor(() => expect(screen.getByText(new RegExp(`${copy.series.window24h}\\.$`))).toBeVisible())
+  expect(screen.queryByText(copy.series.error)).not.toBeInTheDocument()
 })
 
 test('the dimension search is local and clearing it restores every row', async () => {
@@ -354,7 +368,7 @@ test('switching workspace discards loaded pages, the drawer, export feedback and
   const otherAudit = '/v1/metrics/workspaces/other-workspace'
   const exportUrl = `POST ${workspace}/audit-exports`
   setup({ [exportUrl]: () => slow.promise,
-    [`GET ${otherAudit}/overview`]: { ...overviewMixed, dimensions: [] }, [`GET ${otherAudit}/usage`]: usageSnapshot, [`GET ${otherAudit}/series?metricKey=api_requests&window=24h`]: { points: [] },
+    [`GET ${otherAudit}/overview`]: { ...overviewMixed, dimensions: [] }, [`GET ${otherAudit}/usage`]: usageSnapshot, [`GET ${otherAudit}/series?metricKey=http_requests_per_second&window=24h`]: { points: [] },
     [`GET ${otherAudit}/audit-records?${audit}`]: filteredPage })
   login(['tenant_viewer'])
   const tree = () => <MemoryRouter><SessionProvider value={readConsoleShellSession()!}><ConsoleObservabilityPage /></SessionProvider></MemoryRouter>
@@ -378,7 +392,7 @@ test('a late Cargar mas reply for the old workspace is never appended to the new
   const late = deferred<Response>()
   const other = '/v1/metrics/workspaces/other-workspace'
   setup({ [`GET ${workspace}/audit-records?${audit}&page%5Bafter%5D=synthetic-cursor-2`]: () => late.promise,
-    [`GET ${other}/overview`]: { ...overviewMixed, dimensions: [] }, [`GET ${other}/usage`]: usageSnapshot, [`GET ${other}/series?metricKey=api_requests&window=24h`]: { points: [] },
+    [`GET ${other}/overview`]: { ...overviewMixed, dimensions: [] }, [`GET ${other}/usage`]: usageSnapshot, [`GET ${other}/series?metricKey=http_requests_per_second&window=24h`]: { points: [] },
     [`GET ${other}/audit-records?${audit}`]: filteredPage })
   login(['tenant_viewer'])
   const tree = () => <MemoryRouter><SessionProvider value={readConsoleShellSession()!}><ConsoleObservabilityPage /></SessionProvider></MemoryRouter>

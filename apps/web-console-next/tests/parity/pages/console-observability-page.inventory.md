@@ -7,7 +7,7 @@ Kit: the supplied Hermes snapshot `666ceb36c23b1c885d5c2af202ff74235ada3b0c7104c
 
 ## Requests
 
-The page-local module `src/pages/consoleObservability/api.ts` sends the nine listed endpoints through `requestConsoleSessionJson`, field for field as `apps/web-console/src/lib/console-metrics.ts:252-366`: overview and usage with no query, the workspace series with `metricKey=api_requests&window=<w>`, audit records with `page[size]=50&sort=-eventTimestamp` plus the legacy `filter[...]` parameters, and the audit export with `{ filters }`. `GET tenants/{}/series` is never sent and never registered. Every fixture of the spec asserts the allowlist at teardown.
+The page-local module `src/pages/consoleObservability/api.ts` sends the nine listed endpoints through `requestConsoleSessionJson`, field for field as `apps/web-console/src/lib/console-metrics.ts:252-366`: overview and usage with no query, the workspace series with `metricKey=http_requests_per_second&window=<w>` (the legacy page sent `api_requests`, which the API rejects), audit records with `page[size]=50&sort=-eventTimestamp` plus the legacy `filter[...]` parameters, and the audit export with `{ filters }`. `GET tenants/{}/series` is never sent and never registered. Every fixture of the spec asserts the allowlist at teardown.
 
 ## Legacy delta since the blueprint
 
@@ -20,7 +20,7 @@ Inspected from `fecb3a03` to the delivery base. `22072f17` adds the `not_enforce
 | D1 | `Cargar mas` with a loaded count replaces the 50-record cap note; cursor `page[after]` with the same filters | `ConsoleObservabilityPage.tsx:337-344` | vitest "Cargar mas sends the cursor..."; spec `action`, `error-empty` |
 | D2 | A failed export shows an error-panel with status code, request id and `Reintentar`, which re-posts the identical body | `ConsoleObservabilityPage.tsx:317-328` | vitest "a failed export..."; spec `action`, `error-empty` |
 | D3 | The event detail opens in a drawer with a description list and a JSON viewer, and focus returns to the event id | `ConsoleObservabilityPage.tsx:358-387`, `ConsoleAuditRecordDetail.tsx:3-14` | vitest "an event id opens the detail drawer..."; spec `data`, `accessibility` |
-| D4 | The `api_requests` series renders in a chart-card with its range toggle hidden and a text summary | `console-metrics.ts:190-201` (the legacy page never drew it) | vitest "renders the series chart card...", "usage points fill an empty series"; spec `data` |
+| D4 | The `http_requests_per_second` series renders in a chart-card with its range toggle hidden and a text summary | `console-metrics.ts:190-201` (the legacy page never drew it) | vitest "renders the series chart card...", "usage points fill an empty series"; spec `data` |
 | D5 | Timestamps are locale formatted | `ConsoleObservabilityPage.tsx:188`, `:381` | spec `data` (last-updated `time` text) |
 | D6 | Kit tones (meter levels, status-tag, badge, inline-callout, error-panel) replace the emerald, amber and red classes | `ConsoleMetricDimensionRow.tsx:28-31`, `ConsoleQuotaPostureBadge.tsx:27-33`, `ConsoleAuditResultBadge.tsx:13-15` | spec `kit-conformance`; `pnpm lint:colours` |
 | D7 | 403 and 404 render in-page states instead of the raw error text; no backend text is shown | `ConsoleObservabilityPage.tsx:182`, `:333`, `console-metrics.ts:123-134` | vitest "metrics 403/404 ..."; spec `error-empty` |

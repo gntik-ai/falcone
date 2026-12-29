@@ -41,7 +41,7 @@ function allowlist(parity) {
         expect(request.method).toBe('GET');
         expect(request.body).toBeUndefined();
         if (kind === 'overview' || kind === 'usage') expect(url.search).toBe('');
-        if (kind === 'series') expect(url.search).toMatch(/^\?metricKey=api_requests&window=(?:24h|7d|30d)$/);
+        if (kind === 'series') expect(url.search).toMatch(/^\?metricKey=http_requests_per_second&window=(?:24h|7d|30d)$/);
         if (kind === 'audit-records') {
           expect(url.search.startsWith(`?${audit}`)).toBe(true);
           for (const key of url.searchParams.keys()) expect(['page[size]', 'sort', 'page[after]', 'filter[actorId]', 'filter[actionCategory]', 'filter[outcome]', 'filter[occurredAfter]', 'filter[occurredBefore]']).toContain(key);
@@ -119,7 +119,7 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
     test('data', async ({ parity }) => {
       await open(parity);
       await expect.poll(() => lines(parity).length).toBe(4);
-      expect(lines(parity).sort()).toEqual([`GET ${workspace}/audit-records?${audit}`, `GET ${workspace}/overview`, `GET ${workspace}/series?metricKey=api_requests&window=24h`, `GET ${workspace}/usage`].sort());
+      expect(lines(parity).sort()).toEqual([`GET ${workspace}/audit-records?${audit}`, `GET ${workspace}/overview`, `GET ${workspace}/series?metricKey=http_requests_per_second&window=24h`, `GET ${workspace}/usage`].sort());
       for (const row of overviewMixed.dimensions) await expect(surface(parity).getByRole('heading', { name: row.displayName, level: 3 })).toBeVisible();
       await expect(surface(parity).getByRole('meter')).toHaveCount(5);
       await expect(surface(parity).getByRole('meter', { name: locale === 'es' ? 'Uso de Synthetic Requests' : 'Usage of Synthetic Requests' })).toHaveAttribute('aria-valuetext', locale === 'es' ? '110% usado' : '110% used');
@@ -158,7 +158,7 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
       await surface(parity).getByRole('combobox', { name: copy.metrics.windowLabel, exact: true }).click();
       await parity.page.getByRole('option', { name: '7d', exact: true }).click();
       await expect.poll(() => lines(parity, start).length).toBe(3);
-      expect(lines(parity, start).sort()).toEqual([`GET ${workspace}/overview`, `GET ${workspace}/series?metricKey=api_requests&window=7d`, `GET ${workspace}/usage`].sort());
+      expect(lines(parity, start).sort()).toEqual([`GET ${workspace}/overview`, `GET ${workspace}/series?metricKey=http_requests_per_second&window=7d`, `GET ${workspace}/usage`].sort());
       // Audit filters restart from the first page with the legacy parameters.
       await open(parity, { 'metrics.workspace.records': 'filtered' });
       await surface(parity).getByRole('tab', { name: copy.tabAudit, exact: true }).click();
@@ -413,7 +413,7 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
       const windowFrom = parity.network.requests.length;
       await surface(parity).getByRole('combobox', { name: copy.metrics.windowLabel, exact: true }).click();
       await parity.page.getByRole('option', { name: '7d', exact: true }).click();
-      await expect.poll(() => lines(parity, windowFrom)).toContain(`GET ${workspace}/series?metricKey=api_requests&window=7d`);
+      await expect.poll(() => lines(parity, windowFrom)).toContain(`GET ${workspace}/series?metricKey=http_requests_per_second&window=7d`);
       await expect(surface(parity).getByRole('combobox', { name: copy.metrics.windowLabel, exact: true })).toContainText('7d');
       await expect(surface(parity).locator('[aria-busy="true"]')).toHaveCount(0);
       await capture('metrics-7d');
