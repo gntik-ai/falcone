@@ -22,6 +22,7 @@ export function DeployTab({ s }: { s: Fn }) {
   const { draft, deployOp, issues } = s
   const languages = s.inventory.data?.sourceLanguages ?? []
   const selectedLanguage = languages.find(item => item.runtimeIds.includes(draft.runtime))
+  const settingsLanguage = selectedLanguage?.language ?? ({ nodejs: 'javascript', python: 'python', typescript: 'typescript', go: 'go', java: 'java', dotnet: 'dotnet' } as Record<string, string>)[draft.runtime.split(':')[0]!] ?? 'python'
   const nativeLimits = usesNativeLimits(draft, languages)
   // A language describes its limits by having a note in the catalogs.
   const note = selectedLanguage && i18n.exists(`pages.console-functions-page:form.languageNotes.${selectedLanguage.language}`)
@@ -96,10 +97,10 @@ export function DeployTab({ s }: { s: Fn }) {
         </Field>
       </div>
     </FormSection>
-    {(draft.nativeEngine && draft.runtime === 'python:3.12') && <Field invalid={invalid('functions-environment')} disabled={s.writeBlocked} className="min-w-0">
+    {nativeLimits && <Field invalid={invalid('functions-environment')} disabled={s.writeBlocked} className="min-w-0">
       <FieldLabel htmlFor="functions-environment">{t('form.settings')}</FieldLabel>
       <Textarea id="functions-environment" value={draft.environment ?? ''} onChange={(event) => set('environment')(event.target.value)} invalid={invalid('functions-environment')} disabled={s.writeBlocked} rows={4} resize="vertical" size="md" spellCheck={false} autoComplete="off" className="min-w-0 font-mono" />
-      <FieldDescription>{t('form.settingsHelp')}</FieldDescription>
+      <FieldDescription>{t('form.settingsHelp')} {t(`form.settingsRead.${settingsLanguage}`)}</FieldDescription>
     </Field>}
     <FormSection title={t('form.code')} description={t('form.codeHelp')} headingLevel="h3" divided={true} actions={undefined} labels={{}} className="min-w-0">
       <Field invalid={false} disabled={false} className="min-w-0">

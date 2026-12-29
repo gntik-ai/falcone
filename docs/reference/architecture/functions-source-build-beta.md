@@ -58,14 +58,13 @@ These routes are served but deliberately not part of the published, frozen funct
 `apps/control-plane/function-builds/languages.mjs` is the server-side language table. It supplies runtime ids,
 builder language, source filename, entry point, matrix profile and allowance, settings support and starter example.
 The beta inventory response supplies these choices to the console. TypeScript uses the JavaScript profile;
-it is transpiled without type checking. JavaScript and TypeScript do not support plain settings; their native
+it is transpiled without type checking. All six languages support plain settings when the installation builder supports them; their native
 limits use the same validation and installation ceilings as Python. Their input files are `source.js` and
 `source.ts`; Python continues using `source.py`. No npm packages are supported.
 
 Go (`go:1.26`, input `source.go`) is one more table entry, with profile `go-wasi-v1` and the owner's
 `goBuildAllowance` (same window and non-production scope). The entry point is always `Main`
-(`func Main(params map[string]any) (any, error)`); another one is refused. Plain settings are refused and the
-time and memory limits are the ones above. One source file, standard library only, no network, no real clock.
+(`func Main(params map[string]any) (any, error)`); another one is refused. Plain settings and the time and memory limits follow the rules above. One source file, standard library only, no network, no real clock.
 A refused import such as `net/http` fails the build with the builder's code and line.
 Two component checks differ from JavaScript because the Go builder differs: its result carries no `language` or
 `engine` claim and reports `typeChecked: true`, and its imports are any subset of the allowance (JavaScript and

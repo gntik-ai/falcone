@@ -129,7 +129,12 @@ export async function fnBuildUpload(ctx, res) {
     // The token counts once: it is consumed (and its hash dropped) together with this result.
     await client.query('UPDATE function_builds SET upload_token_used_at=NOW(), upload_token_hash=NULL WHERE build_id=$1', [buildId]);
     if (result.status === 'failed') {
-      await failBuild(client, buildId, { code: String(result.code ?? 'BUILD_FAILED'), message: String(result.message ?? 'The build failed.'), line: result.line });
+      const settingsUnsupported = Object.keys(row.environment ?? {}).length > 0
+        && (result.code === 'SETTINGS_NOT_SUPPORTED'
+          || result.message === 'Environment settings are only supported for Python by this builder');
+      await failBuild(client, buildId, settingsUnsupported
+        ? { code: 'SETTINGS_NOT_SUPPORTED', message: `This installation's builder does not support plain settings for ${row.language}.` }
+        : { code: String(result.code ?? 'BUILD_FAILED'), message: String(result.message ?? 'The build failed.'), line: result.line });
       await client.query('COMMIT');
       return reply(res, 200, { buildId, status: 'failed' });
     }

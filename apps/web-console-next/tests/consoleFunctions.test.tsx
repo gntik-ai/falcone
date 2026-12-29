@@ -722,8 +722,9 @@ for (const locale of ['en', 'es']) test(`native source language choices provide 
   await act(() => i18n.changeLanguage(locale))
   const languages = [
     { runtimeIds: ['python:3.12'], language: 'python', entryPoint: 'main', plainSettings: true, starterExample: 'def main(params): return params' },
-    { runtimeIds: ['nodejs:20', 'nodejs:18'], language: 'javascript', entryPoint: 'main', plainSettings: false, starterExample: 'export function main(params) { return params; }' },
-    { runtimeIds: ['typescript'], language: 'typescript', entryPoint: 'main', plainSettings: false, starterExample: 'export function main(params: unknown) { return params; }' },
+    { runtimeIds: ['nodejs:20', 'nodejs:18'], language: 'javascript', entryPoint: 'main', plainSettings: true, starterExample: 'export function main(params) { return params; }' },
+    { runtimeIds: ['typescript'], language: 'typescript', entryPoint: 'main', plainSettings: true, starterExample: 'export function main(params: unknown) { return params; }' },
+    ...[['go', 'go:1.26', 'Main'], ['java', 'java:21', 'main'], ['dotnet', 'dotnet:10', 'Main']].map(([language, runtime, entryPoint]) => ({ runtimeIds: [runtime!], language: language!, entryPoint: entryPoint!, plainSettings: true, starterExample: 'example' })),
   ]
   setup({ [`GET ${inventoryPath}`]: { ...inventory(), sourceLanguages: languages } })
   open(); await ready()
@@ -733,17 +734,18 @@ for (const locale of ['en', 'es']) test(`native source language choices provide 
     fireEvent.click(screen.getByRole('combobox', { name: c.form.runtime }))
     await chooseOption(`${c.form.languages[language.language as keyof typeof c.form.languages]} (${language.runtimeIds[0]})`)
     expect(textbox(c.form.inlineCode).value).toBe(language.starterExample)
-    expect(textbox(c.form.entrypoint).value).toBe('main')
+    expect(textbox(c.form.entrypoint).value).toBe(language.entryPoint)
+    expect(screen.getByRole('textbox', { name: c.form.settings })).toBeVisible()
+    expect(screen.getByText((text) => text.includes(c.form.settingsRead[language.language as keyof typeof c.form.settingsRead]))).toBeVisible()
     if (language.language === 'python') expect(screen.queryByText(c.form.settingsAfterCreation)).toBeNull()
   }
-  expect(screen.getByText(c.form.typescriptNotChecked)).toBeVisible()
-  expect(screen.queryByRole('textbox', { name: c.form.settings })).toBeNull()
+  expect(screen.getByRole('textbox', { name: c.form.settings })).toBeVisible()
 })
 
 test('custom code and entry point survive initial runtime selection and language changes', async () => {
   const languages = [
-    { runtimeIds: ['nodejs:20', 'nodejs:18'], language: 'javascript', entryPoint: 'main', plainSettings: false, starterExample: 'export function main(params) { return params; }' },
-    { runtimeIds: ['typescript'], language: 'typescript', entryPoint: 'main', plainSettings: false, starterExample: 'export function main(params: unknown) { return params; }' },
+    { runtimeIds: ['nodejs:20', 'nodejs:18'], language: 'javascript', entryPoint: 'main', plainSettings: true, starterExample: 'export function main(params) { return params; }' },
+    { runtimeIds: ['typescript'], language: 'typescript', entryPoint: 'main', plainSettings: true, starterExample: 'export function main(params: unknown) { return params; }' },
   ]
   setup({ [`GET ${inventoryPath}`]: { ...inventory(), sourceLanguages: languages } })
   open(); await ready()
@@ -876,7 +878,7 @@ for (const locale of ['en', 'es']) test(`${label} states its limits and fixes th
   await act(() => i18n.changeLanguage(locale))
   const languages = [
     { runtimeIds: ['python:3.12'], language: 'python', entryPoint: 'main', plainSettings: true, starterExample: 'def main(params): return params' },
-    { runtimeIds: [runtime], language, entryPoint, fixedEntryPoint: true, plainSettings: false, starterExample: 'example' },
+    { runtimeIds: [runtime], language, entryPoint, fixedEntryPoint: true, plainSettings: true, starterExample: 'example' },
   ]
   setup({ [`GET ${inventoryPath}`]: { ...inventory(), sourceLanguages: languages } })
   open(); await ready()
@@ -936,4 +938,19 @@ test('advanced provisioning state agrees with the header when the raw state is s
   expect(label.closest('dl')).toHaveTextContent(en.status.build_failed)
   expect(label.closest('dl')).not.toHaveTextContent(en.status.building)
   expect(within(screen.getByTestId('functions-detail')).getAllByText(en.status.build_failed).length).toBeGreaterThan(1)
+})
+
+for (const locale of ['en', 'es']) test(`switching native Python to Knative Node omits settings in ${locale}`, async () => {
+  await act(() => i18n.changeLanguage(locale))
+  const native = { ...action(1, 'synthetic-hello'), nativeEngine: true, execution: { runtime: 'python:3.12', entrypoint: 'main', environment: { COLOR: 'blue' }, limits: { timeoutMs: 1000, memoryMb: 128 } } }
+  setup({ [`GET ${detailPath}`]: native, [`GET ${detailPath}/builds`]: { items: [] }, [`PATCH ${detailPath}`]: accepted() })
+  open(); await select(); await openTab(copyNow().tabs.deploy)
+  expect(screen.getByLabelText(copyNow().form.settings)).toBeVisible()
+  fireEvent.click(screen.getByRole('combobox', { name: copyNow().form.runtime }))
+  await chooseOption('nodejs:20')
+  expect(screen.queryByLabelText(copyNow().form.settings)).toBeNull()
+  type(copyNow().form.inlineCode, 'function main(params) { return params; }')
+  fireEvent.click(button(copyNow().form.update))
+  await screen.findByTestId('functions-deploy-result')
+  expect(writes().at(-1)?.body.execution).not.toHaveProperty('environment')
 })

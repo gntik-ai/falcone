@@ -5,7 +5,7 @@ import { managedFixture } from '../../../../tests/support/managed-component.mjs'
 import { goFixture } from '../../../../tests/support/go-component.mjs';
 import { fnFlowInvoke } from '../../flow-function-invoke.mjs';
 import { workerResult, tokenResponse, identity as dispatcher } from '../../../../tests/support/native-dispatch-fixture.mjs';
-import { languageForBuild } from '../../function-builds/languages.mjs';
+import { FUNCTION_LANGUAGES, languageForBuild } from '../../function-builds/languages.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -712,11 +712,14 @@ postgres('Knative Python rejects nonempty plain settings instead of dropping the
   assert.equal(await count(pool), 0);
 });
 
-postgres('native rollback rebuilds restored settings while the current revision serves', async pool => {
+for (const language of FUNCTION_LANGUAGES) postgres(`${language.builderLanguage} rollback rebuilds restored settings while the current revision serves`, async pool => {
   const kube = fakeKube();
   const upload = await uploadServer(pool);
   try {
-    const created = await post(pool, 'rollback-settings');
+    const body = { workspaceId: 'w1', actionName: 'rollback-settings',
+      source: { inlineCode: language.builderLanguage === 'python' ? source : language.starterExample },
+      execution: { runtime: language.runtimeIds[0], entrypoint: language.builderLanguage === 'python' ? 'handle' : language.entryPoint } };
+    const created = await FN_HANDLERS.fnDeploy(context(pool, { params: {}, body }));
     const fn = created.body.resourceId;
     const runner = newRunner(pool, kube);
     await runner.tick();
@@ -725,7 +728,7 @@ postgres('native rollback rebuilds restored settings while the current revision 
     const before = await createActiveRevisionBinding(pool).read(scope);
     const current = await fakeStore(pool).getFnAction(pool, fn, TENANT);
     const target = { ...current, version_id: 'fnv_old', version_number: 1, status: 'retained',
-      source_code: 'def handle(args): return {"restored": True}', plain_settings: { COLOR: 'blue' },
+      source_code: language.builderLanguage === 'python' ? source : language.starterExample, plain_settings: { COLOR: 'blue' },
       memory_mb: 128, timeout_ms: 3000 };
     const store = { ...fakeStore(pool),
       listFnActionVersions: async () => [{ ...current, version_number: 2, status: 'active' }, target],
@@ -742,7 +745,7 @@ postgres('native rollback rebuilds restored settings while the current revision 
     const job = kube.jobs().at(-1);
     const map = kube.objects.get(`configmaps/fn-builds/${job.metadata.name}`);
     const request = JSON.parse(map.data['request.json']);
-    assert.equal(map.data['source.py'], target.source_code);
+    assert.equal(map.data[language.sourceFile], target.source_code);
     assert.deepEqual(request.environment, { COLOR: 'blue' });
     assert.deepEqual(request.limits, { timeoutMs: 3000, memoryMb: 128 });
     assert.equal((await runBuilder(kube, upload, job.metadata.name, 'ok', 2)).status, 200);
@@ -851,10 +854,10 @@ for (const runtime of ['nodejs:20', 'typescript']) postgres(`${runtime} enforces
   const denied = await deploy({ identity: identity({ username: 'other' }) });
   assert.equal(denied.statusCode, 403);
   assert.equal(denied.body.code, 'SOURCE_BUILD_NOT_ALLOWED');
-  body.execution.environment = {};
+  body.execution.environment = { '1invalid': 'value' };
   const settings = await deploy();
   assert.equal(settings.statusCode, 400);
-  assert.match(settings.body.message, /Plain settings are not supported/);
+  assert.equal(settings.body.code, 'SETTING_NOT_ALLOWED');
   delete body.execution.environment;
   body.execution.limits = { timeoutMs: 60001 };
   assert.equal((await deploy()).statusCode, 400);
@@ -1212,8 +1215,8 @@ for (const name of ['go', 'java', 'dotnet']) {
     };
     const denied = await deploy({}, { identity: identity({ username: 'other' }) });
     assert.deepEqual([denied.statusCode, denied.body.code], [403, 'SOURCE_BUILD_NOT_ALLOWED']);
-    const settings = await deploy({ environment: {} });
-    assert.deepEqual([settings.statusCode, settings.body.message], [400, language.settingsRefusal]);
+    const settings = await deploy({ environment: { '1invalid': 'value' } });
+    assert.deepEqual([settings.statusCode, settings.body.code], [400, 'SETTING_NOT_ALLOWED']);
     const entry = await deploy({ entrypoint: 'other' });
     assert.deepEqual([entry.statusCode, entry.body.message], [400, `The entry point of this language is ${language.entryPoint}.`]);
     assert.equal((await deploy({ limits: { timeoutMs: 60001 } })).statusCode, 400);
@@ -1228,4 +1231,68 @@ for (const name of ['go', 'java', 'dotnet']) {
     assert.equal(await count(pool), 0);
   });
 
+}
+
+for (const refusal of ['legacy message', 'specific code']) for (const language of FUNCTION_LANGUAGES) postgres(`${language.builderLanguage} rebuilds settings and preserves a legacy running version on old-builder refusal by ${refusal}`, async pool => {
+  const kube = fakeKube();
+  const upload = await uploadServer(pool);
+  try {
+    const body = { workspaceId: 'w1', actionName: 'plain-settings', source: { inlineCode: language.builderLanguage === 'python' ? source : language.starterExample },
+      execution: { runtime: language.runtimeIds[0], entrypoint: language.builderLanguage === 'python' ? 'handle' : language.entryPoint } };
+    const created = await FN_HANDLERS.fnDeploy(context(pool, { params: {}, body }));
+    assert.equal(created.statusCode, 202, JSON.stringify(created.body));
+    const fn = created.body.resourceId;
+    const runner = newRunner(pool, kube);
+    const jobFor = async buildId => {
+      await runner.tick();
+      return `fnbuild-${buildId.slice(4)}`;
+    };
+    const initialJob = await jobFor(created.body.buildId);
+    assert.equal(JSON.parse(kube.objects.get(`configmaps/fn-builds/${initialJob}`).data['request.json']).environment, undefined);
+    assert.equal((await runBuilder(kube, upload, initialJob)).status, 200);
+    const scope = { tenant_id: TENANT, workspace_id: 'w1', function_id: fn };
+    const active = async () => (await createActiveRevisionBinding(pool).read(scope)).revision_id;
+    const original = await active();
+    body.execution.environment = { color: 'blue', _Count: '2' };
+    const changed = await FN_HANDLERS.fnDeploy(context(pool, { params: { actionId: fn }, body }));
+    assert.equal(changed.statusCode, 202, JSON.stringify(changed.body));
+    assert.equal(await active(), original);
+    const changedJob = await jobFor(changed.body.buildId);
+    assert.deepEqual(JSON.parse(kube.objects.get(`configmaps/fn-builds/${changedJob}`).data['request.json']).environment, body.execution.environment);
+    const token = kube.objects.get(`secrets/fn-builds/${changedJob}`).stringData.token;
+    assert.equal((await postResult(`${upload.url}/v1/internal/function-builds/${changed.body.buildId}/result`, token,
+      { result: { status: 'failed', code: refusal === 'specific code' ? 'SETTINGS_NOT_SUPPORTED' : 'INVALID_REQUEST', message: refusal === 'specific code' ? 'Unsupported language settings' : 'Environment settings are only supported for Python by this builder' } })).status, 200);
+    kube.end(changedJob, 'Complete');
+    const failed = (await getBuilds(pool, fn, changed.body.buildId)).body;
+    assert.equal(failed.message, `This installation's builder does not support plain settings for ${language.builderLanguage}.`);
+    assert.equal(await active(), original);
+    const retried = await FN_HANDLERS.fnDeploy(context(pool, { params: { actionId: fn }, body }));
+    assert.equal((await runBuilder(kube, upload, await jobFor(retried.body.buildId), 'ok', 2)).status, 200);
+    assert.notEqual(await active(), original);
+  } finally { await upload.close(); }
+});
+
+for (const environment of [{}, { COLOR: 'blue' }]) {
+  for (const failure of [
+    { code: 'COMPILE_ERROR', message: "Function.cs(3,9): error CA1416: 'Environment.Exit(int)' is unsupported on: 'wasi'", line: 3 },
+    { code: 'SETTING_NOT_ALLOWED', message: 'Setting name is refused', line: 1 },
+    ...(Object.keys(environment).length ? [] : [{ code: 'SETTINGS_NOT_SUPPORTED', message: 'Environment settings are only supported for Python by this builder', line: 2 }]),
+  ]) postgres(`builder preserves ${failure.code} with ${Object.keys(environment).length} settings`, async pool => {
+    const kube = fakeKube();
+    const upload = await uploadServer(pool);
+    try {
+      const language = FUNCTION_LANGUAGES.find(language => language.builderLanguage === 'dotnet');
+      const body = { workspaceId: 'w1', actionName: 'compile-error', source: { inlineCode: language.starterExample }, execution: { runtime: language.runtimeIds[0], entrypoint: language.entryPoint, environment } };
+      const created = await FN_HANDLERS.fnDeploy(context(pool, { params: {}, body }));
+      assert.equal(created.statusCode, 202);
+      await newRunner(pool, kube).tick();
+      const job = `fnbuild-${created.body.buildId.slice(4)}`;
+      const token = kube.objects.get(`secrets/fn-builds/${job}`).stringData.token;
+      assert.equal((await postResult(`${upload.url}/v1/internal/function-builds/${created.body.buildId}/result`, token, { result: { status: 'failed', ...failure } })).status, 200);
+      const failed = (await getBuilds(pool, created.body.resourceId, created.body.buildId)).body;
+      assert.equal(failed.code, failure.code);
+      assert.equal(failed.message, failure.message);
+      assert.equal(failed.line, failure.line);
+    } finally { await upload.close(); }
+  });
 }

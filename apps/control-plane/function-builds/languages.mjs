@@ -18,8 +18,7 @@ if (!new Ajv2020({ strict: false }).compile(schema)(languageMatrix) || languageM
 const language = ({ allowance, componentPolicy, ...entry }) => {
   const profile = languageMatrix.profiles[entry.matrixProfile];
   return Object.freeze({
-    entryPoint: 'main', fixedEntryPoint: false, plainSettings: false,
-    settingsRefusal: 'Plain settings are not supported for JavaScript or TypeScript.',
+    entryPoint: 'main', fixedEntryPoint: false, plainSettings: true,
     ...entry, profile, allowance: profile.evidence[allowance],
     // Python and JavaScript budget one host call; a language that needs more says so.
     componentPolicy: Object.freeze({ maxHostCalls: 1, ...componentPolicy }),
@@ -40,19 +39,19 @@ export const FUNCTION_LANGUAGES = Object.freeze([
   // The Go builder claims no language or engine, checks types, and lists only the imports the component uses.
   // Go draws host randomness in addition to its log lines, so it gets the builder's host-call budget.
   language({ runtimeIds: ['go:1.26'], builderLanguage: 'go', sourceFile: 'source.go', matrixProfile: 'go', allowance: 'goBuildAllowance',
-    entryPoint: 'Main', fixedEntryPoint: true, settingsRefusal: 'Plain settings are not supported for Go.',
+    entryPoint: 'Main', fixedEntryPoint: true,
     starterExample: 'package main\n\nfunc Main(params map[string]any) (any, error) {\n\tname, ok := params["name"].(string)\n\tif !ok {\n\t\tname = "world"\n\t}\n\treturn map[string]any{"hello": name}, nil\n}\n',
     componentPolicy: { checkVariant: 'toolchain', componentLimit: 18 * 1048576, wasmToolsVersion: '1.258.3', maxHostCalls: 1024,
       refusalCode: 'GO_BETA_REFUSED', exactImports: false, buildClaims: { language: undefined, engine: undefined, typeChecked: true } } }),
   language({ runtimeIds: ['java:21'], builderLanguage: 'java', sourceFile: 'Function.java', matrixProfile: 'java', allowance: 'javaBuildAllowance',
-    fixedEntryPoint: true, settingsRefusal: 'Plain settings are not supported for Java.',
+    fixedEntryPoint: true,
     starterExample: 'import java.util.Map;\npublic class Function {\n    public static Object main(Map<String, Object> params) {\n        return Map.of("hello", params.getOrDefault("name", "world"));\n    }\n}\n',
     componentPolicy: { checkVariant: 'toolchain', componentLimit: 18 * 1048576, wasmToolsVersion: '1.240.0', maxHostCalls: 201, fuel: 220000000,
       refusalCode: 'JAVA_BETA_REFUSED', exactImports: true,
       buildClaims: { language: 'java', engine: 'TeaVM', javascriptProfile: 'javascript-wasi-v1', typeChecked: true } } }),
   language({ runtimeIds: ['dotnet:10'], builderLanguage: 'dotnet', sourceFile: 'Function.cs', matrixProfile: 'dotnet', allowance: 'dotnetBuildAllowance',
     // The catalog base uses the SDK's stable version; languageProfile keeps the exact preview version.
-    catalogVersion: '10.0.403', entryPoint: 'Main', fixedEntryPoint: true, settingsRefusal: 'Plain settings are not supported for .NET.',
+    catalogVersion: '10.0.403', entryPoint: 'Main', fixedEntryPoint: true,
     starterExample: 'using System.Text.Json.Nodes;\npublic static class Function {\n    public static JsonNode? Main(JsonObject p) => new JsonObject { ["hello"] = p["name"]?.DeepClone() ?? JsonValue.Create("world") };\n}\n',
     componentPolicy: { checkVariant: 'toolchain', componentLimit: 18 * 1048576, wasmToolsVersion: '1.258.3', maxHostCalls: 1024, fuel: 500000000,
       refusalCode: 'DOTNET_BETA_REFUSED', exactImports: false, buildClaims: { language: undefined, engine: undefined, typeChecked: true } } }),

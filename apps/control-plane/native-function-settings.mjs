@@ -13,12 +13,12 @@ export function nativeFunctionSettings(execution = {}, previous = {}, env = proc
   if (!Number.isInteger(memoryMb) || memoryMb < 64 || memoryMb > 512) invalid('Memory limit must be between 64 and 512 MiB.');
   if (!environment || typeof environment !== 'object' || Array.isArray(environment) || Object.keys(environment).length > 32) invalid('At most 32 plain settings are allowed.');
   for (const [name, value] of Object.entries(environment)) {
-    if (!/^[A-Z0-9_]+$/.test(name) || /SECRET|PASSWORD|TOKEN|KEY|CREDENTIAL/.test(name)) {
-      throw Object.assign(new Error('Setting names must use capital letters, digits and underscore and must not name secrets.'), { code: 'SETTING_NOT_ALLOWED' });
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || /SECRET|PASSWORD|TOKEN|KEY|CREDENTIAL/i.test(name)) {
+      throw Object.assign(new Error('Setting names must start with a letter or underscore, contain only letters, digits and underscore, and must not name secrets.'), { code: 'SETTING_NOT_ALLOWED' });
     }
-    if (typeof value !== 'string' || value.includes('\0')) invalid('Plain setting values must be strings.');
+    if (typeof value !== 'string' || value.includes('\0') || Buffer.byteLength(value, 'utf8') > 4096) invalid('Plain setting values must be strings without null characters and at most 4 KiB each.');
   }
-  if (Buffer.byteLength(JSON.stringify(environment), 'utf8') > 4096) invalid('Plain settings must fit in 4 KiB.');
+  if (Object.values(environment).reduce((total, value) => total + Buffer.byteLength(value, 'utf8'), 0) > 16384) invalid('Plain settings must fit in 16 KiB.');
   const ceiling = (name, fallback) => {
     const value = Number(env[name] ?? fallback);
     if (!Number.isSafeInteger(value) || value <= 0) throw Object.assign(new Error('Invalid installation limit'), { code: 'NATIVE_LIMIT_CONFIGURATION' });

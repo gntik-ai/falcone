@@ -384,7 +384,7 @@ test.describe('native Function settings and call diagnostics', () => {
     await select(parity); await openTab(parity, 'deploy');
     await surface(parity).getByLabel(c.form.nativeTimeout, { exact: true }).fill('3');
     await surface(parity).getByLabel(c.form.settings, { exact: true }).fill('{"COLOR":"blue"}');
-    await expect(surface(parity).getByText(c.form.settingsHelp, { exact: true })).toBeVisible();
+    await expect(surface(parity).getByText(`${c.form.settingsHelp} ${c.form.settingsRead.python}`, { exact: true })).toBeVisible();
     await screenshot(parity, info, 'native-settings');
     await surface(parity).getByLabel(c.form.nativeTimeout, { exact: true }).fill('61');
     await button(parity, c.form.update).click();

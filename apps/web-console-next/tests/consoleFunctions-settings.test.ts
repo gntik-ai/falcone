@@ -16,8 +16,8 @@ test('native limits validate their field ranges', () => {
   expect(validateDraft({ ...draft, timeoutMs: '1000', memoryMb: '512' })).toEqual([])
 })
 
-test('settings validate names, null characters and serialized UTF-8 size', () => {
-  for (const environment of [{ lower: 'x' }, { API_KEY: 'x' }, { A: 'x\0' }, { A: 'é'.repeat(2048) }]) {
+test('settings validate names, null characters and UTF-8 size', () => {
+  for (const environment of [{ '1invalid': 'x' }, { API_KEY: 'x' }, ...['db_password', 'apiToken', 'Secret', 'aws_secret_access_key'].map(name => ({ [name]: 'x' })), { A: 'x\0' }, { A: 'é'.repeat(2049) }]) {
     expect(validateDraft({ ...draft, environment: JSON.stringify(environment) })).toContainEqual({ fieldId: 'functions-environment', message: 'settingsInvalid' })
   }
 })
@@ -45,6 +45,29 @@ for (const runtime of ['nodejs:20', 'typescript']) test(`${runtime} validates na
   expect(validateDraft({ ...draft, runtime, environment: '', memoryMb: '513' }, [{ runtimeIds: [runtime], language: runtime, entryPoint: 'main', plainSettings: false, starterExample: '' }])).toContainEqual(expect.objectContaining({ fieldId: 'functions-memory-mb' }))
 })
 
-test('native Python switched to Knative Node retains larger limits when source builds are off', () => {
-  expect(validateDraft({ ...draft, runtime: 'nodejs:20', timeoutMs: '120000', memoryMb: '1024' }, [])).toEqual([])
+test('native Python switched to Knative Node retains larger limits when source builds are off', async () => {
+  const current = { ...draft, runtime: 'nodejs:20', timeoutMs: '120000', memoryMb: '1024', environment: '{invalid' }
+  expect(validateDraft(current, [])).toEqual([])
+  const { requestConsoleSessionJson } = await import('@in-falcone/console-api/session')
+  const { deployFunction, usesNativeLimits } = await import('../src/pages/consoleFunctions/api')
+  expect(usesNativeLimits(current, [])).toBe(false)
+  await deployFunction('edit', { tenantId: 'tenant', workspaceId: 'workspace', resourceId: 'function' }, current, 'request-id', [])
+  const call = vi.mocked(requestConsoleSessionJson).mock.calls.at(-1)
+  expect((call?.[1]?.body as { execution: object }).execution).not.toHaveProperty('environment')
+})
+
+for (const runtime of ['python:3.12', 'nodejs:20', 'typescript', 'go:1.26', 'java:21', 'dotnet:10']) test(`${runtime} retains, validates and sends plain settings`, async () => {
+  const { requestConsoleSessionJson } = await import('@in-falcone/console-api/session')
+  const { deployFunction } = await import('../src/pages/consoleFunctions/api')
+  const languages = [{ runtimeIds: [runtime], language: runtime, entryPoint: 'main', plainSettings: true, starterExample: '' }]
+  const environment = { lower: 'é'.repeat(2048), _Name2: 'value' }
+  const current = { ...draft, runtime, environment: JSON.stringify(environment) }
+  expect(validateDraft(current, languages)).toEqual([])
+  const full = Object.fromEntries(['A', 'B', 'C', 'D'].map(name => [name, 'x'.repeat(4096)]))
+  expect(validateDraft({ ...current, environment: JSON.stringify(full) }, languages)).toEqual([])
+  const tooLarge = { ...full, E: 'x' }
+  expect(validateDraft({ ...current, environment: JSON.stringify(tooLarge) }, languages)).toContainEqual({ fieldId: 'functions-environment', message: 'settingsInvalid' })
+  expect(draftFrom({ resourceId: 'function', actionName: 'example', nativeEngine: true, source: {}, execution: { runtime, environment } }).environment).toBe(JSON.stringify(environment, null, 2))
+  await deployFunction('edit', { tenantId: 'tenant', workspaceId: 'workspace', resourceId: 'function' }, current, 'request-id', languages)
+  expect(requestConsoleSessionJson).toHaveBeenLastCalledWith('/v1/functions/actions/function', expect.objectContaining({ body: expect.objectContaining({ execution: expect.objectContaining({ environment }) }) }))
 })

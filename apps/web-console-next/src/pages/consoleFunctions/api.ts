@@ -180,8 +180,11 @@ export function invokeFunction(resourceId: string, parameters: Record<string, un
   })
 }
 
+export const usesNativeLimits = (draft: DeployDraft, languages: readonly SourceLanguage[] = []) =>
+  draft.nativeEngine && (draft.runtime === 'python:3.12' || languages.some(language => language.runtimeIds.includes(draft.runtime)))
+
 // Legacy :792-824. Empty limits are omitted from the serialised body.
-export function deployFunction(mode: 'create' | 'edit', ctx: { tenantId: string; workspaceId: string; resourceId: string | null; activationPolicy?: ActivationPolicy }, draft: DeployDraft, key: string) {
+export function deployFunction(mode: 'create' | 'edit', ctx: { tenantId: string; workspaceId: string; resourceId: string | null; activationPolicy?: ActivationPolicy }, draft: DeployDraft, key: string, languages: readonly SourceLanguage[] = []) {
   const timeoutMs = draft.timeoutMs.trim() ? Number(draft.timeoutMs) : undefined
   const memoryMb = draft.memoryMb.trim() ? Number(draft.memoryMb) : undefined
   const body = {
@@ -189,7 +192,7 @@ export function deployFunction(mode: 'create' | 'edit', ctx: { tenantId: string;
     workspaceId: ctx.workspaceId,
     actionName: draft.actionName.trim(),
     activationPolicy: ctx.activationPolicy ?? { mode: 'workspace_default' },
-    execution: { ...(draft.nativeEngine && draft.runtime === 'python:3.12' && (mode === 'edit' || draft.environment?.trim()) ? { environment: draft.environment?.trim() ? JSON.parse(draft.environment) : {} } : {}), runtime: draft.runtime.trim(), entrypoint: draft.entrypoint.trim(), limits: { timeoutMs, memoryMb } },
+    execution: { ...(usesNativeLimits(draft, languages) && (mode === 'edit' || draft.environment?.trim()) ? { environment: draft.environment?.trim() ? JSON.parse(draft.environment) : {} } : {}), runtime: draft.runtime.trim(), entrypoint: draft.entrypoint.trim(), limits: { timeoutMs, memoryMb } },
     source: { kind: 'inline_code', inlineCode: draft.inlineCode, entryFile: 'index.js' },
   }
   return requestConsoleSessionJson<MutationAccepted>(mode === 'create' ? '/v1/functions/actions' : actionBase(ctx.resourceId ?? ''), {
