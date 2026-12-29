@@ -38,6 +38,8 @@ function database() {
       actions.delete(params[0]);
       return { rows: [row] };
     }
+    if (sql.startsWith('SELECT build_id, revision_id FROM function_builds')) return { rows: [] };
+    if (sql.startsWith('SELECT 1 FROM fn_actions')) return { rows: actions.has(params[0]) ? [{}] : [] };
     if (sql.startsWith('DELETE FROM function_builds') || sql.startsWith('UPDATE function_builds')) {
       assert.equal(params[0], ws.tenant_id);
       assert.equal(params[1], ws.id);

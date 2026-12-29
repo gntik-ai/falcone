@@ -85,7 +85,7 @@ export function requirePythonAlpha(env = process.env, clock = () => new Date()) 
 
 // db must be a transaction-bound client. The caller owns commit/rollback.
 // Scope comes from function authorization, never from component metadata.
-export async function deployPythonComponent(db, scope, input, { env = process.env, clock, objects, readSigningKey = readFile, allowSourceBuild = false, expectedLanguage } = {}) {
+export async function deployPythonComponent(db, scope, input, { env = process.env, clock, objects, readSigningKey = readFile, allowSourceBuild = false, expectedLanguage, bind = true } = {}) {
   const language = languageForBuild(expectedLanguage ?? 'python');
   if (!language) refuse('WRONG_PROFILE');
   const policy = language.componentPolicy;
@@ -196,10 +196,13 @@ export async function deployPythonComponent(db, scope, input, { env = process.en
   await objects.put(evidenceKey, evidenceBytes);
   await store.insertRevision(record, runtimeManifest);
   // The scoped function row lock serializes deploys; both writes use the caller's transaction.
-  const current = await store.getRouteState(scope);
-  await createActiveRevisionBinding(db).record(scope, record.revision_id, {
-    expected_generation: current?.generation ?? 0,
-  });
+  // A source build moves the route itself, once the new version can answer (function-builds/preparer.mjs).
+  if (bind) {
+    const current = await store.getRouteState(scope);
+    await createActiveRevisionBinding(db).record(scope, record.revision_id, {
+      expected_generation: current?.generation ?? 0,
+    });
+  }
   return projected;
 }
 

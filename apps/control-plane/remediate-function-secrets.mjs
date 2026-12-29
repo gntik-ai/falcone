@@ -8,6 +8,8 @@ import { deployKnativeService, remediateFunctionSecrets, discoverInlineFunctionS
 import { getSharedVaultStore } from './vault-secrets.mjs';
 import { withPostgresSsl } from './transport-security.mjs';
 import * as store from './tenant-store.mjs';
+import { changeFunction } from './function-builds/store.mjs';
+import { servingState } from './function-builds/preparer.mjs';
 
 export function runFunctionSecretRemediation(options) {
   if (options.discover) {
@@ -38,9 +40,14 @@ async function remediate({ pool, tenantId, workspaceId, resourceId, refs, apply 
   });
   // Persist names before pruning: a pending controller/GC reconciliation remains retryable
   // through the normal secret and Function lifecycle APIs, even after this process exits.
-  await store.upsertFnAction(pool, { resourceId, tenantId, workspaceId, actionName: row.action_name,
-    runtime: row.runtime, entrypoint: row.entrypoint, sourceCode: row.source_code, parameters: row.parameters,
-    memoryMb: row.memory_mb, timeoutMs: row.timeout_ms, ksvcName: row.ksvc_name, createdBy: row.created_by, secretRefs: declared });
+  const scope = { tenantId, workspaceId, functionId: resourceId };
+  await changeFunction(pool, scope, async (client, action) => {
+    const keepActiveVersion = action && process.env.FUNCTIONS_NATIVE_ALPHA === 'true'
+      ? (await servingState(client, scope, action)).routedNative : false;
+    await store.upsertFnAction(client, { resourceId, tenantId, workspaceId, actionName: row.action_name,
+      runtime: row.runtime, entrypoint: row.entrypoint, sourceCode: row.source_code, parameters: row.parameters,
+      memoryMb: row.memory_mb, timeoutMs: row.timeout_ms, ksvcName: row.ksvc_name, createdBy: row.created_by, secretRefs: declared, keepActiveVersion });
+  });
   const cleanup = await pruneInlineFunctionRevisions(row.ksvc_name, options);
   return { dryRun: false, affected: report.affected, pending: cleanup.pending };
 }

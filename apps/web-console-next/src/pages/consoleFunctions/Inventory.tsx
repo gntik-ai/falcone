@@ -1,6 +1,6 @@
 import { Meter, Skeleton } from '@gntik-ai/ui'
 import { DataTable, KpiRow, PageToolbar, type DataTableColumn } from '@gntik-ai/blocks'
-import { functionState, hasNoServingVersion, type FunctionAction, type FunctionInventory } from './api'
+import { functionState, hasNoServingVersion, preparationMessage, type FunctionAction, type FunctionInventory } from './api'
 import { describeFailure, formatValue, useCopy } from './copy'
 import { Empty, FailurePanel, FunctionStatus, Loading, NoAccess } from './States'
 import type { Fn } from './useFunctions'
@@ -37,9 +37,15 @@ export function Inventory({ s }: { s: Fn }) {
   const { t } = useCopy()
   const { inventory } = s
   const rows = inventory.data?.actions ?? []
+  const buildText = (row: FunctionAction) => {
+    const build = row.latestBuild!
+    if (build.status !== 'preparing') return t(`builds.state.${build.status}`)
+    const { key, values } = preparationMessage(build, row.activeVersionNumber)
+    return t(`builds.${key}`, values)
+  }
   const columns: DataTableColumn<FunctionAction>[] = [
     { id: 'name', header: t('inventory.name'), sortable: false, hideable: false, className: 'font-medium text-foreground', cell: (row) => <span className="block max-w-48 break-words whitespace-normal">{row.actionName}</span> },
-    { id: 'status', header: t('inventory.status'), sortable: false, cell: (row) => <div><FunctionStatus value={functionState(row)} />{row.latestBuild && <div>{t(`builds.state.${row.latestBuild.status}`)}{row.latestBuild.message && <div>{row.latestBuild.message}</div>}{typeof row.latestBuild.line === 'number' && <div>{t('builds.line', { line: row.latestBuild.line })}</div>}{row.latestBuild.previousVersionServing && <div>{t('builds.previousServes')}</div>}</div>}</div> },
+    { id: 'status', header: t('inventory.status'), sortable: false, cell: (row) => <div><FunctionStatus value={functionState(row)} />{row.latestBuild && <div>{buildText(row)}{row.latestBuild.message && <div>{row.latestBuild.message}</div>}{typeof row.latestBuild.line === 'number' && <div>{t('builds.line', { line: row.latestBuild.line })}</div>}{row.latestBuild.previousVersionServing && row.latestBuild.status !== 'preparing' && <div>{t('builds.previousServes')}</div>}</div>}</div> },
     { id: 'runtime', header: t('inventory.runtime'), sortable: false, variant: 'mono', cell: (row) => row.provisioning?.runtimeMode ? t(`runtimeMode.${row.provisioning.runtimeMode}`) : row.execution?.runtime ?? t('fields.none') },
     { id: 'version', header: t('inventory.version'), sortable: false, variant: 'mono', cell: (row) => <span className="block max-w-32 break-all whitespace-normal">{(hasNoServingVersion(row) ? null : row.servingRevisionId ?? row.activeVersionId) ?? t('fields.none')}</span> },
   ]

@@ -124,6 +124,9 @@ async function database(run) {
     }
     await pool.query('CREATE TABLE fn_activations (activation_id TEXT)');
     await pool.query(readFileSync(new URL('../../migrations/006-native-function-settings.sql', import.meta.url), 'utf8'));
+    await pool.query(`CREATE TABLE fn_action_versions (version_id text PRIMARY KEY, resource_id text, tenant_id text, version_number int,
+      status text, timeout_ms int, memory_mb int, plain_settings jsonb, activated_at timestamptz, updated_at timestamptz)`);
+    await pool.query(readFileSync(new URL('../../migrations/008-function-preparations.sql', import.meta.url), 'utf8'));
     await run(pool);
   } finally {
     await pool?.end();
@@ -141,7 +144,7 @@ function fakeStore(pool) {
     getFnAction: async (_p, id, tenant) => (await pool.query('SELECT * FROM fn_actions WHERE resource_id=$1 AND ($2::text IS NULL OR tenant_id=$2)', [id, tenant])).rows[0] ?? null,
     getFnActionByName: async (_p, ws, name, tenant) => (await pool.query('SELECT * FROM fn_actions WHERE workspace_id=$1 AND action_name=$2 AND tenant_id=$3', [ws, name, tenant])).rows[0] ?? null,
     countTenantFunctions: async () => 0,
-    upsertFnAction: async (_p, a) => (await pool.query(`INSERT INTO fn_actions (resource_id, tenant_id, workspace_id, action_name, source_code, runtime, entrypoint)
+    upsertFnAction: async (db, a) => (await db.query(`INSERT INTO fn_actions (resource_id, tenant_id, workspace_id, action_name, source_code, runtime, entrypoint)
       VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (resource_id) DO UPDATE SET source_code=EXCLUDED.source_code, runtime=EXCLUDED.runtime, entrypoint=EXCLUDED.entrypoint, version=fn_actions.version+1
       RETURNING *`, [a.resourceId, a.tenantId, a.workspaceId, a.actionName, a.sourceCode, a.runtime, a.entrypoint])).rows[0],
   };
@@ -732,8 +735,8 @@ for (const language of FUNCTION_LANGUAGES) postgres(`${language.builderLanguage}
       memory_mb: 128, timeout_ms: 3000 };
     const store = { ...fakeStore(pool),
       listFnActionVersions: async () => [{ ...current, version_number: 2, status: 'active' }, target],
-      activateFnActionVersion: async (_p, _action, version) => {
-        await pool.query('UPDATE fn_actions SET source_code=$1, plain_settings=$2 WHERE resource_id=$3', [version.source_code, JSON.stringify(version.plain_settings), fn]);
+      activateFnActionVersion: async (db, _action, version) => {
+        await db.query('UPDATE fn_actions SET source_code=$1, plain_settings=$2 WHERE resource_id=$3', [version.source_code, JSON.stringify(version.plain_settings), fn]);
         return version;
       },
     };
@@ -775,8 +778,8 @@ for (const runtime of ['nodejs:22', 'typescript']) postgres(`native rollback fro
       source_code: language.starterExample, entrypoint: 'main', plain_settings: {} };
     const store = { ...fakeStore(pool),
       listFnActionVersions: async () => [{ ...current, version_number: 2, status: 'active' }, target],
-      activateFnActionVersion: async (_p, _action, version) => {
-        await pool.query('UPDATE fn_actions SET runtime=$1, source_code=$2, entrypoint=$3 WHERE resource_id=$4',
+      activateFnActionVersion: async (db, _action, version) => {
+        await db.query('UPDATE fn_actions SET runtime=$1, source_code=$2, entrypoint=$3 WHERE resource_id=$4',
           [version.runtime, version.source_code, version.entrypoint, fn]);
         return version;
       },

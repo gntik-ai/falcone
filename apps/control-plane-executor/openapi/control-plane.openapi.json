@@ -75341,6 +75341,13 @@
               "null"
             ]
           },
+          "activeVersionNumber": {
+            "description": "Number of the version that answers calls, or null when no earlier version answers (first deployment) or it is the one being prepared.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "cronTriggers": {
             "items": {
               "$ref": "#/components/schemas/FunctionCronTrigger"
@@ -75387,6 +75394,13 @@
           "packageName": {
             "pattern": "^[a-z][a-z0-9-]{1,62}$",
             "type": "string"
+          },
+          "preparingVersionNumber": {
+            "description": "Number of the version that is built and being prepared by the workers, or null when none is.",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "providerCompatibility": {
             "$ref": "#/components/schemas/OpenWhiskProviderCompatibility"
@@ -106267,10 +106281,19 @@
             "enum": [
               "queued",
               "building",
+              "preparing",
               "failed",
               "succeeded"
             ],
-            "type": "string"
+            "type": "string",
+            "description": "'preparing' means the build succeeded and the workers are preparing it; the previous version, when there is one, answers until it becomes active. It ends as succeeded or failed."
+          },
+          "versionNumber": {
+            "description": "Function version this build belongs to; null for builds recorded without one.",
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [

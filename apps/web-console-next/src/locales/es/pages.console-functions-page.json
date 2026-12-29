@@ -385,6 +385,7 @@
   },
   "status": {
     "building": "En construcción",
+    "preparing": "En preparación",
     "build_failed": "Compilación fallida",
     "active": "Activa",
     "succeeded": "Correcta",
@@ -427,6 +428,10 @@
     "base_mismatch": "La base seleccionada no coincide con el entorno de ejecución."
   },
   "builds": {
+    "preparingAnswers": "La versión {version} se está preparando; responde la versión {active}.",
+    "preparingPrevious": "La versión {version} se está preparando; responde la versión anterior.",
+    "preparingFirst": "La versión {version} se está preparando. No hay una versión anterior, así que las llamadas pueden tardar más hasta que esté lista.",
+    "preparingUnnumbered": "La versión nueva se está preparando.",
     "title": "Compilación del código",
     "noMessage": "La compilación no devolvió ningún mensaje.",
     "line": "Línea {line}",
@@ -439,6 +444,7 @@
     "state": {
       "queued": "Compilación en cola. Empieza cuando un compilador quede libre.",
       "building": "Compilando su código…",
+      "preparing": "En preparación",
       "succeeded": "Compilación correcta",
       "failed": "La compilación falló"
     }
