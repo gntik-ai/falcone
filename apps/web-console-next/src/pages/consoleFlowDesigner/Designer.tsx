@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { applyEdgeChanges, applyNodeChanges, Background, Controls, ReactFlow, useReactFlow, useStoreApi, type Connection, type EdgeChange, type IsValidConnection, type Edge, type Node, type NodeChange, type AriaLabelConfig, type OnConnectEnd } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { Badge, CanvasLayout, EmptyState, Link, StatusTag, Tabs, TabsList, TabsTab, Text } from '@gntik-ai/ui'
+import { Badge, CanvasLayout, EmptyState, Link, StatusTag, Tabs, TabsList, TabsTab, Text, useTheme } from '@gntik-ai/ui'
 import { PageHeader } from '@gntik-ai/blocks'
 import { FlowYamlEditor, type FlowEditorValidity } from './FlowYamlEditor'
 import { FLOW_PALETTE_DRAG_MIME, FlowPalette, FlowProblemsPanel, FlowRunTriggerButton, Callout, Loading, LoadFailure, failureFrom, useNotify, useErrorMessage, type FlowProblem, type Failure } from './chrome'
@@ -67,6 +67,7 @@ function connectionKind(
 }
 
 export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; flowId: string }) {
+  const { resolved: theme } = useTheme()
   const { t, i18n } = useCopy()
   const notify = useNotify(), errorMessage = useErrorMessage()
   const [loadFailure, setLoadFailure] = useState<Failure | null>(null)
@@ -516,7 +517,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
     }
   }
   const renderCanvasSurface = <section ref={canvasRef} className="designer-canvas relative min-w-0 flex-1" aria-label={t('canvas')} onDragOver={onDragOver} onDrop={onDrop} onKeyDownCapture={canvasKey}>
-    <ReactFlow nodes={decoratedNodes} edges={edges.map((edge) => ({ ...edge, ariaLabel: t('edgeNamed', { source: edge.source, target: edge.target }), label: edge.data?.kind === 'default' ? t('defaultConnection') : edge.label }))} nodeTypes={flowNodeTypes}
+    <ReactFlow colorMode={theme === 'light' ? 'light' : 'dark'} nodes={decoratedNodes} edges={edges.map((edge) => ({ ...edge, ariaLabel: t('edgeNamed', { source: edge.source, target: edge.target }), label: edge.data?.kind === 'default' ? t('defaultConnection') : edge.label }))} nodeTypes={flowNodeTypes}
       onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect} onConnectEnd={onConnectEnd} isValidConnection={isValidConnection}
       onNodeClick={(_event, node) => { selectNode(node.id); setInspectorOpen(true) }} ariaLabelConfig={ariaLabelConfig}
       fitView={true} proOptions={{ hideAttribution: true }}>
