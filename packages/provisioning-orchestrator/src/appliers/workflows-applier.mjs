@@ -34,6 +34,8 @@ const POSTGRES_TARGETS = [
   // change add-flows-triggers) are purged here so no per-trigger HMAC secret or event subscription
   // outlives the tenant; Temporal Schedules themselves are removed by removeTriggerArtifacts below.
   { resourceType: 'flow_versions', table: 'flow_versions' },
+  { resourceType: 'flow_schedule_occurrences', table: 'flow_schedule_occurrences' },
+  { resourceType: 'flow_schedule_state', table: 'flow_schedule_state' },
   { resourceType: 'flow_schedules', table: 'flow_schedules' },
   { resourceType: 'flow_trigger_secrets', table: 'flow_trigger_secrets' },
   { resourceType: 'flow_trigger_registrations', table: 'flow_trigger_registrations' },

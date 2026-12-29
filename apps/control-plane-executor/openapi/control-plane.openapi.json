@@ -105587,6 +105587,22 @@
                 }
               }
             }
+          },
+          "lastResult": {
+            "type": "string",
+            "nullable": true,
+            "description": "Native schedule last planned outcome: started, skipped, missed, or a lasting refusal code."
+          },
+          "lastRunId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Most recently accepted native scheduled run id."
+          },
+          "lastPlannedAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "Most recent native planned time recorded with an outcome.",
+            "format": "date-time"
           }
         }
       },

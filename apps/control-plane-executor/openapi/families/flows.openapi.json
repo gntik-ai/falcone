@@ -197,6 +197,22 @@
           "flowId": {
             "type": "string"
           },
+          "lastPlannedAt": {
+            "description": "Most recent native planned time recorded with an outcome.",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "lastResult": {
+            "description": "Native schedule last planned outcome: started, skipped, missed, or a lasting refusal code.",
+            "nullable": true,
+            "type": "string"
+          },
+          "lastRunId": {
+            "description": "Most recently accepted native scheduled run id.",
+            "nullable": true,
+            "type": "string"
+          },
           "nextActionTimes": {
             "items": {
               "format": "date-time",

@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import Ajv from 'ajv';
@@ -153,3 +154,47 @@ test('WorkflowBackend Temporal transport failure returns unavailable without nat
   assert.deepEqual(read.body, { code: 'WORKFLOW_BACKEND_UNAVAILABLE', message: 'Recorded workflow backend is temporarily unavailable.' });
   assert.equal(h.calls.length, 0);
 });
+
+
+test('RC1 deadline contract validates the complete scheduled request before sending and its expiry response', async t => {
+  const h = await harness(t);
+  const base = new URL('../../docs/contracts/workflow/upstream-additive/', import.meta.url);
+  const provenance = JSON.parse(readFileSync(new URL('PROVENANCE.json', base)));
+  const deadlineFiles = provenance.files.filter(file => file.sourcePullRequest === 476);
+  assert.equal(deadlineFiles.length, 2);
+  for (const file of deadlineFiles) {
+    assert.equal(file.sourceCommit, '41d985b9f2a0e1beb2372fa6ed86bfd7cbaae872');
+    assert.equal(createHash('sha256').update(readFileSync(new URL(file.path, base))).digest('hex'), file.sha256);
+  }
+  const controls = JSON.parse(readFileSync(new URL('packages/engine-api/contracts/engine-run-controls-v1/schema.json', base)));
+  const fixtures = JSON.parse(readFileSync(new URL('packages/engine-api/contracts/engine-run-controls-v1/start-before-fixtures.json', base)));
+  const checker = new Ajv({ strict: false });
+  checker.addFormat('date-time', value => !Number.isNaN(Date.parse(value)));
+  checker.addSchema(controls);
+  for (const fixture of fixtures) assert.equal(checker.getSchema(`${controls.$id}#/definitions/${fixture.schema}`)(fixture.value), true);
+  const body = fixtures[0].value;
+  h.reply(201, { runId, acceptance: 'accepted' });
+  await h.native.sendStart({ identity, body });
+  assert.deepEqual(h.calls.at(-1).body, body);
+  const sent = h.calls.length;
+  for (const invalid of [{ ...body, unknown: true }, { ...body, startBefore: 'invalid' }]) {
+    await assert.rejects(h.native.sendStart({ identity, body: invalid }), { code: 'WORKFLOW_BACKEND_INVALID_RESPONSE' });
+  }
+  assert.equal(h.calls.length, sent);
+  h.reply(422, fixtures[1].value);
+  await assert.rejects(h.native.sendStart({ identity, body }), { code: 'START_EXPIRED' });
+  h.reply(422, { ...fixtures[1].value, unknown: true });
+  await assert.rejects(h.native.sendStart({ identity, body }), { code: 'WORKFLOW_BACKEND_INVALID_RESPONSE' });
+});
+
+for (const status of [401, 403]) {
+  test(`Engine ${status} maps to start forbidden only for deadline starts`, async t => {
+    const h = await harness(t);
+    const started = await h.request();
+    h.reply(status, {});
+    assert.equal((await h.request()).body.code, 'WORKFLOW_BACKEND_UNAVAILABLE');
+    assert.equal((await h.request('GET', '/' + encodeURIComponent(started.body.executionId))).body.code, 'WORKFLOW_BACKEND_UNAVAILABLE');
+    const body = h.calls.find(call => call.method === 'POST' && call.path === '/runs').body;
+    await assert.rejects(h.native.sendStart({ identity, body: { ...body, startBefore: '2027-01-01T00:00:00Z' } }), { code: 'WORKFLOW_START_FORBIDDEN', statusCode: status });
+  });
+}

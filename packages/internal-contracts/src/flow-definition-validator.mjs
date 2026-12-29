@@ -1,3 +1,4 @@
+import { parseFlowCron, flowCatchupMs } from './flow-cron.mjs';
 /**
  * Semantic validator for the Falcone flow DSL.
  *
@@ -334,9 +335,14 @@ export function validateFlowDefinition(definition, options = {}) {
   const triggers = Array.isArray(definition.triggers) ? definition.triggers : [];
   triggers.forEach((trigger, index) => {
     if (trigger?.kind !== 'cron') return;
-    if (!isValidCronExpression(trigger.schedule)) {
+    let cronError;
+    if (!options.nativeFlow && trigger.options?.timezone !== undefined) cronError = 'options.timezone applies to native schedules only';
+    if (options.nativeFlow) {
+      try { parseFlowCron(trigger.schedule, trigger.options?.timezone ?? 'UTC'); if (options.nativeFlow) flowCatchupMs(trigger.options?.catchupWindow); } catch (error) { cronError = error.message; }
+    }
+    if (cronError || !isValidCronExpression(trigger.schedule)) {
       errors.push(
-        error('FLW-E007', `triggers[${index}]`, `Cron schedule "${trigger.schedule}" is not a valid POSIX cron expression (5 or 6 fields).`, { schedule: trigger.schedule })
+        error('FLW-E007', `triggers[${index}]`, cronError ?? `Cron schedule "${trigger.schedule}" is not a valid POSIX cron expression (5 or 6 fields).`, { schedule: trigger.schedule })
       );
     }
   });

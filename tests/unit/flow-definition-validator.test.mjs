@@ -422,3 +422,12 @@ test('an unclosed native template explains the missing closing brace', () => {
   assert.equal(result.errors[0].params.reason, 'unclosedTemplate');
   assert.ok(result.errors[0].message.includes("missing the closing '}'"));
 });
+
+
+test('Temporal flows reject native-only timezone rather than silently using UTC', () => {
+  const result = validateFlowDefinition({ apiVersion: 'v1.0', name: 'Timezone',
+    nodes: [{ id: 'wait', type: 'wait', duration: 'PT1M' }],
+    triggers: [{ kind: 'cron', schedule: '* * * * *', options: { timezone: 'Europe/Madrid' } }],
+  });
+  assert.ok(result.errors.some(error => error.code === 'FLW-E007' && error.message.includes('native schedules only')));
+});

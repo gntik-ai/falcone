@@ -1,8 +1,8 @@
 {
   "sourceRepository": "gntik-ai/falcone-workflow",
-  "sourceCommit": "ca990cbb0c292e2b5a636cf50f456ad0b17d2638",
-  "sourcePullRequest": 465,
-  "note": "Additive beta contracts copied from engine main after #462 (wait nodes, retries and step time limits) and #465. Contract files remain byte-identical to #460: schema.json still describes the earlier graph subset; the engine's graph validator implements waits, retryPolicy and the eight task types. The pinned copies under ../upstream are unchanged.",
+  "sourceCommit": "41d985b9f2a0e1beb2372fa6ed86bfd7cbaae872",
+  "sourcePullRequest": 476,
+  "note": "RC1 additive contracts copied byte-for-byte from engine pull request #476 (issue #475) (startBefore and start_expired). Existing definition and alpha2 contract files remain byte-identical to the previous #465 snapshot; the new engine-run-controls-v1 schema defines DeadlineStartRequest and DeadlineStartRejection. schema.json for definitions still describes the earlier graph subset; the engine graph validator implements waits, retryPolicy and the eight task types. The immutable pins under ../upstream are unchanged.",
   "files": [
     {
       "path": "packages/engine-api/contracts/engine-definition-v1/README.md",
@@ -27,6 +27,18 @@
     {
       "path": "packages/engine-api/contracts/engine-run-v1-alpha2/schema.json",
       "sha256": "c9f8379144885398fdb7bfabd90ad74aa38a255bbd02265a35cfecef84ab819f"
+    },
+    {
+      "path": "packages/engine-api/contracts/engine-run-controls-v1/schema.json",
+      "sha256": "0580285314c6e7c1b6fff4646798fd5bedb7d891597c05b1bc7f706605acb98e",
+      "sourceCommit": "41d985b9f2a0e1beb2372fa6ed86bfd7cbaae872",
+      "sourcePullRequest": 476
+    },
+    {
+      "path": "packages/engine-api/contracts/engine-run-controls-v1/start-before-fixtures.json",
+      "sha256": "16087cac0c041df3d1217f329415bc0e26cfd3d3193101e3a6fed76f4a639776",
+      "sourceCommit": "41d985b9f2a0e1beb2372fa6ed86bfd7cbaae872",
+      "sourcePullRequest": 476
     }
   ]
 }

@@ -1,0 +1,625 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:falcone:ctr-engine-run-controls:v1",
+  "description": "Additive beta extension of ctr-engine-run-api v1: run list, events, nodes, cancel, rerun and approval decisions. The pinned engine-run-v1 artifacts are unchanged; the engine merges these definitions into that contract at load time.",
+  "definitions": {
+    "CancelRunRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "idempotencyKey"
+      ],
+      "properties": {
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 1024
+        }
+      }
+    },
+    "RerunRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "idempotencyKey"
+      ],
+      "properties": {
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      }
+    },
+    "CancelReceipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "runId",
+        "executionStatus",
+        "terminalOutcome"
+      ],
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "executionStatus": {
+          "type": "string",
+          "enum": [
+            "terminal"
+          ]
+        },
+        "terminalOutcome": {
+          "type": "string",
+          "enum": [
+            "cancelled",
+            "failed"
+          ]
+        }
+      }
+    },
+    "AlreadyTerminal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reason",
+        "runId",
+        "executionStatus",
+        "terminalOutcome"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "enum": [
+            "already_terminal"
+          ]
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "executionStatus": {
+          "type": "string",
+          "enum": [
+            "terminal"
+          ]
+        },
+        "terminalOutcome": {
+          "type": "string",
+          "enum": [
+            "none",
+            "succeeded",
+            "failed",
+            "cancelled",
+            "terminated"
+          ]
+        }
+      }
+    },
+    "RerunReceipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "runId",
+        "acceptance",
+        "rerunOf"
+      ],
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "acceptance": {
+          "type": "string",
+          "enum": [
+            "accepted"
+          ]
+        },
+        "rerunOf": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "RerunUnavailable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "enum": [
+            "rerun_unavailable"
+          ]
+        }
+      }
+    },
+    "RunSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "runId",
+        "status",
+        "outcome"
+      ],
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "flowRef": {
+          "type": "string",
+          "minLength": 1
+        },
+        "definitionVersion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "running",
+            "waiting",
+            "terminal"
+          ]
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "none",
+            "succeeded",
+            "failed",
+            "cancelled",
+            "terminated"
+          ]
+        },
+        "startedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "finishedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "rerunOf": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "RunList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "runs"
+      ],
+      "properties": {
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RunSummary"
+          }
+        },
+        "nextCursor": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "RunEvent": {
+      "type": "object",
+      "required": [
+        "sequence",
+        "kind"
+      ],
+      "properties": {
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "run.started",
+            "run.cancelled",
+            "node.started",
+            "node.ended",
+            "task.scheduled",
+            "task.failed",
+            "task.retry_scheduled",
+            "task.completed",
+            "unknown",
+            "node.waiting",
+            "node.decided"
+          ]
+        },
+        "nodeId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "truncated": {
+          "type": "boolean",
+          "enum": [
+            true
+          ]
+        }
+      }
+    },
+    "RunEvents": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "events",
+        "nextAfter",
+        "terminal"
+      ],
+      "properties": {
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RunEvent"
+          }
+        },
+        "nextAfter": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "terminal": {
+          "type": "boolean"
+        }
+      }
+    },
+    "RunNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "nodeId",
+        "status"
+      ],
+      "properties": {
+        "nodeId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "ready",
+            "running",
+            "waiting",
+            "done",
+            "failed",
+            "skipped",
+            "cancelled"
+          ]
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "startedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "endedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "decision": {
+          "$ref": "#/definitions/ApprovalDecision"
+        },
+        "output": {
+          "description": "Failure handler result, included only when include=data is requested."
+        }
+      }
+    },
+    "RunNodes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "runId",
+        "nodes"
+      ],
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RunNode"
+          }
+        }
+      }
+    },
+    "ApprovalDecision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "approved",
+        "decidedBy",
+        "decidedAt"
+      ],
+      "properties": {
+        "approved": {
+          "type": "boolean"
+        },
+        "comment": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 16384,
+          "pattern": "^[^\\u0000]*$"
+        },
+        "decidedBy": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "decidedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "DecisionRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "idempotencyKey",
+        "approved",
+        "decidedBy"
+      ],
+      "properties": {
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "approved": {
+          "type": "boolean"
+        },
+        "comment": {
+          "type": "string",
+          "maxLength": 16384,
+          "pattern": "^[^\\u0000]*$"
+        },
+        "decidedBy": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "DecisionReceipt": {
+      "$ref": "#/definitions/ApprovalDecision"
+    },
+    "AlreadyDecided": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reason",
+        "decidedBy",
+        "decidedAt"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "enum": [
+            "already_decided"
+          ]
+        },
+        "decidedBy": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "decidedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "NotWaiting": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "enum": [
+            "not_waiting"
+          ]
+        }
+      }
+    },
+    "InvalidRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "enum": [
+            "invalid_request"
+          ]
+        }
+      }
+    },
+    "DeadlineStartRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "idempotencyKey",
+        "flowRef",
+        "definitionVersion",
+        "compiledPlanHash"
+      ],
+      "properties": {
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "flowRef": {
+          "type": "string",
+          "minLength": 1
+        },
+        "definitionVersion": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Published immutable definition version."
+        },
+        "compiledPlanHash": {
+          "type": "string",
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "description": "Pinned compiled plan for this flow and published version."
+        },
+        "labels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "attributes": {
+          "type": "object",
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "type",
+                  "value"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "string"
+                    ]
+                  },
+                  "value": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "type",
+                  "value"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "number"
+                    ]
+                  },
+                  "value": {
+                    "type": "number"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "type",
+                  "value"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "boolean"
+                    ]
+                  },
+                  "value": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "type",
+                  "value"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "datetime"
+                    ]
+                  },
+                  "value": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "input": {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "startBefore": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Latest acceptance time, exclusive. Compared verbatim for idempotency."
+        }
+      }
+    },
+    "DeadlineStartRejection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "enum": [
+            "unknown_plan",
+            "unsupported_version",
+            "invalid_input",
+            "start_expired"
+          ]
+        },
+        "field": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

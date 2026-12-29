@@ -60,7 +60,7 @@ Temporal primitive:
 | `wait` | durable timer (`sleep`) |
 | `approval` | signal (`setHandler` + `condition`), optionally raced against `sleep(timeout)` |
 | `sub-flow` | child workflow (`executeChild`) inside a `CancellationScope` |
-| `trigger.cron` | Temporal **Schedule** |
+| `trigger.cron` | Executor metadata schedule (native), Temporal **Schedule** (Temporal) |
 | `trigger.webhook` / `platform-event` | `StartWorkflowExecution` via the flow API |
 
 The retry mapping is verbatim (`src/shared/mapping.ts`): `maxAttempts → maximumAttempts`,
@@ -180,14 +180,14 @@ keep their pinned version.
 
 | Kind | Wiring | Isolation |
 | --- | --- | --- |
-| **cron** | Temporal **Schedule**, id `{tenantId}:{workspaceId}:{flowId}`; overlap policy + catch-up window from the DSL (default `skip` / `1m`) | tenant+workspace encoded in the schedule id |
+| **cron** | Native: executor metadata schedule with skip overlap, timezone and catch-up window. Temporal: **Schedule**, id `{tenantId}:{workspaceId}:{flowId}`, with engine overlap policies. Defaults: `skip` / `1m`. | tenant+workspace scope in metadata and schedule id |
 | **webhook** | per-trigger HMAC secret (`generateSigningSecret` + AES-256-GCM `encryptSecret`) stored in `flow_trigger_secrets`; returned **once** at publish | secret keyed by `(trigger_id, tenant_id, workspace_id)`; verified before any Temporal call |
 | **platform-event** | a `flow_trigger_registrations` row keyed by the structural topic ref; a Kafka consumer group starts the bound flow on each match | physical topic names embed `tenantId`/`workspaceId` — cross-tenant fan-out is impossible |
 
 Inbound webhooks are signed with `X-Platform-Webhook-Signature: sha256=<hex>` over the raw body
 and an idempotency key `X-Platform-Webhook-Id`. An invalid/missing signature is `401` with **no
 run started**; a replayed delivery id reuses a deterministic workflow id, so Temporal's id
-uniqueness makes the second start a no-op (`202`, no second run). Flows use Temporal Schedules
+uniqueness makes the second start a no-op (`202`, no second run). Temporal flows use Temporal Schedules
 **natively** — the standalone `packages/scheduling-engine` job table is never touched, so a cron
 expression never fires from both subsystems.
 
@@ -234,3 +234,7 @@ anon key is passed as `?apikey=`; the gateway verifies it and enforces tenant sc
 
 - [ADR-11 — Temporal for the durable workflow (flows) engine](/architecture/adrs#adr-11-temporal-for-the-durable-workflow-flows-engine)
 - Tenant guide: [Flows](/guide/flows) · Operations: [Flows Runbook](/architecture/flows-runbook)
+
+Native flow schedules live in the executor metadata database (`flow_schedules`),
+with executor runners claiming due times and starting the published version with
+a stable idempotency key. Pending starts and active runs survive executor restarts.

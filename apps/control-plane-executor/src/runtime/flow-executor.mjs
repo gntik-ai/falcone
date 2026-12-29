@@ -54,7 +54,7 @@ import { withFlowAuditTransaction } from './flow-audit-relay.mjs';
 // single source of the `{tenantId}:{workspaceId}:{flowId}` schedule-id convention. The registry
 // does NOT statically import this executor (its consumer callback is injected at runtime), so this
 // import introduces no cycle.
-import { scheduleIdFor } from './flow-trigger-registry.mjs';
+import { ensureNativeScheduleSchema, syncNativeSchedules, scheduleIdFor } from './flow-trigger-registry.mjs';
 
 // Temporal workflow type + signal name registered by the interpreter worker
 // (apps/workflow-worker). The worker's approval signal is `flowApproval` (one channel; the
@@ -410,6 +410,13 @@ function createPostgresFlowStore(pool) {
         created_at timestamptz NOT NULL DEFAULT now(),
         PRIMARY KEY (flow_id, version)
       )`);
+      await pool.query(`DO $$ BEGIN
+        IF NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid='flow_definitions'::regclass AND attname='published_version' AND NOT attisdropped) THEN
+          ALTER TABLE flow_definitions ADD COLUMN IF NOT EXISTS published_version integer;
+          UPDATE flow_definitions d SET published_version=(SELECT MAX(v.version) FROM flow_versions v
+            WHERE v.tenant_id=d.tenant_id AND v.workspace_id=d.workspace_id AND v.flow_id=d.flow_id);
+        END IF;
+      END $$`);
       const auditSchema = await pool.connect();
       try {
         await auditSchema.query('BEGIN');
@@ -447,6 +454,7 @@ function createPostgresFlowStore(pool) {
       } finally {
         auditSchema.release();
       }
+      await ensureNativeScheduleSchema(pool);
     },
 
     async createDefinition({ tenantId, workspaceId, flowId, name, definitionYaml, definition, dslApiVersion, createdBy }) {
@@ -503,6 +511,8 @@ function createPostgresFlowStore(pool) {
     },
 
     async deleteDefinition({ tenantId, workspaceId, flowId }) {
+      await pool.query('SELECT flow_id FROM flow_definitions WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3 FOR UPDATE', [tenantId, workspaceId, flowId]);
+      await pool.query('DELETE FROM flow_schedules WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3', [tenantId, workspaceId, flowId]);
       const res = await pool.query(
         `DELETE FROM flow_definitions WHERE tenant_id = $1 AND workspace_id = $2 AND flow_id = $3 RETURNING flow_id`,
         [tenantId, workspaceId, flowId],
@@ -510,7 +520,9 @@ function createPostgresFlowStore(pool) {
       return { removed: res.rowCount > 0 };
     },
 
-    async insertVersion({ tenantId, workspaceId, flowId, definitionYaml, definition, dslApiVersion, createdBy }) {
+    async insertVersion({ tenantId, workspaceId, flowId, definitionYaml, definition, dslApiVersion, createdBy, nativeScheduling = false, scheduleNow }) {
+      const locked = await pool.query('SELECT flow_id FROM flow_definitions WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3 FOR UPDATE', [tenantId, workspaceId, flowId]);
+      if (nativeScheduling && locked.rowCount === 0) throw clientError('Flow not found', 404, 'FLOW_NOT_FOUND');
       // Monotonic server-assigned version number, scoped to the flow.
       const res = await pool.query(
         `INSERT INTO flow_versions
@@ -521,6 +533,8 @@ function createPostgresFlowStore(pool) {
          RETURNING *`,
         [tenantId, workspaceId, flowId, definitionYaml ?? null, definition ?? {}, dslApiVersion ?? 'v1.0', createdBy ?? null],
       );
+      await pool.query('UPDATE flow_definitions SET published_version=$4 WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3', [tenantId, workspaceId, flowId, res.rows[0].version]);
+      await syncNativeSchedules(pool, { tenantId, workspaceId, flowId }, res.rows[0].version, nativeScheduling ? definition?.triggers : [], scheduleNow);
       return versionRowToResource(res.rows[0]);
     },
 
@@ -993,7 +1007,7 @@ export function createFlowExecutor({
   // is 401 with NO run started. A valid signature starts the bound flow with triggerType=webhook and
   // a deterministic workflow id derived from the delivery id (replay dedup -> 202, no second run).
   async function handleWebhookTrigger({ identity, triggerId, rawBody, signatureHeader, deliveryId, payload }) {
-    if (!flowTriggerRegistry) {
+    if (!flowTriggerRegistry?.verifyWebhook) {
       throw clientError('Flow triggers are not enabled', 501, 'TRIGGERS_DISABLED');
     }
     const ok = await flowTriggerRegistry.verifyWebhook({ identity, triggerId, rawBody, signatureHeader });
@@ -1324,7 +1338,7 @@ export function createFlowExecutor({
     const created = await mutateWithAudit(FLOW_AUDIT_EVENT_TYPES.VERSION_PUBLISHED, identity, flowId, correlationId, (tx) => tx.insertVersion({
       tenantId: identity.tenantId, workspaceId: identity.workspaceId, flowId,
       definitionYaml: def.definitionYaml, definition: parsed,
-      dslApiVersion: parsed.apiVersion ?? def.dslApiVersion ?? 'v1.0', createdBy: identity.actorId,
+      dslApiVersion: parsed.apiVersion ?? def.dslApiVersion ?? 'v1.0', createdBy: identity.actorId, nativeScheduling: nativeFlow, scheduleNow: now(),
     }), (row) => row.version);
 
     // Trigger plane (change: add-flows-triggers). Register/swap the declared triggers AFTER the
@@ -1431,6 +1445,7 @@ export function createFlowExecutor({
       cron: resolvedCron,
       nextActionTimes,
       recentActions,
+      ...(schedule?.lastResult !== undefined ? { lastResult: schedule.lastResult, lastRunId: schedule.lastRunId, lastPlannedAt: schedule.lastPlannedAt } : {}),
     };
   }
 
@@ -1478,28 +1493,23 @@ export function createFlowExecutor({
   }
 
   async function triggerSchedule({ identity, flowId }) {
-    await enforceStartQuotas(identity);
     const gateway = requireScheduleGateway();
+    if (!gateway.native) await enforceStartQuotas(identity);
     const scheduleId = scheduleIdFor(identity.tenantId, identity.workspaceId, flowId);
-    const triggered = await gateway.triggerSchedule({ scheduleId });
+    const triggered = await gateway.triggerSchedule({ scheduleId, ...(gateway.native ? { identity } : {}) });
     if (!triggered) throw clientError('Schedule not found', 404, 'SCHEDULE_NOT_FOUND');
     return { status: 'triggered', scheduleId };
   }
 
   // -- Dispatch -------------------------------------------------------------------------------
 
-  async function executeFlows(params = {}, { workflowBackend } = {}) {
-    requireIdentity(params.identity);
-    if (!workflowBackend) return executeTemporalFlows(params);
-    const method = params.operation === 'start_execution' ? 'start' : params.operation === 'get_execution' ? 'get' : 'execute';
-    const dispatch = workflowBackend[method] ?? workflowBackend.execute;
-    if (!dispatch) return executeTemporalFlows(params);
-    return dispatch.call(workflowBackend, params, executeTemporalFlows, {
-      async prepareNativeStart({ identity, flowId, version, nativeUsage }) {
+  const nativeStartServices = {
+      prepareNativeCredential: ({ identity, workflowId }) => prepareCredential(identity, workflowId, null),
+      async prepareNativeStart({ identity, flowId, version, nativeUsage, triggerType }) {
         const pinned = await resolvePinnedVersion({ identity, flowId, requestedVersion: version });
         await enforceStartQuotas(identity, 'flow.execution.start', quotaGate && nativeUsage ? await nativeUsage() : {});
         const workflowId = buildWorkflowId(identity.tenantId, identity.workspaceId, flowId, `native-${randomUUID()}`);
-        const credential = await prepareCredential(identity, workflowId, null);
+        const credential = triggerType === 'cron' ? undefined : await prepareCredential(identity, workflowId, null);
         return { identity, flowId, version: pinned.version, definition: pinned.definition, workflowId, credential };
       },
       async acceptNativeCancel({ identity, flowId, executionId }) {
@@ -1515,13 +1525,25 @@ export function createFlowExecutor({
         await emitAudit(FLOW_AUDIT_EVENT_TYPES.SIGNAL_SENT, { identity, flowId, flowVersion, executionId, nodeId, decision: approved ? 'approved' : 'rejected', eventId });
       },
       async acceptNativeStart(prepared, runId) {
-        await store.executionCredentials.claim(prepared.credential.row.ref_hash, runId);
+        // Expired credentials may have been swept during an outage; retain the accepted run
+        // so recovery can settle it and cancel it if its flow has since been deleted.
+        const bound = await store.executionCredentials.claim(prepared.credential.row.ref_hash, runId);
+        if (prepared.triggerType === 'cron' && bound && bound.run_id !== runId) throw clientError('Scheduled run credential binding is unavailable', 503, 'WORKFLOW_BACKEND_UNAVAILABLE');
         await emitAudit(FLOW_AUDIT_EVENT_TYPES.EXECUTION_STARTED, {
           identity: prepared.identity, flowId: prepared.flowId, flowVersion: prepared.version,
-          executionId: prepared.workflowId, triggerType: 'manual',
+          executionId: prepared.workflowId, triggerType: prepared.triggerType ?? 'manual',
+          eventId: prepared.triggerType === 'cron' ? `cron-start:${runId}` : undefined,
         });
       },
-    });
+  };
+
+  async function executeFlows(params = {}, { workflowBackend } = {}) {
+    requireIdentity(params.identity);
+    if (!workflowBackend) return executeTemporalFlows(params);
+    const method = params.operation === 'start_execution' ? 'start' : params.operation === 'get_execution' ? 'get' : 'execute';
+    const dispatch = workflowBackend[method] ?? workflowBackend.execute;
+    if (!dispatch) return executeTemporalFlows(params);
+    return dispatch.call(workflowBackend, params, executeTemporalFlows, { ...nativeStartServices });
   }
 
   async function executeTemporalFlows(params = {}, { nativeFlow = false } = {}) {
@@ -1652,6 +1674,8 @@ export function createFlowExecutor({
 
   return {
     executeFlows,
+    prepareScheduledStart: (params, backend) => backend.prepareScheduledStart(params, nativeStartServices),
+    acceptScheduledStart: (prepared, receipt, backend) => backend.acceptScheduledStart(prepared, receipt, nativeStartServices),
     ensureSchema,
     close,
     store,

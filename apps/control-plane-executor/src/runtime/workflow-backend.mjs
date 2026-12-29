@@ -9,13 +9,15 @@ import { createFlowStore } from './flow-executor.mjs';
 
 // Additive beta copy (run input, invalid_input) of the pinned alpha2 schema; see docs/contracts/workflow/upstream-additive/PROVENANCE.json.
 const schema = JSON.parse(readFileSync(new URL('../../../../docs/contracts/workflow/upstream-additive/packages/engine-api/contracts/engine-run-v1-alpha2/schema.json', import.meta.url)));
+const deadlineSchema = JSON.parse(readFileSync(new URL('../../../../docs/contracts/workflow/upstream-additive/packages/engine-api/contracts/engine-run-controls-v1/schema.json', import.meta.url)));
 const MAX_INPUT_BYTES = 256 * 1024;
 const MAX_COMMENT_CHARACTERS = 1000;
 const ajv = new Ajv({ strict: false });
 ajv.addFormat('date-time', value => !Number.isNaN(Date.parse(value)));
 ajv.addSchema(schema);
+ajv.addSchema(deadlineSchema);
 const validate = (name, value) => {
-  if (!ajv.getSchema(`${schema.$id}#/definitions/${name}`)(value)) {
+  if (!ajv.getSchema(`${name.startsWith('Deadline') ? deadlineSchema.$id : schema.$id}#/definitions/${name}`)(value)) {
     throw failure(502, 'WORKFLOW_BACKEND_INVALID_RESPONSE', `Invalid workflow backend ${name}`);
   }
 };
@@ -117,13 +119,19 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
       validate('IdempotencyConflict', data);
       throw failure(409, 'WORKFLOW_START_CONFLICT', 'Workflow start conflict');
     }
+    if ([401, 403].includes(response.status) && method === 'POST' && path === '/runs' && body?.startBefore) throw failure(response.status, 'WORKFLOW_START_FORBIDDEN', 'Workflow engine refused the caller');
+    if (response.status === 400) throw failure(400, 'INVALID_WORKFLOW_REQUEST', 'Workflow engine refused the start request');
     if (response.status === 422) {
+      if (data?.reason === 'start_expired') {
+        validate('DeadlineStartRejection', data);
+        throw failure(422, 'START_EXPIRED', 'Scheduled start expired');
+      }
       if (data?.reason === 'invalid_input') {
         validate('StartRejection', data);
         throw failure(422, 'INVALID_INPUT', `Invalid run input${data.field ? `: ${data.field}` : ''}`);
       }
       validate(data?.reason === 'attributes_limit_exceeded' ? 'AttributesLimitExceeded' : 'StartRejection', data);
-      throw failure(422, 'WORKFLOW_START_REJECTED', 'Workflow start rejected');
+      throw Object.assign(failure(422, 'WORKFLOW_START_REJECTED', 'Workflow start rejected'), { reason: data.reason });
     }
     if (!(method === 'POST' ? [200, 201] : [200]).includes(response.status)) throw unavailable();
     validate(method === 'POST' ? 'RunReceipt' : 'RunView', data);
@@ -251,9 +259,8 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
       return { items, ...(cursor ? { nextPageToken: cursor } : {}) };
     },
     async acceptDefinition(identity, body) { return request('POST', '/definitions', identity, translateNativeDefinition(body), true); },
-    async execute(params, _temporalDispatch, services) {
-      const { identity, flowId, operation } = params;
-      if (operation === 'start_execution') {
+    async prepareStart(params, services) {
+      const { identity, flowId } = params;
         let input = params.input;
         if (input !== undefined && (input === null || typeof input !== 'object' || Array.isArray(input) || Buffer.byteLength(JSON.stringify(input)) > MAX_INPUT_BYTES)) throw failure(422, 'INVALID_INPUT', 'Invalid run input: input');
         const prepared = await services.prepareNativeStart({ ...params, input, nativeUsage: () => backend.usage(identity) });
@@ -278,9 +285,36 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
         if (!plan) throw failure(422, 'WORKFLOW_START_REJECTED', 'No native plan published for this flow version');
         const body = { idempotencyKey: randomUUID(), flowRef: plan.flowRef ?? flowId, definitionVersion: String(prepared.version), compiledPlanHash: plan.compiledPlanHash, ...(input === undefined ? {} : { input }) };
         validate('StartRunRequest', body);
-        const receipt = await request('POST', '/runs', identity, body);
-        const row = { tenantId: identity.tenantId, workspaceId: identity.workspaceId, flowId, version: prepared.version, runId: receipt.runId, flowRef: plan.flowRef ?? flowId, input: input ?? null };
-        await runs.set(prepared.workflowId, row);
+        // Definition outages must not leave a new unbound credential on every preparation attempt.
+        if (params.triggerType === 'cron' && !prepared.credential && services.prepareNativeCredential) prepared.credential = await services.prepareNativeCredential(prepared);
+        return { ...prepared, identity, flowId, definition: undefined, credential: prepared.credential ? { row: { ref_hash: prepared.credential.row.ref_hash } } : undefined, triggerType: params.triggerType ?? 'manual', body };
+    },
+    async sendStart(prepared) {
+      validate(Object.hasOwn(prepared.body, 'startBefore') ? 'DeadlineStartRequest' : 'StartRunRequest', prepared.body);
+      return request('POST', '/runs', prepared.identity, prepared.body);
+    },
+    async recordStart(prepared, receipt) {
+      const row = { tenantId: prepared.identity.tenantId, workspaceId: prepared.identity.workspaceId,
+        flowId: prepared.flowId, version: prepared.version, runId: receipt.runId,
+        flowRef: prepared.body.flowRef, input: prepared.body.input ?? null };
+      await runs.set(prepared.workflowId, row, { replay: Boolean(prepared.body.startBefore) });
+    },
+    async scheduledStatus(prepared, receipt) {
+      let view;
+      try { view = await request('GET', `/runs/${encodeURIComponent(receipt.runId)}`, prepared.identity); }
+      catch (error) { if (error.statusCode === 404) return 'Missing'; throw error; }
+      return nativeRunStatus(view);
+    },
+    async scheduledCancel(prepared, receipt) {
+      return request('POST', `/runs/${encodeURIComponent(receipt.runId)}/cancel`, prepared.identity,
+        { idempotencyKey: `cancel:${prepared.body.idempotencyKey}` }, false, 'cancel');
+    },
+    async execute(params, _temporalDispatch, services) {
+      const { identity, flowId, operation } = params;
+      if (operation === 'start_execution') {
+        const prepared = await backend.prepareStart(params, services);
+        const receipt = await backend.sendStart(prepared);
+        await backend.recordStart(prepared, receipt);
         await services.acceptNativeStart(prepared, receipt.runId);
         return { executionId: prepared.workflowId, workflowId: prepared.workflowId, runId: receipt.runId, version: prepared.version, status: 'Running' };
       }
@@ -384,6 +418,21 @@ export function createWorkflowBackend({ nativeAlpha = false, temporalAvailable =
   };
   backend.start = backend.execute;
   backend.get = backend.execute;
+  backend.prepareScheduledStart = async (params, services) => {
+    if (!nativeAlpha || !native) throw unavailable();
+    const membership = await cohort(params.identity, params.flowId);
+    if (temporalAvailable && !membership) throw failure(422, 'NATIVE_SCHEDULE_UNAVAILABLE', 'Flow is not native');
+    return native.prepareStart(params, { ...services, nativePlan: membership || undefined, admitPublishedVersion: !temporalAvailable });
+  };
+  backend.sendScheduledStart = prepared => native.sendStart(prepared);
+  backend.acceptScheduledStart = async (prepared, receipt, services) => {
+    await native.recordStart(prepared, receipt);
+    await services.acceptNativeStart(prepared, receipt.runId);
+    await locator.record(prepared.identity, prepared.workflowId, { backend: 'native', flowId: prepared.flowId,
+      result: { executionId: prepared.workflowId, workflowId: prepared.workflowId, runId: receipt.runId, version: prepared.version, status: 'Running' } }, true);
+  };
+  backend.scheduledStatus = (...args) => native.scheduledStatus(...args);
+  backend.scheduledCancel = (...args) => native.scheduledCancel(...args);
   backend.nativeMonitoring = async params => {
     const recorded = await locator.get(params.identity, params.executionId);
     if (recorded?.backend !== 'native' && !await native?.isRecorded?.(params.executionId)) return null;
@@ -473,8 +522,8 @@ export function createNativeRunStore(pool) {
       const row = rows[0];
       return row && { tenantId: row.tenant_id, workspaceId: row.workspace_id, flowId: row.flow_id, version: row.version, runId: row.run_id, ...(row.flow_ref ? { flowRef: row.flow_ref } : {}), ...(row.input == null ? {} : { input: row.input }), ...(row.finished_at ? { finishedAt: row.finished_at } : {}) };
     },
-    async set(executionId, row) {
-      await pool.query('INSERT INTO flow_native_runs (execution_id, tenant_id, workspace_id, flow_id, version, run_id, input, flow_ref) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)', [executionId, row.tenantId, row.workspaceId, row.flowId, row.version, row.runId, row.input === undefined ? null : JSON.stringify(row.input), row.flowRef ?? null]);
+    async set(executionId, row, { replay = false } = {}) {
+      await pool.query('INSERT INTO flow_native_runs (execution_id, tenant_id, workspace_id, flow_id, version, run_id, input, flow_ref) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)' + (replay ? ' ON CONFLICT (execution_id) DO NOTHING' : ''), [executionId, row.tenantId, row.workspaceId, row.flowId, row.version, row.runId, row.input === undefined ? null : JSON.stringify(row.input), row.flowRef ?? null]);
     },
   };
 }
@@ -498,10 +547,10 @@ export function createBackendLocator(pool) {
       if (!pool) return [...rows.values()].filter(row => row.tenantId === identity.tenantId && row.workspaceId === identity.workspaceId && row.flowId === flowId && row.backend === 'native');
       return (await pool.query(`SELECT execution_id AS "executionId" FROM flow_backend_locators WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3 AND backend='native'`, [identity.tenantId, identity.workspaceId, flowId])).rows;
     },
-    async record(identity, executionId, row) {
+    async record(identity, executionId, row, replay = false) {
       if (!pool) {
         const binding = key(identity, executionId);
-        if (rows.has(binding)) throw new Error('Workflow locator already exists');
+        if (rows.has(binding)) { if (replay) return; throw new Error('Workflow locator already exists'); }
         rows.set(binding, { ...row, tenantId: identity.tenantId, workspaceId: identity.workspaceId, executionId });
         return;
       }
@@ -509,9 +558,10 @@ export function createBackendLocator(pool) {
       try {
         await client.query('BEGIN');
         const scope = [identity.tenantId, identity.workspaceId, executionId];
-        await client.query('INSERT INTO flow_start_receipts (tenant_id, workspace_id, execution_id, result) VALUES ($1,$2,$3,$4)', [...scope, row.result]);
-        await client.query('INSERT INTO flow_backend_locators (tenant_id, workspace_id, execution_id, flow_id, backend, cohort_version) VALUES ($1,$2,$3,$4,$5,$6)', [...scope, row.flowId, row.backend, row.cohortVersion ?? null]);
-        await httpIdempotencyContext.getStore()?.complete({ statusCode: 201, body: row.result }, client);
+        await client.query('INSERT INTO flow_start_receipts (tenant_id, workspace_id, execution_id, result) VALUES ($1,$2,$3,$4)' + (replay ? ' ON CONFLICT DO NOTHING' : ''), [...scope, row.result]);
+        await client.query('INSERT INTO flow_backend_locators (tenant_id, workspace_id, execution_id, flow_id, backend, cohort_version) VALUES ($1,$2,$3,$4,$5,$6)' + (replay ? ' ON CONFLICT DO NOTHING' : ''), [...scope, row.flowId, row.backend, row.cohortVersion ?? null]);
+        // Scheduled starts have their own replay key; an ad hoc trigger's HTTP response is 202.
+        if (!replay) await httpIdempotencyContext.getStore()?.complete({ statusCode: 201, body: row.result }, client);
         await client.query('COMMIT');
       } catch (error) {
         await client.query('ROLLBACK');
