@@ -368,6 +368,8 @@ export function createWorkflowBackend({ nativeAlpha = false, temporalAvailable =
       const selected = starting ? Boolean(membership) || automaticAdmission
         : params.operation === 'list_executions' ? (params.backend === 'native' || (!params.backend && !temporalAvailable)) : recorded?.backend === 'native' || Boolean(params.executionId && await native?.isRecorded?.(params.executionId));
       if (selected && !native) throw unavailable();
+      // Without Temporal, a run that neither the locator nor the native store holds exists nowhere.
+      if (!temporalAvailable && !starting && params.executionId && !selected && !recorded) throw failure(404, 'EXECUTION_NOT_FOUND', 'Execution not found');
       if (params.operation === 'list_executions' && selected) {
         const rows = await locator.list(params.identity, params.flowId);
         return native.list(params, rows);
@@ -403,7 +405,7 @@ export function createWorkflowBackend({ nativeAlpha = false, temporalAvailable =
 export function workflowBackendFromEnv(env = process.env, { pool } = {}) {
   const locator = createBackendLocator(pool);
   if (env.FLOWS_NATIVE_ALPHA !== 'true' && !env.FLOWS_NATIVE_URL) {
-    const backend = createWorkflowBackend({ locator });
+    const backend = createWorkflowBackend({ locator, temporalAvailable: Boolean(env.TEMPORAL_ADDRESS) });
     backend.ensureSchema = locator.ensureSchema;
     return backend;
   }
