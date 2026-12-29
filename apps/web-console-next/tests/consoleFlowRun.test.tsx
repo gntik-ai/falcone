@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import ConsoleFlowRunPage from '../src/pages/consoleFlowRun'
 import { PAYLOAD_DISPLAY_CAP, renderCappedPayload } from '../src/pages/consoleFlowRun/status'
 import { cancelPath, executionPath, executionVariants, eventsPath, flowPath, flowRecord, retryPath, signalPath, sse } from './parity/pages/console-flow-run-page.manifest'
-import { animations, canvas, sseResponse, xyflowStub } from './consoleFlowRun-support'
+import { animations, canvas, openStream, sseResponse, xyflowStub } from './consoleFlowRun-support'
 import { login, strictFetch } from './shell-support'
 import i18n from '../src/i18n'
 import es from '../src/locales/es/pages.console-flow-run-page.json'
@@ -388,4 +388,75 @@ test.each([['approve', true], ['reject', false]] as const)('the %s dialog sends 
   fireEvent.click(screen.getByTestId('confirm-action-confirm'))
   await waitFor(() => expect(count(signalPath, 'POST')).toBe(1))
   expect(calls().find((call) => call.path === signalPath)!.body).toEqual({ approved, nodeId: 'review', comment: 'Checked with the owner' })
+})
+
+test.each(['en', 'es'] as const)('shows the pinned approvers and hides decision buttons for other callers in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'es' ? es : en
+  const detail = { ...waiting, nodes: waiting.nodes!.map(step => step.nodeId === 'review' ? { ...step, approvalPolicy: { approvers: ['user:release-reviewer', 'role:workspace_admin'], canDecide: false } } : step) }
+  setup('waiting-approval', { [`GET ${executionPath}`]: detail, [`GET ${eventsPath}`]: () => sseResponse() }); open(); await ready()
+  expect(screen.getByText(copy.approval.allowed.replace('{approvers}', 'user:release-reviewer, role:workspace_admin'))).toBeVisible()
+  expect(screen.getByText(copy.approval.notAllowed)).toBeVisible()
+  expect(screen.queryByTestId('run-approve-button')).toBeNull()
+  expect(screen.queryByTestId('run-reject-button')).toBeNull()
+})
+
+test.each([['en', true], ['en', false], ['es', true], ['es', false]] as const)('shows decision buttons for a matching approver in %s with console permission %s', async (locale, permission) => {
+  access.decide = permission
+  await i18n.changeLanguage(locale)
+  const detail = { ...waiting, nodes: waiting.nodes!.map(step => step.nodeId === 'review' ? { ...step, approvalPolicy: { approvers: ['user:release-reviewer'], canDecide: true } } : step) }
+  setup('waiting-approval', { [`GET ${executionPath}`]: detail, [`GET ${eventsPath}`]: () => sseResponse() }); open(); await ready()
+  expect(screen.getByTestId('run-approve-button')).toBeVisible()
+  expect(screen.getByTestId('run-reject-button')).toBeVisible()
+  expect(screen.queryByText((locale === 'es' ? es : en).approval.notAllowed)).toBeNull()
+})
+
+test('a live approval refreshes eligibility before exposing decision buttons', async () => {
+  const stream = openStream()
+  let reads = 0
+  let finishRefresh!: (value: Response) => void
+  const refreshed = new Promise<Response>(resolve => { finishRefresh = resolve })
+  setup('running', { [`GET ${executionPath}`]: () => reads++ === 0 ? Response.json(executionVariants.running) : refreshed, [`GET ${eventsPath}`]: () => stream.response })
+  open(); await ready()
+  stream.push(sse.waitingLive)
+  await waitFor(() => expect(reads).toBe(2))
+  expect(screen.queryByTestId('run-approve-button')).toBeNull()
+  expect(screen.queryByTestId('run-reject-button')).toBeNull()
+  finishRefresh(Response.json({ ...waiting, nodes: waiting.nodes!.map(step => step.nodeId === 'review' ? { ...step, approvalPolicy: { approvers: ['user:someone-else'], canDecide: false } } : step) }))
+  await screen.findByText(/user:someone-else/)
+  expect(screen.queryByTestId('run-approve-button')).toBeNull()
+  stream.end()
+})
+
+test('a removed approval role refreshes eligibility after the decision is refused', async () => {
+  let reads = 0
+  const detail = (canDecide: boolean) => ({ ...waiting, nodes: waiting.nodes!.map(step => step.nodeId === 'review' ? { ...step, approvalPolicy: { approvers: ['role:workspace_admin'], canDecide } } : step) })
+  setup('waiting-approval', {
+    [`GET ${executionPath}`]: () => Response.json(detail(reads++ === 0)),
+    [`GET ${eventsPath}`]: () => sseResponse(),
+    [`POST ${signalPath}`]: () => Response.json({ code: 'APPROVER_NOT_ALLOWED' }, { status: 403 }),
+  })
+  open(); await ready()
+  fireEvent.click(screen.getByTestId('run-approve-button'))
+  fireEvent.click(await screen.findByTestId('confirm-action-confirm'))
+  await waitFor(() => expect(reads).toBe(2))
+  await waitFor(() => expect(screen.queryByTestId('run-approve-button')).toBeNull())
+  expect(screen.queryByTestId('run-reject-button')).toBeNull()
+})
+
+test.each(['en', 'es'] as const)('parallel approvals show every policy and select an eligible step in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'es' ? es : en
+  const review = waiting.nodes!.find(step => step.nodeId === 'review')!
+  const detail = { ...waiting, nodes: [
+    { ...review, approvalPolicy: { approvers: ['user:ana'], canDecide: false } },
+    { ...review, nodeId: 'second-review', approvalPolicy: { approvers: ['user:ben'], canDecide: true } },
+  ] }
+  const secondSignal = signalPath.replace('/review', '/second-review')
+  setup('waiting-approval', { [`GET ${executionPath}`]: detail, [`GET ${eventsPath}`]: () => sseResponse(), [`POST ${secondSignal}`]: { delivered: true } }); open(); await ready()
+  expect(screen.getByText(copy.approval.allowed.replace('{approvers}', 'user:ana'))).toBeVisible()
+  expect(screen.getByText(copy.approval.allowed.replace('{approvers}', 'user:ben'))).toBeVisible()
+  fireEvent.click(screen.getByTestId('run-approve-button'))
+  fireEvent.click(await screen.findByTestId('confirm-action-confirm'))
+  await waitFor(() => expect(calls().some(call => call.path === secondSignal)).toBe(true))
 })

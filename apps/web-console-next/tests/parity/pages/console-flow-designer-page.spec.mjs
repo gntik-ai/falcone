@@ -108,6 +108,18 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
       // Only traffic after this navigation belongs to the no-workspace assertion.
       await parity.page.waitForTimeout(50); expect(calls(parity)).toHaveLength(checkpoint);
     });
+    test('named approver guidance is localized in the approval inspector', async ({ parity }, info) => {
+      await open(parity); await ready(parity);
+      await parity.page.locator('.react-flow__node[data-id="approval"]').focus();
+      await parity.page.keyboard.press('Enter');
+      const input = parity.page.getByRole('textbox', { name: copy(parity).approvers, exact: true });
+      await expect(input).toHaveValue('user:synthetic-approver');
+      await expect(input).toHaveAccessibleDescription(copy(parity).approversHint);
+      await input.scrollIntoViewIfNeeded();
+      await assertDesignerLocale(parity);
+      await check.assertAccessibility(parity);
+      await screenshot(parity, info, 'named-approver-guidance');
+    });
     test('accessibility', async ({ parity }) => {
       await open(parity, 'published'); await ready(parity);
       await expect(parity.page.getByTestId('rf__controls')).toHaveAttribute('aria-label', copy(parity).controls.ariaLabel);

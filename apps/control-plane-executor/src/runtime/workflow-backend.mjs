@@ -131,7 +131,7 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
   }
   // The decider is the verified caller, never the request body. The key is derived from the
   // decision itself, so the engine answers a repeat like the first and refuses any other.
-  async function decide({ identity, flowId, executionId, signalName, payload }, row, services) {
+  async function decide({ identity, flowId, executionId, signalName, payload, authorization }, row, services) {
     const nodeId = signalName === 'human-approval' ? payload?.nodeId : signalName;
     const approved = payload?.approved;
     const comment = payload?.comment;
@@ -139,6 +139,8 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
       || (comment !== undefined && (typeof comment !== 'string' || comment.includes('\u0000') || [...comment].length > MAX_COMMENT_CHARACTERS))) {
       throw failure(400, 'INVALID_WORKFLOW_REQUEST', `A decision needs a node, approved (true or false) and an optional comment of at most ${MAX_COMMENT_CHARACTERS} characters`);
     }
+    if (!services?.authorizeNativeApproval) throw unavailable();
+    const policy = await services.authorizeNativeApproval({ identity, flowId, flowVersion: row.version, nodeId, authorization });
     const release = await services?.reserveNativeSignal?.({ identity });
     let receipt;
     try {
@@ -152,7 +154,7 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
     // A repeat carries the same event id, so audit consumers count the decision once.
     const hex = createHash('sha256').update(JSON.stringify([row.runId, nodeId, receipt.decidedAt])).digest('hex');
     const eventId = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
-    await services?.acceptNativeDecision?.({ identity, flowId, executionId, flowVersion: row.version, nodeId, approved: receipt.approved, eventId });
+    await services?.acceptNativeDecision?.({ identity, flowId, executionId, flowVersion: row.version, nodeId, approved: receipt.approved, eventId, matchedApprover: policy?.matchedApprover });
     return { executionId, workflowId: executionId, signal: signalName, delivered: true };
   }
   const backend = {
@@ -323,6 +325,9 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
         after = page.nextAfter;
       }
       const nodes = nativeNodes(nodePage.nodes, events, view.error);
+      for (const node of nodes) if (node.status === 'waiting-approval' && services?.describeNativeApproval) {
+        node.approvalPolicy = await services.describeNativeApproval({ identity, flowId, flowVersion: row.version, nodeId: node.nodeId, authorization: params.authorization });
+      }
       let calls = [];
       if (nodes.some(node => node.operationId || node.attempts.length)) {
         try { calls = await runs.functionCalls?.(identity, row.runId) ?? []; }
@@ -373,6 +378,7 @@ export function createWorkflowBackend({ nativeAlpha = false, temporalAvailable =
       try {
         result = await (selected ? native : temporal)[method](params, dispatch, startServices);
       } catch (error) {
+        if (error.code === 'APPROVER_IDENTITY_UNAVAILABLE_RETRY') throw error;
         if (error.statusCode === 503 || error.code === 'TEMPORAL_UNAVAILABLE') throw unavailable();
         throw error;
       }

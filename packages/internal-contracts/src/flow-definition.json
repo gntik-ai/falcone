@@ -350,8 +350,10 @@
         "type": { "const": "approval" },
         "name": { "type": "string" },
         "approvers": {
+          "description": "Only matching users or current identity-service roles may decide. Service accounts and API keys match user entries only; API keys use their key id. Omit to keep the workspace decision rule.",
           "type": "array",
-          "items": { "type": "string" }
+          "maxItems": 20,
+          "items": { "type": "string", "pattern": "^(user|role):[^\\s:][^\\r\\n]*$" }
         },
         "timeout": {
           "description": "ISO 8601 duration before the approval signal times out.",

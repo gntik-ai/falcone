@@ -36,6 +36,7 @@ export function deriveIdentityFromClaims(claims, pathWorkspaceId) {
     ...(credentialWorkspaceId !== undefined ? { credentialWorkspaceId } : {}),
     ...(!binding.valid ? { invalidWorkspaceBinding: true } : {}),
     actorId: claims.sub,
+    ...(claims.preferred_username ? { username: claims.preferred_username } : {}),
     ...((claims.actor_type === 'service_account' || claims.actor_type === 'workspace_service_account'
       || Boolean(claims.preferred_username?.startsWith('service-account-'))
       || Boolean(claims.sub?.startsWith('service-account-'))

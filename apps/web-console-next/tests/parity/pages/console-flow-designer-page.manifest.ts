@@ -14,7 +14,7 @@ export const flowRecord: FlowDefinitionRecord = {
       { id: 'parallel', type: 'parallel', branches: ['branch', 'approval'], next: 'wait' },
       { id: 'branch', type: 'branch', arms: [{ when: 'true', next: 'task' }], default: 'wait' },
       { id: 'task', type: 'task', taskType: 'synthetic-task', input: { text: 'Synthetic input' }, next: 'wait' },
-      { id: 'approval', type: 'approval', approvers: ['synthetic-approver'], timeout: 'P1D', next: 'wait' },
+      { id: 'approval', type: 'approval', approvers: ['user:synthetic-approver'], timeout: 'P1D', next: 'wait' },
       { id: 'wait', type: 'wait', duration: 'PT10M' },
       { id: 'subflow', type: 'sub-flow', flowId: 'synthetic-child', flowVersion: '1' },
     ], canvasMetadata: { nodes: Object.fromEntries(['sequence', 'parallel', 'branch', 'task', 'approval', 'wait', 'subflow'].map((id, index) => [id, { x: (index % 3) * 250, y: Math.floor(index / 3) * 170 }])) },

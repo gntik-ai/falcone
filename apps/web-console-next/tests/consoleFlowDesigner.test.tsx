@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import ConsoleFlowDesignerPage from '../src/pages/consoleFlowDesigner'
+import { NodePropertyPanel } from '../src/pages/consoleFlowDesigner/panels/NodePropertyPanel'
 import { getFlow, listTaskTypes, updateFlowDraft, publishFlow, startFlowExecution } from '../src/pages/consoleFlowDesigner/api'
 import { flowRecord, flowPath, taskTypesPath, taskTypes, versionPath, triggerPath, serverErrors } from './parity/pages/console-flow-designer-page.manifest'
 import { FLOW_PALETTE_DRAG_MIME } from '../src/pages/consoleFlowDesigner/chrome'
@@ -622,4 +623,52 @@ test.each([true, false])('the designer uses the flow engine for task templates (
   if (nativeFlow) expect(canvas.nodes.find(({ id }) => id === 'save')?.data.validationErrors).toEqual([
     expect.objectContaining({ code: 'FLW-E005', nodeId: 'save' }),
   ])
+})
+
+test.each(['en', 'es'] as const)('explains and preserves named user and role approvers in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'es' ? es : en
+  const definition = gateFlow('review', 'nodes.review.output.approved')
+  setup({ [`GET ${flowPath}`]: { ...flowRecord, definition } }); open(); await ready()
+  fireEvent.keyDown(document.querySelector<HTMLElement>('.react-flow__node[data-id="review"]')!, { key: 'Enter' })
+  const input = await screen.findByRole('textbox', { name: copy.approvers })
+  expect(input).toHaveAccessibleDescription(copy.approversHint)
+  const value = 'user:release reviewer, role:workspace_admin'
+  for (const character of value) {
+    fireEvent.change(input, { target: { value: (input as HTMLInputElement).value + character } })
+  }
+  expect(input).toHaveValue(value)
+  fireEvent.click(screen.getByTestId('save-draft-button'))
+  await screen.findByTestId('saved-indicator')
+  expect(calls().find(({ method }) => method === 'PATCH')?.body.definition.nodes[0].approvers).toEqual(['user:release reviewer', 'role:workspace_admin'])
+})
+
+test.each(['en', 'es'] as const)('invalid approvers from the server identify the step in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'es' ? es : en
+  setup({ [`PATCH ${flowPath}`]: () => Response.json({ code: 'INVALID_APPROVERS', errors: [{ code: 'INVALID_APPROVERS', nodeId: 'task', path: 'nodes.task.approvers', message: 'Invalid approvers for step "Release review"', params: { nodeId: 'task', stepName: 'Release review' } }] }, { status: 422 }) }); open(); await ready()
+  fireEvent.click(screen.getByTestId('save-draft-button'))
+  expect(await screen.findByTestId('flow-problems-panel')).toHaveTextContent(copy.validationParams.INVALID_APPROVERS.replace('{stepName}', 'Release review'))
+  expect(screen.getByTestId('flow-node-error-badge')).toBeVisible()
+})
+
+test('resets the approver draft when selection or external approvers change', async () => {
+  await i18n.changeLanguage('en')
+  const nodes = definitionToNodes({
+    ...gateFlow('review', 'nodes.review.output.approved'),
+    nodes: [
+      { id: 'review', type: 'approval', approvers: ['user:ana'] },
+      { id: 'other', type: 'approval', approvers: ['role:qa'] },
+    ],
+  })
+  const onChangeDsl = vi.fn()
+  const panel = (node: typeof nodes[number]) => <NodePropertyPanel node={node} taskTypes={[]} stepIds={[]} onChangeDsl={onChangeDsl} />
+  const view = render(panel(nodes[0]))
+  const input = screen.getByRole('textbox', { name: en.approvers })
+  fireEvent.change(input, { target: { value: 'user:ana, ' } })
+  expect(input).toHaveValue('user:ana, ')
+  view.rerender(panel(nodes[1]))
+  expect(input).toHaveValue('role:qa')
+  view.rerender(panel({ ...nodes[1], data: { ...nodes[1].data, dsl: { id: 'other', type: 'approval', approvers: ['user:ben'] } } }))
+  expect(input).toHaveValue('user:ben')
 })

@@ -42,7 +42,11 @@ test('a terminal run opens no events request', async () => {
 
 test('a running run streams with the session bearer, no query string and no credential in any URL, and live frames win', async () => {
   const stream = openStream()
-  setup('running', { [`GET ${eventsPath}`]: () => stream.response })
+  let reads = 0
+  setup('running', {
+    [`GET ${eventsPath}`]: () => stream.response,
+    [`GET ${executionPath}`]: () => Response.json(reads++ ? executionVariants['waiting-approval'] : executionVariants.running),
+  })
   open(true); await screen.findByTestId('react-flow-stub')
   expect(statusOf('review')).toBe('scheduled')
   await waitFor(() => expect(eventCalls()).toHaveLength(1))

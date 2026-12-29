@@ -124,6 +124,7 @@ async function withFlowsServer(fn, { temporal } = {}) {
   const flowExecutor = createFlowExecutor({
     temporalClient: temporal ?? makeFakeTemporal(),
     temporalAddress: 'fake:7233',
+    readApprovalRoles: async () => ['workspace_admin'],
   });
   const server = createControlPlaneServer({ registry, flowExecutor, logger: { error() {} } });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
