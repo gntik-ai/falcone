@@ -1,3 +1,4 @@
+import { overviewEndpoints } from './overview.manifest.ts';
 import { createHash } from 'node:crypto';
 import manifest, { runtimePath, ready, runtimeFixtures } from './consoleRuntime.manifest.ts';
 import { test, expect } from '../harness.mjs';
@@ -62,7 +63,7 @@ async function clientNavigate(parity, server, path, linkName) {
 
 for (const role of observers) for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
   test.describe(`consoleRuntime | ${role} | ${locale} | ${width}`, () => {
-    test.use({ role, locale, viewport: { width, height: 900 }, pageEndpoints: manifest.endpoints });
+    test.use({ role, locale, viewport: { width, height: 900 }, pageEndpoints: { ...overviewEndpoints, ...manifest.endpoints } });
     test.beforeEach(async ({ parity, server }) => {
       parity.open = async (route, variants = {}) => {
         parity.network.setVariants(variants);

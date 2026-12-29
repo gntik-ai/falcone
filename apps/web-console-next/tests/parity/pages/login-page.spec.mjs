@@ -1,3 +1,4 @@
+import { overviewEndpoints } from './overview.manifest.ts';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import manifest, { loginPath, pendingPath } from './login-page.manifest.ts';
@@ -23,7 +24,7 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
   test.describe(`login-page | ${role} | ${locale} | ${width}`, () => {
     const copy = copies[locale];
     // Credential entry is excluded from retained traces, including failures.
-    test.use({ role, locale, viewport: { width, height: 900 }, pageEndpoints: manifest.endpoints });
+    test.use({ role, locale, viewport: { width, height: 900 }, pageEndpoints: { ...overviewEndpoints, ...manifest.endpoints } });
     test.beforeEach(async ({ parity }) => {
       await parity.page.addInitScript(() => {
         sessionStorage.removeItem('in-falcone.console-shell-session');

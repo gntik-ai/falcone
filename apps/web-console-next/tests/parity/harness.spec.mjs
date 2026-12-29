@@ -1,7 +1,9 @@
 import { test, expect } from './harness.mjs';
-import manifest from './pages/overview.manifest.ts';
+import manifest, { overviewEndpoints } from './pages/overview.manifest.ts';
 import { pageManifest } from './fixtures/page.ts';
 import { visualReview } from './checks.mjs';
+
+test.use({ pageEndpoints: overviewEndpoints });
 
 test('open waits for the lazy page and the shell context independently', async ({ parity }) => {
   await parity.page.route('**/assets/overview-*.js', async (route) => {
@@ -56,7 +58,7 @@ async function mountRecordsPage(page) {
 
 for (const role of pageManifest.roles) {
   test.describe(`page endpoints ${role}`, () => {
-    test.use({ role, pageEndpoints: pageManifest.endpoints });
+    test.use({ role, pageEndpoints: { ...overviewEndpoints, ...pageManifest.endpoints } });
     test('delayed page endpoint displays loading before data', async ({ parity }) => {
       await parity.open('/console/overview');
       parity.network.setVariants({ records: { delayMs: 1000 } });
@@ -80,7 +82,7 @@ for (const role of pageManifest.roles) {
 
 // Sample strings that a mocked response supplied are data: the page may show them. Only unsupplied ones fail.
 test.describe('sample-data exemption', () => {
-  test.use({ pageEndpoints: { names: { method: 'GET', path: '/v1/synthetic-names', fixtures: { success: { status: 200, body: { label: 'orders-api' } } } } } });
+  test.use({ pageEndpoints: { ...overviewEndpoints, names: { method: 'GET', path: '/v1/synthetic-names', fixtures: { success: { status: 200, body: { label: 'orders-api' } } } } } });
   test('text supplied by a mocked response is not sample data', async ({ parity }) => {
     await parity.open('/console/overview');
     await parity.page.evaluate(async () => {
