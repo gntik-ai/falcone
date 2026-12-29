@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react'
 import { Badge, Button, EmptyState, Field, FieldLabel, Input, StatusTag, Text } from '@gntik-ai/ui'
 import { DataTable, ErrorPanel, NoAccessEmpty, NotFoundEmpty, SectionHeader, TableSkeleton, type DataTableColumn } from '@gntik-ai/blocks'
 import type { Failure } from './api'
@@ -70,7 +70,8 @@ export function FailureView({ error, section, title, retry }: { error: Failure; 
 export function Section({ id, name, title, description, busy, error, retry, children, level = 'h2' }: { id: string; name: string; title: string; description?: string; busy: boolean; error: Failure | null; retry: () => void; children: ReactNode; level?: 'h2' | 'h3' }) {
   const { t } = useCopy()
   const region = useRef<HTMLElement>(null), retried = useRef(false)
-  useEffect(() => {
+  // Finish each render's focus hand-off before another retry can set the intent.
+  useLayoutEffect(() => {
     if (!retried.current || busy) return
     retried.current = false
     if (error) (retryButton(region.current, t('retry')) ?? region.current)?.focus()

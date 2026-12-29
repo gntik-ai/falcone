@@ -1157,6 +1157,8 @@ async function iamCreateUser(ctx) {
   } catch (e) { return kcBackedErr(e, 'IAM_CREATE_USER_FAILED'); }
 }
 async function iamListRoles(ctx) {
+  const az = await authorizeRealmManage(ctx);
+  if (az.error) return az.error;
   const kc = ctx.kcAdmin ?? kcAdmin;
   let roles;
   try { roles = await kc.listRealmRoles(ctx.params.realmId); }
