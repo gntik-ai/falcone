@@ -64083,6 +64083,44 @@
                           }
                         }
                       }
+                    },
+                    "nodes": {
+                      "type": "array",
+                      "description": "Native run steps. Approval eligibility is evaluated for the current caller from the pinned version and current identity-service roles.",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "nodeId"
+                        ],
+                        "properties": {
+                          "nodeId": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "approvalPolicy": {
+                            "type": "object",
+                            "required": [
+                              "canDecide"
+                            ],
+                            "properties": {
+                              "approvers": {
+                                "type": "array",
+                                "maxItems": 20,
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Pinned entries. Absent for the existing workspace decision rule; an empty list allows nobody."
+                              },
+                              "canDecide": {
+                                "type": "boolean",
+                                "description": "False when the caller does not match, or current roles cannot be checked. The decision route always checks again."
+                              }
+                            }
+                          }
+                        }
+                      }
                     }
                   }
                 }
@@ -64777,7 +64815,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: role or credential workspace mismatch; CROSS_TENANT_VIOLATION: workspace belongs to another tenant.",
+            "description": "FORBIDDEN: role or credential workspace mismatch; CROSS_TENANT_VIOLATION: workspace belongs to another tenant. APPROVER_NOT_ALLOWED: caller matches no pinned approver; workspace admins have no override.",
             "content": {
               "application/json": {
                 "schema": {
@@ -64838,6 +64876,16 @@
           },
           "431": {
             "description": "Gateway rejected one or more invalid or oversized request headers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "APPROVER_IDENTITY_UNAVAILABLE_RETRY: current roles could not be checked; retry later. Direct user matches do not require a role lookup.",
             "content": {
               "application/json": {
                 "schema": {
@@ -64918,7 +64966,8 @@
         "x-downstream-adapters": [
           "temporal",
           "postgresql"
-        ]
+        ],
+        "description": " Approval decisions enforce the approvers of the run's pinned version: at most 20 user:<name or id> or role:<role> entries. Current roles are read from the identity service, never from token roles. Service accounts and API keys match user entries only (API keys use their key id). Omitting approvers preserves the existing workspace rule. Refused decisions record nothing. The audit names matchedApprover."
       }
     },
     "/v1/flows/workspaces/{workspaceId}/flows/{flowId}/schedule": {

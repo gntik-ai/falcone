@@ -173,7 +173,7 @@ Blocks until a human approval signal (optionally with a `timeout`), then `next`.
 ```yaml
 - id: gate
   type: approval
-  approvers: [ops-team]
+  approvers: [role:workspace_admin, user:release-reviewer]
   timeout: PT24H        # ISO-8601; optional
   onTimeout: reject     # fail (default) or reject; native engine only
   next: release
@@ -199,8 +199,29 @@ On the native engine (beta, non-production) the signal is a decision:
   with `decidedBy` and `decidedAt`; a step that does not wait gets `409 NOT_WAITING`.
 - When `timeout` passes without a decision, `onTimeout` applies (see above). On the previous
   engine a definition without `onTimeout` goes on to `next` instead.
-- As above, `approvers` is not enforced: whoever may send the signal may decide. A rejection
-  goes on to `next`; branch on `nodes.<id>.output.approved` to stop or divert the run.
+- `approvers`, when present, allows only a matching `user:<name or id>` or `role:<role>` entry
+  (at most 20). Without it, the existing workspace decision rule applies. An empty list allows
+  nobody. The run's published version determines the list, even if a newer version is published.
+- Roles are read from the identity service at decision time, never from token roles. A removed
+  role stops allowing decisions immediately, including with an older token. Workspace admins
+  have no override. A refusal returns `403 APPROVER_NOT_ALLOWED` and records nothing in the run.
+- If the identity service fails, role decisions return `503 APPROVER_IDENTITY_UNAVAILABLE_RETRY`;
+  retry later. A direct user match still works without the service. Service accounts match only
+  user entries. API keys match `user:<key id>` only, never a shared key type or role.
+- Waiting run nodes expose `approvalPolicy: { approvers, canDecide }` for the current caller.
+  The console shows the list and hides decision buttons for other callers. The decision audit
+  includes `matchedApprover`, the entry that authorized the caller.
+- A rejection goes on to `next`; branch on `nodes.<id>.output.approved` to stop or divert the run.
+
+Current approval roles are read by the authenticated control plane using its existing
+Keycloak admin configuration (`KEYCLOAK_BASE_URL`, `KEYCLOAK_ADMIN_USERNAME`,
+`KEYCLOAK_ADMIN_PASSWORD`). The executor forwards the caller authorization through
+`CONTROL_PLANE_UPSTREAM` to `/internal/approval-roles`; it needs no admin credentials.
+The internal endpoint returns only the verified tenant subject's effective roles.
+Platform callers cannot match tenant usernames or tenant roles. A deleted tenant user
+has no current roles. Identity outages return `503 APPROVER_IDENTITY_UNAVAILABLE_RETRY`
+with a retry message. Legacy approver entries remain visible on pinned runs but unknown
+forms match nobody; strict validation applies when definitions are admitted or written.
 
 ### `sub-flow`
 

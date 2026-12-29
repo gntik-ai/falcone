@@ -4,13 +4,13 @@ import { useCopy } from '../copy'
 // Shown when a node is selected on the canvas; dispatches to a per-type form. Every
 // input is a controlled component writing straight into the in-memory DSL model via
 // `onChangeDsl` (no save is triggered).
-import { useId } from 'react'
+import { useId, useState } from 'react'
 
 import { ExpressionField, StepIdsContext } from './ExpressionField'
 import { TaskPropertyPanel } from './TaskPropertyPanel'
 import type { FlowCanvasNode } from '../flowGraphModel'
 import { DesignerButton as Button } from '../controls'
-import { Input, SimpleSelect } from '@gntik-ai/ui'
+import { Input, SimpleSelect, Text } from '@gntik-ai/ui'
 import { Field, FieldLabel as Label } from '@gntik-ai/ui'
 import type {
   ApprovalNode,
@@ -95,18 +95,27 @@ function WaitPanel({ node, onChange }: { node: WaitNode; onChange: (next: WaitNo
 function ApprovalPanel({ node, onChange }: { node: ApprovalNode; onChange: (next: ApprovalNode) => void }) {
   const { t } = useCopy()
   const idBase = useId()
+  const canonical = JSON.stringify(node.approvers ?? [])
+  const [draft, setDraft] = useState({ nodeId: node.id, canonical, text: (node.approvers ?? []).join(', ') })
+  // Preserve separators and spaces while typing, but follow external definition changes.
+  if (draft.nodeId !== node.id || draft.canonical !== canonical) {
+    setDraft({ nodeId: node.id, canonical, text: (node.approvers ?? []).join(', ') })
+  }
   return (
     <div className="space-y-3" data-testid="approval-property-panel">
       <Field invalid={false} className="space-y-1">
         <Label htmlFor={`${idBase}-approvers`}>{t('approvers')}</Label>
+        <Text variant="supporting" id={`${idBase}-approvers-hint`}>{t('approversHint')}</Text>
         <Input
           id={`${idBase}-approvers`}
-          value={(node.approvers ?? []).join(', ')}
+          aria-describedby={`${idBase}-approvers-hint`}
+          value={draft.text}
           onChange={(event) => {
             const approvers = event.target.value
               .split(',')
               .map((entry) => entry.trim())
               .filter(Boolean)
+            setDraft({ nodeId: node.id, canonical: JSON.stringify(approvers), text: event.target.value })
             const next: ApprovalNode = { ...node }
             if (approvers.length > 0) next.approvers = approvers
             else delete next.approvers

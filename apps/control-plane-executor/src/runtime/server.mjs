@@ -816,13 +816,13 @@ function buildRoutes(registry, apiKeyStore, mongoExecutor, eventsExecutor, funct
           query: c.url.searchParams.get('query') ?? c.url.searchParams.get('filter') ?? undefined,
         }, 200)],
       ['GET', new RegExp(`${fl}/([^/]+)/executions/([^/]+)$`), `${templates.fl}/{flowId}/executions/{executionId}`, ([w, f, e], c) =>
-        runFlows(flowExecutor, { operation: 'get_execution', identity: c.identity, flowId: f, executionId: decodeURIComponent(e) }, 200)],
+        runFlows(flowExecutor, { operation: 'get_execution', authorization: c.authorization, identity: c.identity, flowId: f, executionId: decodeURIComponent(e) }, 200)],
       ['POST', new RegExp(`${fl}/([^/]+)/executions/([^/]+)/cancellations$`), `${templates.fl}/{flowId}/executions/{executionId}/cancellations`, ([w, f, e], c) =>
         runFlows(flowExecutor, { operation: 'cancel_execution', identity: c.identity, flowId: f, executionId: decodeURIComponent(e) }, 202)],
       ['POST', new RegExp(`${fl}/([^/]+)/executions/([^/]+)/retries$`), `${templates.fl}/{flowId}/executions/{executionId}/retries`, ([w, f, e], c) =>
         runFlows(flowExecutor, { operation: 'retry_execution', identity: c.identity, flowId: f, executionId: decodeURIComponent(e) }, 201)],
       ['POST', new RegExp(`${fl}/([^/]+)/executions/([^/]+)/signals/([^/]+)$`), `${templates.fl}/{flowId}/executions/{executionId}/signals/{signalName}`, ([w, f, e, s], c) =>
-        runFlows(flowExecutor, { operation: 'send_signal', identity: c.identity, flowId: f, executionId: decodeURIComponent(e), signalName: decodeURIComponent(s), payload: c.body }, 202)],
+        runFlows(flowExecutor, { operation: 'send_signal', authorization: c.authorization, identity: c.identity, flowId: f, executionId: decodeURIComponent(e), signalName: decodeURIComponent(s), payload: c.body }, 202)],
 
       // ---- Flow schedule management (change: add-flow-schedule-management-api / #680) ----
       // Operate in place on a flow's cron Temporal Schedule (created on publish): list / get /
@@ -1747,6 +1747,7 @@ export function createControlPlaneServer({ registry, apiKeyStore, mongoExecutor,
         code: publicErrorCode(err, 'CONTROL_PLANE_ERROR'),
         message: statusCode === 503 && err.code === 'WORKFLOW_BACKEND_UNAVAILABLE'
           ? 'Recorded workflow backend is temporarily unavailable.'
+          : err.code === 'APPROVER_IDENTITY_UNAVAILABLE_RETRY' ? 'Cannot check approval roles; please retry'
           : statusCode >= 500 ? 'Internal server error' : err.message,
       };
       if (statusCode === 501 && envelope.code === 'CAPABILITY_UNAVAILABLE' && err.capability === 'vector_search') {

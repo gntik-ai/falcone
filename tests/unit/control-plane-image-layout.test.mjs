@@ -31,3 +31,20 @@ test('control-plane image layout mirrors Dockerfile /repo COPY destinations and 
     }
   } finally { await rm(layout, { recursive: true, force: true }); }
 });
+
+test('standalone control-plane image can import the approval roles handler', async () => {
+  const root = resolve(import.meta.dirname, '../..');
+  const layout = await mkdtemp(join(tmpdir(), 'falcone-approval-image-'));
+  try {
+    const dockerfile = (await readFile(join(root, 'apps/control-plane/Dockerfile'), 'utf8')).replace(/\\\n/g, ' ');
+    for (const match of dockerfile.matchAll(/^COPY\s+(.+)$/gm)) {
+      const parts = match[1].trim().split(/\s+/);
+      if (parts.pop() !== './') continue;
+      for (const source of parts.filter(source => source.endsWith('.mjs'))) {
+        await cp(join(root, source), join(layout, source.split('/').at(-1)));
+      }
+    }
+    const module = await import(pathToFileURL(join(layout, 'approval-roles.mjs')).href);
+    assert.equal(typeof module.approvalRoles, 'function');
+  } finally { await rm(layout, { recursive: true, force: true }); }
+});

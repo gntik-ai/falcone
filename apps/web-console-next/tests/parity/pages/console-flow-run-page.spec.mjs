@@ -192,6 +192,20 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
       await expect(node(parity, 'review')).toContainText(copy(parity).nodeStatus.completed);
       expect(streams.get(parity).lastEventIds.slice(0, 2)).toEqual([undefined, '1']);
     });
+    for (const canDecide of [true, false]) test(`pinned approver policy ${canDecide ? 'allows' : 'refuses'} the caller`, async ({ parity }, info) => {
+      const waiting = executionVariants['waiting-approval'];
+      const approvers = ['user:release-reviewer', 'role:workspace_admin'];
+      await parity.page.route((url) => url.pathname === executionPath, async (route) => {
+        await route.fulfill({ json: { ...waiting, nodes: waiting.nodes.map(step => step.nodeId === 'review' ? { ...step, approvalPolicy: { approvers, canDecide } } : step) } });
+      });
+      await open(parity, 'waiting-approval');
+      await expect(parity.page.getByText(copy(parity).approval.allowed.replace('{approvers}', approvers.join(', ')), { exact: true })).toBeVisible();
+      await expect(parity.page.getByTestId('run-approve-button')).toHaveCount(canDecide ? 1 : 0);
+      await expect(parity.page.getByTestId('run-reject-button')).toHaveCount(canDecide ? 1 : 0);
+      if (!canDecide) await expect(parity.page.getByText(copy(parity).approval.notAllowed, { exact: true })).toBeVisible();
+      await check.assertAccessibility(parity);
+      await screenshot(parity, info, `approver-policy-${canDecide ? 'allowed' : 'refused'}`);
+    });
     test('approving a waiting run shows the decision, the person and the time', async ({ parity }) => {
       let decided = false;
       const waiting = executionVariants['waiting-approval'];

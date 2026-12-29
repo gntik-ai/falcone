@@ -23,7 +23,7 @@ const keys = `/v1/workspaces/${workspaceId}/api-keys`;
 const table = `/v1/postgres/workspaces/${workspaceId}/data/appdb/schemas/public/tables/docs`;
 const definition = { apiVersion: 'v1.0', name: 'Contract flow',
   triggers: [{ kind: 'cron', schedule: '*/5 * * * *' }],
-  nodes: [{ id: 'review', type: 'approval', approvers: ['role:workspace_admin'], timeout: 'P2D' }] };
+  nodes: [{ id: 'review', type: 'approval', timeout: 'P2D' }] };
 const cases = [
   { n: 2, status: 200 },
   { n: 5, status: 200 },

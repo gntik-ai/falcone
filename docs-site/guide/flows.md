@@ -328,7 +328,18 @@ Mid-run controls: **cancel** (`…/cancellations`), **retry** (`…/retries`), a
 
 ## Human approvals
 
-An `approval` node pauses the run until a human approves (or it times out):
+An `approval` node pauses the run until a human approves (or it times out).
+`approvers` allows at most 20 `user:<name or id>` or `role:<role>` entries. Only a matching
+caller may approve or reject; workspace admins have no override. Omitting it keeps the existing
+workspace decision rule. An empty list allows nobody. The run uses its original published list.
+Roles are checked with the identity service at decision time, so removing a role also refuses
+old tokens (`403 APPROVER_NOT_ALLOWED`). Identity-service errors return
+`503 APPROVER_IDENTITY_UNAVAILABLE_RETRY`; a directly named user can still decide.
+Service accounts match user entries only; API keys match `user:<key id>` only.
+The waiting run shows the allowed entries and decision buttons only to allowed callers.
+The decision audit records the matched entry as `matchedApprover`.
+
+For example:
 
 ```yaml
 - id: approveLarge

@@ -35,6 +35,7 @@ import {
   validateFlowDefinitionSchema,
 } from '../../../../packages/internal-contracts/src/flow-definition-schema-validator.mjs';
 import { clientError } from './errors.mjs';
+import { matchApprover, validateDefinitionApprovers } from './approval-policy.mjs';
 import { assertNativeStepsAvailable } from './native-flow-definition.mjs';
 // Shared write-capable admin role set + deny predicate (#760). Single source of truth shared with
 // server.mjs's API-key management gate (KEY_MGMT_ADMIN_ROLES) so the two role checks cannot drift.
@@ -580,6 +581,7 @@ function resolveParsedDefinition(record) {
 // FLW-E006 remains optional through `taskTypeCatalog`. Returns
 // `{ ok, kind, errors }` where kind is 'schema' (→ 400) or 'semantic' (→ 422) on failure.
 async function runValidation(definition, { taskTypeCatalog, resolveSubFlow, store, identity, nativeFlow }) {
+  validateDefinitionApprovers(definition);
   const schema = validateFlowDefinitionSchema(definition);
   if (!schema.ok) return { ok: false, kind: 'schema', errors: schema.errors };
   if (!resolveSubFlow) {
@@ -619,6 +621,7 @@ function validationError({ kind, errors }) {
 // a misleading activity failure at runtime (#625).
 function assertWriteDefinitionSchema(definition) {
   if (!definition || typeof definition !== 'object' || Object.keys(definition).length === 0) return;
+  validateDefinitionApprovers(definition);
   const schema = validateFlowDefinitionSchema(definition);
   if (!schema.ok) throw validationError({ kind: 'schema', errors: schema.errors });
 }
@@ -699,6 +702,7 @@ export function createFlowExecutor({
   temporalTaskQueue = 'flows-main',
   temporalClient,
   taskTypeCatalog,
+  readApprovalRoles,
   resolveSubFlow,
   // Per-tenant/workspace quota gate (change: add-flows-tenancy-isolation-limits). When absent the
   // flows API is unmetered (no-DB black-box default); production injects a gate backed by the
@@ -784,7 +788,7 @@ export function createFlowExecutor({
   }
 
   // Execution-plane events remain best-effort; definition events use the transactional outbox.
-  async function emitAudit(eventType, { identity, flowId, flowVersion, executionId, triggerType, correlationId, nodeId, decision, eventId } = {}) {
+  async function emitAudit(eventType, { identity, flowId, flowVersion, executionId, triggerType, correlationId, nodeId, decision, eventId, matchedApprover } = {}) {
     if (!auditSink) return;
     try {
       const event = buildFlowAuditEvent({
@@ -801,6 +805,7 @@ export function createFlowExecutor({
         eventId: eventId ?? randomUUID(),
         nodeId,
         decision,
+        matchedApprover,
       });
       await auditSink(event);
     } catch (err) {
@@ -1196,7 +1201,17 @@ export function createFlowExecutor({
     };
   }
 
-  async function sendSignal({ identity, flowId, executionId, signalName, payload }) {
+  async function approvalPolicy({ identity, flowId, flowVersion, nodeId, authorization }) {
+    if (flowVersion == null) throw clientError('Cannot resolve the pinned approval version', 422, 'UNKNOWN_SIGNAL');
+    const pinned = await resolvePinnedVersion({ identity, flowId, requestedVersion: flowVersion });
+    if (!nodeId && !pinned.definition.nodes?.some(node => node.type === 'approval' && node.approvers !== undefined)) return { canDecide: true, matchedApprover: null };
+    const node = pinned.definition.nodes?.find(node => node.id === nodeId && node.type === 'approval');
+    if (!node) throw clientError('Unknown approval step', 422, 'UNKNOWN_SIGNAL');
+    const matchedApprover = await matchApprover(node, identity, readApprovalRoles, authorization);
+    return { approvers: node.approvers, matchedApprover, canDecide: true };
+  }
+
+  async function sendSignal({ identity, flowId, executionId, signalName, payload, authorization }) {
     assertOwnedWorkflowId(executionId, identity, { workspaceId: identity.workspaceId, flowId, forbid: true });
     const slot = reserveSignalSlot(identity);
     let delivered = false;
@@ -1228,10 +1243,11 @@ export function createFlowExecutor({
       // signalName (an approval node id or the human-approval alias) is carried in the payload's
       // nodeId so the interpreter routes it to the right approval node.
       const nodeId = signalName === HUMAN_APPROVAL_ALIAS ? (payload?.nodeId ?? undefined) : signalName;
+      const policy = await approvalPolicy({ identity, flowId, flowVersion: version, nodeId, authorization });
       try {
         await source.signal(APPROVAL_SIGNAL, {
           approved: payload?.approved ?? true,
-          actor: payload?.actor ?? identity.actorId,
+          actor: identity.actorId,
           ...(nodeId ? { nodeId } : {}),
         });
       } catch (err) {
@@ -1242,7 +1258,7 @@ export function createFlowExecutor({
         throw err;
       }
       delivered = true;
-      await emitAudit(FLOW_AUDIT_EVENT_TYPES.SIGNAL_SENT, { identity, flowId, flowVersion: version, executionId });
+      await emitAudit(FLOW_AUDIT_EVENT_TYPES.SIGNAL_SENT, { identity, flowId, flowVersion: version, executionId, nodeId, decision: payload?.approved === false ? 'rejected' : 'approved', matchedApprover: policy.matchedApprover });
       return { executionId, workflowId: executionId, signal: signalName, delivered: true };
     } finally {
       if (!delivered) slot.release();
@@ -1505,14 +1521,28 @@ export function createFlowExecutor({
       async acceptNativeCancel({ identity, flowId, executionId }) {
         await emitAudit(FLOW_AUDIT_EVENT_TYPES.EXECUTION_CANCELLED, { identity, flowId, executionId });
       },
+      authorizeNativeApproval: approvalPolicy,
+      async describeNativeApproval(params) {
+        const pinned = await resolvePinnedVersion({ identity: params.identity, flowId: params.flowId, requestedVersion: params.flowVersion });
+        const node = pinned.definition.nodes?.find(node => node.id === params.nodeId && node.type === 'approval');
+        if (!node) return { canDecide: false };
+        try {
+          await matchApprover(node, params.identity, readApprovalRoles, params.authorization);
+          return { approvers: node.approvers, canDecide: true };
+        }
+        catch (error) {
+          if (![403, 503].includes(error.statusCode)) throw error;
+          return { approvers: node.approvers, canDecide: false };
+        }
+      },
       async reserveNativeSignal({ identity }) {
         const slot = reserveSignalSlot(identity);
         try { await slot.enforce(); } catch (error) { slot.release(); throw error; }
         return slot.release;
       },
       // The comment is deliberately not passed to the audit.
-      async acceptNativeDecision({ identity, flowId, executionId, flowVersion, nodeId, approved, eventId }) {
-        await emitAudit(FLOW_AUDIT_EVENT_TYPES.SIGNAL_SENT, { identity, flowId, flowVersion, executionId, nodeId, decision: approved ? 'approved' : 'rejected', eventId });
+      async acceptNativeDecision({ identity, flowId, executionId, flowVersion, nodeId, approved, eventId, matchedApprover }) {
+        await emitAudit(FLOW_AUDIT_EVENT_TYPES.SIGNAL_SENT, { identity, flowId, flowVersion, executionId, nodeId, decision: approved ? 'approved' : 'rejected', eventId, matchedApprover });
       },
       async acceptNativeStart(prepared, runId) {
         await store.executionCredentials.claim(prepared.credential.row.ref_hash, runId);

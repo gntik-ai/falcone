@@ -1,3 +1,4 @@
+import { validateApprovers } from './approval-policy.mjs';
 const refuse = node => { throw Object.assign(new Error(`Unsupported node: ${node ?? 'definition'}`), { statusCode: 422, code: 'NATIVE_DEFINITION_REJECTED' }); };
 const only = (value, fields) => value && Object.keys(value).every(key => fields.includes(key));
 const literal = value => {
@@ -23,8 +24,7 @@ const SHARED = ['id', 'type', 'name', 'description'];
 const FIELDS = { approval: [...SHARED, 'approvers', 'timeout', 'onTimeout', 'next'], wait: [...SHARED, 'duration', 'next'], task: [...SHARED, 'taskType', 'input', 'retryPolicy', 'next'], sequence: [...SHARED, 'steps', 'next'], parallel: [...SHARED, 'branches', 'next'], branch: [...SHARED, 'arms', 'default'] };
 const text = v => typeof v === 'string' && v.length > 0;
 
-// `approvers` is a DSL hint that neither interpreter enforces (who may decide is who may send the
-// signal), and the engine refuses unknown fields, so it is not sent. The time limit is.
+// The executor enforces approvers against the pinned definition; the engine does not accept this field.
 const engineNode = node => {
   if (node.type !== 'approval') return node;
   const { approvers, ...rest } = node;
@@ -41,6 +41,7 @@ function translateGraph(d) {
   for (const node of d.nodes) {
     if (!node || typeof node !== 'object' || !text(node.id) || ids.has(node.id)) refuse(node?.id);
     ids.add(node.id);
+    if (node.type === 'approval') validateApprovers(node);
     if (!NATIVE_NODE_KINDS.includes(node.type) || !only(node, FIELDS[node.type])) refuse(node.id);
     if (node.type === 'task' && !NATIVE_TASK_TYPES.includes(node.taskType)) refuse(node.id);
     const refs = node.type === 'sequence' ? node.steps : node.type === 'parallel' ? node.branches : null;

@@ -20,6 +20,7 @@ export type NodeStatus = 'scheduled' | 'started' | 'retrying' | 'completed' | 'f
 export interface ExecutionAttempt { status: NodeStatus; attemptNumber?: number; startedAt?: string | null; completedAt?: string | null }
 export interface ExecutionNodeDetail {
   nodeId: string
+  approvalPolicy?: { approvers?: string[]; canDecide: boolean }
   operationId?: string
   functionCall?: { resourceId: string; activationId: string }
   status?: NodeStatus | null

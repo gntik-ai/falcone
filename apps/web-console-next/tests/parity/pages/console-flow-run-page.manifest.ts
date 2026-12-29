@@ -14,7 +14,7 @@ export const flowRecord: FlowDefinitionRecord = {
   flowId: 'f1', name: 'Synthetic flow', status: 'published', definition: {
     apiVersion: 'v1.0', name: 'Synthetic flow', nodes: [
       { id: 'start', type: 'task', taskType: 'synthetic-task', next: 'review' },
-      { id: 'review', type: 'approval', approvers: ['synthetic-approver'], next: 'done' },
+      { id: 'review', type: 'approval', approvers: ['user:synthetic-approver'], next: 'done' },
       { id: 'done', type: 'task', taskType: 'synthetic-task' },
     ],
     canvasMetadata: { nodes: { start: { x: 0, y: 0 }, review: { x: 0, y: 140 }, done: { x: 0, y: 280 } } },

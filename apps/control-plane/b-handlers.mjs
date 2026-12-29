@@ -1,3 +1,4 @@
+import { approvalRoles } from './approval-roles.mjs';
 import { createAlphaProofOperator } from './alpha-proof-operator.mjs';
 import { BACKEND_SELECTION_HANDLERS } from './functions-api/backend-selection/index.mjs';
 // Domain B handlers (local to the control-plane): tenant lifecycle + user
@@ -1827,6 +1828,7 @@ function consoleSession(ctx) {
 }
 
 export const LOCAL_HANDLERS = {
+  approvalRoles,
   getEffectiveQuotaPolicy,
   getOciAuthorization, putOciAuthorization, getEffectiveOciAuthorization,
   consoleSession,

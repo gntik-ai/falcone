@@ -168,7 +168,8 @@
     "FLW-E007": "La programación cron no es válida (5 o 6 campos).",
     "FLW-E008": "La duración del nodo de espera no es una duración ISO 8601 válida.",
     "FLW-E009": "La rama necesita al menos dos brazos, o un brazo más una conexión predeterminada.",
-    "NATIVE_MONGO_UNAVAILABLE": "Los pasos de MongoDB todavía no están disponibles."
+    "NATIVE_MONGO_UNAVAILABLE": "Los pasos de MongoDB todavía no están disponibles.",
+    "INVALID_APPROVERS": "La lista de aprobadores no es válida."
   },
   "validationParams": {
     "FLW-E001": "ID de nodo duplicado \"{nodeId}\"; los ID de nodo deben ser únicos dentro del flujo.",
@@ -180,7 +181,8 @@
     "FLW-E007": "La programación cron \"{schedule}\" no es una expresión cron POSIX válida (5 o 6 campos).",
     "FLW-E008": "La duración \"{duration}\" del nodo de espera \"{nodeId}\" no es una duración ISO 8601 válida.",
     "FLW-E009": "La rama \"{nodeId}\" necesita al menos dos brazos, o un brazo más una conexión predeterminada.",
-    "NATIVE_MONGO_UNAVAILABLE": "Los pasos de MongoDB todavía no están disponibles: el paso \"{nodeId}\" no puede usar el motor mongo."
+    "NATIVE_MONGO_UNAVAILABLE": "Los pasos de MongoDB todavía no están disponibles: el paso \"{nodeId}\" no puede usar el motor mongo.",
+    "INVALID_APPROVERS": "El paso \"{stepName}\" necesita como máximo 20 entradas con user: seguido de un nombre o ID, o role: seguido de un rol."
   },
   "status": {
     "draft": "Borrador",
@@ -216,5 +218,6 @@
   "deleteForbidden": "No tienes permiso para eliminar el flujo.",
   "deleteMissing": "El flujo ya no existe.",
   "deleteError": "No se pudo eliminar el flujo. Inténtalo de nuevo.",
-  "deleteCancel": "Cancelar"
+  "deleteCancel": "Cancelar",
+  "approversHint": "Usa hasta 20 entradas user:<nombre o id> o role:<rol>, separadas por comas."
 }

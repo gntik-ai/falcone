@@ -29,6 +29,7 @@ const authHeaders = {
   'x-tenant-id': TEN,
   'x-workspace-id': WS,
   'x-auth-subject': 'admin-exec-ctl',
+  'x-actor-roles': 'workspace_admin',
 };
 
 // A flow with a human-approval node so the signal allowlist accepts "human-approval" and the
@@ -112,6 +113,7 @@ async function withFlowsServer(fn, { temporal } = {}) {
   const flowExecutor = createFlowExecutor({
     temporalClient: temporal ?? makeFakeTemporal(),
     temporalAddress: 'fake:7233',
+    readApprovalRoles: async () => ['workspace_admin'],
   });
   const server = createControlPlaneServer({ registry, flowExecutor, logger: { error() {} } });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));

@@ -74,19 +74,26 @@ function RunView({ workspaceId, flowId, executionId }: { workspaceId: string; fl
   // When the stream ends the run is terminal: reload the detail for the final static render.
   useEffect(() => { if (stream.ended) void load() }, [stream.ended, load])
   const nodeStatuses = useMemo(() => terminal && detail?.nodes !== undefined ? staticStatusesFromDetail(detail) : mergeStatuses(staticStatusesFromDetail(detail), stream.nodeStatuses), [detail, stream.nodeStatuses, terminal])
-  const waitingApproval = useMemo<WaitingApprovalNode | null>(() => {
+  const waitingApprovals = useMemo<WaitingApprovalNode[]>(() => {
     // A recorded decision wins over a live frame that has not caught up yet.
-    for (const [nodeId, snapshot] of nodeStatuses) if (snapshot.status === 'waiting-approval' && !detail?.nodes?.some((node) => node.nodeId === nodeId && node.decision)) return { nodeId, signalName: nodeId }
-    return null
+    return [...nodeStatuses].filter(([nodeId, snapshot]) => snapshot.status === 'waiting-approval' && !detail?.nodes?.some(node => node.nodeId === nodeId && node.decision))
+      .map(([nodeId]) => ({ nodeId, signalName: nodeId }))
   }, [nodeStatuses, detail])
-  const canDecide = usePermissions().can('flow.approval.decide')
-  // A step that stops waiting was decided elsewhere or timed out: read who decided and when.
-  const waitedNodeId = useRef<string | null>(null)
+  const waitingApproval = waitingApprovals.find(waiting => detail?.nodes?.some(node => node.nodeId === waiting.nodeId && node.status === 'waiting-approval' && node.approvalPolicy?.canDecide !== false)) ?? waitingApprovals[0] ?? null
+  const waitingDetail = detail?.nodes?.find(node => node.nodeId === waitingApproval?.nodeId)
+  const approvalPolicy = waitingDetail?.approvalPolicy
+  const mayDecide = usePermissions().can('flow.approval.decide')
+  const canDecide = waitingDetail?.status === 'waiting-approval' && (approvalPolicy?.approvers ? approvalPolicy.canDecide === true : mayDecide && approvalPolicy?.canDecide !== false)
+  // Refresh eligibility when a live step begins waiting, and the decision when it stops.
+  const waitedNodeIds = useRef<Set<string>>(new Set())
   useEffect(() => {
-    const previous = waitedNodeId.current
-    waitedNodeId.current = waitingApproval?.nodeId ?? null
-    if (previous && previous !== waitedNodeId.current && !detail?.nodes?.some((node) => node.nodeId === previous && node.decision)) void load()
-  }, [waitingApproval, detail, load])
+    const previous = waitedNodeIds.current
+    const current = new Set(waitingApprovals.map(node => node.nodeId))
+    waitedNodeIds.current = current
+    const began = [...current].some(id => !previous.has(id) && !detail?.nodes?.some(node => node.nodeId === id && node.status === 'waiting-approval'))
+    const ended = [...previous].some(id => !current.has(id) && !detail?.nodes?.some(node => node.nodeId === id && node.decision))
+    if (began || ended) void load()
+  }, [waitingApprovals, detail, load])
   const selectedDetail = useMemo(() => detail?.nodes?.find((node) => node.nodeId === selectedNodeId) ?? null, [detail, selectedNodeId])
 
   useEffect(() => { if (focusRequest) document.getElementById(inspectorHeadingId)?.focus() }, [focusRequest])
@@ -126,6 +133,14 @@ function RunView({ workspaceId, flowId, executionId }: { workspaceId: string; fl
       </div>
       {definition && <Actions workspaceId={workspaceId} flowId={flowId} executionId={executionId} status={detail?.status} waitingApproval={canDecide ? waitingApproval : null} replay={detail?.input != null && detail.version != null ? { input: detail.input, version: detail.version } : undefined}
         onCancelled={() => void load()} onSignalSent={() => void load()} onRetried={(id) => navigate(`${runsHref(flowId)}/${encodeURIComponent(id)}`)} />}
+      {waitingApprovals.map(waiting => {
+        const policy = detail?.nodes?.find(node => node.nodeId === waiting.nodeId)?.approvalPolicy
+        return policy?.approvers ? <div key={waiting.nodeId}>
+          <Text variant="body">{waiting.nodeId}</Text>
+          <Text variant="body">{t('approval.allowed', { approvers: policy.approvers.join(', ') })}</Text>
+          {(policy.canDecide !== true) && <Text variant="body">{t('approval.notAllowed')}</Text>}
+        </div> : null
+      })}
       <Decisions waitingNodeId={waitingApproval?.nodeId ?? null} nodes={detail?.nodes ?? []} />
       {detail && <div className="grid min-w-0 gap-3 sm:grid-cols-2">{(['input', 'result'] as const).map((key) => <section key={key} aria-label={t(`runData.${key}`)}><h2>{t(`runData.${key}`)}</h2><pre className="max-h-64 overflow-auto whitespace-pre-wrap wrap-anywhere" data-testid={`run-${key}`}>{JSON.stringify(detail[key] ?? null, null, 2)}</pre></section>)}</div>}
       {failure && <div role="status" data-testid="run-reload-error"><InlineCallout tone="destructive" title={t('loadFailed')} description="" actions={[]} labels={{ title: t('loadFailed'), description: '', upgrade: '', viewUsage: '' }} icon={null} dismissible={false} open={true} onDismiss={undefined} className="min-w-0" /></div>}
