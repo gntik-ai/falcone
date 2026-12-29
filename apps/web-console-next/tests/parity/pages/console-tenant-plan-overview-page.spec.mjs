@@ -1,3 +1,4 @@
+import { overviewEndpoints } from './overview.manifest.ts';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import manifest, { myPlanEndpoints, myPlanMixed, myPlanUrl } from './console-tenant-plan-overview-page.manifest.ts';
@@ -46,7 +47,7 @@ async function attach(parity, info, name, locale, width) {
 
 for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
   test.describe(`console-tenant-plan-overview-page | ${role} | ${locale} | ${width}`, () => {
-    test.use({ role, locale, viewport: { width, height: 900 }, pageEndpoints: { ...myPlanEndpoints, ...allocationEndpoints } });
+    test.use({ role, locale, viewport: { width, height: 900 }, pageEndpoints: { ...overviewEndpoints, ...myPlanEndpoints, ...allocationEndpoints } });
     const copy = bundles[locale];
     test('data', async ({ parity }) => {
       await open(parity, 'my-plan-entitlements-mixed');

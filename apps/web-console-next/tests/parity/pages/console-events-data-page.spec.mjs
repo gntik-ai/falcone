@@ -1,3 +1,4 @@
+import { overviewEndpoints } from './overview.manifest.ts';
 import manifest, { topics, messages, topicsPath, publishPath, messagesPath } from './console-events-data-page.manifest.ts';
 import { test, expect } from '../harness.mjs';
 import * as check from '../checks.mjs';
@@ -7,7 +8,7 @@ import { seedHistoryPrincipal } from './console-flow-history-page.session.mjs';
 const messagesQuery = `${messagesPath}?maxMessages=10`;
 for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
   test.describe(`console-events-data-page | superadmin | ${locale} | ${width}`, () => {
-    test.use({ role: 'superadmin', locale, viewport: { width, height: 900 }, pageEndpoints: manifest.endpoints });
+    test.use({ role: 'superadmin', locale, viewport: { width, height: 900 }, pageEndpoints: { ...overviewEndpoints, ...manifest.endpoints } });
     test.beforeEach(async ({ parity }) => trackInjectedErrors(parity));
     test('data', { tag: '@legacy-parity' }, async ({ parity }) => {
       await parity.open(manifest.route); await ready(parity);

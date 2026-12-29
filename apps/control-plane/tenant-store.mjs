@@ -1718,3 +1718,43 @@ export async function purgeTenant(pool, tenantId) {
     db.release();
   }
 }
+
+// Aggregate each collection independently to avoid multiplying counts through joins.
+export async function getTenantInventory(pool, tenantId) {
+  const resourceTables = {
+    postgresql: ['workspace_databases', 'r.status'], mongodb: ['workspace_mongo_databases', "'unknown'"],
+    bucket: ['workspace_buckets', "'unknown'"], topic: ['workspace_topics', "'unknown'"],
+    function: ['workspace_functions', 'r.status'], action: ['fn_actions', 'r.lifecycle_status']
+  };
+  const resources = Object.entries(resourceTables).map(([kind, [table, state]]) =>
+    `SELECT '${kind}' AS kind, COALESCE(${state}, 'unknown') AS state
+     FROM ${table} r WHERE r.workspace_id = w.id AND r.tenant_id = w.tenant_id`).join(' UNION ALL ');
+  const { rows } = await pool.query(`
+    SELECT w.id, w.slug, w.environment, w.status,
+      (SELECT count(*)::int FROM external_applications a WHERE a.workspace_id = w.id AND a.tenant_id = w.tenant_id) AS applications,
+      (SELECT count(*)::int FROM service_accounts s WHERE s.workspace_id = w.id AND s.tenant_id = w.tenant_id) AS service_accounts,
+      (SELECT COALESCE(jsonb_agg(counts), '[]'::jsonb)
+       FROM (SELECT kind, state, count(*)::int AS count FROM (${resources}) r GROUP BY kind, state) counts) AS resources
+    FROM workspaces w WHERE w.tenant_id = $1 ORDER BY w.id`, [tenantId]);
+  const resourcesByKind = {}, resourcesByState = {};
+  const workspaces = rows.map((row) => {
+    const resourceKinds = {}, resourceStates = {};
+    for (const { kind, state, count } of row.resources) {
+      resourceKinds[kind] = (resourceKinds[kind] ?? 0) + count;
+      resourceStates[state] = (resourceStates[state] ?? 0) + count;
+      resourcesByKind[kind] = (resourcesByKind[kind] ?? 0) + count;
+      resourcesByState[state] = (resourcesByState[state] ?? 0) + count;
+    }
+    return {
+      workspaceId: row.id, workspaceSlug: row.slug, environment: row.environment, state: row.status,
+      applicationCount: row.applications, serviceAccountCount: row.service_accounts,
+      managedResourceCount: row.resources.reduce((sum, resource) => sum + resource.count, 0), resourceKinds, resourceStates
+    };
+  });
+  const generatedAt = new Date().toISOString();
+  const total = (key) => workspaces.reduce((sum, workspace) => sum + workspace[key], 0);
+  // These registries contain workspace-owned resources only; no shared resources are counted.
+  return { tenantId, generatedAt, lastConsistentAt: generatedAt, sharedResourceCount: 0,
+    resourcesByKind, resourcesByState, workspaceCount: workspaces.length, applicationCount: total('applicationCount'),
+    serviceAccountCount: total('serviceAccountCount'), managedResourceCount: total('managedResourceCount'), workspaces };
+}

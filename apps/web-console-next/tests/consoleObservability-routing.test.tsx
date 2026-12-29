@@ -31,10 +31,13 @@ test('the migrated route renders inside the shell with the page reads', async ()
   expect(pendingConsoleRoutes.find((route) => route.path === 'observability')?.migrated).toBe(true)
 })
 
-test.each(['tenant_viewer', 'tenant_developer'])('the %s landing at /console reaches Overview without metrics requests', async (role) => {
-  setup(role, {}, false); open('/next/console')
+test.each(['tenant_viewer', 'tenant_developer'])('the %s landing at /console reaches Overview with only quota summary metrics', async (role) => {
+  setup(role, {
+    'GET /v1/metrics/tenants/synthetic-tenant/quotas': { dimensions: [] },
+    'GET /v1/tenants/synthetic-tenant/inventory': { tenantId: 'synthetic-tenant', workspaceCount: 1, applicationCount: 0, managedResourceCount: 0, serviceAccountCount: 0 },
+  }, false); open('/next/console')
   await waitFor(() => expect(screen.getByTestId('console-tenant-inventory-summary')).toBeVisible(), { timeout: 10000 })
-  expect(requests.mock.mock.calls.filter(([path]) => String(path).startsWith('/v1/metrics/'))).toHaveLength(0)
+  expect(requests.mock.mock.calls.filter(([path]) => String(path).startsWith('/v1/metrics/')).map(([path]) => path)).toEqual(['/v1/metrics/tenants/synthetic-tenant/quotas'])
 })
 
 test('rollback of the branch and flag leaves the direct route pending with no metrics or audit request', async () => {

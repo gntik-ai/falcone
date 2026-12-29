@@ -1,3 +1,4 @@
+import { overviewEndpoints } from './overview.manifest.ts';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import manifest, { functionRows, functionRows4, functionsPath, registeredFunction } from './console-function-registry-page.manifest.ts';
@@ -18,7 +19,7 @@ async function screenshot(parity, info, name) {
 }
 for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
   test.describe(`console-function-registry-page | superadmin | ${locale} | ${width}`, () => {
-    test.use({ role: 'superadmin', locale, viewport: { width, height: 900 }, pageEndpoints: manifest.endpoints });
+    test.use({ role: 'superadmin', locale, viewport: { width, height: 900 }, pageEndpoints: { ...overviewEndpoints, ...manifest.endpoints } });
     test.beforeEach(async ({ parity }) => {
       const injected = [];
       const scoped = (url) => [functionsPath, '/v1/workspaces'].includes(new URL(url).pathname);

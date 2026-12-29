@@ -1,3 +1,4 @@
+import { overviewEndpoints } from './overview.manifest.ts';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import manifest, { callbackUrl, configPath, forbiddenReason, providerPath, syntheticSecret } from './console-auth-config-page.manifest.ts';
@@ -35,7 +36,7 @@ const githubBody = { providerId: 'github', displayName: '', enabled: true, confi
 
 for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
   test.describe(`console-auth-config-page | tenant_owner | ${locale} | ${width}`, () => {
-    test.use({ role: 'tenant_owner', locale, viewport: { width, height: 900 }, pageEndpoints: manifest.endpoints });
+    test.use({ role: 'tenant_owner', locale, viewport: { width, height: 900 }, pageEndpoints: { ...overviewEndpoints, ...manifest.endpoints } });
     test.beforeEach(async ({ parity }) => {
       const injected = [];
       const scoped = (url) => new URL(url).pathname.startsWith('/v1/tenants/synthetic-tenant/auth-config');
