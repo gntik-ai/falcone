@@ -2050,6 +2050,25 @@
         ],
         "type": "object"
       },
+      "SecretInventoryUnavailable": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              "SECRET_INVENTORY_UNAVAILABLE"
+            ],
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
       "SecretMetadataItem": {
         "additionalProperties": false,
         "not": {
@@ -5657,6 +5676,16 @@
               }
             },
             "description": "Gateway rejected one or more invalid or oversized request headers."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretInventoryUnavailable"
+                }
+              }
+            },
+            "description": "The inventory store is not available"
           },
           "504": {
             "content": {

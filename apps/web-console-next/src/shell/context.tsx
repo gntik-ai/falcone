@@ -75,6 +75,8 @@ export function ConsoleContextProvider({ children, routeWorkspaceId }: { childre
   const [error, setError] = useState<{ status?: number } | null>(null)
   const [selection, setSelection] = useState<{ tenantId: string | null; route: string | null } | null>(null)
 
+  const latestSelection = useRef(selection)
+
   const [tenantsPageInfo, setTenantsPageInfo] = useState<ContextValue['tenantsPageInfo']>(null)
   const [tenantsRequestId, setTenantsRequestId] = useState<string | null>(null)
   const [tenantsError, setTenantsError] = useState<ContextValue['tenantsError']>(null)
@@ -132,6 +134,8 @@ export function ConsoleContextProvider({ children, routeWorkspaceId }: { childre
   const workspaceToken = useRef(0)
   const resolveWorkspaces = useCallback(async () => {
     if (!tenants || !userId) return
+    // A click can precede this render's pending effect; that effect must not undo the newer selection.
+    if (selection !== latestSelection.current) return
     const token = ++workspaceToken.current
     const tenantManager = session.principal?.platformRoles?.some(role => ['tenant_owner', 'tenant_admin'].includes(role))
     const membership = tenantManager ? [] : session.principal?.workspaceIds?.filter(Boolean) ?? []
@@ -193,7 +197,8 @@ export function ConsoleContextProvider({ children, routeWorkspaceId }: { childre
     pickedWorkspace.current = { tenantId, workspaceId: null }
     setTenant(tenantId); setWorkspace(null); setWorkspaces([]); setError(null)
     persist(userId, tenantId, null)
-    setSelection({ tenantId, route: routeId })
+    latestSelection.current = { tenantId, route: routeId }
+    setSelection(latestSelection.current)
   }
   function selectWorkspace(id: string | null) {
     const workspaceId = normalizeId(id)

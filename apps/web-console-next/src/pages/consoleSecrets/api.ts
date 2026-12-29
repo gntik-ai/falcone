@@ -10,10 +10,10 @@ export interface SecretRow {
   requiresForce: boolean
 }
 export interface Inventory { secrets: SecretRow[]; offset: number; limit: number }
-export type Failure = Pick<Partial<ApiError>, 'status' | 'requestId'>
+export type Failure = Pick<Partial<ApiError>, 'status' | 'code' | 'requestId'>
 export const failureOf = (cause: unknown): Failure => {
   const error = (cause && typeof cause === 'object' ? cause : {}) as Partial<ApiError>
-  return { status: error.status, requestId: error.requestId ?? error.correlationId }
+  return { status: error.status, code: error.code, requestId: error.requestId ?? error.correlationId }
 }
 export function boundTenant(session: ConsoleShellSession | null): string | null {
   const ids = session?.principal?.tenantIds
