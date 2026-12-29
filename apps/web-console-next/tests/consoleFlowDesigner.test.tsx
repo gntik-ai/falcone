@@ -393,6 +393,8 @@ test('post-blueprint formatter keeps interaction details and safely localizes un
   expect(describeFlowValidationError(serverErrors[0], 'es')).toContain('"synthetic-task"')
   expect(describeFlowValidationError({ code: 'FLW-E006', nodeId: null }, 'en')).toBe(en.validation['FLW-E006'])
   expect(describeFlowValidationError({ code: 'UNKNOWN', nodeId: null }, 'en')).toBe(en.validationUnknown)
+  expect(describeFlowValidationError({ code: 'WEBHOOK_PATH_DUPLICATE', nodeId: null }, 'en')).toBe(en.validation.WEBHOOK_PATH_DUPLICATE)
+  expect(describeFlowValidationError({ code: 'WEBHOOK_PATH_DUPLICATE', nodeId: null }, 'es')).toBe(es.validation.WEBHOOK_PATH_DUPLICATE)
 })
 
 
