@@ -8,8 +8,8 @@ import { focusRing, reasonKey, useCopy } from './copy'
 import { Action, Control, Empty, FailureView, createMessageKey, createTitleKey, quotaTitleKey } from './ui'
 import type { QuotaState } from './useQuota'
 
-interface Props { tenantId: string | null; quota: QuotaState & { reload: () => Promise<boolean> }; onClose: () => void; returnFocusRef: RefObject<HTMLButtonElement | null> }
-export function Wizard({ tenantId, quota, onClose, returnFocusRef }: Props) {
+interface Props { tenantId: string | null; quota: QuotaState & { reload: () => Promise<boolean> }; onClose: () => void; onCreated?: () => void; returnFocusRef: RefObject<HTMLButtonElement | null> }
+export function Wizard({ tenantId, quota, onClose, onCreated, returnFocusRef }: Props) {
   const { t } = useCopy(), toast = useToast()
   const [roles] = useState(() => readConsoleShellSession()?.principal?.platformRoles ?? [])
   const allowed = getConsolePermissions(roles).can('tenant.workspaces.create')
@@ -58,6 +58,7 @@ export function Wizard({ tenantId, quota, onClose, returnFocusRef }: Props) {
       if (!live.current) return
       setFailure(null); setCreatedId(response.workspaceId)
       toast.add({ title: t('successTitle'), description: t('successAnnouncement', { id: response.workspaceId }), tone: 'success', priority: 'low' })
+      onCreated?.()
     } catch (cause) {
       if (!live.current) return
       const error = failureOf(cause)

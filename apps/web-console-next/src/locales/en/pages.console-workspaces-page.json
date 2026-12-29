@@ -5,7 +5,7 @@
   "noTenantSelected": "No organization selected",
   "create": "New workspace",
   "inventory": "Inventory",
-  "inventoryDescription": "Create new workspaces without leaving the administrative console.",
+  "inventoryDescription": "View and open your organization’s workspaces.",
   "readOnly": "Read only · your role ({role}) cannot create workspaces",
   "noTenant": "No active organization",
   "tenantRequired": "Select an organization.",
@@ -85,5 +85,20 @@
   },
   "badge": "Workspaces",
   "notifications": "Notifications",
-  "notConfigured": "Not configured"
+  "notConfigured": "Not configured",
+  "inventoryLoading": "Loading workspaces…",
+  "inventoryError": "Workspaces could not be loaded.",
+  "inventoryEmpty": "No workspaces",
+  "inventoryEmptyDescription": "Create a workspace to get started.",
+  "environment": "Environment",
+  "status": "Status",
+  "inventoryEmptyReadOnlyDescription": "This organization has no workspaces yet.",
+  "workspaceStates": {
+    "active": "Active",
+    "provisioning": "Provisioning",
+    "suspended": "Suspended",
+    "disabled": "Disabled",
+    "deleted": "Deleted",
+    "failed": "Failed"
+  }
 }

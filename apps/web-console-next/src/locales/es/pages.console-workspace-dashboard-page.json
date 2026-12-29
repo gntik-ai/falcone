@@ -50,5 +50,8 @@
   "copied": "Copiado al portapapeles",
   "copyLabel": "Copiar {label}",
   "copiedLabel": "{label} copiado",
-  "actions": "Acciones"
+  "actions": "Acciones",
+  "workspaceNavigation": "Navegación del área de trabajo",
+  "documentation": "Documentación",
+  "realtime": "Tiempo real"
 }

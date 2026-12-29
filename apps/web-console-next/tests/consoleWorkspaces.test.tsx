@@ -138,3 +138,24 @@ test.each(['tenant_owner', 'tenant_admin', 'tenant_developer', 'tenant_viewer'])
   vi.mocked(usePermissions).mockReturnValue(getConsolePermissions([role])); setup(); open(); await ready()
   expect(Boolean(screen.queryByRole('button', { name: es.create }))).toBe(['tenant_owner', 'tenant_admin'].includes(role))
 })
+
+test('refreshes Inventory after creation while preserving success and focus return', async () => {
+  setup()
+  const initial = context()
+  const reloadWorkspaces = vi.fn(async () => {
+    vi.mocked(useConsoleContext).mockReturnValue({ ...initial, reloadWorkspaces, workspaces: [{
+      workspaceId: success.workspaceId, tenantId, displayName: 'Synthetic workspace', slug: 'synthetic-workspace', state: 'active',
+    }] })
+  })
+  vi.mocked(useConsoleContext).mockReturnValue({ ...initial, reloadWorkspaces })
+  const view = open()
+  await summary()
+  fireEvent.click(button(es.finish))
+  await screen.findByTestId('workspace-create-success')
+  expect(reloadWorkspaces).toHaveBeenCalledOnce()
+  view.rerender(<StrictMode><MemoryRouter><ConsoleWorkspacesPage /></MemoryRouter></StrictMode>)
+  expect(screen.getByTestId('workspace-create-success')).toBeVisible()
+  fireEvent.keyDown(screen.getByTestId('workspace-wizard'), { key: 'Escape' })
+  expect(await screen.findByRole('link', { name: 'Synthetic workspace' })).toHaveAttribute('href', `/console/workspaces/${success.workspaceId}`)
+  await waitFor(() => expect(button(es.create)).toHaveFocus())
+})

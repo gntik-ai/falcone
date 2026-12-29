@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { Link as RouterLink, useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { Badge, Button, Card, Grid, I18nProvider, Link, Meter, Page, StatusTag, Text, Timestamp } from '@gntik-ai/ui'
 import { DataTable, DescriptionListCard, ErrorPanel, ListSkeleton, NoAccessEmpty, NoResultsEmpty, NotFoundEmpty, PageHeader, PageSkeleton, SectionHeader, TableSkeleton, type DataTableColumn } from '@gntik-ai/blocks'
@@ -74,6 +74,10 @@ function WorkspaceDashboard({ workspaceId }: { workspaceId: string }) {
       breadcrumbs={null} status="workspace" statuses={{ workspace: { label: t('workspace'), tone: 'neutral' } }}
       meta={[]} actions={[]} tabs={null} tab={undefined} defaultTab={undefined} onTabChange={undefined} className="min-w-0"
       labels={{ title: t('title'), description: t('description'), moreActions: t('actions'), sections: t('capabilities') }} />}>
+    <nav aria-label={t('workspaceNavigation')} className="flex flex-wrap gap-4">
+      <RouterLink className="underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring" to={`/console/workspaces/${encodeURIComponent(workspaceId)}/docs`}>{t('documentation')}</RouterLink>
+      <RouterLink className="underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring" to={`/console/workspaces/${encodeURIComponent(workspaceId)}/realtime`}>{t('realtime')}</RouterLink>
+    </nav>
     {failure?.status === 403 ? <>
       <NoAccessEmpty resource={t('workspace')} owner="" onRequestAccess={undefined} showRequestAccess={false}
         action={undefined} defaultRequested={false} titleAs="h2" bordered={false} className="min-w-0"
