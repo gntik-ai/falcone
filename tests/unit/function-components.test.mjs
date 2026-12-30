@@ -40,6 +40,7 @@ test('component list SQL isolates scopes, lists active then previous, bounds siz
     await db.query('CREATE TEMP TABLE function_revisions (tenant_id text,workspace_id text,function_id text,revision_id text,record jsonb,runtime_manifest jsonb)');
     await db.query('CREATE TEMP TABLE fn_actions (tenant_id text,workspace_id text,resource_id text,runtime text)');
     await db.query('CREATE TEMP TABLE function_builds (tenant_id text,workspace_id text,function_id text,status text,revision_id text,prepare_started_at timestamptz,prebuilt boolean DEFAULT false)');
+    await db.query('CREATE TEMP TABLE function_background_calls (tenant_id text,workspace_id text,function_id text,invocation text,accepted_at timestamptz,closed_at timestamptz)');
     const evidence = Buffer.from(JSON.stringify({ componentSize: 8 }));
     const manifest = { ...fixture().manifest, provenance: { ref: 'artifact://evidence', digest: hash(evidence) } };
     const options = { env, clock, objects: { get: async () => evidence } };
@@ -113,6 +114,7 @@ test('component list includes Functions built from source exactly as nativeEligi
     await db.query('CREATE TEMP TABLE function_revisions (tenant_id text,workspace_id text,function_id text,revision_id text,record jsonb,runtime_manifest jsonb)');
     await db.query('CREATE TEMP TABLE fn_actions (tenant_id text,workspace_id text,resource_id text,runtime text)');
     await db.query(`CREATE TEMP TABLE function_builds (tenant_id text,workspace_id text,function_id text,status text,revision_id text,prepare_started_at timestamptz,prebuilt boolean DEFAULT false)`);
+    await db.query('CREATE TEMP TABLE function_background_calls (tenant_id text,workspace_id text,function_id text,invocation text,accepted_at timestamptz,closed_at timestamptz)');
     const evidence = Buffer.from(JSON.stringify({ componentSize: 8 }));
     const manifest = { ...fixture().manifest, provenance: { ref: 'artifact://evidence', digest: hash(evidence) } };
     const options = { env, clock, objects: { get: async () => evidence } };
