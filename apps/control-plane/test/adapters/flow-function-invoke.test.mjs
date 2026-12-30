@@ -677,6 +677,7 @@ database('a flow publishing to its own topic stops after five starts through the
     // Native publication commits registrations before refreshing the consumer.
     await store.upsertRegistration({ tenantId: 'tenant-a', workspaceId: 'ws-a', flowId: 'self-publishing', version: 1, triggerId: triggerIdFor('self-publishing', event), triggerType: 'platform_event', triggerDef: event, topicRef: 'evt.ws-a.loop', topicIdentity: 'loop' });
     await registry.registerTriggers('self-publishing', 1, [event], { tenantId: 'tenant-a', workspaceId: 'ws-a' });
+    await registry.refreshConsumerSubscriptions();
     assert.equal((await publishAuthorizedTopic({ body: { value: { loop: true }, headers: { 'x-falcone-flow-chain-length': '99' } } }, topic)).statusCode, 202);
     while (queue.length) {
       const before = started.length;

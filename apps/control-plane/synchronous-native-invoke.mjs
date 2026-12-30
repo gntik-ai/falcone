@@ -8,6 +8,8 @@ import { createRevisionRouteStore } from './revision-route-store.mjs';
 import { createNativeDispatcherFromEnv, legacyWorkspace, readNativeWorkerPools } from './serverless-native-dispatch.mjs';
 import { createNativeAttemptContext } from './serverless/credentials/native-attempt.mjs';
 import { createMountedKeySource } from './serverless/credentials/key-source.mjs';
+import { closeSecretAttempt, openSecretAttempt } from './function-secret-attempts.mjs';
+import { SECRET_CREDENTIAL_AUDIENCE, SECRET_UNAVAILABLE_MESSAGE, secretNamesOfGrants } from './function-secret-refs.mjs';
 
 export { readNativeWorkerPools };
 
@@ -33,13 +35,14 @@ export function invokeRefusal(ctx, row, kind) {
     mode: [403, 'GW_OCI_NOT_AUTHORIZED', 'OCI execution is not authorized for this workspace.', 'oci_not_authorized'],
     // Admission failures retain the existing default ErrorResponse.
     admission: [500, 'GW_ADMISSION_UNAVAILABLE', 'Activation admission is unavailable.', null],
+    secret: [503, 'SECRET_UNAVAILABLE', SECRET_UNAVAILABLE_MESSAGE, 'secret_unavailable'],
     pool: [409, 'NO_FUNCTIONS_POOL', 'No Functions pool serves this workspace, so the function cannot run here yet.', null],
   };
   const [status, code, message, reason] = errors[kind];
   const requestId = randomUUID();
   return { auditScope: { tenantId: row.tenant_id, workspaceId: row.workspace_id, resourceId: row.resource_id },
     auditRefusalCode: code, statusCode: status, body: { status, code, message, detail: reason ? { reason } : {},
-    retryable: ['admission', 'starting', 'busy'].includes(kind), requestId,
+    retryable: ['admission', 'starting', 'busy', 'secret'].includes(kind), requestId,
     correlationId: ctx.callerContext?.correlationId ?? requestId, timestamp: new Date().toISOString(),
     resource: { type: 'function_action', id: row.resource_id,
       path: `/v1/functions/actions/${row.resource_id}/invocations` } } };
@@ -132,13 +135,26 @@ export async function dispatchPinnedNative(ctx, row, pinned, activationId) {
     const signingKey = await keySource.getSigningKey();
     const keySet = new Map([[signingKey.kid, createPublicKey(signingKey.key)]]);
     const deadline = new Date(Date.now() + Math.min(pinned.snapshot.projection.budgets.timeout_ms, maxLifetimeSeconds * 1000)).toISOString();
+    // A credential that may fetch secrets is the execution-credential profile's: its audience, 300 s.
+    const usesSecrets = secretNamesOfGrants(pinned.snapshot.projection.grants).length > 0;
+    const attemptId = randomUUID();
     const issued = await createNativeAttemptContext({ snapshot: pinned.snapshot, scope: pinned.scope, pool_profile,
-      activation_id: activationId, attempt_id: randomUUID(), deadline,
+      activation_id: activationId, attempt_id: attemptId, deadline,
       invocation: { invocation_key: activationId } }, {
-      env, keySource: { getSigningKey: async () => signingKey }, keySet, maxLifetimeSeconds,
-      audience: pinned.pool?.audience ?? env.NATIVE_WORKER_AUDIENCE,
+      env, keySource: { getSigningKey: async () => signingKey }, keySet,
+      maxLifetimeSeconds: usesSecrets ? Math.min(maxLifetimeSeconds, 300) : maxLifetimeSeconds,
+      audience: usesSecrets ? SECRET_CREDENTIAL_AUDIENCE : pinned.pool?.audience ?? env.NATIVE_WORKER_AUDIENCE,
     });
     if (issued.verdict !== 'accept') throw new Error('Execution credential refused');
-    return { invoke: (parameters, caller) => dispatcher(pinned.snapshot, { parameters, caller }, issued.context) };
+    const invoke = (parameters, caller) => dispatcher(pinned.snapshot, { parameters, caller }, issued.context);
+    if (!usesSecrets) return { invoke };
+    await openSecretAttempt(ctx.pool, { attemptId, tenantId: pinned.scope.tenantId, workspaceId: pinned.scope.workspaceId,
+      functionId: pinned.scope.resourceId, revisionId: pinned.snapshot.revision.revision_id, activationId,
+      poolProfile: pool_profile, deadline });
+    return { invoke: async (parameters, caller) => {
+      try { return await invoke(parameters, caller); }
+      // Tidying: the activation's transaction ends the right, and the deadline ends it without one.
+      finally { await closeSecretAttempt(ctx.pool, attemptId).catch(() => {}); }
+    } };
   } catch { return { refusal: invokeRefusal(ctx, row, 'admission') }; }
 }

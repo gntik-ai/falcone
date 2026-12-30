@@ -1,5 +1,6 @@
-import { languageForBuild, usesHttpHelper, componentLimit } from './languages.mjs';
+import { languageForBuild, helperImports, maxHostCalls, componentLimit } from './languages.mjs';
 import { createHash } from 'node:crypto';
+import { secretGrants } from '../function-secret-refs.mjs';
 import { deployPythonComponent } from '../functions-api/revisions/python-component.mjs';
 import { sourceBuildEnabled } from './mode.mjs';
 import { failBuild, getBuildById, lockFunction, tokenMatches } from './store.mjs';
@@ -42,17 +43,21 @@ export function parseMultipart(body, contentType) {
 }
 
 // Grants, budgets and configuration are Falcone's decision for this Function's own tenant and
-// workspace. Only the exact validated HTTP-helper import form increases the host-call budget.
+// workspace. Only an exact validated helper import form increases the host-call budget. Each workspace
+// secret the version names becomes one grant; nothing else is granted for it.
 export function builtFunctionPolicy(row, imports) {
   const language = languageForBuild(row.language);
+  // The record that has the helpers: the present one, or the previous one for its HTTPS helper.
+  const helpers = helperImports(language?.allowance, imports) ?? helperImports(language?.previousAllowance, imports);
   const path = `source-builds/${row.tenant_id}/${row.workspace_id}/${row.function_id}`;
   return {
-    budgets: { fuel: language?.componentPolicy.fuel ?? 100000000, timeoutMs: row.timeout_ms ?? 120000, memoryBytes: (row.memory_mb ?? 256) * 1048576, maxHostCalls: usesHttpHelper(language, imports) ? 221 : language?.componentPolicy.maxHostCalls ?? 201 },
+    budgets: { fuel: language?.componentPolicy.fuel ?? 100000000, timeoutMs: row.timeout_ms ?? 120000, memoryBytes: (row.memory_mb ?? 256) * 1048576, maxHostCalls: maxHostCalls(language, helpers) },
     grants: [
       { family: 'storage', interface: 'falcone:host/storage@0.2.0', scope: { prefixes: [path] } },
       { family: 'http', interface: 'falcone:host/http@0.2.0', scope: { hosts: ['source-build.invalid'] } },
       { family: 'event', interface: 'falcone:host/events@0.2.0', scope: { topics: [path.replaceAll('/', '.')] } },
       { family: 'workflow', interface: 'falcone:host/workflows@0.2.0', scope: { targets: [path.replaceAll('/', '.')] } },
+      ...secretGrants(row.secret_names),
     ],
     effectiveConfiguration: {},
   };

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { createFlowStore, createFlowExecutor } from '../../apps/control-plane-executor/src/runtime/flow-executor.mjs';
 import { createNativeWorkflowBackend, createWorkflowBackend, createNativeRunStore, createBackendLocator } from '../../apps/control-plane-executor/src/runtime/workflow-backend.mjs';
@@ -14,13 +14,13 @@ const definition = triggers => ({ apiVersion: 'v1.0', name: 'Events', nodes: [{ 
 
 // Real PostgreSQL, two executor instances, and the repository's injectable Kafka consumer boundary.
 // This broker double exposes redelivery and lost acknowledgements without a broker installation.
-async function fixture(t) {
+async function fixture(t, { brokerUnavailable = false } = {}) {
   const schema = `events_${randomUUID().replaceAll('-', '')}`;
   const admin = new pg.Pool({ connectionString: databaseUrl, max: 1 });
   await admin.query(`CREATE SCHEMA ${schema}`);
   const pools = [0, 1].map(() => new pg.Pool({ connectionString: databaseUrl, max: 1, options: `-c search_path=${schema},public` }));
   const identity = { tenantId: schema, workspaceId: 'Beta', actorId: 'operator', roles: ['workspace_admin'] };
-  let clock = Date.now() + 10000, failSend = false, loseResponse = false, failAccept = false, failQuota = false, watermark = 0;
+  let clock = Date.now() + 10000, failSend = false, loseResponse = false, failAccept = false, failQuota = false, failOffsets = false, watermark = 0;
   const runs = new Map(), audits = [], commits = [], timers = [], registries = [], executors = [], stores = [], backends = [], handlers = [], definitionRequests = [];
   const keys = generateKeyPairSync('ed25519');
   t.after(async () => {
@@ -61,10 +61,10 @@ async function fixture(t) {
     }); executors.push(executor);
     const eventStore = createTriggerStore({ pool });
     const gateway = createNativeScheduleGateway({ pool, runner: createNativeScheduleRunner({ pool }), now: () => clock });
-    const registry = createFlowTriggerRegistry({ store: eventStore, nativeScheduleGateway: gateway, getTopicOffsets: async () => ({ 0: String(watermark) }), now: () => clock, logger: { error() {}, info() {} },
+    const registry = createFlowTriggerRegistry({ store: eventStore, nativeScheduleGateway: gateway, getTopicOffsets: async () => { if (failOffsets) throw new Error('Broker offsets unavailable'); return { 0: String(watermark) }; }, now: () => clock, logger: { error() {}, info() {} },
       timers: { setTimeout(callback, delay) { const timer = { callback, delay }; timers.push(timer); return timer; }, clearTimeout(timer) { const at = timers.indexOf(timer); if (at >= 0) timers.splice(at, 1); } },
-      kafkaConsumerFactory: async () => ({ async subscribe() {}, async run(options) { handlers[index] = options.eachMessage; }, async stop() {}, async disconnect() {},
-        async commitOffsets([position]) { commits.push({ index, ...position }); }, seek() {} }),
+      kafkaConsumerFactory: async () => { if (brokerUnavailable) throw new Error('Broker unavailable'); return ({ async subscribe() {}, async run(options) { handlers[index] = options.eachMessage; }, async stop() {}, async disconnect() {},
+        async commitOffsets([position]) { commits.push({ index, ...position }); }, seek() {} }); },
       prepareEventStart: args => executor.prepareEventStart(args, backend),
       sendEventStart: args => backend.sendEventStart(args, params => executor.startTriggeredExecution(params)),
       acceptEventStart: async (prepared, receipt) => { if (failAccept) throw new Error('Receipt write unavailable'); await executor.acceptEventStart(prepared, receipt, backend); },
@@ -79,7 +79,7 @@ async function fixture(t) {
     if (!await stores[0].getDefinition({ ...identity, flowId })) await stores[0].createDefinition({ ...identity, flowId, name: flowId, definition: publishedDefinition });
     else await stores[0].updateDefinition({ ...identity, flowId, changes: { definition: publishedDefinition } });
     const result = await executors[0].executeFlows({ operation: 'publish_version', identity, flowId }, { workflowBackend: backends[0] });
-    await registries[1].refreshConsumerSubscriptions();
+    if (!brokerUnavailable) await Promise.all(registries.map(registry => registry.refreshConsumerSubscriptions()));
     return result;
   }
   async function deliver(offset = '0', value = { order: 1 }, headers = {}, index = 0, timestamp = clock, topic = 'evt.Beta.beta-events', key = Buffer.from('order-1')) {
@@ -87,10 +87,27 @@ async function fixture(t) {
   }
   const outcomes = async () => (await pools[0].query('SELECT * FROM flow_event_deliveries ORDER BY delivery_key')).rows;
   return { pools, stores, registries, executors, backends, identity, publish, deliver, runs, audits, commits, timers, outcomes, definitionRequests,
+    failOffsets(value) { failOffsets = value; },
     watermark(value) { watermark = value; },
     advance(ms) { clock += ms; }, now: () => clock,
     failSend(value) { failSend = value; }, loseResponse(value) { loseResponse = value; }, failAccept(value) { failAccept = value; }, failQuota(value) { failQuota = value; } };
 }
+
+test('broker outage does not block manual, cron or webhook publication with another tenant event registration', { skip: !databaseUrl }, async t => {
+  const previousKey = process.env.FLOW_TRIGGER_SECRET_KEY;
+  process.env.FLOW_TRIGGER_SECRET_KEY = randomBytes(32).toString('base64');
+  t.after(() => { if (previousKey === undefined) delete process.env.FLOW_TRIGGER_SECRET_KEY; else process.env.FLOW_TRIGGER_SECRET_KEY = previousKey; });
+  const f = await fixture(t, { brokerUnavailable: true });
+  await f.pools[0].query(`INSERT INTO flow_trigger_registrations (tenant_id, workspace_id, flow_id, trigger_id, trigger_type, topic_ref, version)
+    VALUES ('other-tenant', 'Alpha', 'other-flow', 'event', 'platform_event', 'evt.Alpha.foreign-topic', 1)`);
+  for (const [flowId, triggers] of [['manual', []], ['cron', [{ kind: 'cron', schedule: '* * * * *' }]], ['webhook', [{ kind: 'webhook', path: 'receive' }]]]) {
+    const result = await f.publish(flowId, triggers);
+    assert.equal(result.version, 1);
+    if (flowId === 'webhook') assert.ok(result.triggers.publicWebhooks[0].secret);
+  }
+  assert.equal((await f.pools[0].query('SELECT * FROM flow_versions')).rowCount, 3);
+  await assert.rejects(f.registries[0].refreshConsumerSubscriptions(), /Broker unavailable/);
+});
 
 test('event publication rejects foreign, internal and physical topics and filters beyond five fields', { skip: !databaseUrl }, async t => {
   const f = await fixture(t);
@@ -412,4 +429,30 @@ test('Native retries preserve event chain length across pods and repeated retrie
     assert.equal(chain.rows[0].chain_length, 5);
     row = { execution_id: result.executionId };
   }
+});
+
+
+test('broker offset failure leaves cron and event triggers paused on resume', { skip: !databaseUrl }, async t => {
+  const f = await fixture(t);
+  await f.publish('flow', [{ kind: 'cron', schedule: '* * * * *' }, trigger()]);
+  const args = { identity: f.identity, flowId: 'flow' };
+  const context = { workflowBackend: f.backends[0] };
+  await f.executors[0].executeFlows({ ...args, operation: 'pause_schedule' }, context);
+  const state = async () => {
+    const result = [];
+    for (const table of ['flow_schedules', 'flow_trigger_pause_state', 'flow_trigger_registrations']) {
+      result.push((await f.pools[0].query(`SELECT * FROM ${table} WHERE flow_id=$1`, ['flow'])).rows);
+    }
+    return result;
+  };
+  const before = await state();
+  assert.ok(before.every(rows => rows.length && rows.every(row => row.paused)));
+  f.failOffsets(true);
+  await assert.rejects(f.executors[0].executeFlows({ ...args, operation: 'resume_schedule' }, context), /Broker offsets unavailable/);
+  assert.deepEqual(await state(), before);
+  await f.deliver('1');
+  assert.equal(f.runs.size, 0);
+  f.failOffsets(false);
+  await f.executors[0].executeFlows({ ...args, operation: 'resume_schedule' }, context);
+  assert.ok((await state()).every(rows => rows.every(row => !row.paused)));
 });

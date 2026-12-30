@@ -1398,15 +1398,19 @@ export function createFlowExecutor({
     return def;
   }
 
+  async function validateEventTopics(parsed, identity) {
+    for (const trigger of parsed.triggers ?? []) if (trigger.kind === 'platform-event') {
+      const topic = validateEventTrigger(trigger);
+      if (store.eventTriggers?.resolveEventTopic && !await store.eventTriggers.resolveEventTopic({ ...identity, topic })) throw clientError('Workspace topic not found', 422, 'INVALID_EVENT_TOPIC');
+    }
+  }
+
   async function validateDraft({ identity, flowId, nativeFlow }) {
     const def = await getDefinitionOr404({ identity, flowId });
     const parsed = resolveParsedDefinition(def);
     const result = await runValidation(parsed, { taskTypeCatalog, resolveSubFlow, store, identity, nativeFlow, flowId });
     if (!result.ok) throw validationError(result);
-    for (const trigger of parsed.triggers ?? []) if (trigger.kind === 'platform-event') {
-      const topic = validateEventTrigger(trigger);
-      if (store.eventTriggers?.resolveEventTopic && !await store.eventTriggers.resolveEventTopic({ ...identity, topic })) throw clientError('Workspace topic not found', 422, 'INVALID_EVENT_TOPIC');
-    }
+    await validateEventTopics(parsed, identity);
     if (nativeFlow) assertNativeStepsAvailable(parsed);
     return { valid: true };
   }
@@ -1416,11 +1420,7 @@ export function createFlowExecutor({
     let parsed = resolveParsedDefinition(def);
     const result = await runValidation(parsed, { taskTypeCatalog, resolveSubFlow, store, identity, nativeFlow, flowId });
     if (!result.ok) throw validationError(result);
-    for (const trigger of parsed.triggers ?? []) if (trigger.kind === 'platform-event') {
-      const topic = validateEventTrigger(trigger);
-      if (store.eventTriggers?.resolveEventTopic && !await store.eventTriggers.resolveEventTopic({ ...identity, topic })) throw clientError('Workspace topic not found', 422, 'INVALID_EVENT_TOPIC');
-    }
-    if (nativeFlow) assertNativeStepsAvailable(parsed);
+    await validateEventTopics(parsed, identity);
     if (nativeFlow || process.env.NODE_ENV === 'production') assertHookSecretKey(parsed.triggers);
     // Published-version quota gate (per flow). Usage = current published versions of this flow.
     let currentUsage;

@@ -1,4 +1,4 @@
-import { componentProfiles, languageForBuild, languageForRuntime, languageProvenance, previousLanguageProvenance, usesHttpHelper, componentLimit } from '../../function-builds/languages.mjs';
+import { componentProfiles, languageForBuild, languageForRuntime, languageProvenance, previousLanguageProvenance, helperImports, maxHostCalls, componentLimit } from '../../function-builds/languages.mjs';
 import { nativeAlphaFetchIdentity } from '../../native-alpha-fetch-identity.mjs';
 import { nativeAlphaAllowList } from '../../native-alpha-allowlist.mjs';
 import { sourceBuildEnabled } from '../../function-builds/mode.mjs';
@@ -10,6 +10,7 @@ import { createRevisionRouteStore, validateRevisionRecord } from '../../revision
 import { createRevisionRuntimeReader, validateRuntimeManifest } from '../../revision-runtime-manifest.mjs';
 import { putObject, getObject } from '../../storage-handlers.mjs';
 import { createActiveRevisionBinding } from './active-binding.mjs';
+import { secretNamesOfGrants } from '../../function-secret-refs.mjs';
 
 const digest = bytes => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
 const owner = readPythonOwnerImport();
@@ -130,16 +131,18 @@ export async function deployPythonComponent(db, scope, input, { env = process.en
     || !(isToolchain ? /^[A-Za-z_$][A-Za-z0-9_$]*$/ : /^[A-Za-z_]\w*$/).test(build.wrapper.originalEntryPoint) || !/^sha256:[a-f0-9]{64}$/.test(build.wrapper.digest)))) refuse('INVALID_WRAPPER_EVIDENCE');
   // Exact-import profiles carry the whole allowance; subset profiles list what they use, never more.
   const imports = manifest.imports;
-  const httpHelper = allowSourceBuild && allowance === language.allowance && usesHttpHelper(language, imports);
-  if (!httpHelper && (!Array.isArray(imports) || (isToolchain && !policy.exactImports
+  const helpers = allowSourceBuild ? helperImports(allowance, imports) : null;
+  if (!helpers && (!Array.isArray(imports) || (isToolchain && !policy.exactImports
     ? new Set(imports).size !== imports.length || imports.some(name => !allowance.imports.includes(name))
     : !isDeepStrictEqual([...imports].sort(), [...allowance.imports].sort())))) refuse('UNSUPPORTED_IMPORTS');
-  if (allowSourceBuild && manifest.budgets?.maxHostCalls > (httpHelper ? 221 : policy.maxHostCalls)) refuse('HOST_CALL_BUDGET_EXCEEDED');
+  if (allowSourceBuild && manifest.budgets?.maxHostCalls > maxHostCalls(language, helpers)) refuse('HOST_CALL_BUDGET_EXCEEDED');
+  // Only the control plane, from the names of a version it checked, may grant a workspace secret.
+  if (!allowSourceBuild && secretNamesOfGrants(manifest.grants).length) refuse('SECRET_GRANT_NOT_ALLOWED');
   if (manifest.engineVersion !== profile.wasmtimeVersion || manifest.wasiVersion !== profile.wasiVersion
     || manifest.interfaceVersion !== '0.2.0') refuse('TOOLCHAIN_MISMATCH');
   // Four grant families exist in the pinned schema; the other host interfaces need none.
   for (const [family, name] of [['storage', 'storage'], ['http', 'http'], ['event', 'events'], ['workflow', 'workflows']]) {
-    if (!httpHelper && !manifest.grants?.some(grant => grant.family === family && grant.interface === `falcone:host/${name}@0.2.0`)) refuse('HOST_GRANT_REQUIRED', `Nonempty ${family} grant required`);
+    if (!helpers && !manifest.grants?.some(grant => grant.family === family && grant.interface === `falcone:host/${name}@0.2.0`)) refuse('HOST_GRANT_REQUIRED', `Nonempty ${family} grant required`);
   }
   if (typeof payload.componentBase64 !== 'string') refuse('COMPONENT_BYTES_MISSING');
   if (payload.componentBase64.length > Math.ceil(limit / 3) * 4) refuse('COMPONENT_TOO_LARGE', `Component limit is ${limit} bytes`);

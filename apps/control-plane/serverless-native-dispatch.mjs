@@ -1,4 +1,5 @@
 import { nativeCallOutcome } from './native-function-settings.mjs';
+import { secretNamesOfGrants, SECRET_UNAVAILABLE_MESSAGE } from './function-secret-refs.mjs';
 // Standalone native dispatch boundary. Production invocation does not import it.
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -46,7 +47,7 @@ function withCallerHeaders(params, caller) {
 // never claims decoded from the dispatcher service token.
 export function buildNativeDispatch(snapshot, input, context) {
   const { revision, projection } = structuredClone(snapshot);
-  const { credential, activation_id, attempt_id, attempt_number = 1, deadline, invocation } = structuredClone(context);
+  const { credential, activation_id, attempt_id, attempt_number = 1, deadline, invocation, signed_credential } = structuredClone(context);
   if (!Number.isSafeInteger(snapshot.selection_generation) || snapshot.selection_generation < 0) fail('INVALID_PINNED_SNAPSHOT');
   if (projection.revision !== revision.revision_id || projection.runtime_mode !== revision.runtime_mode ||
       credential.revision !== revision.revision_id || credential.tenant !== revision.tenant_id ||
@@ -57,6 +58,12 @@ export function buildNativeDispatch(snapshot, input, context) {
     params: withCallerHeaders({ __ow_path: '/', ...structuredClone(input.parameters ?? {}) }, input.caller),
     execution_kind: 'http', admitted_revision: revision.revision_id, workspace: revision.workspace_id,
   };
+  // Only a revision that names secrets carries these: an older worker refuses unknown fields.
+  const secretNames = secretNamesOfGrants(projection.grants);
+  if (secretNames.length) {
+    execute.secrets = { version: '1', refs: secretNames.map(name => ({ name })) };
+    if (signed_credential) execute.signed_credential = signed_credential;
+  }
   const envelope = { version: '1', revision, verified_identity: credential, execute, verified_projection: projection };
   if (!internal(envelope)) fail('INVALID_DISPATCH_ENVELOPE');
   return envelope;
@@ -258,7 +265,8 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
     };
     const envelope = buildNativeDispatch(snapshot, input, context);
     let token;
-    const tokens = new Set();
+    // Everything that must not survive a worker that echoes its request.
+    const tokens = new Set(envelope.execute.signed_credential ? [envelope.execute.signed_credential] : []);
     try {
       for (;;) {
         token = undefined;
@@ -308,6 +316,13 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
           revisionStarting = true;
           if (await pause()) continue;
           return exhausted();
+        }
+        // No guest code ran. The worker's own text and log lines are not passed on.
+        if (result.status === 'failure' && result.result.code === 'SECRET_UNAVAILABLE') {
+          const failure = { status: 503, code: 'SECRET_UNAVAILABLE', message: SECRET_UNAVAILABLE_MESSAGE,
+            detail: { reason: 'secret_unavailable' }, retryable: true };
+          return { status: 'failure', result: failure, logs: [], ...nativeCallOutcome({ status: 'failure', result: failure }),
+            class: 'retryable', workerStatus: 'failure', durationMs: now() - started, statusCode: 503 };
         }
         const output = result.status === 'success' ? (result.result.body ?? {})
           : result.result.code === 'execution_failed' && result.result.detail.reason === 'handler_failed'

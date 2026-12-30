@@ -536,3 +536,23 @@ transitive import of logging and HTTP. The generated world test resolves both
 variants against their exact import lists. Qualification with real worker and
 builder images and recording their digests remains a deployment condition;
 generated-world tests alone do not establish it.
+
+### RC 1 source secrets (revision 15, issue #550)
+
+Revision 14 belongs to issue #555 and is not reused; revision 15 keeps its plain setting
+rules and builds on it. Python's `januaryAlphaAllowance` and
+JavaScript's `javascriptBuildAllowance` additionally record `secretsHelperImports`
+(`falcone:host/secrets` only), and the two profiles' `allowedInterfaces` list that interface.
+A source that uses the secret helper is built against `sourceImports` plus
+`secretsHelperImports`, and plus `httpHelperImports` when it also uses the HTTP helper. Every
+other source keeps its revision 14 world and imports, and `imports` is unchanged. The
+interface is declared in [worker/wit/secrets.wit](../../worker/wit/secrets.wit), so `host.wit`
+keeps its bytes and world `function` its eight imports. Because a component that reads secrets
+also spends host calls on them, its generated `max_host_calls` grows by 16.
+
+No profile is enabled or newly security-qualified. The Dockerfile, builders and recipe list
+changed, so the JavaScript, Go, Java and .NET `recipeDigest` and compiler `digest` change with
+them; their pins do not. Rollback publishes a new, higher revision; no number is reused.
+Owner and mirror SHA-256:
+`7da86c7c29767ef6b343b2efd1fcb657556224a62dada6ad2376515c38820e44`. Schema SHA-256:
+`7f312f17a8173b1177dad5a51644cf8cff49e938a440eb0596aba804eb9b37c8`.

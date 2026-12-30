@@ -1,4 +1,4 @@
-import { FUNCTION_LANGUAGES, languageForRuntime } from './function-builds/languages.mjs';
+import { FUNCTION_LANGUAGES, languageForRuntime, readsSecrets } from './function-builds/languages.mjs';
 import { readSelection } from './functions-api/backend-selection/index.mjs';
 import { nativeFunctionSettings } from './native-function-settings.mjs';
 import { listPythonComponents } from './functions-api/revisions/component-list.mjs';
@@ -19,9 +19,10 @@ import { isSourceBuildTester, preparationEnabled, sourceBuildEnabled } from './f
 import { buildOut, changeFunction, getBuild, listBuilds, queueBuild, servingRevisionId, sourceDigestOf, supersedeBuilds } from './function-builds/store.mjs';
 import { activePreparer, publishPrebuilt, servingState, servingVersionRestorable } from './function-builds/preparer.mjs';
 import { withFunctionSecretLock } from './function-secret-lock.mjs';
-import { normalizeFunctionSecretRefs, functionSecretRefs } from './function-secret-refs.mjs';
+import { normalizeFunctionSecretRefs, normalizeNativeSecretRefs, functionSecretRefs, secretValueLongEnough, usesSecretHelper,
+  MAX_FUNCTION_SECRETS, MIN_SECRET_VALUE_CHARS } from './function-secret-refs.mjs';
 import * as store from './tenant-store.mjs';
-import { deployKnativeService, deleteKnativeService, invokeKnative, waitKsvcReady, ksvcNameForWorkspace, ksvcHost, isReservedFunctionEnvName, pruneInlineFunctionRevisions } from './function-executor.mjs';
+import { deployKnativeService, deleteKnativeService, readKnativeDefinition, invokeKnative, waitKsvcReady, ksvcNameForWorkspace, ksvcHost, isReservedFunctionEnvName, pruneInlineFunctionRevisions } from './function-executor.mjs';
 import { getSharedVaultStore, vaultStoreHealthSnapshot } from './vault-secrets.mjs';
 import { canManageTenant } from './tenant-scope.mjs';
 import { canAccessWorkspace, WORKSPACE_ACTIONS } from './workspace-authz.mjs';
@@ -126,6 +127,86 @@ async function resolveDeclaredFunctionSecrets(ctx, tenantId, workspaceId, refs) 
   return { secretEnv };
 }
 
+// The secrets a native version may name: at most 16 of its workspace, each present and long enough
+// for the worker to redact. Refusals carry the name, never anything of the value.
+async function checkNativeSecrets(ctx, ws, language, refs) {
+  if (!language || !readsSecrets(language)) {
+    return err(400, 'SECRETS_NOT_SUPPORTED', 'Workspace secrets are available to Python, JavaScript and TypeScript Functions built from source.');
+  }
+  if (refs.length > MAX_FUNCTION_SECRETS) {
+    return err(400, 'TOO_MANY_SECRETS', `A Function may name at most ${MAX_FUNCTION_SECRETS} secrets; "${refs[MAX_FUNCTION_SECRETS].name}" is one too many.`);
+  }
+  const vault = ctx.vaultStore ?? vaultStore;
+  if (!vault) return err(501, 'SECRETS_BACKEND_DISABLED', 'workspace secrets require the OpenBao backend (not configured)');
+  for (const { name } of refs) {
+    let value;
+    try { value = await vault.getValue(ws.tenant_id, ws.id, name); }
+    catch { return err(502, 'SECRET_RESOLVE_FAILED', 'Workspace secrets could not be resolved.'); }
+    if (value == null) return err(400, 'SECRET_NOT_FOUND', `Workspace secret "${name}" does not exist.`);
+    if (!secretValueLongEnough(value)) {
+      return err(400, 'SECRET_TOO_SHORT', `Workspace secret "${name}" must be at least ${MIN_SECRET_VALUE_CHARS} characters long.`);
+    }
+  }
+  return null;
+}
+
+// The native Functions a secret cannot be deleted under: those whose definition, active version or
+// unfinished build names it.
+async function liveSecretUsers(ctx, ws, name) {
+  if ((ctx.env ?? process.env).FUNCTIONS_NATIVE_ALPHA !== 'true' || typeof ctx.pool?.query !== 'function') return [];
+  const { rows } = await ctx.pool.query(`SELECT a.resource_id, a.action_name FROM fn_actions a
+    WHERE a.tenant_id=$1 AND a.workspace_id=$2 AND a.lifecycle_status IS DISTINCT FROM 'deletion_pending'
+      AND EXISTS (SELECT 1 FROM function_builds b WHERE b.tenant_id=a.tenant_id AND b.workspace_id=a.workspace_id
+        AND b.function_id=a.resource_id AND NOT b.prebuilt)
+      AND (a.secret_refs @> $3::jsonb
+        OR EXISTS (SELECT 1 FROM fn_action_versions v WHERE v.tenant_id=a.tenant_id AND v.resource_id=a.resource_id
+          AND v.status='active' AND v.secret_refs @> $3::jsonb)
+        OR EXISTS (SELECT 1 FROM function_builds b WHERE b.tenant_id=a.tenant_id AND b.workspace_id=a.workspace_id
+          AND b.function_id=a.resource_id AND b.status IN ('queued','building','preparing') AND b.secret_names ? $4))
+    ORDER BY a.action_name`, [ws.tenant_id, ws.id, JSON.stringify([{ name }]), name]);
+  return rows ?? [];
+}
+
+// A Function that has builds may keep a Knative Service of an earlier definition: it still answers
+// while the first build is pending, and again when the Function is switched back. What that Service
+// runs, not the current definition, says whether a secret change reaches it.
+async function knativeSecretTargets(ctx, ws, name, consumers) {
+  if ((ctx.env ?? process.env).FUNCTIONS_NATIVE_ALPHA !== 'true' || typeof ctx.pool?.query !== 'function') return consumers;
+  const { rows } = await ctx.pool.query(`SELECT a.* FROM fn_actions a
+    WHERE a.tenant_id=$1 AND a.workspace_id=$2 AND a.ksvc_name IS NOT NULL AND a.lifecycle_status IS DISTINCT FROM 'deletion_pending'
+      AND EXISTS (SELECT 1 FROM function_builds b WHERE b.tenant_id=a.tenant_id AND b.workspace_id=a.workspace_id
+        AND b.function_id=a.resource_id)
+      AND (a.secret_refs @> $3::jsonb OR EXISTS (SELECT 1 FROM fn_action_versions v
+        WHERE v.tenant_id=a.tenant_id AND v.resource_id=a.resource_id AND v.secret_refs @> $3::jsonb))`,
+  [ws.tenant_id, ws.id, JSON.stringify([{ name }])]);
+  const built = new Set((rows ?? []).map((row) => row.resource_id));
+  return [...consumers.filter((row) => !built.has(row.resource_id)),
+    ...(rows ?? []).map((row) => ({ ...row, readDeployed: true }))];
+}
+
+// What the Knative Service of this Function runs, with the secret mapping it was deployed with; null
+// when there is no Service.
+async function deployedDefinition(ctx, ws, row) {
+  const live = await readKnativeDefinition(row.ksvc_name, { tenantId: ws.tenant_id,
+    functionResourceId: row.resource_id, request: ctx.functionKubernetesRequest });
+  if (!live) return null;
+  if (live.secretRefs || !live.envNames.length) {
+    return { source_code: live.source, secret_refs: live.secretRefs ?? [],
+      memory_mb: live.memoryMb, timeout_ms: live.timeoutMs };
+  }
+  // A Service deployed before the mapping was recorded: the kept versions with its source and env
+  // names must all map them alike. Versions can differ only in the names, so none is picked then.
+  const aliases = (names) => [...names].sort().join(',');
+  const mapping = (v) => JSON.stringify(normalizedSecretRefs(v).map(({ name, env }) => [env, name]).sort());
+  const matches = (await (ctx.store ?? store).listFnActionVersions(ctx.pool, row.resource_id))
+    .filter((v) => v.source_code === live.source
+      && aliases(normalizedSecretRefs(v).map((ref) => ref.env)) === aliases(live.envNames));
+  if (new Set(matches.map(mapping)).size !== 1) {
+    throw new Error('The secret mapping of the deployed Function cannot be determined');
+  }
+  return matches[0];
+}
+
 async function propagateSecret(ctx, ws, consumers, deletedName = null) {
   const vault = ctx.vaultStore ?? vaultStore;
   const pendingResources = [];
@@ -137,12 +218,14 @@ async function propagateSecret(ctx, ws, consumers, deletedName = null) {
           request: ctx.functionKubernetesRequest, verifyAbsence: true });
         continue;
       }
-      const refs = normalizedSecretRefs(row);
+      const definition = row.readDeployed ? await deployedDefinition(ctx, ws, row) : row;
+      if (!definition) continue;
+      const refs = normalizedSecretRefs(definition);
       const retained = refs.filter((ref) => ref.name !== deletedName);
       const secretEnv = await vault.resolveEnv(ws.tenant_id, ws.id, retained);
-      await deployKnativeService(row.ksvc_name, row.source_code, {
+      await deployKnativeService(row.ksvc_name, definition.source_code, {
         tenantId: ws.tenant_id, workspaceId: ws.id, functionResourceId: row.resource_id,
-        memoryMb: row.memory_mb, timeoutMs: row.timeout_ms, secretEnv, secretRefs: refs,
+        memoryMb: definition.memory_mb, timeoutMs: definition.timeout_ms, secretEnv, secretRefs: refs,
         rotateSecrets: true, request: ctx.functionKubernetesRequest,
       });
       const cleanup = await pruneInlineFunctionRevisions(row.ksvc_name, {
@@ -604,16 +687,19 @@ async function fnDeploy(ctx) {
   if (Array.isArray(declared) && declared.some((ref) => ref?.workspaceId && ref.workspaceId !== ws.id)) {
     return err(403, 'FORBIDDEN', 'not authorized for this workspace');
   }
+  const runtime = b.execution?.runtime ?? 'nodejs:22';
+  const registerNative = nativeFunctionRuntime(ctx, runtime);
   let secretRefs;
-  try { secretRefs = normalizeFunctionSecretRefs(declared); }
-  catch { return err(400, 'VALIDATION_ERROR', 'Invalid workspace secret references'); }
-  if (secretRefs.some((ref) => isReservedFunctionEnvName(ref.env))) {
+  try {
+    secretRefs = registerNative ? normalizeNativeSecretRefs(declared, isReservedFunctionEnvName)
+      : normalizeFunctionSecretRefs(declared);
+  } catch { return err(400, 'VALIDATION_ERROR', 'Invalid workspace secret references'); }
+  // Only the Knative engine projects secrets into environment variables.
+  if (!registerNative && secretRefs.some((ref) => isReservedFunctionEnvName(ref.env))) {
     return err(400, 'VALIDATION_ERROR', 'Workspace secret env name is reserved for Function runtime configuration; use a different env mapping');
   }
   // Ownership and validation precede dependency status, but the gate precedes secret resolution,
   // registry writes, and every Kubernetes call. An adjacent tenant therefore gets no status oracle.
-  const runtime = b.execution?.runtime ?? 'nodejs:22';
-  const registerNative = nativeFunctionRuntime(ctx, runtime);
   const dependencyError = functionDependencyGate(ctx, ctx.params.actionId ? 'update' : 'deploy', {
     tenantId: ws.tenant_id, workspaceId: ws.id,
   }, !registerNative);
@@ -656,10 +742,16 @@ async function fnDeploy(ctx) {
   // Native registration creates no Service; retain an older Service identity for cleanup.
   const name = registerNative ? (existing?.ksvc_name ?? null)
     : existing?.ksvc_name ?? ksvcNameForWorkspace(ws, actionName);
+  if (registerNative && secretRefs.length) {
+    const refusal = await checkNativeSecrets(ctx, ws, buildSource ? language : null, secretRefs);
+    if (refusal) return refusal;
+  }
   // Resolve declared references from OpenBao for the owned Secret projection.
   // Values are read from THIS workspace's own KV path,
   // so a function only ever sees its own tenant/workspace secrets.
-  const { secretEnv, error: resolutionError } = await resolveDeclaredFunctionSecrets(ctx, ws.tenant_id, ws.id, secretRefs);
+  // A native version holds names only: its values are read when it runs.
+  const { secretEnv, error: resolutionError } = registerNative ? { secretEnv: [] }
+    : await resolveDeclaredFunctionSecrets(ctx, ws.tenant_id, ws.id, secretRefs);
   if (resolutionError) return resolutionError;
   const saveAction = (db = ctx.pool, options = {}) => st.upsertFnAction(db, {
     ...options,
@@ -677,7 +769,7 @@ async function fnDeploy(ctx) {
       functionResourceId: resourceId,
       memoryMb,
       timeoutMs,
-      secretEnv,
+      secretEnv, secretRefs,
       request: ctx.functionKubernetesRequest,
     });
   } catch (e) {
@@ -714,6 +806,7 @@ async function fnDeploy(ctx) {
       language: language.builderLanguage, environment: nativeSettings?.environment ?? {}, timeoutMs, memoryMb,
       sourceDigest: sourceDigestOf(code), entrypoint: rec.entrypoint ?? b.execution?.entrypoint ?? 'main', requestedBy: ctx.identity?.sub ?? null,
       versionId: version?.version_id ?? null, versionNumber: version?.version_number ?? null,
+      secretNames: [...new Set(secretRefs.map(ref => ref.name))],
     });
     return { rec, buildId: build.build_id, superseded };
   });
@@ -726,7 +819,9 @@ async function fnDeploy(ctx) {
     requestId: randomUUID(), correlationId: ctx.callerContext?.correlationId ?? randomUUID(),
     family: 'functions', resourceType: 'function_action',
     resourceId: rec.resource_id, status: 'accepted', acceptedAt: new Date().toISOString(),
-    ...(buildId ? { buildId } : {})
+    ...(buildId ? { buildId } : {}),
+    ...(buildSource && !secretRefs.length && readsSecrets(language) && usesSecretHelper(language.builderLanguage, code)
+      ? { warnings: [{ code: 'NO_SECRET_NAMED', message: 'The source calls falcone.secret, but the Function names no workspace secret, so that call will fail.' }] } : {})
   }, rec);
 }
 
@@ -855,12 +950,13 @@ function nativeCallCaller(identity) {
   return { kind, id: identity?.sub ?? null };
 }
 
-async function recordNativeRefusal(ctx, st, row, refusal, caller = nativeCallCaller(ctx.identity), payload) {
+async function recordNativeRefusal(ctx, st, row, refusal, caller = nativeCallCaller(ctx.identity), payload,
+  activationId = `act_${randomUUID().slice(0, 12)}`) {
   if (!nativeFunctionRuntime(ctx, row.runtime)) return refusal;
   const at = new Date().toISOString();
   try {
     await st.insertFnActivation(ctx.pool, {
-      activationId: `act_${randomUUID().slice(0, 12)}`, resourceId: row.resource_id, workspaceId: row.workspace_id,
+      activationId, resourceId: row.resource_id, workspaceId: row.workspace_id,
       status: 'refused', statusCode: refusal.statusCode, result: refusal.body, logs: [], durationMs: 0,
       startedAt: at, finishedAt: at, backend: 'native', ...(payload ? { payload } : {}), callMetadata: { outcome: 'refused', revisionId: null,
         caller, error: { kind: 'refused', type: refusal.body.code, message: refusal.body.message } },
@@ -903,7 +999,7 @@ export async function runAuthorizedFunction(ctx, r, { params, caller, payload, n
     run = await native.invoke(params, nativeCaller ? caller : undefined);
     if (run.revisionStarting) return { refusal: await recordNativeRefusal(ctx, st, r, {
       ...invokeRefusal(ctx, r, 'starting'), headers: { 'Retry-After': '2' },
-    }, callCaller, payload) };
+    }, callCaller, payload, activationId) };
   } else if (!r.ksvc_name) {
     run = { status: 'failure', result: { error: 'function has no Knative service (redeploy it)' }, logs: [], durationMs: 0, statusCode: 502 };
   } else {
@@ -951,6 +1047,9 @@ async function fnInvoke(ctx) {
   const { activationId, run, startedAt } = outcome;
   if (outcome.backend === 'native' && run.notDispatched && run.result?.code === 'busy') {
     return { ...invokeRefusal(ctx, r, 'busy'), headers: { 'Retry-After': '1' } };
+  }
+  if (outcome.backend === 'native' && run.outcome === 'refused' && run.result?.code === 'SECRET_UNAVAILABLE') {
+    return { ...invokeRefusal(ctx, r, 'secret'), headers: { 'Retry-After': '2' } };
   }
   return auditedFunctionOk(202, {
     invocationId: activationId, resourceId: r.resource_id,
@@ -1102,7 +1201,12 @@ async function fnRollback(ctx) {
     }
   }
   const refs = normalizedSecretRefs(target);
-  const { secretEnv, error: resolutionError } = await resolveDeclaredFunctionSecrets(ctx, r.tenant_id, r.workspace_id, refs);
+  if (native && refs.length) {
+    const refusal = await checkNativeSecrets(ctx, { id: r.workspace_id, tenant_id: r.tenant_id }, languageForRuntime(target.runtime), refs);
+    if (refusal) return refusal;
+  }
+  const { secretEnv, error: resolutionError } = native ? { secretEnv: [] }
+    : await resolveDeclaredFunctionSecrets(ctx, r.tenant_id, r.workspace_id, refs);
   if (resolutionError) return resolutionError;
   const deployName = r.ksvc_name ?? target.ksvc_name;
   if (deployName && !native) {
@@ -1144,6 +1248,7 @@ async function fnRollback(ctx) {
     const { build } = await queueBuild(client, scope, {
       ...settings, language: languageForRuntime(target.runtime)?.builderLanguage ?? 'python', sourceDigest: sourceDigestOf(target.source_code), entrypoint: target.entrypoint ?? 'main',
       requestedBy: ctx.identity?.sub ?? null, versionId: target.version_id, versionNumber: target.version_number,
+      secretNames: [...new Set(refs.map(ref => ref.name))],
     });
     return { buildId: build.build_id, superseded: replaced };
   });
@@ -1254,7 +1359,9 @@ async function secretReplace(ctx) {
     }
     const consumers = await secretConsumers(ctx, ws, name);
     const meta = await vault.replace(ws.tenant_id, ws.id, name, value, description);
-    await propagateSecret(ctx, ws, consumers);
+    // A native version reads the value at its next call. A Knative Service holds a copy, so it is
+    // refreshed whichever engine is selected now: a later switch back must not find the old value.
+    await propagateSecret(ctx, ws, await knativeSecretTargets(ctx, ws, name, consumers));
     return scoped(ok(200, { ...secretMetaOut(meta, ws, consumers.length),
       ...(consumers.length ? { affectedFunctions: consumers.map((r) => r.resource_id) } : {}) }));
   } catch (e) { return scoped(secretMutationError('SECRET_WRITE_FAILED', e)); }
@@ -1307,9 +1414,15 @@ async function secretDelete(ctx) {
     if (!(await vault.exists(ws.tenant_id, ws.id, name))) {
       return auditedSecretResult(err(404, 'SECRET_NOT_FOUND', `secret ${name} not found`), ws);
     }
+    const users = await liveSecretUsers(ctx, ws, name);
+    if (users.length) {
+      return auditedSecretResult({ statusCode: 409, body: { code: 'SECRET_IN_USE',
+        message: `Secret ${name} is used by these Functions: ${users.map((row) => row.action_name).join(', ')}. Deploy them without it, or delete them, first.`,
+        functions: users.map((row) => ({ resourceId: row.resource_id, actionName: row.action_name })) } }, ws);
+    }
     const consumers = await secretConsumers(ctx, ws, name);
     // Revoke derived material first; a failed propagation leaves the source available for retry.
-    await propagateSecret(ctx, ws, consumers, name);
+    await propagateSecret(ctx, ws, await knativeSecretTargets(ctx, ws, name, consumers), name);
     await vault.delete(ws.tenant_id, ws.id, name);
     const result = ok(204, null);
     if (consumers.length) result.headers = {

@@ -49,7 +49,7 @@ export async function listRoles(realmId: string, signal: AbortSignal) {
 }
 export function createUser(tenantId: string, data: { username: string; password: string; email: string; role: string }) {
   return requestConsoleSessionJson(`/v1/tenants/${encodeURIComponent(tenantId)}/users`, { method: 'POST', body: {
-    username: data.username.trim(), password: data.password.trim(), ...(data.email.trim() ? { email: data.email.trim() } : {}), ...(data.role ? { roles: [data.role] } : {}),
+    username: data.username.trim(), password: data.password, ...(data.email.trim() ? { email: data.email.trim() } : {}), ...(data.role ? { roles: [data.role] } : {}),
   } })
 }
 export function invite(tenantId: string, data: InviteData) {

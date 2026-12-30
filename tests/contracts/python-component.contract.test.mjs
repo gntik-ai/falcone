@@ -304,10 +304,20 @@ for (const name of ['python', 'javascript', 'typescript', 'go', 'java', 'dotnet'
     const plain = make();
     plain.manifest.budgets.maxHostCalls = 221;
     await assert.rejects(deployPythonComponent(db, scope, plain, options), { code: 'HOST_CALL_BUDGET_EXCEEDED' });
-    if (JSON.stringify(language.previousAllowance.compiler) !== JSON.stringify(language.allowance.compiler)) {
-      http.build.compiler = structuredClone(language.previousAllowance.compiler);
-      http.manifest.budgets.maxHostCalls = 221;
-      await assert.rejects(deployPythonComponent(db, scope, http, options), { code: 'UNSUPPORTED_IMPORTS' });
+    // The secret helper adds one host call per secret a Function may name, with and without HTTPS.
+    for (const [extra, maxHostCalls] of [[[], 217], [language.allowance.httpHelperImports, 237]]) {
+      const secrets = make();
+      secrets.manifest.imports = [...language.allowance.sourceImports, ...extra, ...language.allowance.secretsHelperImports];
+      secrets.manifest.grants = [];
+      secrets.manifest.budgets.maxHostCalls = maxHostCalls;
+      assert.equal((await deployPythonComponent(db, scope, secrets, options)).projection.budgets.max_host_calls, maxHostCalls);
+      // Revision 14 has no secret helper.
+      const old = structuredClone(secrets);
+      if (name === 'python') old.build.compilerImage = language.previousAllowance.compiler.image;
+      else old.build.compiler = structuredClone(language.previousAllowance.compiler);
+      if (JSON.stringify(language.previousAllowance.compiler) !== JSON.stringify(language.allowance.compiler)) {
+        await assert.rejects(deployPythonComponent(db, scope, old, options), { code: 'UNSUPPORTED_IMPORTS' });
+      }
     }
     for (const imports of [[], [...http.manifest.imports, http.manifest.imports[0]], [...language.allowance.sourceImports]]) {
       const bad = make();

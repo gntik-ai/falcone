@@ -936,7 +936,11 @@ export function createFlowTriggerRegistry({
       }
     }
     if (!publicationOwnsEvents) await store.removeObsoleteEvents?.({ ...identity, flowId, triggerIds: result.events.map(event => event.triggerId) });
-    await refreshConsumerSubscriptions();
+    if (publicationOwnsEvents) {
+      // Rows are already committed. Broker recovery must not fail publication or
+      // delay the one-time webhook secret response; the periodic refresh retries.
+      void refreshConsumerSubscriptions().catch(error => logger.error?.('[flow-triggers] refresh failed', error.code));
+    } else await refreshConsumerSubscriptions();
     return result;
   }
 
@@ -1027,9 +1031,9 @@ function eventScheduleGateway(gateway, store, getTopicOffsets) {
       return current ?? describe(args.scheduleId, await store.listEventRegistrations(scope(args.scheduleId)));
     },
     async unpauseSchedule(args) {
-      const current = await gateway.unpauseSchedule(args);
       const offsets = getTopicOffsets ? {} : undefined;
       if (offsets) for (const row of (await store.listEventRegistrations(scope(args.scheduleId))).filter(row => row.paused)) offsets[row.trigger_id] = await getTopicOffsets(row.topic_ref);
+      const current = await gateway.unpauseSchedule(args);
       await store.pauseEvents({ ...scope(args.scheduleId), paused: false, offsets });
       return current ?? describe(args.scheduleId, await store.listEventRegistrations(scope(args.scheduleId)));
     },

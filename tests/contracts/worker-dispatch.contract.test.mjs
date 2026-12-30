@@ -39,7 +39,7 @@ function checkMapping(envelope) {
 }
 
 function checkProvenance(entries = manifest.files, load = bytes) {
-  assert.equal(manifest.commit, '9a103abbd1e2e6b7a3ec627df0df2b292206c218');
+  assert.equal(manifest.commit, '81f533ebdb98f2903c8503990c11e7a3e4723296');
   assert.equal(manifest.repository, 'gntik-ai/falcone-serverless');
   assert.equal(manifest.version, 1);
   for (const file of entries) {

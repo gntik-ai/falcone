@@ -619,6 +619,36 @@
           }
         }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "failure"
+          },
+          "result": {
+            "properties": {
+              "code": {
+                "const": "SECRET_UNAVAILABLE"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "result"
+        ]
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "retryable"
+          }
+        }
+      }
     }
   ]
 }

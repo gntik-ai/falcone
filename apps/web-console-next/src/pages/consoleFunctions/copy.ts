@@ -14,10 +14,14 @@ export type Section = 'inventory' | 'detail' | 'versions' | 'activations' | 'act
 // The statuses the shared console error helper maps explicitly (console-errors.ts:41-62).
 export const isMappedStatus = (status?: number) => status === 401 || status === 403 || status === 404 || status === 409 || status === 429 || (typeof status === 'number' && status >= 500)
 
+const SECRET_REFUSALS = new Set(['SECRET_NOT_FOUND', 'SECRET_TOO_SHORT', 'TOO_MANY_SECRETS', 'SECRETS_NOT_SUPPORTED', 'SECRET_UNAVAILABLE'])
+
 // Mapped statuses use the shared copy; any other status, or none, shows the section's page fallback.
 export function describeFailure(t: TFunction, failure: Failure, section: Section): string {
   const { status } = failure
   if (failure.code === 'FUNCTION_NOT_BUILT') return t('errors.functionNotBuilt')
+  // These messages quote the secret's name; the sentence around it is from the catalog.
+  if (failure.code && SECRET_REFUSALS.has(failure.code)) return t(`errors.secret.${failure.code}`, { name: failure.message?.match(/"([^"]+)"/)?.[1] ?? '' })
   if (status === 403) return failure.reason || failure.message || t('errors.403')
   if (failure.code === 'NO_FUNCTIONS_POOL') return t('errors.noFunctionsPool')
   if (status === 401 || status === 403 || status === 404 || status === 409 || status === 429) return t(`errors.${status}`)

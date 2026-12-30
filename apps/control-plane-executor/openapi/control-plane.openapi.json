@@ -1083,15 +1083,6 @@
     "/v1/functions/actions": {
       "post": {
         "operationId": "createFunctions",
-        "summary": "Submit one workspace-scoped function action provisioning request with governed source, runtime, execution, and policy inputs",
-        "tags": [
-          "Functions"
-        ],
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "parameters": [
           {
             "$ref": "#/components/parameters/XApiVersion"
@@ -1104,140 +1095,146 @@
           }
         ],
         "requestBody": {
-          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/FunctionActionWriteRequest"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "202": {
-            "description": "Function action deployment request accepted.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GatewayMutationAccepted"
+                  "$ref": "#/components/schemas/FunctionDeploymentAccepted"
                 }
               }
-            }
+            },
+            "description": "Function action deployment request accepted."
           },
           "400": {
-            "description": "The request is malformed or contextually inconsistent.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The request is malformed or contextually inconsistent."
           },
           "403": {
-            "description": "The caller is authenticated but not authorized for this scope.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The caller is authenticated but not authorized for this scope."
           },
           "409": {
-            "description": "The requested change conflicts with existing OpenWhisk state or an existing governed exposure.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The requested change conflicts with existing OpenWhisk state or an existing governed exposure."
           },
           "413": {
-            "description": "Gateway rejected the request because the body exceeded the configured size budget for this route family.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "Gateway rejected the request because the body exceeded the configured size budget for this route family."
           },
           "422": {
-            "description": "The request is valid JSON but violates logical-context, tenant-isolation, runtime, or policy guardrails.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The request is valid JSON but violates logical-context, tenant-isolation, runtime, or policy guardrails."
           },
           "429": {
-            "description": "Gateway QoS policy rejected the request rate for this route family.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "Gateway QoS policy rejected the request rate for this route family."
           },
           "431": {
-            "description": "Gateway rejected one or more invalid or oversized request headers.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "Gateway rejected one or more invalid or oversized request headers."
           },
           "501": {
-            "description": "The Functions capability is intentionally disabled.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/FunctionsDisabledError"
                 }
               }
-            }
+            },
+            "description": "The Functions capability is intentionally disabled."
           },
           "503": {
-            "description": "The selected Knative runtime cannot serve workloads; no Function or runtime mutation was attempted.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/KnativeUnavailableError"
                 }
               }
-            }
+            },
+            "description": "The selected Knative runtime cannot serve workloads; no Function or runtime mutation was attempted."
           },
           "504": {
-            "description": "Gateway timed out while waiting for the downstream control-plane or adapter response.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "Gateway timed out while waiting for the downstream control-plane or adapter response."
           },
           "default": {
-            "description": "Unexpected gateway error.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "Unexpected gateway error."
           }
         },
-        "x-family": "functions",
-        "x-scope": "workspace",
-        "x-resource-type": "function_action",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Submit one workspace-scoped function action provisioning request with governed source, runtime, execution, and policy inputs",
+        "tags": [
+          "Functions"
+        ],
         "x-audiences": [
           "developer_external",
           "workspace_owner",
@@ -1245,13 +1242,24 @@
           "workspace_developer",
           "platform_team"
         ],
-        "x-visibility": "public",
-        "x-rate-limit-class": "provisioning",
-        "x-owning-service": "control_api",
         "x-downstream-adapters": [
           "knative",
           "local-control-plane"
         ],
+        "x-family": "functions",
+        "x-owning-service": "control_api",
+        "x-rate-limit-class": "provisioning",
+        "x-resource-type": "function_action",
+        "x-runtime-success-contract": {
+          "requiredBodyFields": {
+            "family": "functions",
+            "resourceType": "function_action"
+          },
+          "schema": "GatewayMutationAccepted",
+          "status": 202
+        },
+        "x-scope": "workspace",
+        "x-visibility": "public",
         "x-workspace-mutation-authorization": {
           "allowedWorkspaceRoles": [
             "workspace_owner",
@@ -1261,17 +1269,9 @@
           "deniedWorkspaceRoles": [
             "workspace_viewer"
           ],
+          "dependencyDisclosure": "after_authorization",
           "workspaceClaim": "workspace_id",
-          "workspaceClaimMatch": "required",
-          "dependencyDisclosure": "after_authorization"
-        },
-        "x-runtime-success-contract": {
-          "status": 202,
-          "schema": "GatewayMutationAccepted",
-          "requiredBodyFields": {
-            "family": "functions",
-            "resourceType": "function_action"
-          }
+          "workspaceClaimMatch": "required"
         }
       }
     },
@@ -1401,15 +1401,6 @@
       },
       "patch": {
         "operationId": "updateFunctions",
-        "summary": "Update one governed function action without exposing native namespace, subject, or unrestricted provider administration",
-        "tags": [
-          "Functions"
-        ],
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "parameters": [
           {
             "$ref": "#/components/parameters/XApiVersion"
@@ -1425,163 +1416,180 @@
           }
         ],
         "requestBody": {
-          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/FunctionActionWriteRequest"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "202": {
-            "description": "Function action update accepted.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GatewayMutationAccepted"
+                  "$ref": "#/components/schemas/FunctionDeploymentAccepted"
                 }
               }
-            }
+            },
+            "description": "Function action update accepted."
           },
           "400": {
-            "description": "The request is malformed or contextually inconsistent.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The request is malformed or contextually inconsistent."
           },
           "403": {
-            "description": "The caller is authenticated but not authorized for this scope.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The caller is authenticated but not authorized for this scope."
           },
           "404": {
-            "description": "The requested resource was not found.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The requested resource was not found."
           },
           "409": {
-            "description": "The requested change conflicts with existing OpenWhisk state or an existing governed exposure.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The requested change conflicts with existing OpenWhisk state or an existing governed exposure."
           },
           "413": {
-            "description": "Gateway rejected the request because the body exceeded the configured size budget for this route family.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "Gateway rejected the request because the body exceeded the configured size budget for this route family."
           },
           "422": {
-            "description": "The request is valid JSON but violates logical-context, tenant-isolation, runtime, or policy guardrails.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The request is valid JSON but violates logical-context, tenant-isolation, runtime, or policy guardrails."
           },
           "429": {
-            "description": "Gateway QoS policy rejected the request rate for this route family.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "Gateway QoS policy rejected the request rate for this route family."
           },
           "431": {
-            "description": "Gateway rejected one or more invalid or oversized request headers.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "Gateway rejected one or more invalid or oversized request headers."
           },
           "501": {
-            "description": "The Functions capability is intentionally disabled.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/FunctionsDisabledError"
                 }
               }
-            }
+            },
+            "description": "The Functions capability is intentionally disabled."
           },
           "503": {
-            "description": "The selected Knative runtime cannot serve workloads; no Function or runtime mutation was attempted.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/KnativeUnavailableError"
                 }
               }
-            }
+            },
+            "description": "The selected Knative runtime cannot serve workloads; no Function or runtime mutation was attempted."
           },
           "504": {
-            "description": "Gateway timed out while waiting for the downstream control-plane or adapter response.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "Gateway timed out while waiting for the downstream control-plane or adapter response."
           },
           "default": {
-            "description": "Unexpected gateway error.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "Unexpected gateway error."
           }
         },
-        "x-family": "functions",
-        "x-scope": "workspace",
-        "x-resource-type": "function_action",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Update one governed function action without exposing native namespace, subject, or unrestricted provider administration",
+        "tags": [
+          "Functions"
+        ],
         "x-audiences": [
           "workspace_owner",
           "workspace_admin",
           "workspace_developer",
           "platform_team"
         ],
-        "x-visibility": "public",
-        "x-rate-limit-class": "provisioning",
-        "x-owning-service": "control_api",
         "x-downstream-adapters": [
           "knative",
           "local-control-plane"
         ],
+        "x-family": "functions",
+        "x-owning-service": "control_api",
+        "x-rate-limit-class": "provisioning",
+        "x-resource-type": "function_action",
+        "x-runtime-success-contract": {
+          "requiredBodyFields": {
+            "family": "functions",
+            "resourceType": "function_action"
+          },
+          "schema": "GatewayMutationAccepted",
+          "status": 202
+        },
+        "x-scope": "workspace",
+        "x-visibility": "public",
         "x-workspace-mutation-authorization": {
           "allowedWorkspaceRoles": [
             "workspace_owner",
@@ -1591,17 +1599,9 @@
           "deniedWorkspaceRoles": [
             "workspace_viewer"
           ],
+          "dependencyDisclosure": "after_authorization",
           "workspaceClaim": "workspace_id",
-          "workspaceClaimMatch": "required",
-          "dependencyDisclosure": "after_authorization"
-        },
-        "x-runtime-success-contract": {
-          "status": 202,
-          "schema": "GatewayMutationAccepted",
-          "requiredBodyFields": {
-            "family": "functions",
-            "resourceType": "function_action"
-          }
+          "workspaceClaimMatch": "required"
         }
       },
       "delete": {
@@ -45344,18 +45344,24 @@
                     },
                     {
                       "$ref": "#/components/schemas/FunctionWorkerBusyError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FunctionSecretUnavailableError"
                     }
                   ]
                 }
               }
             },
-            "description": "The selected Knative runtime cannot serve workloads; no invocation or successful activation was attempted. Native worker busy or unreachable after waiting at most 30 seconds within the call deadline: busy / at_capacity, retryable true.",
+            "description": "The selected Knative runtime cannot serve workloads; no invocation or successful activation was attempted. Native worker busy or unreachable after waiting at most 30 seconds within the call deadline: busy / at_capacity, retryable true. A secret of a native Function cannot be read: SECRET_UNAVAILABLE / secret_unavailable, retryable true; no guest code ran.",
             "headers": {
               "Retry-After": {
-                "description": "One second for a native worker capacity refusal.",
+                "description": "One second for a native worker capacity refusal, two for a secret that cannot be read.",
                 "schema": {
-                  "type": "string",
-                  "const": "1"
+                  "enum": [
+                    "1",
+                    "2"
+                  ],
+                  "type": "string"
                 }
               }
             }
@@ -46993,31 +46999,7 @@
         }
       },
       "delete": {
-        "tags": [
-          "Functions"
-        ],
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "x-audiences": [
-          "workspace_owner",
-          "workspace_admin",
-          "workspace_developer",
-          "platform_team"
-        ],
-        "x-downstream-adapters": [
-          "openwhisk"
-        ],
-        "x-family": "functions",
-        "x-owning-service": "control_api",
-        "x-scope": "workspace",
-        "x-visibility": "public",
-        "x-resource-type": "function_workspace_secret",
         "operationId": "deleteFunctionWorkspaceSecret",
-        "summary": "Delete a workspace-scoped governed function secret without disclosing secret material",
-        "x-rate-limit-class": "data-write",
         "parameters": [
           {
             "$ref": "#/components/parameters/XApiVersion"
@@ -47032,8 +47014,8 @@
             "$ref": "#/components/parameters/WorkspaceId"
           },
           {
-            "name": "secretName",
             "in": "path",
+            "name": "secretName",
             "required": true,
             "schema": {
               "pattern": "^[a-z][a-z0-9_-]{0,62}$",
@@ -47048,100 +47030,134 @@
               "x-falcone-affected-functions": {
                 "description": "JSON array of consuming Function resource IDs; the response has no body.",
                 "schema": {
-                  "type": "string",
-                  "example": "[\"fn-a\"]"
+                  "example": "[\"fn-a\"]",
+                  "type": "string"
                 }
               },
               "x-falcone-resolved-ref-count": {
                 "description": "Number of Functions declaring this secret, including retained declarations after revocation.",
                 "schema": {
-                  "type": "integer",
-                  "minimum": 0
+                  "minimum": 0,
+                  "type": "integer"
                 }
               }
             }
           },
           "400": {
-            "description": "The request is malformed or contextually inconsistent.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The request is malformed or contextually inconsistent."
           },
           "403": {
-            "description": "The caller is authenticated but not authorized for this scope.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The caller is authenticated but not authorized for this scope."
           },
           "404": {
-            "description": "The requested resource was not found.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The requested resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FunctionWorkspaceSecretInUse"
+                }
+              }
+            },
+            "description": "SECRET_IN_USE: a live Function version names the secret; the message and the functions list say which Functions."
           },
           "413": {
-            "description": "Gateway rejected the request because the payload exceeded allowed limits.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "Gateway rejected the request because the payload exceeded allowed limits."
           },
           "429": {
-            "description": "Gateway QoS policy rejected the request rate for this route family.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "Gateway QoS policy rejected the request rate for this route family."
           },
           "431": {
-            "description": "Gateway rejected one or more invalid or oversized request headers.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "Gateway rejected one or more invalid or oversized request headers."
           },
           "504": {
-            "description": "Gateway timed out while waiting for the downstream control-plane or adapter response.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "Gateway timed out while waiting for the downstream control-plane or adapter response."
           },
           "default": {
-            "description": "Unexpected gateway error.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "Unexpected gateway error."
           }
-        }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Delete a workspace-scoped governed function secret without disclosing secret material",
+        "tags": [
+          "Functions"
+        ],
+        "x-audiences": [
+          "workspace_owner",
+          "workspace_admin",
+          "workspace_developer",
+          "platform_team"
+        ],
+        "x-downstream-adapters": [
+          "openwhisk"
+        ],
+        "x-family": "functions",
+        "x-owning-service": "control_api",
+        "x-rate-limit-class": "data-write",
+        "x-resource-type": "function_workspace_secret",
+        "x-scope": "workspace",
+        "x-visibility": "public"
       }
     },
     "/v1/functions/actions/{resourceId}/definition-export": {
@@ -98667,15 +98683,15 @@
             "minLength": 3,
             "type": "string"
           },
-          "webAction": {
-            "$ref": "#/components/schemas/FunctionWebActionConfiguration"
-          },
           "secrets": {
-            "type": "array",
-            "description": "Declared workspace-secret names and env mappings only; resolved values are never persisted.",
+            "description": "Declared workspace-secret names and env mappings only; resolved values are never persisted. A native Function (Python, JavaScript or TypeScript built from source) may name at most 16, each an existing secret of at least 8 characters, and reads them with falcone.secret(name).",
             "items": {
               "$ref": "#/components/schemas/FunctionSecretDeclaration"
-            }
+            },
+            "type": "array"
+          },
+          "webAction": {
+            "$ref": "#/components/schemas/FunctionWebActionConfiguration"
           }
         },
         "required": [
@@ -109237,6 +109253,190 @@
             "type": "boolean"
           }
         }
+      },
+      "FunctionDeploymentAccepted": {
+        "additionalProperties": false,
+        "properties": {
+          "acceptedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "correlationId": {
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          },
+          "family": {
+            "type": "string"
+          },
+          "requestId": {
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          },
+          "resourceId": {
+            "type": "string"
+          },
+          "resourceType": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "accepted",
+              "queued"
+            ],
+            "type": "string"
+          },
+          "warnings": {
+            "description": "Accepted, with something the caller should know.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "enum": [
+                    "NO_SECRET_NAMED"
+                  ],
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "requestId",
+          "status",
+          "family",
+          "resourceType",
+          "resourceId",
+          "correlationId",
+          "acceptedAt"
+        ],
+        "type": "object"
+      },
+      "FunctionWorkspaceSecretInUse": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              "SECRET_IN_USE"
+            ],
+            "type": "string"
+          },
+          "functions": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "actionName": {
+                  "type": "string"
+                },
+                "resourceId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "resourceId",
+                "actionName"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "functions"
+        ],
+        "type": "object"
+      },
+      "FunctionSecretUnavailableError": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "const": "SECRET_UNAVAILABLE",
+            "type": "string"
+          },
+          "correlationId": {
+            "type": "string"
+          },
+          "detail": {
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "const": "secret_unavailable",
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason"
+            ],
+            "type": "object"
+          },
+          "message": {
+            "const": "A secret of this Function can't be read now.",
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "resource": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "type": {
+                "const": "function_action",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "id",
+              "path"
+            ],
+            "type": "object"
+          },
+          "retryable": {
+            "const": true,
+            "type": "boolean"
+          },
+          "status": {
+            "const": 503,
+            "type": "integer"
+          },
+          "timestamp": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "code",
+          "message",
+          "detail",
+          "retryable",
+          "requestId",
+          "correlationId",
+          "timestamp",
+          "resource"
+        ],
+        "type": "object"
       }
     }
   }

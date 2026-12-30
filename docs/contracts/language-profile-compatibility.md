@@ -1,11 +1,10 @@
 # Function builder compatibility
 
-The current language matrix is revision 14, imported byte for byte from
+The current language matrix is revision 15, imported byte for byte from
 `gntik-ai/falcone-serverless` commit
-`ad8caabe9029240249839b22ed10e3f961fb0c81`. Its provenance records the revision,
-commit and file digests. The previous matrix is revision 11 from
-`68fdc50d019811108b9bddab2d44857a94f342b6`, with a separate provenance and digest.
-Revisions 12 and 13 are not accepted as additional compiler records.
+`81f533ebdb98f2903c8503990c11e7a3e4723296`. Its provenance records the revision,
+commit and file digests. The previous matrix is revision 14 from
+`ad8caabe9029240249839b22ed10e3f961fb0c81`, with a separate provenance and digest.
 
 Source builds accept exactly the current or previous compiler record. Python's
 builder reports its compiler image; the other builders report the complete
@@ -13,10 +12,12 @@ compiler object. Matching records count as current. Stored catalog digests use
 the accepted record, so activation, rollback and calls preserve previous versions.
 
 Python, JavaScript and TypeScript accept exactly the plain `imports` list, or
-exactly `sourceImports` plus `httpHelperImports` with the current compiler. Plain
-sources receive 201 host calls; HTTP-helper sources receive 221. Go, Java and
-.NET retain their language budgets (1024, 201 and 1024 respectively).
-HTTP imports do not themselves grant access to any host.
+exactly `sourceImports` plus `httpHelperImports` when the source uses HTTPS, plus
+`secretsHelperImports` when it uses `falcone.secret` (current compiler only:
+revision 14 has no secret helper). Plain sources receive 201 host calls; the HTTP
+helper adds 20 and the secret helper 16. Go, Java and .NET retain their language
+budgets (1024, 201 and 1024 respectively). Neither import grants access to a host
+or to a secret by itself.
 
 Deploy this compatibility change to staging before releasing the next builder.
 That builder must use exactly the compiler records of the imported commit above.
