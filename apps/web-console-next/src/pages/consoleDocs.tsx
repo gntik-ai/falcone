@@ -50,6 +50,7 @@ const item = (id: string, label: string, value: string, render?: DescriptionItem
 
 function Service({ service }: { service: WorkspaceDocService }) {
   const { t } = useTranslation('pages.console-docs-page')
+  const serviceLabel = t(`serviceLabels.${service.serviceKey}`, { defaultValue: service.label })
   const announce = useAnnounce()
   const [selected, setSelected] = useState(() => sessionStorage.getItem(`docs-snippet-tab-${service.serviceKey}`) ?? '')
   const [copied, setCopied] = useState<string | null>(null)
@@ -57,9 +58,9 @@ function Service({ service }: { service: WorkspaceDocService }) {
   useEffect(() => () => clearTimeout(timer.current), [])
   const active = service.snippets.find((snippet) => snippet.id === selected) ?? service.snippets[0]
   return <details open className="min-w-0 space-y-3">
-    <summary className="cursor-pointer rounded text-lg font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring">{service.label}</summary>
-    <Metadata title={service.label} titleAs="h3" items={[
-      item('category', t('category'), service.category), item('endpoint', t('endpoint'), service.endpoint),
+    <summary className="cursor-pointer rounded text-lg font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring">{serviceLabel}</summary>
+    <Metadata title={serviceLabel} titleAs="h3" items={[
+      item('category', t('category'), t(`categories.${service.category}`, { defaultValue: service.category })), item('endpoint', t('endpoint'), service.endpoint),
       ...(service.port ? [item('port', t('port'), String(service.port))] : []),
     ]} />
     {active && <Tabs value={active.id} defaultValue={undefined} onValueChange={(value) => {
@@ -67,14 +68,14 @@ function Service({ service }: { service: WorkspaceDocService }) {
       sessionStorage.setItem(`docs-snippet-tab-${service.serviceKey}`, id)
       setSelected(id)
     }}>
-      <TabsList aria-label={t('snippetTabs', { service: service.label })} className="max-w-full flex-wrap">
-        {service.snippets.map((snippet) => <TabsTab key={snippet.id} value={snippet.id}>{snippet.label}</TabsTab>)}
+      <TabsList aria-label={t('snippetTabs', { service: serviceLabel })} className="max-w-full flex-wrap">
+        {service.snippets.map((snippet) => <TabsTab key={snippet.id} value={snippet.id}>{t(snippet.label)}</TabsTab>)}
       </TabsList>
       {service.snippets.map((snippet) => <TabsPanel key={snippet.id} value={snippet.id} keepMounted={false} className="min-w-0 space-y-2">
         <CodeBlock code={snippet.code} language={undefined} filename={undefined} showLineNumbers={false} highlightLines={[]}
           defaultWrap={true} wrapToggle={false} copyable={false} maxHeight={undefined} highlight={undefined}
-          label={t('snippetCode', { service: service.label })} className="min-w-0" ref={undefined} />
-        <Button type="button" variant="secondary" size="sm" aria-label={copied === snippet.id ? t('copied') : t('copyLabel', { label: snippet.label })}
+          label={t('snippetCode', { service: serviceLabel })} className="min-w-0" ref={undefined} />
+        <Button type="button" variant="secondary" size="sm" aria-label={copied === snippet.id ? t('copied') : t('copyLabel', { label: t(snippet.label) })}
           onClick={async () => {
             try {
               await navigator.clipboard.writeText(snippet.code)
@@ -83,7 +84,7 @@ function Service({ service }: { service: WorkspaceDocService }) {
               timer.current = setTimeout(() => setCopied(null), 2000)
             } catch { announce(t('copyError'), 'assertive') }
           }}>{copied === snippet.id ? t('copied') : t('copy')}</Button>
-        {snippet.secretPlaceholderRef !== null && <Text as="p" variant="supporting" tone="muted">{snippet.secretPlaceholderRef}</Text>}
+        {snippet.secretPlaceholderRef !== null && <Text as="p" variant="supporting" tone="muted">{t(snippet.secretPlaceholderRef)}</Text>}
       </TabsPanel>)}
     </Tabs>}
   </details>
@@ -245,7 +246,7 @@ function Documentation({ workspaceId }: { workspaceId: string }) {
           item('method', t('method'), data.authInstructions.method),
           ...(data.authInstructions.tokenEndpoint !== null ? [item('tokenEndpoint', t('tokenEndpoint'), data.authInstructions.tokenEndpoint)] : []),
           item('clientId', t('clientId'), data.authInstructions.clientIdPlaceholder), item('clientSecret', t('clientSecret'), data.authInstructions.clientSecretPlaceholder),
-          item('scopes', t('scopes'), data.authInstructions.scopeHint), item('consoleRef', t('consoleRef'), data.authInstructions.consoleRef),
+          item('scopes', t('scopes'), data.authInstructions.scopeHint), item('consoleRef', t('consoleRef'), t(data.authInstructions.consoleRef)),
         ]} /></section>
         <section aria-label={t('services')} className="min-w-0 space-y-6">
           <SectionHeader title={t('services')} description={null} count={undefined} actions={[]} as="h2" bordered={false} headingId={undefined} className="min-w-0" />

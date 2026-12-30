@@ -451,8 +451,7 @@ function workspaceDocsInternalClient(c, capabilities = {}) {
       capabilities: [
         {
           key: 'postgres-database',
-          endpoint: `${baseUrl}/v1/postgres/workspaces/${workspaceId}`,
-          name: 'workspace data'
+          endpoint: `${baseUrl}/v1/postgres/workspaces/${workspaceId}`
         },
         ...(capabilities.mongoExecutor ? [{
           key: 'mongo-collection',

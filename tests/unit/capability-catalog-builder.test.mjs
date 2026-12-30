@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import en from '../../apps/web-console-next/src/locales/en/pages.console-docs-page.json' with { type: 'json' };
 import { buildCatalog, buildExamples } from '../../packages/workspace-docs-service/src/capability-catalog-builder.mjs';
 
 const workspaceContext = {
@@ -61,7 +62,9 @@ test('buildCatalog includes dependency note for realtime subscriptions', () => {
     }
   ], workspaceContext);
 
-  assert.match(item.dependencyNote, /kafka-events/);
+  assert.equal(item.dependencyNote, 'dependencyNotes.eventStreaming');
+  const note = item.dependencyNote.split('.').reduce((value, key) => value[key], en);
+  assert.match(note, /kafka-events/);
 });
 
 test('buildCatalog maps transitional provisioning status', () => {

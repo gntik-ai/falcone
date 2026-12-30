@@ -15,6 +15,10 @@ async function invoke({ role = 'tenant_admin', actorType = 'user', isServiceAcco
       assert.deepEqual(values, [workspaceId, 'tenant-t']);
       return { rows: owned ? [{ id: workspaceId }] : [] };
     }
+    if (sql.includes('FROM workspace_databases')) {
+      assert.deepEqual(values, [workspaceId, 'tenant-t']);
+      return { rows: [] };
+    }
     if (sql.includes('workspace_doc_notes') || sql.includes('workspace_doc_access_log')) {
       return { rows: [], rowCount: 1 };
     }
