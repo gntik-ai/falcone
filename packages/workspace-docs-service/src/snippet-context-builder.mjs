@@ -21,7 +21,9 @@ function buildReplacements(baseUrl, workspaceId, capability) {
   const endpoint = capability.endpoint ?? capability.host ?? capability.url ?? baseUrl
   const port = capability.port ?? null
   return {
-    '{HOST}': endpoint,
+    '{HOST}': capability.serviceKey === 'postgres-database' || capability.key === 'postgres-database' ? capability.host ?? '' : endpoint,
+    '{HTTP_ENDPOINT}': endpoint,
+    '{DATABASE_PATH}': capability.resourceName ? encodeURIComponent(capability.resourceName) : '<DATABASE>',
     '{PORT}': port ?? '',
     '{RESOURCE_NAME}': capability.resourceName ?? capability.name ?? '',
     '{RESOURCE_EXTRA_A}': capability.resourceExtraA ?? capability.database ?? capability.region ?? '',
@@ -41,15 +43,23 @@ function normalizeCapability(baseUrl, workspaceId, capability) {
     ? `${baseUrl}/v1/webhooks`
     : serviceKey === 'scheduling'
       ? `${baseUrl}/v1/schedules`
-      : capability.endpoint ?? capability.host ?? capability.url ?? baseUrl
+      : ['postgres-database', 'mongo-collection'].includes(serviceKey)
+        ? capability.endpoint ?? `${baseUrl}/v1/${serviceKey === 'postgres-database' ? 'postgres' : 'mongo'}/workspaces/${encodeURIComponent(workspaceId)}`
+        : capability.endpoint ?? capability.host ?? capability.url ?? baseUrl
 
   const replacements = buildReplacements(baseUrl, workspaceId, { ...capability, endpoint })
+  const directPostgres = Boolean(capability.directAccess && capability.host && /^[a-zA-Z0-9.-]+$/.test(capability.host)
+    && Number.isInteger(Number(capability.port)) && Number(capability.port) > 0
+    && Number(capability.port) <= 65535 && capability.resourceName)
   const snippets = catalog
     .filter((template) => template.serviceKey === serviceKey)
+    .filter((template) => serviceKey !== 'mongo-collection' || template.id === 'mongo-http')
+    .filter((template) => serviceKey !== 'postgres-database'
+      || (directPostgres ? template.id !== 'postgres-http' : template.id === 'postgres-http'))
     .map((template) => ({
       id: template.id,
       label: template.label,
-      code: substitute(template.codeTemplate, replacements),
+      code: substitute(template.codeTemplate, template.language === 'uri' ? { ...replacements, '{RESOURCE_NAME}': encodeURIComponent(replacements['{RESOURCE_NAME}']) } : replacements),
       notes: [],
       hasPlaceholderSecrets: Boolean(template.secretPlaceholderRef),
       secretPlaceholderRef: template.secretPlaceholderRef

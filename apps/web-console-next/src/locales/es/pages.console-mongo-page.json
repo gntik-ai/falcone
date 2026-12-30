@@ -144,7 +144,7 @@
   "workspaceDenied": "Esta organización todavía no tiene áreas de trabajo. Pide a un propietario o administrador de la organización (o del área de trabajo) que cree la primera.",
   "snippets": "Fragmentos de conexión",
   "snippetsDescription": "Ejemplos generados en cliente a partir del contexto visible del recurso activo.",
-  "snippetUri": "MongoDB URI",
+  "snippetUri": "URI de MongoDB",
   "snippetNode": "Node.js — mongoose",
   "snippetPython": "Python — pymongo",
   "snippetNote": "La colección usa como base la base de datos seleccionada; revisa el marcador temporal del servidor si aún no hay un punto de conexión público.",

@@ -82,5 +82,67 @@
   "notFoundDescription": "No se encontró el área de trabajo solicitada.",
   "back": "Volver a las áreas de trabajo",
   "closeToast": "Cerrar notificación",
-  "notifications": "Notificaciones"
+  "notifications": "Notificaciones",
+  "credentialHints": {
+    "postgres-uri": "Usa la credencial del usuario de base de datos mostrada en la consola del workspace.",
+    "postgres-node-pg": "Usa la credencial del usuario de base de datos mostrada en la consola del workspace.",
+    "postgres-python-psycopg2": "Usa la credencial del usuario de base de datos mostrada en la consola del workspace.",
+    "postgres-query": "Ejecuta la consulta con la conexión PostgreSQL del workspace.",
+    "mongo-uri": "Usa la contraseña o API key del usuario Mongo provisionado para este workspace.",
+    "mongo-node-mongoose": "Usa la contraseña o API key del usuario Mongo provisionado para este workspace.",
+    "mongo-python-pymongo": "Usa la contraseña o API key del usuario Mongo provisionado para este workspace.",
+    "mongo-find": "Ejecuta el ejemplo con tus credenciales Mongo del workspace.",
+    "kafka-produce-node": "Usa las credenciales Kafka provisionadas para este workspace.",
+    "kafka-consume-node": "Usa las credenciales Kafka provisionadas para este workspace.",
+    "kafka-list-topics": "Configura SASL/TLS con las credenciales Kafka del workspace antes de ejecutar este comando.",
+    "storage-aws-cli": "Sustituye los placeholders por tus access keys del workspace o credenciales temporales.",
+    "storage-node-sdk": "Sustituye los placeholders por tus access keys del workspace o credenciales temporales.",
+    "storage-python-boto3": "Sustituye los placeholders por tus access keys del workspace o credenciales temporales.",
+    "storage-list-objects": "Autentícate con las access keys del workspace antes de listar objetos.",
+    "function-curl": "Añade tu token/API key real según la política HTTP expuesta por la función.",
+    "function-node-fetch": "Añade tu token/API key real según la política HTTP expuesta por la función.",
+    "function-python-requests": "Añade tu token/API key real según la política HTTP expuesta por la función.",
+    "function-list": "Configura tu contexto OpenWhisk con las credenciales del workspace antes de listar acciones.",
+    "realtime-js-browser-basic": "Obtén tu access token desde Keycloak antes de abrir la suscripción.",
+    "realtime-receive-events": "Autentícate primero y reutiliza la conexión realtime activa.",
+    "realtime-unsubscribe": "Usa la misma conexión autenticada del workspace para cancelar la suscripción.",
+    "webhooks-curl": "Usa un bearer token del workspace.",
+    "scheduling-curl": "Usa un bearer token del workspace.",
+    "postgres-http": "Usa un token bearer del espacio de trabajo y sustituye los marcadores de base de datos, esquema y tabla.",
+    "mongo-http": "Usa un token bearer del workspace y sustituye los marcadores de base de datos y colección."
+  },
+  "snippetLabels": {
+    "postgres-uri": "URI de PostgreSQL",
+    "postgres-query": "Consulta de ejemplo",
+    "mongo-uri": "URI de MongoDB",
+    "mongo-find": "Buscar documentos",
+    "kafka-produce-node": "Producir evento (Node.js)",
+    "kafka-consume-node": "Consumir eventos (Node.js)",
+    "kafka-list-topics": "Listar temas",
+    "storage-list-objects": "Listar objetos",
+    "function-list": "Listar acciones",
+    "realtime-receive-events": "Recibir eventos",
+    "realtime-unsubscribe": "Cancelar suscripción"
+  },
+  "dependencyNotes": {
+    "eventStreaming": "Requiere que Event Streaming (kafka-events) esté habilitado."
+  },
+  "credentialLocation": "Configuración → Aplicaciones → [tu aplicación] → Credenciales",
+  "serviceLabels": {
+    "postgres-database": "PostgreSQL",
+    "mongo-collection": "MongoDB",
+    "storage-bucket": "Bucket de almacenamiento",
+    "serverless-function": "Función sin servidor",
+    "realtime-subscription": "Tiempo real",
+    "webhooks": "Webhooks",
+    "scheduling": "Programación"
+  },
+  "categories": {
+    "data": "Datos",
+    "storage": "Almacenamiento",
+    "functions": "Funciones",
+    "realtime": "Tiempo real",
+    "webhooks": "Webhooks",
+    "scheduling": "Programación"
+  }
 }
