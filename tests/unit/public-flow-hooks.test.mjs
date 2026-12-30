@@ -1,3 +1,4 @@
+import { renderMetrics } from '../../apps/control-plane-executor/src/runtime/metrics-registry.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, createHmac, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
@@ -438,12 +439,15 @@ pgTest('Cross-pod lock contention bounds waiting deliveries and leaves metadata 
   const pending = Array.from({ length: 32 }, (_, i) => f.post(hook.address, f.signed(hook.secret, undefined, `waiting-${i}`)));
   // Wait until admission is full, without assuming network requests arrive in order.
   let saturated;
+  const quotaCount = () => Number(renderMetrics().split('\n').find(line => line.startsWith('falcone_flow_starts_rejected_total{start_type="webhook",reason="quota"} '))?.split(' ').at(-1) ?? 0);
+  const beforeQuota = quotaCount();
   for (let i = 0; i < 100; i++) {
     saturated = await f.post(other.address, f.signed(other.secret, undefined, `probe-${i}`));
     if (saturated.status === 429) break;
     await new Promise(resolve => setTimeout(resolve, 10));
   }
   assert.equal(saturated.status, 429);
+  assert.equal(quotaCount(), beforeQuota + 1);
   assert.equal((await f.post(hook.address, f.signed('wrong'))).status, 401);
   assert.equal((await f.pools[0].query('SELECT 1 AS available')).rows[0].available, 1);
   await release();
@@ -527,4 +531,28 @@ pgTest('Publication rejects duplicate webhook paths, including missing and defau
   }
   assert.equal((await f.pools[0].query('SELECT count(*) FROM flow_versions')).rows[0].count, '0');
   assert.equal((await f.pools[0].query('SELECT count(*) FROM flow_public_hooks')).rows[0].count, '0');
+});
+
+pgTest('Authenticated webhook admission refusals increment exactly one bounded series', async t => {
+  const f = await fixture(t), hook = (await f.publish()).triggers.webhooks[0];
+  const snapshot = () => new Map(renderMetrics().split('\n').filter(line => line.startsWith('falcone_flow_starts_rejected_total{')).map(line => {
+    const [key, value] = line.split(' '); return [key, Number(value)];
+  }));
+  async function check(reason, action, status) {
+    const before = snapshot();
+    assert.equal((await action()).status, status);
+    const after = snapshot();
+    const key = `falcone_flow_starts_rejected_total{start_type="webhook",reason="${reason}"}`;
+    assert.equal(after.get(key), (before.get(key) ?? 0) + 1);
+    for (const [series, value] of after) if (series !== key) assert.equal(value, before.get(series) ?? 0);
+  }
+  for (const body of ['{', '{}']) await check('invalid_input', () => f.post(hook.address, f.signed(hook.secret, body)), 400);
+  const hookId = hook.address.split('/').at(-1);
+  await f.hooks[0].manage({ identity: f.identity, flowId: 'flow', hookId, action: 'pause' });
+  await check('paused', () => f.post(hook.address, f.signed(hook.secret)), 401);
+  await f.hooks[0].manage({ identity: f.identity, flowId: 'flow', hookId, action: 'resume' });
+  for (let i = 0; i < 60; i++) await f.post(hook.address, f.signed(hook.secret, undefined, `metric-${i}`));
+  await check('quota', () => f.post(hook.address, f.signed(hook.secret, undefined, 'metric-limited')), 429);
+  f.advance(60001); f.mode('quota');
+  await check('quota', () => f.post(hook.address, f.signed(hook.secret, undefined, 'backend-quota')), 429);
 });

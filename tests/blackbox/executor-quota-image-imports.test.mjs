@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-test('executor image ships the entire static quota evaluator import graph', async () => {
+for (const entry of ['flow-quota-evaluator', 'metrics-registry']) test(`executor image ships the entire static ${entry} import graph`, async () => {
   const dockerfile = await readFile(path.join(root, 'apps/control-plane-executor/Dockerfile'), 'utf8');
   const copies = [...dockerfile.matchAll(/^COPY\s+(\S+)\s+(\/app\/\S+)\s*$/gm)].map(([, source, destination]) => ({ source, destination }));
   const seen = new Set();
@@ -18,10 +18,10 @@ test('executor image ships the entire static quota evaluator import graph', asyn
     const code = await readFile(file, 'utf8');
     assert.doesNotMatch(code, /\bimport\s*\(/, `no dynamic imports in ${relative}`);
     for (const [, specifier] of code.matchAll(/^\s*(?:import|export)\s+(?:[^'";]*?\s+from\s*)?['"]([^'"]+)['"]/gm)) {
-      if (specifier === 'node:crypto') continue;
+      if (specifier.startsWith('node:') || specifier === 'pg') continue;
       assert.ok(specifier.startsWith('.'), `only relative imports or node:crypto: ${relative}: ${specifier}`);
       await walk(path.resolve(path.dirname(file), specifier));
     }
   }
-  await walk(path.join(root, 'apps/control-plane-executor/src/runtime/flow-quota-evaluator.mjs'));
+  await walk(path.join(root, `apps/control-plane-executor/src/runtime/${entry}.mjs`));
 });

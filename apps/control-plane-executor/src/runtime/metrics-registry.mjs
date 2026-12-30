@@ -1,3 +1,4 @@
+import { createOperationalMetrics, createMetricRefresh, createMetricsReader } from '../../../../packages/observability/operational-metrics.mjs';
 // Zero-dependency Prometheus metrics registry (add-falcone-metrics-scrape-and-dashboards, #499).
 //
 // In-process counters + a latency histogram for HTTP requests, rendered in the Prometheus text
@@ -109,7 +110,48 @@ export function renderMetrics() {
   out.push('# HELP falcone_process_uptime_seconds Process uptime in seconds.');
   out.push('# TYPE falcone_process_uptime_seconds gauge');
   out.push(`falcone_process_uptime_seconds ${Math.floor((Date.now() - startedAtMs) / 1000)}`);
-  return out.join('\n') + '\n';
+  return out.join('\n') + '\n' + renderOperationalMetrics();
 }
 
 export const METRICS_CONTENT_TYPE = 'text/plain; version=0.0.4; charset=utf-8';
+
+const operations = createOperationalMetrics();
+const startTypes = ['manual', 'cron', 'webhook', 'platform_event', 'retry', 'other'];
+const runsStarted = operations.define('falcone_flow_runs_started_total', 'counter', 'Accepted flow runs.', { start_type: startTypes });
+const runsEnded = operations.define('falcone_flow_runs_ended_total', 'counter', 'Terminal flow runs observed by reconciliation.', { result: ['succeeded', 'failed', 'cancelled', 'terminated', 'timed_out', 'other'] });
+const startsRejected = operations.define('falcone_flow_starts_rejected_total', 'counter', 'Skipped or refused flow starts.', { start_type: startTypes, reason: ['overlap', 'expired', 'invalid_input', 'quota', 'forbidden', 'unavailable', 'refused', 'paused', 'filtered', 'invalid_event', 'chain_limit', 'other'] });
+const activeRuns = operations.define('falcone_flow_runs_active', 'gauge', 'Unfinished recorded native runs.');
+const oldestRun = operations.define('falcone_flow_oldest_active_run_age_seconds', 'gauge', 'Age of the oldest unfinished recorded native run.');
+const scheduleDelay = operations.define('falcone_flow_scheduled_start_delay_seconds', 'gauge', 'Delay of the last accepted scheduled start from its planned time.');
+const engineUp = operations.define('falcone_flow_engine_last_request_success', 'gauge', 'Whether the engine answered the last request.', {}, { initialize: false });
+let refreshRunMetrics = () => {};
+let oldestStartedAt = null;
+export const recordFlowRunStarted = start_type => runsStarted.add({ start_type });
+export const recordFlowRunEnded = result => runsEnded.add({ result });
+export const recordFlowStartRejected = (start_type, reason) => startsRejected.add({ start_type, reason });
+export const recordScheduledStartDelay = seconds => scheduleDelay.set({}, seconds);
+export const recordFlowEngineResponse = answered => engineUp.set({}, answered ? 1 : 0);
+export function configureFlowRunMetrics(pool, options) {
+  const reader = createMetricsReader(pool);
+  refreshRunMetrics = createMetricRefresh(
+    () => reader.query({ text: `SELECT count(*) AS active, min(metrics_started_at) AS oldest FROM flow_native_runs WHERE finished_at IS NULL AND parent_execution_id IS NULL`, query_timeout: 1000 }),
+    ({ rows }) => { activeRuns.set({}, rows[0].active); oldestStartedAt = rows[0].oldest; },
+    options,
+  );
+}
+function renderOperationalMetrics() {
+  refreshRunMetrics();
+  oldestRun.set({}, oldestStartedAt ? (Date.now() - new Date(oldestStartedAt).getTime()) / 1000 : 0);
+  return operations.render();
+}
+
+// All admission paths use the same bounded reason mapping.
+export function flowStartRejectionReason(error) {
+  const code = typeof error === 'string' ? error : error?.code;
+  return ({ SCHEDULE_RUN_ACTIVE: 'overlap', QUOTA_EXCEEDED: 'quota', INVALID_INPUT: 'invalid_input',
+    WORKFLOW_START_FORBIDDEN: 'forbidden', FORBIDDEN: 'forbidden',
+    FLOW_CHAIN_LIMIT: 'chain_limit', EVENT_TOO_LARGE: 'invalid_event', INVALID_EVENT_INPUT: 'invalid_event',
+    filtered: 'filtered', missed: 'expired', skipped: 'paused',
+    WORKFLOW_BACKEND_UNAVAILABLE: 'unavailable' })[code]
+    ?? (error?.statusCode >= 500 ? 'unavailable' : 'refused');
+}

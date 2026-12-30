@@ -1,3 +1,4 @@
+import { recordFlowStartRejected, flowStartRejectionReason } from './metrics-registry.mjs';
 import { createHash } from 'node:crypto';
 import pg from 'pg';
 import { isDeepStrictEqual } from 'node:util';
@@ -146,7 +147,9 @@ export function createEventDeliveryHandler({ store, prepare, send, accept, start
       const state = existing ?? { firstSeen: now(), attempts: 0 };
       if (state.result) return;
       if (state.retryAt > now()) return state.retryAt - now();
-      const finish = async result => { delete state.prepared; state.result = result; await save(state); logger.info?.('[flow-event-trigger]', { key, result }); };
+      const finish = async result => { delete state.prepared; state.result = result; await save(state);
+        if (result !== 'started') recordFlowStartRejected('platform_event', flowStartRejectionReason(result));
+        logger.info?.('[flow-event-trigger]', { key, result }); };
       if (!state.prepared && reg.start_offsets?.[partition] != null && BigInt(message.offset) < BigInt(reg.start_offsets[partition])) return;
       const headers = Object.fromEntries(Object.entries(message.headers ?? {}).map(([name, value]) => [name, Array.isArray(value) ? value.map(v => v.toString()) : value?.toString() ?? null]));
       const chainLength = Number(headers[FLOW_CHAIN_HEADER] ?? 0) + 1;

@@ -1,3 +1,4 @@
+import { recordFlowStartRejected, recordScheduledStartDelay, flowStartRejectionReason } from './metrics-registry.mjs';
 // Flow trigger registry (change: add-flows-triggers).
 //
 // The SINGLE place that converts a published flow's trigger declarations into ACTIVE listeners and
@@ -1200,11 +1201,13 @@ export async function syncNativeSchedules(client, scope, version, triggers, now 
 }
 
 export function createNativeScheduleRunner({ pool, prepare, send, accept, status, cancel, now = Date.now, logger = console }) {
+  const metricEvents = new WeakMap();
   const scope = row => [row.tenant_id, row.workspace_id, row.flow_id];
   const identity = row => ({ tenantId: row.tenant_id, workspaceId: row.workspace_id, actorId: 'flow-scheduler', roleName: 'service' });
   async function transaction(row, callback) {
     const client = await pool.connect();
     try {
+      metricEvents.set(client, []);
       await client.query('BEGIN');
       await client.query("SELECT set_config('app.tenant_id',$1,true),set_config('app.workspace_id',$2,true)", scope(row).slice(0, 2));
       const flow = (await client.query(`SELECT * FROM flow_definitions WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3 FOR UPDATE`, scope(row))).rows[0];
@@ -1212,13 +1215,19 @@ export function createNativeScheduleRunner({ pool, prepare, send, accept, status
       const state = (await client.query(`SELECT * FROM flow_schedule_state WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3 FOR UPDATE`, scope(row))).rows[0];
       const result = await callback(client, flow, state);
       await client.query('COMMIT');
+      for (const record of metricEvents.get(client) ?? []) record();
       return result;
     } catch (error) { await client.query('ROLLBACK'); throw error; }
     finally { client.release(); }
   }
-  async function outcome(client, row, planned, result, runId = null) {
-    await client.query(`INSERT INTO flow_schedule_occurrences (tenant_id,workspace_id,flow_id,trigger_id,planned_at,result,run_id)
+  async function outcome(client, row, planned, result, runId = null, manual = false) {
+    const inserted = await client.query(`INSERT INTO flow_schedule_occurrences (tenant_id,workspace_id,flow_id,trigger_id,planned_at,result,run_id)
       VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`, [...scope(row), row.trigger_id, planned, result, runId]);
+    if (inserted.rowCount === 1) metricEvents.get(client)?.push(() => {
+      if (result === 'started') {
+        if (!manual) recordScheduledStartDelay((now() - +new Date(planned)) / 1000);
+      } else recordFlowStartRejected('cron', result === 'skipped' ? 'overlap' : flowStartRejectionReason(result));
+    });
     await client.query(`UPDATE flow_schedules SET
         last_result=CASE WHEN last_planned_at IS NULL OR last_planned_at <= $5 THEN $6 ELSE last_result END,
         last_planned_at=GREATEST(last_planned_at,$5),last_run_id=COALESCE($7,last_run_id)
@@ -1247,7 +1256,7 @@ export function createNativeScheduleRunner({ pool, prepare, send, accept, status
     }
     await transaction(row, async (client, _flow, state) => {
       if (state.pending?.key !== pending.key) return;
-      await outcome(client, { ...row, trigger_id: pending.triggerId }, pending.planned, result, receipt?.runId);
+      await outcome(client, { ...row, trigger_id: pending.triggerId }, pending.planned, result, receipt?.runId, pending.manual);
       await client.query(`UPDATE flow_schedule_state SET pending=NULL,active=$4 WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3`,
         [...scope(row), receipt ? { prepared: pending.prepared, receipt } : null]);
     });
@@ -1349,17 +1358,23 @@ export function createNativeScheduleRunner({ pool, prepare, send, accept, status
   }
   async function trigger(row, callerIdentity) {
     const planned = new Date(now()), startBefore = new Date(now() + row.catchup_ms).toISOString();
-    const prepared = await prepare({ identity: callerIdentity ?? identity(row), flowId: row.flow_id, version: row.version, triggerType: 'cron' });
-    const key = `cron:manual:${randomUUID()}`;
-    prepared.body.idempotencyKey = key;
-    prepared.body.startBefore = startBefore;
-    const pending = { key, planned, startBefore, triggerId: row.trigger_id, version: row.version, prepared, manual: true };
-    await transaction(row, async (client, flow, state) => {
-      if (!flow || flow.published_version !== row.version) throw clientError('Schedule not found', 404, 'SCHEDULE_NOT_FOUND');
-      if (state.pending || state.active) throw clientError('A scheduled start or run is active', 409, 'SCHEDULE_RUN_ACTIVE');
-      await client.query('UPDATE flow_schedule_state SET pending=$4,preparation_retry_at=NULL WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3', [...scope(row), pending]);
-    });
-    const result = await settle({ ...row, pending });
+    let persistedPending;
+    try {
+      const prepared = await prepare({ identity: callerIdentity ?? identity(row), flowId: row.flow_id, version: row.version, triggerType: 'cron' });
+      const key = `cron:manual:${randomUUID()}`;
+      prepared.body.idempotencyKey = key;
+      prepared.body.startBefore = startBefore;
+      const pending = persistedPending = { key, planned, startBefore, triggerId: row.trigger_id, version: row.version, prepared, manual: true };
+      await transaction(row, async (client, flow, state) => {
+        if (!flow || flow.published_version !== row.version) throw clientError('Schedule not found', 404, 'SCHEDULE_NOT_FOUND');
+        if (state.pending || state.active) throw clientError('A scheduled start or run is active', 409, 'SCHEDULE_RUN_ACTIVE');
+        await client.query('UPDATE flow_schedule_state SET pending=$4,preparation_retry_at=NULL WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3', [...scope(row), pending]);
+      });
+    } catch (error) {
+      recordFlowStartRejected('cron', flowStartRejectionReason(error));
+      throw error;
+    }
+    const result = await settle({ ...row, pending: persistedPending });
     if (result && result !== 'started') throw clientError('Scheduled start refused', result === 'missed' ? 409 : 422, result);
   }
   async function cleanup() {

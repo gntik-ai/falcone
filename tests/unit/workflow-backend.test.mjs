@@ -79,7 +79,7 @@ test('WorkflowBackend native routing records survive adapter recreation', { skip
   await first.set(executionId, row);
   const restored = await createNativeRunStore(pool).get(executionId);
   assert.deepEqual(restored, { tenantId: identity.tenantId, workspaceId: identity.workspaceId, flowId, version: 1, runId, input: row.input, flowRef: row.flowRef, parentExecutionId: row.parentExecutionId });
-  assert.deepEqual(await first.unfinished(), [{ executionId, tenantId: identity.tenantId, workspaceId: identity.workspaceId, runId }]);
+  assert.deepEqual(await first.unfinished(), [{ executionId, tenantId: identity.tenantId, workspaceId: identity.workspaceId, runId, parentExecutionId: row.parentExecutionId }]);
   assert.equal(await first.get("' OR true --"), undefined);
   await first.finish(executionId, { ...row, workspaceId: 'foreign' });
   assert.equal((await pool.query('SELECT finished_at FROM flow_native_runs')).rows[0].finished_at, null);

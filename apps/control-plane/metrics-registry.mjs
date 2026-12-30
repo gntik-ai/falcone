@@ -1,3 +1,4 @@
+import { createOperationalMetrics, createMetricRefresh, createMetricsReader } from '../../packages/observability/operational-metrics.mjs';
 // Zero-dependency Prometheus metrics registry (add-falcone-metrics-scrape-and-dashboards, #499).
 //
 // In-process counters + a latency histogram for HTTP requests, rendered in the Prometheus text
@@ -102,7 +103,45 @@ export function renderMetrics(secretBackend = { state: 'disabled', consecutiveFa
       + `capability="${esc(capability)}",operation="${esc(operation)}",mode="${esc(mode)}",`
       + `state="${esc(state)}",reason="${esc(reason)}",result="${esc(result)}"} ${value}`);
   }
-  return out.join('\n') + '\n';
+  refreshBuildMetrics();
+  return out.join('\n') + '\n' + operations.render();
 }
 
 export const METRICS_CONTENT_TYPE = 'text/plain; version=0.0.4; charset=utf-8';
+
+const operations = createOperationalMetrics();
+const callsEnded = operations.define('falcone_function_calls_ended_total', 'counter', 'Completed native Function calls.', { result: ['success', 'function_error', 'time_limit', 'refused', 'platform_error'] });
+const poolFull = operations.define('falcone_function_pool_full_total', 'counter', 'Calls refused after pool capacity retries.');
+const callDuration = operations.histogram('falcone_function_call_duration_seconds', 'Native Function call duration including retries.');
+const poolSlots = ['default', 'pool_1', 'pool_2', 'pool_3', 'pool_4', 'pool_5', 'pool_6', 'pool_7', 'pool_8', 'other'];
+const poolUp = operations.define('falcone_function_pool_last_request_success', 'gauge', 'Whether a Functions pool answered its last request.', { pool: poolSlots });
+const buildsEnded = operations.define('falcone_function_builds_ended_total', 'counter', 'Durable completed source build totals.', { language: ['python', 'javascript', 'typescript', 'go', 'java', 'dotnet', 'other'], result: ['succeeded', 'failed', 'other'] });
+export function recordFunctionCall(result, seconds) {
+  const outcome = result?.revisionStarting ? 'refused' : ({ success: 'success', user: 'function_error', timeout: 'time_limit', refused: 'refused' }[result?.outcome] ?? 'platform_error');
+  callsEnded.add({ result: outcome });
+  callDuration(seconds);
+  if (result?.poolFull === true) poolFull.add();
+}
+export const recordFunctionPoolResponse = (pool, answered) => poolUp.set({ pool }, answered ? 1 : 0);
+let refreshBuildMetrics = () => {};
+export function configureFunctionBuildMetrics(pool, options) {
+  const reader = createMetricsReader(pool);
+  refreshBuildMetrics = createMetricRefresh(
+    () => reader.query({ text: `SELECT language, result, total FROM function_build_metric_totals`, query_timeout: 1000 }),
+    ({ rows }) => {
+      // Fold unknown languages/results into one bounded series before replacing samples.
+      const totals = new Map();
+      for (const row of rows) {
+        const language = ['python', 'javascript', 'typescript', 'go', 'java', 'dotnet'].includes(row.language) ? row.language : 'other';
+        const result = ['succeeded', 'failed'].includes(row.result) ? row.result : 'other';
+        const key = `${language}|${result}`;
+        totals.set(key, (totals.get(key) ?? 0) + Number(row.total));
+      }
+      for (const [key, total] of totals) {
+        const [language, result] = key.split('|');
+        buildsEnded.set({ language, result }, total);
+      }
+    },
+    options,
+  );
+}

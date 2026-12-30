@@ -1,3 +1,4 @@
+import { recordFunctionCall } from './metrics-registry.mjs';
 import { normalizeFunctionHosts, hostChanges, httpGrants } from './function-egress.mjs';
 import { FUNCTION_LANGUAGES, languageForRuntime, readsSecrets } from './function-builds/languages.mjs';
 import { readSelection } from './functions-api/backend-selection/index.mjs';
@@ -992,10 +993,15 @@ async function recordNativeRefusal(ctx, st, row, refusal, caller = nativeCallCal
 // Knative always receives `caller`, in signed claims; a native Function only with `nativeCaller`.
 export async function runAuthorizedFunction(ctx, r, { params, caller, payload, nativeCaller = false }) {
   const st = ctx.store ?? store;
+  const callStarted = Date.now();
   const callCaller = payload?.flow ? { kind: 'flow_run', id: payload.flow.runId, ...payload.flow }
     : { ...nativeCallCaller({ ...ctx.identity, ...caller }), id: caller?.principal ?? ctx.identity?.sub ?? null };
+  const admissionRefusal = async refusal => {
+    recordFunctionCall({ outcome: 'refused' }, (Date.now() - callStarted) / 1000);
+    return { refusal: await recordNativeRefusal(ctx, st, r, refusal, callCaller, payload) };
+  };
   const pinned = await pinSynchronousInvoke(ctx, r);
-  if (pinned.refusal) return { refusal: await recordNativeRefusal(ctx, st, r, pinned.refusal, callCaller, payload) };
+  if (pinned.refusal) return admissionRefusal(pinned.refusal);
   const awaitingNativeRevision = pinned.backend !== 'native' && !r.ksvc_name && nativeFunctionRuntime(ctx, r.runtime);
   const dependencyError = functionDependencyGate(ctx, 'invoke', {
     tenantId: r.tenant_id, workspaceId: r.workspace_id, resourceId: r.resource_id,
@@ -1006,7 +1012,7 @@ export async function runAuthorizedFunction(ctx, r, { params, caller, payload, n
     const scope = { tenantId: r.tenant_id, workspaceId: r.workspace_id, functionId: r.resource_id };
     const served = await functionsPoolFor(ctx.env ?? process.env, scope);
     const refusalKind = !served ? 'pool' : await servingRevisionId(ctx.pool, scope) ? 'revision' : 'unbuilt';
-    return { refusal: await recordNativeRefusal(ctx, st, r, invokeRefusal(ctx, r, refusalKind), callCaller, payload) };
+    return admissionRefusal(invokeRefusal(ctx, r, refusalKind));
   }
   const startedAt = new Date().toISOString();
   let activationId;
@@ -1014,7 +1020,7 @@ export async function runAuthorizedFunction(ctx, r, { params, caller, payload, n
   if (pinned.backend === 'native') {
     activationId = `act_${randomUUID().slice(0, 12)}`;
     const native = await dispatchPinnedNative(ctx, r, pinned, activationId);
-    if (native.refusal) return { refusal: await recordNativeRefusal(ctx, st, r, native.refusal, callCaller, payload) };
+    if (native.refusal) return admissionRefusal(native.refusal);
     run = await native.invoke(params, nativeCaller ? caller : undefined);
     if (run.revisionStarting) return { refusal: await recordNativeRefusal(ctx, st, r, {
       ...invokeRefusal(ctx, r, 'starting'), headers: { 'Retry-After': '2' },
