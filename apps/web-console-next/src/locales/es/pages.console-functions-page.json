@@ -474,5 +474,28 @@
     "example": "Ejemplo",
     "unavailable": "Los secretos todavía no están disponibles para este lenguaje.",
     "remove": "Quita los secretos elegidos para desplegar en este lenguaje."
+  },
+  "internet": {
+    "failure": "{code}: {explanation}",
+    "remove": "Elimina todos los nombres de host antes de desplegar en este lenguaje.",
+    "misconfigured": "El dominio de la instalación falta o no es válido. Contacta con el administrador para habilitar las llamadas externas.",
+    "disabled": "Esta instalación no permite llamadas externas.",
+    "unsupported": "El acceso a Internet requiere una Function de Python, JavaScript o TypeScript compilada desde código fuente.",
+    "invalid": "Usa como máximo 10 nombres de host públicos exactos, únicos y en minúsculas permitidos por la instalación, sin puertos ni rutas. Entrada rechazada: {entry}",
+    "title": "Acceso a Internet",
+    "help": "Solo funciona HTTPS en el puerto 443 a direcciones públicas. El acceso pertenece a esta versión; cambiarlo requiere un despliegue.",
+    "names": "Nombres de host permitidos",
+    "edit": "Añade o elimina un nombre por línea, hasta 10. Usa nombres exactos en minúsculas sin puerto, ruta, dirección IP ni comodín. Los nombres internacionales necesitan su forma xn--. Se rechazan los dominios local, internal, svc y de la instalación.",
+    "none": "No hay hosts declarados; se deniegan las llamadas externas.",
+    "limits": "Cada llamada: como máximo 10 segundos y 1 MiB. Como máximo 20 llamadas por intento.",
+    "behavior": "No se añade User-Agent automáticamente. Las redirecciones se devuelven y no se siguen. Las llamadas denegadas, fallidas o agotadas solo muestran su código.",
+    "example": "Ejemplo HTTP",
+    "unavailable": "El acceso a Internet aún no está disponible para Go, Java y .NET.",
+    "errors": {
+      "HTTP_DENIED": "Esta dirección no está permitida. Comprueba los hosts de la versión y usa HTTPS en el puerto 443 a una dirección pública.",
+      "HTTP_TIMEOUT": "La llamada externa tardó demasiado. Su resultado puede ser desconocido.",
+      "HTTP_LIMIT": "La llamada superó el límite de tamaño o el límite de 20 llamadas del intento.",
+      "HTTP_FAILED": "La llamada externa falló. Su resultado puede ser desconocido."
+    }
   }
 }

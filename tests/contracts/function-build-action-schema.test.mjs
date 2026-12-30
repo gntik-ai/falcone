@@ -43,7 +43,7 @@ for (const file of ['families/functions.openapi.json', 'control-plane.openapi.js
         resource_id: 'fn_12345678-abc', tenant_id: 'tenant-123', workspace_id: 'workspace-123', action_name: 'hello',
         runtime: 'python:3.12', entrypoint: 'main', source_code: 'def main(params): return params',
         memory_mb: 256, timeout_ms: 60000, created_at: now, updated_at: now,
-        secret_refs: [{ name: 'workspace-secret', env: 'WORKSPACE_SECRET' }],
+        secret_refs: [{ name: 'workspace-secret', env: 'WORKSPACE_SECRET' }], allowed_hosts: ['api.example.com'],
       };
       const serving = state === 'healthy' ? 'rev_123' : null;
       const build = state === 'never built' ? null : {
@@ -76,6 +76,7 @@ for (const file of ['families/functions.openapi.json', 'control-plane.openapi.js
         assert.equal(action.activeVersionId, serving ? 'fnv_123' : null);
         assert.equal(action.servingRevisionId, serving);
         assert.deepEqual(action.latestBuild, build ? buildOut(build, serving) : null);
+        assert.deepEqual(action.execution.allowedHosts, ['api.example.com']);
         assert.deepEqual(action.execution.secrets, [{ name: 'workspace-secret', env: 'WORKSPACE_SECRET' }]);
         const validate = ajv.compile({ $ref: `functions#/components/schemas/${schema}` });
         assert.ok(validate(body), JSON.stringify(validate.errors));

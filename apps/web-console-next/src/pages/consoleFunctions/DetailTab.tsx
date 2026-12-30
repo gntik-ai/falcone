@@ -1,3 +1,4 @@
+import { InternetSection } from './InternetSection'
 import type { TFunction } from 'i18next'
 import { CodeBlock, CopyButton, JsonViewer, Text } from '@gntik-ai/ui'
 import { DescriptionListCard, SectionHeader, StatusTimeline, type DescriptionItem } from '@gntik-ai/blocks'
@@ -122,6 +123,7 @@ export function DetailTab({ s }: { s: Fn }) {
       <Json value={a.execution?.environment} label={t('advanced.environment')} />
       <Json value={a.execution?.parameters} label={t('advanced.parameters')} />
     </div>
+    {a.nativeEngine && <InternetSection s={s} readOnly={true} language={s.inventory.data?.sourceLanguages?.find(item => item.runtimeIds.includes(a.execution.runtime ?? ''))?.language ?? ({ nodejs: 'javascript', python: 'python', typescript: 'typescript' } as Record<string, string>)[(a.execution.runtime ?? '').split(':')[0]!] ?? 'unavailable'} />}
     {card(t, 'secrets', t('secrets.title'), [
       { id: 'refs', label: t('secrets.refs'), value: refs },
       { id: 'createdAt', label: t('secrets.createdAt'), value: a.timestamps?.createdAt },

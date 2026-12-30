@@ -1,5 +1,6 @@
 import { languageForBuild, helperImports, maxHostCalls, componentLimit } from './languages.mjs';
 import { createHash } from 'node:crypto';
+import { httpGrants } from '../function-egress.mjs';
 import { secretGrants } from '../function-secret-refs.mjs';
 import { deployPythonComponent } from '../functions-api/revisions/python-component.mjs';
 import { sourceBuildEnabled } from './mode.mjs';
@@ -54,7 +55,7 @@ export function builtFunctionPolicy(row, imports) {
     budgets: { fuel: language?.componentPolicy.fuel ?? 100000000, timeoutMs: row.timeout_ms ?? 120000, memoryBytes: (row.memory_mb ?? 256) * 1048576, maxHostCalls: maxHostCalls(language, helpers) },
     grants: [
       { family: 'storage', interface: 'falcone:host/storage@0.2.0', scope: { prefixes: [path] } },
-      { family: 'http', interface: 'falcone:host/http@0.2.0', scope: { hosts: ['source-build.invalid'] } },
+      ...httpGrants(row.allowed_hosts),
       { family: 'event', interface: 'falcone:host/events@0.2.0', scope: { topics: [path.replaceAll('/', '.')] } },
       { family: 'workflow', interface: 'falcone:host/workflows@0.2.0', scope: { targets: [path.replaceAll('/', '.')] } },
       ...secretGrants(row.secret_names),

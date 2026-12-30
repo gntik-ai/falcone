@@ -40,6 +40,7 @@ export function Invitations({ tenantId, reload }: { tenantId: string; reload: nu
   ]
   return <section className="min-w-0 space-y-4" aria-label={t('invitations')}>
     <Heading title={t('invitations')} />
+    <p>{t('invitationAddressPrivacy')}</p>
     {result?.failure ? <><Notice message={t('invitationsFailure')} /><Action onClick={() => { setError(''); setRevision((value) => value + 1) }}>{t('retry')}</Action></> : !result?.rows ? <Loading label={t('invitationsLoading')} /> : result.rows.length ? <Table rows={result.rows} columns={columns} id={(row) => row.id} label={t('invitations')} /> : <Empty title={t('invitationsEmpty')} />}
     {error && <><Notice message={error} /><Action onClick={() => { setError(''); setRevision((value) => value + 1) }}>{t('retry')}</Action></>}
     {resendId && <form onSubmit={(event) => { event.preventDefault(); void mutate(resendId, true) }} className="space-y-3">

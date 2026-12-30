@@ -11,7 +11,7 @@ export function FlowNameProvider({ children }: { children: ReactNode }) {
 
 export function usePublishedFlowName(workspaceId: string | null, flowId?: string): string | undefined {
   const { loaded } = useContext(FlowNameContext)
-  return loaded?.workspaceId === workspaceId && loaded.flowId === flowId ? loaded.name || undefined : undefined
+  return loaded && loaded.workspaceId === workspaceId && loaded.flowId === flowId ? loaded.name || undefined : undefined
 }
 
 export function usePublishFlowName(workspaceId: string, flowId: string, name?: string) {

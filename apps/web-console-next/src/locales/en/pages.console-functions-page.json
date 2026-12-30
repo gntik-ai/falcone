@@ -474,5 +474,28 @@
     "example": "Example",
     "unavailable": "Secrets are not available yet for this language.",
     "remove": "Remove the chosen secrets to deploy in this language."
+  },
+  "internet": {
+    "failure": "{code}: {explanation}",
+    "remove": "Remove all host names before deploying in this language.",
+    "misconfigured": "The installation domain is missing or invalid. Contact the administrator to enable outside calls.",
+    "disabled": "This installation does not allow outside calls.",
+    "unsupported": "Internet access requires a Python, JavaScript or TypeScript Function built from source.",
+    "invalid": "Use at most 10 unique lower-case exact public host names allowed by the installation, without ports or paths. Refused entry: {entry}",
+    "title": "Internet access",
+    "help": "Only HTTPS on port 443 to public addresses works. Access belongs to this version; changing it requires deployment.",
+    "names": "Allowed host names",
+    "edit": "Add or remove one name per line, up to 10. Use exact lower-case names without a port, path, IP address or wildcard. International names need their xn-- form. Local, internal, svc and installation domains are refused.",
+    "none": "No hosts named; outside calls are denied.",
+    "limits": "Each call: at most 10 seconds and 1 MiB. At most 20 calls per attempt.",
+    "behavior": "No User-Agent is added automatically. Redirects are returned and are not followed. Refused, failed and timed-out calls show only their code.",
+    "example": "HTTP example",
+    "unavailable": "Internet access is not available yet for Go, Java and .NET.",
+    "errors": {
+      "HTTP_DENIED": "This address is not allowed. Check the version’s named hosts and use HTTPS on port 443 to a public address.",
+      "HTTP_TIMEOUT": "The outside call took too long. Its outcome may be unknown.",
+      "HTTP_LIMIT": "The call exceeded the size limit or the attempt’s 20-call limit.",
+      "HTTP_FAILED": "The outside call failed. Its outcome may be unknown."
+    }
   }
 }

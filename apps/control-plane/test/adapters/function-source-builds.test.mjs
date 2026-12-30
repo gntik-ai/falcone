@@ -265,7 +265,7 @@ postgres('POST and PATCH create builds; a build publishes a native revision that
     assert.equal(await nativeEligible(pool, env, { tenantId: TENANT, workspaceId: 'w1', resourceId: fn }), true);
     // grants come from Falcone for this Function, never from the upload
     const manifest = (await pool.query('SELECT runtime_manifest FROM function_revisions WHERE function_id=$1', [fn])).rows[0].runtime_manifest;
-    assert.ok(manifest.grants.length === 4 && manifest.grants[0].scope.prefixes[0].includes(`/${TENANT}/w1/${fn}`));
+    assert.ok(manifest.grants.length === 3 && manifest.grants[0].scope.prefixes[0].includes(`/${TENANT}/w1/${fn}`));
     // a Function that is not built from source stays refused
     assert.equal(await nativeEligible(pool, env, { tenantId: TENANT, workspaceId: 'w1', resourceId: 'other' }), false);
     assert.equal(await nativeEligible(pool, { ...env, FUNCTIONS_SOURCE_BUILD: 'off' }, { tenantId: TENANT, workspaceId: 'w1', resourceId: fn }), false);

@@ -324,10 +324,18 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
           return { status: 'failure', result: failure, logs: [], ...nativeCallOutcome({ status: 'failure', result: failure }),
             class: 'retryable', workerStatus: 'failure', durationMs: now() - started, statusCode: 503 };
         }
+        // The worker's failure message is fixed text: the handler's own message is only in its
+        // "handler error: " log line. The worker writes it after the guest's lines, so the last one is its own.
+        const handlerFailed = result.status === 'failure' && result.result.code === 'execution_failed'
+          && result.result.detail.reason === 'handler_failed';
+        const httpCode = handlerFailed
+          && /^handler error: (?:RuntimeError: |Error: )?(HTTP_(?:DENIED|TIMEOUT|LIMIT|FAILED))(?=:|$)/
+            .exec(result.logs.findLast(line => line.startsWith('handler error: ')) ?? '')?.[1];
+        const outcome = nativeCallOutcome(result);
+        if (httpCode) outcome.error.type = httpCode;
         const output = result.status === 'success' ? (result.result.body ?? {})
-          : result.result.code === 'execution_failed' && result.result.detail.reason === 'handler_failed'
-            ? { error: result.result.message } : result.result;
-        return { status: result.status, result: output, logs: result.logs, ...nativeCallOutcome(result), workerStatus: result.status,
+          : handlerFailed ? { error: result.result.message } : result.result;
+        return { status: result.status, result: output, logs: result.logs, ...outcome, workerStatus: result.status,
           durationMs: now() - started, statusCode: result.status === 'success' ? 200 : 502,
         };
       }

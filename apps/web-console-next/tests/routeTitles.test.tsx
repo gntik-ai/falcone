@@ -12,7 +12,7 @@ function destinations(routes: RouteObject[], parent = ''): Array<{ path: string;
     const path = route.path?.startsWith('/') ? route.path : `${parent}/${route.path ?? ''}`.replace(/\/+/g, '/')
     const children = route.children ? destinations(route.children, path) : []
     const ownsDestination = !route.children || (route.path && !route.children.some((child) => child.index || child.path === ''))
-    return [...(ownsDestination ? [{ path: path.replace(/:[^/]+/g, 'example').replace('*', 'missing'), key: route.handle?.titleKey }] : []), ...children]
+    return [...(ownsDestination ? [{ path: path.replace(/:[^/]+/g, 'example').replace(/\*/g, 'missing'), key: route.handle?.titleKey }] : []), ...children]
   })
 }
 

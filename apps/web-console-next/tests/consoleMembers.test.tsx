@@ -307,6 +307,7 @@ test.each(['en', 'es'] as const)('never renders unresolved role placeholders or 
   expect(screen.getByText('Custom description with {literal braces}')).toBeVisible()
   expect(screen.getAllByText(c.noDescription).length).toBeGreaterThan(0)
   expect(screen.getByRole('table', { name: c.invitations })).toHaveTextContent(workspace.displayName)
+  expect(screen.getByText(c.invitationAddressPrivacy)).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: c.create }))
   fireEvent.click(screen.getByRole('combobox', { name: c.initialRole }))
   await screen.findByRole('option', { name: 'tenant_developer' })

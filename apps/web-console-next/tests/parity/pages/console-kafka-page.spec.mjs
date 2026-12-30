@@ -42,9 +42,9 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) test.de
     for (const item of fixtures['kafka:inventory-3-with-bridges'].items) { await expect(inventory.getByRole('button', { name: item.topicName, exact: true })).toBeVisible(); await expect(inventory.getByText(item.physicalTopicName, { exact: true }).first()).toBeVisible(); }
     const bridge = surface(p).getByRole('table', { name: c.bridges, exact: true }); for (const value of ['orders_outbox', 'res_topic_1', c.atLeastOnce]) await expect(bridge).toContainText(value);
     await expect(surface(p).getByText(c.noStatusHistory, { exact: true })).toBeVisible(); await expect(surface(p).getByRole('meter', { name: c.quotas })).toHaveAttribute('aria-valuenow', '100');
-    for (const value of ['/events/orders', '4096', 'Gzip', 'S3', 'Cg.Ten Alpha.']) await expect(surface(p).getByText(value, { exact: true })).toBeVisible();
+    for (const value of ['/events/orders', '4096', 'Gzip', 'S3', 'cg.ten_alpha.']) await expect(surface(p).getByText(value, { exact: true })).toBeVisible();
     await tab(p, 'access'); await expect(surface(p).getByText('svc-orders', { exact: true })).toBeVisible(); await expect(surface(p).getByText('svc-denied', { exact: true })).toBeVisible();
-    await tab(p, 'metadata'); await expect(surface(p).getByText('Cg-Orders', { exact: true })).toBeVisible(); await expect(surface(p).getByText(/Metadata parcial/)).toBeVisible();
+    await tab(p, 'metadata'); await expect(surface(p).getByText('cg-orders', { exact: true })).toBeVisible(); await expect(surface(p).getByText(/Metadata parcial/)).toBeVisible();
     expect(['inventory', 'bridge', 'detail', 'access', 'metadata'].map((key) => h.count(key))).toEqual([1, 1, 1, 1, 1]);
     await h.open('kafka:topic-metadata-legacy-fields'); await select(p); await tab(p, 'metadata');
     for (const value of ['48', '1234', c.providerManaged]) await expect(surface(p).getByText(value, { exact: true })).toBeVisible(); await expect(surface(p).getByText('44', { exact: true })).toHaveCount(2);

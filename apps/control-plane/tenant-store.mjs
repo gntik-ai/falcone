@@ -303,6 +303,7 @@ export async function ensureSchema(pool) {
   await pool.query(readFileSync(new URL('./migrations/007-function-build-quota-wait.sql', import.meta.url), 'utf8'));
   await pool.query(readFileSync(new URL('./migrations/008-function-preparations.sql', import.meta.url), 'utf8'));
   await pool.query(readFileSync(new URL('./migrations/009-function-secrets.sql', import.meta.url), 'utf8'));
+  await pool.query(readFileSync(new URL('./migrations/010-function-egress.sql', import.meta.url), 'utf8'));
   await pool.query("ALTER TABLE fn_activations ADD COLUMN IF NOT EXISTS backend TEXT CHECK (backend IN ('knative','native'))");
   await pool.query(readFileSync(new URL('./migrations/002-activation-acceptance.sql', import.meta.url), 'utf8'));
   await pool.query(readFileSync(new URL('./migrations/006-function-flow-run-index.sql', import.meta.url), 'utf8'));
@@ -533,9 +534,9 @@ async function snapshotFnActionVersion(pool, row, { createdBy = null, originType
     `INSERT INTO fn_action_versions (
        version_id, resource_id, workspace_id, tenant_id, action_name, version_number,
        status, origin_type, origin_version_id, runtime, entrypoint, source_code,
-       parameters, memory_mb, timeout_ms, ksvc_name, created_by, secret_refs, plain_settings
+       parameters, memory_mb, timeout_ms, ksvc_name, created_by, secret_refs, plain_settings, allowed_hosts
      )
-     VALUES ($1,$2,$3,$4,$5,$6,'historical',$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+     VALUES ($1,$2,$3,$4,$5,$6,'historical',$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
      ON CONFLICT (resource_id, version_number) DO UPDATE SET
        action_name=EXCLUDED.action_name,
        origin_type=EXCLUDED.origin_type,
@@ -546,7 +547,7 @@ async function snapshotFnActionVersion(pool, row, { createdBy = null, originType
        parameters=EXCLUDED.parameters,
        memory_mb=EXCLUDED.memory_mb,
        timeout_ms=EXCLUDED.timeout_ms,
-       ksvc_name=EXCLUDED.ksvc_name, secret_refs=EXCLUDED.secret_refs, plain_settings=EXCLUDED.plain_settings,
+       ksvc_name=EXCLUDED.ksvc_name, secret_refs=EXCLUDED.secret_refs, plain_settings=EXCLUDED.plain_settings, allowed_hosts=EXCLUDED.allowed_hosts,
        updated_at=NOW(),
        created_by=COALESCE(EXCLUDED.created_by, fn_action_versions.created_by)
      RETURNING *`,
@@ -568,7 +569,8 @@ async function snapshotFnActionVersion(pool, row, { createdBy = null, originType
       row.ksvc_name ?? null,
       createdBy,
       JSON.stringify(normalizeFunctionSecretRefs(row.secret_refs ?? [])),
-      row.plain_settings == null ? null : JSON.stringify(row.plain_settings)
+      row.plain_settings == null ? null : JSON.stringify(row.plain_settings),
+      JSON.stringify(row.allowed_hosts ?? [])
     ]);
   const version = rows[0];
   if (!version) return null;
@@ -615,6 +617,11 @@ export async function upsertFnAction(pool, a) {
     [a.resourceId, a.workspaceId, a.tenantId, a.actionName, a.runtime, a.entrypoint, a.sourceCode,
      a.parameters ? JSON.stringify(a.parameters) : null, a.memoryMb, a.timeoutMs, ksvcName, a.createdBy, JSON.stringify(normalizeFunctionSecretRefs(secretRefs))]);
   const row = rows[0];
+  if (row && a.allowedHosts !== undefined) {
+    await pool.query('UPDATE fn_actions SET allowed_hosts=$1 WHERE tenant_id=$2 AND workspace_id=$3 AND resource_id=$4',
+      [JSON.stringify(a.allowedHosts), row.tenant_id, row.workspace_id, row.resource_id]);
+    row.allowed_hosts = a.allowedHosts;
+  }
   if (row && a.plainSettings !== undefined) {
     await pool.query('UPDATE fn_actions SET plain_settings=$1 WHERE tenant_id=$2 AND workspace_id=$3 AND resource_id=$4',
       [JSON.stringify(a.plainSettings), row.tenant_id, row.workspace_id, row.resource_id]);
@@ -754,6 +761,7 @@ export async function activateFnActionVersion(pool, action, version, { keepActiv
        ksvc_name=COALESCE($9, ksvc_name),
        secret_refs=$10,
        plain_settings=$11,
+       allowed_hosts=$12,
        updated_at=NOW()
      WHERE resource_id=$1 AND tenant_id=$2
      RETURNING *`,
@@ -768,7 +776,8 @@ export async function activateFnActionVersion(pool, action, version, { keepActiv
       activeVersion.timeout_ms,
       activeVersion.ksvc_name ?? null,
       JSON.stringify(normalizeFunctionSecretRefs(activeVersion.secret_refs ?? [])),
-      activeVersion.plain_settings == null ? null : JSON.stringify(activeVersion.plain_settings)
+      activeVersion.plain_settings == null ? null : JSON.stringify(activeVersion.plain_settings),
+      JSON.stringify(activeVersion.allowed_hosts ?? [])
     ]);
   return rows[0] ?? null;
 }
