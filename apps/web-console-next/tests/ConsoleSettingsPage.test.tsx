@@ -157,7 +157,10 @@ for (const locale of ['es', 'en'] as const) for (const route of ['/console/overv
   test(`bundle failure on ${route} keeps ${locale} without surfacing a toast`, async () => {
     await changeLocale(locale)
     login(['tenant_owner'])
-    const network = strictFetch({})
+    const network = strictFetch({
+      'GET /v1/metrics/tenants/synthetic-tenant/quotas': { dimensions: [] },
+      'GET /v1/tenants/synthetic-tenant/inventory': { tenantId: 'synthetic-tenant', workspaceCount: 0, applicationCount: 0, managedResourceCount: 0, serviceAccountCount: 0 },
+    })
     render(<MemoryRouter initialEntries={[route]}><App /></MemoryRouter>)
     await screen.findByRole('heading', { name: route === '/' ? (locale === 'es' ? welcomeEs : welcomeEn).title : (locale === 'es' ? 'Vista general de la consola' : 'Console overview') })
     const remove = registerLocaleBundles('synthetic-other-route', { es: async () => { throw new Error('synthetic failure') }, en: async () => { throw new Error('synthetic failure') } })

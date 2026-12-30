@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { normalizeTenantInventorySummary, summarizeTenantQuotaProfile } from '../src/pages/overview/summary'
+import { normalizeTenantInventorySummary, summarizeTenantQuotaProfile, summarizeTenantQuotaPosture } from '../src/pages/overview/summary'
 import { overviewTenant } from './parity/fixtures/overview'
 
 test('matches the legacy nominal, warning, blocked totals, ordering and unit normalization', () => {
@@ -33,4 +33,25 @@ test('normalizes inventory with and without workspace details as legacy does', (
   const { workspaces, ...summary } = overviewTenant.inventorySummary
   expect(normalizeTenantInventorySummary(summary)).toEqual({ ...summary, workspaces: [] })
   expect(normalizeTenantInventorySummary({ ...summary, workspaces: [{ ...workspaces[0], state: 'active', environment: 'prod' }] })?.workspaces[0]).toMatchObject({ state: 'active', environment: 'prod' })
+})
+
+test('quota posture preserves unlimited limits and display names and ranks warnings and breaches', () => {
+  const summary = summarizeTenantQuotaPosture({ dimensions: [
+    { dimensionId: 'unlimited', displayName: 'Unlimited resources', hardLimit: null, measuredValue: 5, remainingToHardLimit: null },
+    { dimensionId: 'warning', hardLimit: 10, measuredValue: 8, remainingToHardLimit: 2 },
+    { dimensionId: 'breached', hardLimit: 10, measuredValue: 11, remainingToHardLimit: 0 },
+    { dimensionId: 'explicit', hardLimit: 100, measuredValue: 1, remainingToHardLimit: 99 },
+  ], hardLimitBreaches: ['explicit'] })
+  expect(summary?.totals).toEqual({ nominal: 1, warning: 1, blocked: 2 })
+  expect(summary?.items.map((item) => item.metricKey)).toEqual(['breached', 'explicit', 'warning', 'unlimited'])
+  expect(summary?.items[3]).toMatchObject({ displayName: 'Unlimited resources', limit: null, remaining: null, used: 5, utilizationPercent: 0, severity: 'nominal' })
+  expect(summarizeTenantQuotaPosture({ dimensions: [] })).toBeNull()
+})
+
+test('unavailable quota usage is neither nominal nor blocked even with a zero hard limit', () => {
+  const summary = summarizeTenantQuotaPosture({ dimensions: [
+    { dimensionId: 'max_storage_bytes', measuredValue: 0, hardLimit: 0, remainingToHardLimit: 0, freshnessStatus: 'unavailable' },
+  ] })
+  expect(summary?.totals).toEqual({ nominal: 0, warning: 0, blocked: 0, unavailable: 1 })
+  expect(summary?.items[0]).toMatchObject({ freshnessStatus: 'unavailable', severity: 'unavailable', remaining: null })
 })

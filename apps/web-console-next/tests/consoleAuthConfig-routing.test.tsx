@@ -27,6 +27,8 @@ function setup(variant = 'success', role = 'superadmin') {
   const initial = login([role], ['synthetic-tenant']), fresh = buildConsoleRefreshSessionFixture(); fresh.principal = initial.principal
   let attempt = 0
   requests = strictFetch({ [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), 'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0], [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(),
+    'GET /v1/metrics/tenants/synthetic-tenant/quotas': { dimensions: [] },
+    'GET /v1/tenants/synthetic-tenant/inventory': { tenantId: 'synthetic-tenant', workspaceCount: 1, applicationCount: 0, managedResourceCount: 0, serviceAccountCount: 0 },
     [`GET ${configPath}`]: () => ++attempt === 1 && variant !== 'success' ? Response.json({}, { status: 401 }) : Response.json(config),
     'POST /v1/auth/login-sessions/synthetic-session/refresh': () => variant === 'rejected' ? Response.json({}, { status: 401 }) : Response.json(fresh),
     'GET /v1/auth/signups/policy': buildConsoleSignupPolicyFixture(),

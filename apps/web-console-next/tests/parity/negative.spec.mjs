@@ -1,11 +1,13 @@
 // This suite is selected only by verify-negatives.mjs. Every case must fail.
 import { test, expect } from './harness.mjs';
-import manifest from './pages/overview.manifest.ts';
+import manifest, { overviewEndpoints } from './pages/overview.manifest.ts';
 import * as check from './checks.mjs';
 import { expect as helperExpect } from './settled-expect.mjs';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
+test.use({ pageEndpoints: overviewEndpoints });
 
 const seedText = async (page, text, attribute) => page.evaluate(({ text, attribute }) => {
   const node = document.createElement('button');
@@ -173,7 +175,7 @@ test('kit-conformance raw colour', async () => {
 });
 
 test.describe('registered page endpoints keep the unmatched-request gate', () => {
-  test.use({ pageEndpoints: { records: { method: 'GET', path: '/v1/synthetic-records', fixtures: { success: { status: 200, body: { items: [] } } } } } });
+  test.use({ pageEndpoints: { ...overviewEndpoints, records: { method: 'GET', path: '/v1/synthetic-records', fixtures: { success: { status: 200, body: { items: [] } } } } } });
   test('unregistered request fails with page endpoints', async ({ parity }) => {
     await parity.open(manifest.route);
     await parity.page.evaluate(() => fetch('/v1/synthetic-page-unregistered'));

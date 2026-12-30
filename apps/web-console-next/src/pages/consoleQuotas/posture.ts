@@ -28,7 +28,7 @@ export function normalize(posture: QuotaPostureResponse, overview: QuotaOverview
   }
 }
 export type Posture = ReturnType<typeof normalize>
-export function formatValue(value: number, row: Dimension) {
+export function formatValue(value: number, row: { unit?: string | null; dimensionId: string }) {
   if (row.unit !== 'bytes' && (row.unit || !/(?:^|[._])bytes$/i.test(row.dimensionId))) return String(value)
   if (Number.isNaN(value) || value < 0) return '—'
   const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']

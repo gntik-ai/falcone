@@ -415,4 +415,5 @@ export const routes = [ // Every mutation declares dispatch, self-recorded or ex
   { method: 'POST', path: '/v1/internal/flow-runs/{runId}/function-invocations', localHandler: 'fnFlowInvoke', auth: 'public', unparsedBody: true,
     audit: 'workspace.function.flow-invoke' },
   { method: 'GET', path: '/internal/approval-roles', localHandler: 'approvalRoles', auth: 'authenticated' },
+  { method: 'GET', path: '/v1/tenants/{tenantId}/inventory', localHandler: 'getTenantInventory', auth: 'authenticated' },
 ];
