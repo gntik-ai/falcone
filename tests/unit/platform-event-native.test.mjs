@@ -21,6 +21,7 @@ async function fixture(t, { brokerUnavailable = false } = {}) {
   const pools = [0, 1].map(() => new pg.Pool({ connectionString: databaseUrl, max: 1, options: `-c search_path=${schema},public` }));
   const identity = { tenantId: schema, workspaceId: 'Beta', actorId: 'operator', roles: ['workspace_admin'] };
   let clock = Date.now() + 10000, failSend = false, loseResponse = false, failAccept = false, failQuota = false, failOffsets = false, watermark = 0;
+  const acceptedDefinitions = new Map();
   const runs = new Map(), audits = [], commits = [], timers = [], registries = [], executors = [], stores = [], backends = [], handlers = [], definitionRequests = [];
   const keys = generateKeyPairSync('ed25519');
   t.after(async () => {
@@ -41,10 +42,18 @@ async function fixture(t, { brokerUnavailable = false } = {}) {
         if (request.method === 'GET') return response({ runs: [] });
         if (path === '/definitions') {
           definitionRequests.push(body);
+          acceptedDefinitions.set(`${body.flowRef}:${body.definitionVersion}`, body.definition);
           return response({ flowRef: body.flowRef ?? body.flowId, compiledPlanHash: `sha256:${'a'.repeat(64)}` });
         }
         if (path.endsWith('/rerun')) return response({ runId: randomUUID(), acceptance: 'accepted', rerunOf: path.split('/')[2] }, 201);
         assert.equal(path, '/runs');
+        const inputs = acceptedDefinitions.get(`${body.flowRef}:${body.definitionVersion}`)?.graph?.inputs ?? {};
+        for (const name of Object.keys(body.input ?? {})) {
+          if (!Object.hasOwn(inputs, name)) return response({ reason: 'invalid_input', field: name }, 422);
+        }
+        for (const [name, spec] of Object.entries(inputs)) {
+          if (spec.required && !Object.hasOwn(spec, 'default') && !Object.hasOwn(body.input ?? {}, name)) return response({ reason: 'invalid_input', field: name }, 422);
+        }
         if (failSend) throw new Error('Temporary engine outage');
         let row = runs.get(body.idempotencyKey);
         if (!row) {

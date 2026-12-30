@@ -360,6 +360,11 @@ trigger, using the trigger, topic, partition and offset as its idempotency ident
 }
 ```
 
+Falcone declares the optional `event` object input in the definition sent to the native engine;
+the stored definition stays as written. Read message fields with `${input.event.value.<field>}`.
+An author-declared `event` input must have type `object`. Other required inputs must have defaults
+so a message can start the flow. Republish event flows published before this fix.
+
 `value` is parsed JSON, or text when it is not JSON. Missing keys and timestamps are `null`;
 Kafka headers become strings (repeated headers become arrays). Both the raw value and the complete
 serialized JSON input must fit within 256 KiB, including the envelope, headers and JSON escaping.
