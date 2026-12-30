@@ -44,6 +44,7 @@ export function describeSecretError(t: TFunction, failure: Failure, context: Err
 
 // Legacy useDestructiveOp.ts:30-54 and console-errors.ts:41-62 (describeConsoleError) for delete.
 export function describeDeleteError(t: TFunction, failure: Failure): string {
+  if (failure.code === 'SECRET_IN_USE') return t('errors.deleteInUse', { functions: failure.message?.match(/used by these Functions: (.+?)\. Deploy/)?.[1] ?? '' })
   switch (failure.status) {
     case 401: return t('errors.deleteExpired')
     case 409: return t('errors.deleteConflict')

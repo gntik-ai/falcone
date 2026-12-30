@@ -29,6 +29,9 @@ test('synchronous acceptance pins selection and immutable revision in one Postgr
     await writer.query('CREATE TABLE fn_actions (tenant_id TEXT, workspace_id TEXT, resource_id TEXT)');
     await writer.query(read('apps/control-plane/migrations/003-function-backend-selection.sql'));
     await writer.query('CREATE TABLE fn_action_versions (resource_id TEXT, tenant_id TEXT, status TEXT, timeout_ms INTEGER, memory_mb INTEGER, plain_settings JSONB)');
+    // Recording a native activation also ends the right of its attempt to read secrets.
+    await writer.query('CREATE TABLE function_builds (tenant_id TEXT)');
+    await writer.query(read('apps/control-plane/migrations/009-function-secrets.sql'));
     const record = JSON.parse(read('docs/contracts/serverless/revision-record/fixtures.v2.json')).valid['wasm-catalog'];
     const scope = { tenant_id: record.tenant_id, workspace_id: record.workspace_id, function_id: record.function_id };
     const inputs = { ...record, base: { ...record.base, id: 'standard@1.0.0' } };

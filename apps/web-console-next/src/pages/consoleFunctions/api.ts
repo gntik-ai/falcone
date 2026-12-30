@@ -62,7 +62,7 @@ export interface FunctionAction {
   kafkaTriggers?: { triggerId?: string; topicRef?: string; status?: string; deliveryMode?: string }[]
   cronTriggers?: { triggerId?: string; schedule?: string; timezone?: string; status?: string; overlapPolicy?: string }[]
   storageTriggers?: { triggerId?: string; bucketRef?: string; eventTypes?: string[]; status?: string }[]
-  secretReferences?: { secretName: string; injectionMode?: string }[]
+  secretReferences?: { secretName: string; mountAlias?: string; injectionMode?: string }[]
   latestActivation?: FunctionActivation
   timestamps?: { createdAt?: string; updatedAt?: string }
 }
@@ -103,11 +103,11 @@ export interface InvocationAccepted {
   durationMs?: number
   activationPolicy?: ActivationPolicy
 }
-export interface MutationAccepted { buildId?: string; requestId?: string; resourceId?: string; status?: string; correlationId?: string; acceptedAt?: string }
+export interface MutationAccepted { warnings?: { code: string; message?: string }[]; buildId?: string; requestId?: string; resourceId?: string; status?: string; correlationId?: string; acceptedAt?: string }
 export interface RollbackAccepted { buildId?: string; requestId: string; resourceId: string; requestedVersionId: string; status: string; correlationId: string; acceptedAt: string }
 export type ResponseMode = 'accepted' | 'wait_for_result'
 
-export interface DeployDraft { nativeEngine?: boolean; actionName: string; runtime: string; entrypoint: string; inlineCode: string; timeoutMs: string; memoryMb: string; environment?: string }
+export interface DeployDraft { nativeEngine?: boolean; actionName: string; runtime: string; entrypoint: string; inlineCode: string; timeoutMs: string; memoryMb: string; environment?: string; secrets?: string[] }
 
 // What a failed request keeps for display: the status picks the copy, the ids go to the error panel.
 export interface Failure { status?: number; code?: string; message?: string; reason?: string; requestId?: string }
@@ -188,15 +188,20 @@ export const usesNativeLimits = (draft: DeployDraft, languages: readonly SourceL
   draft.nativeEngine && (draft.runtime === 'python:3.12' || languages.some(language => language.runtimeIds.includes(draft.runtime)))
 
 // Legacy :792-824. Empty limits are omitted from the serialised body.
-export function deployFunction(mode: 'create' | 'edit', ctx: { tenantId: string; workspaceId: string; resourceId: string | null; activationPolicy?: ActivationPolicy }, draft: DeployDraft, key: string, languages: readonly SourceLanguage[] = []) {
+export function deployFunction(mode: 'create' | 'edit', ctx: { tenantId: string; workspaceId: string; resourceId: string | null; activationPolicy?: ActivationPolicy; secretReferences?: FunctionAction['secretReferences'] }, draft: DeployDraft, key: string, languages: readonly SourceLanguage[] = []) {
   const timeoutMs = draft.timeoutMs.trim() ? Number(draft.timeoutMs) : undefined
   const memoryMb = draft.memoryMb.trim() ? Number(draft.memoryMb) : undefined
+  // A deployment replaces the whole list, so the names it keeps are always sent, with their env mapping.
+  const secrets = (draft.nativeEngine ? draft.secrets ?? [] : []).map((name) => {
+    const env = ctx.secretReferences?.find((ref) => ref.secretName === name)?.mountAlias
+    return env ? { name, env } : { name }
+  })
   const body = {
     tenantId: ctx.tenantId,
     workspaceId: ctx.workspaceId,
     actionName: draft.actionName.trim(),
     activationPolicy: ctx.activationPolicy ?? { mode: 'workspace_default' },
-    execution: { ...(usesNativeLimits(draft, languages) && (mode === 'edit' || draft.environment?.trim()) ? { environment: draft.environment?.trim() ? JSON.parse(draft.environment) : {} } : {}), runtime: draft.runtime.trim(), entrypoint: draft.entrypoint.trim(), limits: { timeoutMs, memoryMb } },
+    execution: { ...(usesNativeLimits(draft, languages) && (mode === 'edit' || draft.environment?.trim()) ? { environment: draft.environment?.trim() ? JSON.parse(draft.environment) : {} } : {}), runtime: draft.runtime.trim(), entrypoint: draft.entrypoint.trim(), limits: { timeoutMs, memoryMb }, ...(secrets.length ? { secrets } : {}) },
     source: { kind: 'inline_code', inlineCode: draft.inlineCode, entryFile: 'index.js' },
   }
   return requestConsoleSessionJson<MutationAccepted>(mode === 'create' ? '/v1/functions/actions' : actionBase(ctx.resourceId ?? ''), {

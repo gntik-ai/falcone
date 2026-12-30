@@ -6,10 +6,15 @@ Version: 1
 This is the Wasm-worker execution API of RUN-01 (FR-RUN-01, FR-RUN-02), the early provider of
 `ctr-worker-execution-api` under ADR 0010 D1. `worker/src/api` defines the messages and their
 parsers; `worker/src/server` serves them over HTTP on two pod-local listeners (see
-[Transport](#transport-two-pod-local-listeners)) and drives the engine harness. How the dispatcher
-authenticates to either listener is not decided here: it is recorded with INV-01
-(gntik-ai/falcone), and until then the listeners are reachable only inside the pod network and
-pools stay at zero replicas. The [OCI profile](oci-profile.md) is an independent profile of the
+[Transport](#transport-two-pod-local-listeners)) and drives the engine harness. Dispatcher
+identity adopts INV-01's **platform-service-identity v2** from `gntik-ai/falcone`,
+commit `1e7e9e91a446a3f6c4edbcf7f1a5018697cb14fa`,
+blob `9bab8d0e26864a64d2e8178504b79470e3a612b5`,
+SHA-256 `eec8000e047e5735c3411c1f11cb90d3c79c82413a13f5de5a42abbb3c2f2e97`
+(`docs/contracts/platform-service-identity-v2.md` in that repository). This is the
+administrator-approved #508 pin; the repository's platform-service-identity v1 remains
+unchanged. See [mandatory dispatcher verification](dispatcher-identity.md) for configuration,
+cache behavior, and the execute/cancel grants. The [OCI profile](oci-profile.md) is an independent profile of the
 same contract name for mode `oci`.
 
 ADR 0006 (pool identity and the credential format) and ADR 0009 (Falcone authoritative for
@@ -27,6 +32,7 @@ The schemas are JSON Schema 2020-12 and reference one another by `$id`.
 | Execute attempt (dispatcher to worker) | `execute` | [execute-request.v1.schema.json](execute-request.v1.schema.json) |
 | Execution update (worker to dispatcher) | `update` | [update.v1.schema.json](update.v1.schema.json) |
 | Cancel | `cancel` | [cancel.v1.schema.json](cancel.v1.schema.json) |
+| Component status (dispatcher to worker, and back) | `component_status` | [component-status.v1.schema.json](component-status.v1.schema.json) |
 | Result (worker to dispatcher) | `result` | [result.v1.schema.json](result.v1.schema.json) |
 | Revision projection (inside `execute`) | none | [projection.v1.schema.json](projection.v1.schema.json) |
 | Shared definitions | none | [common.v1.schema.json](common.v1.schema.json) |
@@ -48,6 +54,8 @@ consume this shape.
 | `admitted_revision` | Required immutable revision ID from the first durable admission, on every attempt. Must equal `projection.revision`. |
 | `projection` | The pinned revision projection below. |
 | `params` | The legacy `main(params)` object: `__ow_*` request fields beside the action parameters. |
+| `signed_credential` | Optional string of 1 to 16384 characters: the signed form of the same `credential`, sent when the message names secrets. Used only to authenticate the [secret fetch](#workspace-secrets). `null` is malformed. A message without it is unchanged; one that names secrets without it ends `SECRET_UNAVAILABLE`. |
+| `secrets` | Optional `{"version": "1", "refs": [{"name", "version"?}]}`: the [workspace secrets](#workspace-secrets) the verified revision names, 1 to 16 entries with unique names, `name` and `version` of 1 to 256 characters. References only, never values. Unknown fields, `null` and another version are malformed. A message without it is unchanged. |
 
 The credential must be bound to the request: `credential.activation`, `credential.attempt` and
 `credential.revision` equal `activation_id`, `attempt_id` and `projection.revision`. A mismatch is
@@ -145,7 +153,7 @@ the same activation gets the same status, reason and class. The machine-readable
 | `GW_OCI_NOT_AUTHORIZED` | 403 | `oci_not_authorized` | non_retryable | ctr-functions-api v1 |
 | `GW_BASE_DISABLED` | 409 | `base_disabled` | non_retryable | ctr-functions-api v1 |
 | `GW_BASE_MISMATCH` | 409 | `base_mismatch` | non_retryable | ctr-functions-api v1 |
-| `runtime_mode_not_supported` | 409 | `runtime_mode_not_wasm` | non_retryable | worker only |
+| `runtime_mode_not_supported` | 409 | `runtime_mode_not_wasm`, `profile_not_admitted` | non_retryable | worker only |
 | `invalid_request` | 400 | `missing_path`, `non_json_body`, `malformed_http`, `malformed_message`, `budget_above_worker_ceiling`, `job_profile_not_configured`, `revision_pin_mismatch`, `workspace_mismatch` or `engine_version_mismatch` | non_retryable | worker only |
 | `request_too_large` | 413 | `body_too_large` or `headers_too_large` | non_retryable | worker only |
 | `execution_failed` | 500 | `max_runtime_exceeded`, `handler_failed`, `invalid_input`, `invalid_handler_result`, `guest_trapped`, `instantiation_failed`, `artifact_rejected`, `artifact_unavailable`, `memory_budget_exceeded`, `fuel_exhausted`, `host_call_budget_exceeded`, `buffer_limit_exceeded`, `uncertain_side_effects` or `internal_error` | non_retryable; `uncertain_side_effects` is uncertain | worker only |
@@ -157,6 +165,7 @@ the same activation gets the same status, reason and class. The machine-readable
 | `not_found` | 404 | `unknown_operation` or `unknown_execution` | non_retryable | worker only |
 | `artifact_signature_invalid` | 422 | `artifact_signature_invalid` | non_retryable | worker only |
 | `stale_update` | 409 | `sequence_not_newer` | non_retryable | worker only |
+| `SECRET_UNAVAILABLE` | 503 | `secret_unavailable` | retryable | worker only |
 
 The three `GW_` codes are referenced, not defined: their names, statuses and reasons are those of
 the pinned error fixtures (below). ctr-functions-api v1 defines no other base error code. This
@@ -205,7 +214,7 @@ one request per connection, `Content-Length` bodies only, and JSON responses.
 
 | Listener | Config | Serves only | Refuses |
 | --- | --- | --- | --- |
-| execute | `listen_port` (default 8080) | `POST /v1/execute` | everything else, `404 not_found` (`unknown_operation`) |
+| execute | `listen_port` (default 8080) | `POST /v1/execute` and `POST /v1/components` | everything else, `404 not_found` (`unknown_operation`) |
 | control | `control_port` (default 8082), a second pod-local port | `POST /v1/cancel` and `POST /v1/update` | everything else, including execute, `404 not_found` (`unknown_operation`) |
 
 `control_port` and `artifact_path` are the two keys that runtime configuration `version = 2` adds
@@ -235,7 +244,8 @@ Closing releases the connection thread and its permit at once.
 
 ### Admission order on the execute listener
 
-1. A request that is not `POST /v1/execute` is `404`. A body longer than 8 MiB is `413`.
+1. A request that is neither `POST /v1/execute` nor `POST /v1/components` is `404`.
+   [Component status](#component-status) leaves this order after authentication. A body longer than 8 MiB is `413`.
 2. With every execution slot busy, the body is not waited for. Only bytes that already arrived
    with the headers (or are already readable without waiting) are looked at: a runtime mode other
    than `wasm` is still `409 runtime_mode_not_supported`, including when the complete body is
@@ -243,6 +253,50 @@ Closing releases the connection thread and its permit at once.
 3. Otherwise the body is read and parsed. A `runtime_mode` other than `wasm` is
    `409 runtime_mode_not_supported` and nothing is created. A projection naming an OCI image is a
    non-`wasm` runtime mode. Malformed messages are `400 invalid_request`.
+
+### Component status
+
+`POST /v1/components` on the execute listener says whether components are prepared, so a
+dispatcher can switch to a new revision once its first call will not wait for compilation. It is
+authenticated exactly like `POST /v1/execute` (the same bearer and `execute` grant; `401`
+otherwise). The body, at most 64 KiB, names 1 to 16 digests; each is the raw artifact digest,
+`projection.artifact_digest`, which names the files in the component directory:
+
+    {"version": "1", "type": "component_status", "digests": ["sha256:<64 hex>"]}
+
+The `200` answer has one entry per digest, in request order:
+
+    {"version": "1", "type": "component_status",
+     "components": [{"digest": "sha256:<64 hex>", "state": "failed", "reason": "compile_failed"}]}
+
+| `state` | Meaning |
+| --- | --- |
+| `unknown` | The component directory does not hold both the component and its signature file. Also every present component when the code cache is disabled (`FS_CODE_CACHE_DISABLED`): nothing is ever prepared then. |
+| `preparing` | Present, and the background scan has yet to prepare it, is compiling it or will retry it. |
+| `ready` | Compiled by this worker process and its published cache entry is unchanged and has not been rejected by a load. |
+| `failed` | Not prepared, with a `reason`. |
+
+| `reason` | Meaning |
+| --- | --- |
+| `artifact_signature_invalid` | The signature file is unusable, or the component does not authenticate against it and the trust roots. |
+| `artifact_unavailable` | The component cannot be read, for example because it exceeds 64 MiB. |
+| `artifact_rejected` | The component failed validation; the same bytes never succeed. |
+| `compile_failed` | The compiler failed three attempts, for a resource limit or a platform fault. A later call or a changed component may try again. |
+
+A cache entry that is removed, truncated, rewritten or replaced, or that a load rejects, makes a
+component `preparing` again until the background scan has recovered it.
+
+A failed component returns to `preparing` when its files or its trust root change. `ready` speaks
+only of the compiled code: every execution still authenticates the component, so a component
+damaged after it was prepared stays `ready` and its calls are refused. Cache authority is
+process-local (ADR 0013), so after a restart a component is `preparing` until it is compiled
+again, even with the cache directory intact.
+
+The request takes no execution slot, starts no compilation, waits for none and returns no path,
+tenant or credential data. It does count against the execute listener's connection limit, so a
+listener full of connections answers `503 busy`. A worker without this operation answers `404`,
+which a dispatcher treats as "not known". A malformed body is `400 invalid_request`
+(`malformed_message`).
 
 ### Cancel and update (control listener)
 
@@ -262,7 +316,8 @@ An execute request names its artifact by `projection.artifact_digest`. The worke
 supplies the bytes (this version reads `<artifact_path>/<hex digest>.wasm` from a pod-local
 directory; how the dispatcher delivers artifacts is recorded with INV-01) and the worker checks
 the digest. Nothing a tenant supplies is ever deserialized as native code: the artifact is
-validated once, compiled by the trusted compile child, and the compiled output is loaded only
+validated for each invocation and independently for worker-owned preparation, compiled by
+the trusted compile child, and the compiled output is loaded only
 after its integrity and provenance are verified.
 
 - **Runtime identity.** Every result carries the `identity` block of the projection and the
@@ -280,10 +335,9 @@ after its integrity and provenance are verified.
 ### One absolute deadline
 
 For HTTP executions, `until` is computed once, at admission, as the shortest of the request's own `deadline`, the
-projection's `budgets.timeout_ms` and the worker's `max_wall_clock_ms`. Nothing after admission
-derives a deadline from a duration:
+projection's `budgets.timeout_ms` and the worker's `max_wall_clock_ms`. All invocation work uses that deadline:
 
-- every supervised step (artifact fetch, validation, the cache operation, binding the
+- every supervised step (artifact fetch, verification, declared-import checking, binding the
   credential) is left at `until` or on cancel, and its result is then not used;
 - the guest's epoch deadline is `until`, and no guest starts at or after `until` (checked after
   instantiation and before the handler is invoked);
@@ -295,8 +349,7 @@ derives a deadline from a duration:
 When `until` passes or a cancel arrives during setup, binding, validation or a cache operation, the
 execution slot is released within the termination budget (500 ms) and the outcome is `504 timeout`
 or `499 cancelled`, whatever the step later returns. A supervised step that was left is
-abandoned: it is told to stop where it can observe that, it never publishes a cache entry (the
-cache writes a temporary file and renames it atomically, and discards it when abandoned), and at
+abandoned: it is told to stop where it can observe that, and at
 most `max(concurrency, 4)` abandoned plus in-flight supervised steps may be running. Each step
 atomically reserves a unit before its thread starts; without one it is `503 busy` and its work
 never runs. A unit is released before the step returns its result, or when its abandoned thread
@@ -306,11 +359,21 @@ outranks `busy` and every admission result, including the
 refusal of a duplicate registration: a request for an `(activation_id, attempt_id)` that is already
 running is `503 busy` before `until` and `504 timeout` once it has passed.
 
-A compile child that the supervisor stopped is classified by the reason it was stopped, recorded
-before the kill: `compile_deadline_exceeded` for the deadline and `compile_cancelled` for a cancel,
-whatever status or signal the killed child reports. The stop flag a supervised step receives is
-set only for a cancel; a step that was left at `until` observes the deadline itself, so a child
-stopped at the deadline is never reported as `compile_cancelled`.
+Compilation belongs to the worker, with one shared result per digest and one compiler
+running at a time. At most `max(concurrency, 4)` digests may be pending; a new digest
+when this separate queue is full is `503 busy`, while existing digests still join their result.
+Calls authenticate signatures and check declared imports on every attempt.
+They join pending compilation only until their own deadline or cancellation. Compilation does
+not reserve a supervised-step unit or an execution slot, continues after callers leave, and
+publishes its authenticated cache entry atomically. It has independent limits of 120 seconds
+wall and CPU and 4 GiB address space. Compiler budget exhaustion and worker shutdown are
+`execution_failed/internal_error`, rather than a caller timeout or cancellation.
+
+A background scan prepares signed components at startup and when they arrive, without delaying
+readiness. Signature verification against the trust roots precedes compilation. Failed components
+are remembered rather than retried indefinitely. Shutdown sets the compiler stop flag and waits
+for the compilation thread, including child kill and reap; the production compiler supervisor
+bounds the child by its independent wall limit.
 
 ### Budgets
 
@@ -326,6 +389,58 @@ The revision's budgets are limits, not observations:
 A budget the worker cannot honour is refused `400 invalid_request` with reason
 `budget_above_worker_ceiling`; it is never replaced by a default. Calls already made are not
 rolled back.
+
+## Workspace secrets
+
+**Authentication.** Falcone signs each attempt's credential (compact JWS, EdDSA) and sends the
+worker both its claims (`credential`) and, when the message names secrets, its signed form
+(`signed_credential`). The worker forwards the signed form unchanged, and that token is the whole
+authentication of the fetch: Falcone verifies its own signature, expiry, scope and attempt. The
+request has no `Authorization` header, client certificate or worker identity, and `aud` stays as
+issued. The worker does not read or verify the token. It treats it as a secret: it never reaches a
+guest, a log, an error, a metric or debug output, and it is redacted like the claims.
+
+Before it sends anything the worker also checks the claims: `aud` is `falcone-host-capabilities`,
+`iat <= now < exp` and `exp - iat <= 300`, as the
+[credential profile](../execution-credential/v1/README.md) requires. That only limits what leaves
+the worker; it is not authentication.
+
+A request that names `secrets` makes the worker fetch every value before the guest starts, with
+the attempt's execution credential, from the one address in the worker's `secrets_endpoint`
+setting (see [worker runtime configuration](../worker-runtime-config.md#workspace-secrets)).
+The request follows Falcone's `host-secret-grant-api` v1:
+
+- `POST` with a JSON body of exactly `credential` (the `signed_credential` string as received)
+  and `secret_ref` (the name). No tenant, workspace, version or other field is sent.
+- The address is `https`, or `http` to a `*.svc` or `*.svc.cluster.local` host.
+- Success is `200` with exactly `value` and `version`. A reference that pins a `version` is
+  satisfied only by that version.
+- One request per name, at most 4 at once, 2 seconds each and 5 seconds for all, never beyond
+  the execution's deadline. A redirect is not followed and a body over 64 KiB is refused.
+- The request is the worker's own: it does not use the guest's HTTPS path or its host list.
+
+Any other answer, a value shorter than 8 characters, values too large to redact, a request
+without `signed_credential`, or a worker without the setting ends the execution as `503 SECRET_UNAVAILABLE` before guest code runs. The
+message never says which name or why. A deadline or cancel outranks it.
+
+The guest reads a value with `falcone:host/secrets@0.2.0` `get(name)`, which answers only for
+the names of this request and is otherwise `denied`. Each call counts against `max_host_calls`.
+The component must declare the import in `projection.imports` like any other.
+
+Values live in memory for one attempt: they are fetched again by the next call, so a changed
+secret needs no new build, and they are never written to disk, the component cache, settings,
+metrics or debug output. Buffers the worker owns are zeroed when the attempt ends; copies made
+by the TLS library, the engine and the guest's linear memory are released with them but cannot
+all be overwritten. A worker with the setting makes its process not
+dumpable before it listens, which also stops dumps to a `core_pattern` collector, sets its core
+file limit to zero, and does not start if it cannot.
+
+Every fetched value, its base64 forms and its URL-encoded form are redacted from the result,
+logs and error texts with the marker `[REDACTED]`, under the matching rule below (each line of
+a multi-line value also counts as a secret). A result that still holds a value after its strings
+are redacted is replaced by the string `[REDACTED]`. Redaction matches these forms only: a
+function that transforms a value in another way (reverses, encrypts or splits it) is not caught.
+A function reads its own workspace's secrets, and what it does with them is its own.
 
 ## The execution credential and logs
 
@@ -532,3 +647,30 @@ its path. No unsigned compatibility fallback is provided.
 
 This security-sensitive change requires a second reviewer and explicit operator approval
 under Hermes R3 before rollout.
+
+### Interactive profile admission and probe listener (#513)
+
+The optional version 2/3 runtime setting `interactive_profiles` lists exact
+`name@version` identifiers. An interactive projection outside the list fails
+before artifact loading, compilation or instantiation with the existing result
+envelope: HTTP 409 `runtime_mode_not_supported`, reason `profile_not_admitted`,
+non-retryable. Its canonical message and Functions API mapping retain the
+existing code's values. Absent means existing behavior; empty denies all
+interactive requests. Jobs use `job_profiles` independently.
+
+`serve` also binds `probe_port`: GET `startup_probe_path` (default `/startupz`)
+and `readiness_probe_path` (default `/readyz`) check fresh service-identity JWKS
+reachability and local artifact-directory accessibility. GET `/livez` is fixed
+and independent of those checks. See [runtime configuration](../worker-runtime-config.md#interactive-admission-and-probes-513)
+for the precise definitions and #506's configuration keys. Probe paths need no
+token and are unavailable on execute/control; execution operations are unavailable
+on the probe listener. Draining is outside this change.
+
+Contract files changed by #513: `worker-runtime-config.md`, this document,
+`common.v1.schema.json`, `failure-codes.v1.json`, and
+`functions-api-mapping.v1.json`, and `functions-invoke.v1.json`, plus the worker result fixture
+`failure-profile-not-admitted.json`. No pinned Falcone source is changed.
+Falcone pins a copy of this contract and maps worker failures generically rather
+than by reason; a later refresh of that copy is needed and accepted for alpha.
+R3 requires a second review and administrator approval before merge. This change
+performs no deployment or image release.

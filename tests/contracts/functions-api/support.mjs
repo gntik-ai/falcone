@@ -102,6 +102,15 @@ export function loadFrozenV1Inventory() {
   invokeUnavailable.description = 'The selected Knative runtime cannot serve workloads; no invocation or successful activation was attempted.';
   delete invokeUnavailable.headers;
   delete schemas.FunctionWorkerBusyError;
+  // Frozen v1 predates native workspace secrets (issue #2383).
+  for (const [route, method] of [['/v1/functions/actions', 'post'], ['/v1/functions/actions/{resourceId}', 'patch']]) {
+    inventory.paths[route][method].responses['202'].content['application/json'].schema = { $ref: '#/components/schemas/GatewayMutationAccepted' };
+  }
+  delete schemas.FunctionDeploymentAccepted;
+  delete inventory.paths['/v1/functions/workspaces/{workspaceId}/secrets/{secretName}'].delete.responses['409'];
+  delete schemas.FunctionWorkspaceSecretInUse;
+  schemas.FunctionExecutionConfiguration.properties.secrets.description =
+    'Declared workspace-secret names and env mappings only; resolved values are never persisted.';
   delete schemas.FunctionRollbackAccepted.properties.buildId;
   delete schemas.FunctionActionExecutionConfiguration.properties.environment;
   for (const field of ['revisionId', 'workerStatus', 'outcome', 'caller', 'error']) delete schemas.FunctionActivation.properties[field];

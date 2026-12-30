@@ -2,7 +2,16 @@
 
 `ctr-host-secret-grant-api` defines resolve authorization for the trusted Wasm host
 binding and trusted OCI shim. This is documentation and a test-only evaluator,
-with no runtime binding, dispatcher, shim or WIT implementation.
+with no dispatcher, shim or WIT implementation of its own.
+
+## Runtime binding
+
+For Wasm Functions the control plane binds this contract at run time in
+[`function-secret-grant.mjs`](../../../../apps/control-plane/function-secret-grant.mjs),
+on an internal listener; see
+[Workspace secrets](../../../reference/architecture/functions-native-alpha.md#workspace-secrets).
+There `credential` is the signed per-attempt execution credential, which the route
+verifies before using any claim.
 
 ## Resolve boundary
 

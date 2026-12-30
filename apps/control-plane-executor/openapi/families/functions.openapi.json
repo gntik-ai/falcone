@@ -1324,6 +1324,74 @@
         ],
         "type": "object"
       },
+      "FunctionDeploymentAccepted": {
+        "additionalProperties": false,
+        "properties": {
+          "acceptedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "correlationId": {
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          },
+          "family": {
+            "type": "string"
+          },
+          "requestId": {
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          },
+          "resourceId": {
+            "type": "string"
+          },
+          "resourceType": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "accepted",
+              "queued"
+            ],
+            "type": "string"
+          },
+          "warnings": {
+            "description": "Accepted, with something the caller should know.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "enum": [
+                    "NO_SECRET_NAMED"
+                  ],
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "requestId",
+          "status",
+          "family",
+          "resourceType",
+          "resourceId",
+          "correlationId",
+          "acceptedAt"
+        ],
+        "type": "object"
+      },
       "FunctionDeploymentSource": {
         "additionalProperties": false,
         "properties": {
@@ -1432,7 +1500,7 @@
             "type": "string"
           },
           "secrets": {
-            "description": "Declared workspace-secret names and env mappings only; resolved values are never persisted.",
+            "description": "Declared workspace-secret names and env mappings only; resolved values are never persisted. A native Function (Python, JavaScript or TypeScript built from source) may name at most 16, each an existing secret of at least 8 characters, and reads them with falcone.secret(name).",
             "items": {
               "$ref": "#/components/schemas/FunctionSecretDeclaration"
             },
@@ -3311,6 +3379,45 @@
         ],
         "type": "object"
       },
+      "FunctionWorkspaceSecretInUse": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              "SECRET_IN_USE"
+            ],
+            "type": "string"
+          },
+          "functions": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "actionName": {
+                  "type": "string"
+                },
+                "resourceId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "resourceId",
+                "actionName"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "functions"
+        ],
+        "type": "object"
+      },
       "FunctionWorkspaceSecretWriteRequest": {
         "additionalProperties": false,
         "properties": {
@@ -3776,7 +3883,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GatewayMutationAccepted"
+                  "$ref": "#/components/schemas/FunctionDeploymentAccepted"
                 }
               }
             },
@@ -4285,7 +4392,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GatewayMutationAccepted"
+                  "$ref": "#/components/schemas/FunctionDeploymentAccepted"
                 }
               }
             },
@@ -6806,6 +6913,16 @@
               }
             },
             "description": "The requested resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FunctionWorkspaceSecretInUse"
+                }
+              }
+            },
+            "description": "SECRET_IN_USE: a live Function version names the secret; the message and the functions list say which Functions."
           },
           "413": {
             "content": {

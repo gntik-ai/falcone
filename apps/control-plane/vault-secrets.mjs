@@ -471,6 +471,12 @@ export function createWorkspaceSecretStore(client) {
       return r ? r.data.value ?? null : null;
     },
 
+    // The value with its KV version — server-side only (the Function secret endpoint).
+    async readValue(tenantId, workspaceId, name) {
+      const r = await client.readSecret(workspaceSecretPath(tenantId, workspaceId, name));
+      return r && typeof r.data.value === 'string' ? { value: r.data.value, version: r.version } : null;
+    },
+
     async list(tenantId, workspaceId) {
       const keys = await client.listSecrets(workspaceSecretPrefix(tenantId, workspaceId));
       const names = keys.filter((k) => !String(k).endsWith('/'));

@@ -15,6 +15,9 @@ export function invocationAnswer({ activationId, run, backend }) {
   if (native && run.status !== 'success' && run.result?.code === 'busy') {
     return refuse(503, 'POOL_AT_CAPACITY', 'The function worker pool is full.', true);
   }
+  if (native && run.outcome === 'refused' && run.result?.code === 'SECRET_UNAVAILABLE') {
+    return refuse(503, 'SECRET_UNAVAILABLE', run.result.message, true);
+  }
   if (native && run.notDispatched) {
     return refuse(503, 'GW_ADMISSION_UNAVAILABLE', 'Activation admission is unavailable.', true);
   }

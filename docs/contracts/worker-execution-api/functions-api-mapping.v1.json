@@ -60,6 +60,20 @@
       }
     },
     {
+      "code": "runtime_mode_not_supported",
+      "reason": "profile_not_admitted",
+      "http_status": 409,
+      "body": {
+        "status": 409,
+        "code": "runtime_mode_not_supported",
+        "message": "This worker runs only revisions in runtime mode wasm.",
+        "detail": {
+          "reason": "profile_not_admitted"
+        },
+        "retryable": false
+      }
+    },
+    {
       "code": "invalid_request",
       "reason": "missing_path",
       "http_status": 400,
@@ -533,6 +547,20 @@
           "reason": "artifact_signature_invalid"
         },
         "retryable": false
+      }
+    },
+    {
+      "code": "SECRET_UNAVAILABLE",
+      "reason": "secret_unavailable",
+      "http_status": 503,
+      "body": {
+        "status": 503,
+        "code": "SECRET_UNAVAILABLE",
+        "message": "A secret of this function is not available.",
+        "detail": {
+          "reason": "secret_unavailable"
+        },
+        "retryable": true
       }
     }
   ]

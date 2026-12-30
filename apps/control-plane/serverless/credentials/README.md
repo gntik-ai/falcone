@@ -106,7 +106,7 @@ replace the caller stand-in before production use. This is no production,
 quota-enforcement or security-qualification claim. It creates no Secrets or
 configuration changes. Keys and the verifier key set remain real host dependencies.
 
-The pinned worker contract at `9a103abbd1e2e6b7a3ec627df0df2b292206c218`,
+The pinned worker contract at `81f533ebdb98f2903c8503990c11e7a3e4723296`,
 [`execution-api-v1.md`, Grant versions](../../../../docs/contracts/worker-execution-api/execution-api-v1.md#grant-versions),
 validates projection grants at 0.2.0 and credential capabilities at 0.1.0 separately.
 The alpha maps storage/storage/prefixes, http/http/hosts, event/events/topics and
@@ -121,5 +121,7 @@ per mapped grant, using the mapped set as `pinned_grants` and that grant as
 `requested_capability`; every check must accept. Empty sets retain
 `verifyNoHostOperation`, which verifies the same signature, keys, issuer, audience,
 lifetime, scope, attempt and handle binding while admitting no host operation.
-The returned adapter context contains authenticated claims only, never the signed
-credential. Expiry is capped by the configured issuer maximum and attempt deadline.
+The returned adapter context contains authenticated claims only. The one exception is a
+revision whose grants name workspace secrets: the context then also holds `signed_credential`,
+which the dispatch sends to the worker as its proof to the secret endpoint. Such a credential is
+issued for the audience `falcone-host-capabilities`. It must never be logged. Expiry is capped by the configured issuer maximum and attempt deadline.

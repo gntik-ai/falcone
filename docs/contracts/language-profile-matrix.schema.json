@@ -611,7 +611,8 @@
                   "falcone:host/logging@0.2.0",
                   "falcone:host/cancellation@0.2.0",
                   "falcone:host/progress@0.2.0",
-                  "falcone:host/invocation-context@0.2.0"
+                  "falcone:host/invocation-context@0.2.0",
+                  "falcone:host/secrets@0.2.0"
                 ]
               },
               "wasmtimeVersion": {
@@ -654,7 +655,8 @@
                   "falcone:host/logging@0.2.0",
                   "falcone:host/cancellation@0.2.0",
                   "falcone:host/progress@0.2.0",
-                  "falcone:host/invocation-context@0.2.0"
+                  "falcone:host/invocation-context@0.2.0",
+                  "falcone:host/secrets@0.2.0"
                 ]
               },
               "wasmtimeVersion": {
@@ -928,6 +930,12 @@
             "falcone:host/http@0.2.0"
           ],
           "description": "Additional exact imports for HTTP-helper source worlds only."
+        },
+        "secretsHelperImports": {
+          "const": [
+            "falcone:host/secrets@0.2.0"
+          ],
+          "description": "Additional exact imports for secret-helper source worlds only."
         }
       },
       "allOf": [
@@ -1087,6 +1095,12 @@
             "falcone:host/http@0.2.0"
           ],
           "description": "Additional exact imports for HTTP-helper source worlds only."
+        },
+        "secretsHelperImports": {
+          "const": [
+            "falcone:host/secrets@0.2.0"
+          ],
+          "description": "Additional exact imports for secret-helper source worlds only."
         }
       }
     },
@@ -2069,7 +2083,8 @@
           "matrixVersion": {
             "enum": [
               "13",
-              "14"
+              "14",
+              "15"
             ]
           }
         },
@@ -2103,6 +2118,54 @@
                         "required": [
                           "sourceImports",
                           "httpHelperImports"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "matrixVersion": {
+            "enum": [
+              "15"
+            ]
+          }
+        },
+        "required": [
+          "matrixVersion"
+        ]
+      },
+      "then": {
+        "properties": {
+          "profiles": {
+            "properties": {
+              "python": {
+                "properties": {
+                  "evidence": {
+                    "properties": {
+                      "januaryAlphaAllowance": {
+                        "required": [
+                          "secretsHelperImports"
+                        ]
+                      }
+                    }
+                  }
+                }
+              },
+              "javascript": {
+                "properties": {
+                  "evidence": {
+                    "properties": {
+                      "javascriptBuildAllowance": {
+                        "required": [
+                          "secretsHelperImports"
                         ]
                       }
                     }

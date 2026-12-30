@@ -28,6 +28,7 @@ const calls = () => requests.mock.mock.calls.map(([path, init]) => ({ method: in
 const writes = () => requests.mock.mock.calls.filter(([, init]) => init?.method && init.method !== 'GET').map(([path, init]) => ({ method: init!.method, path: String(path), body: init?.body ? JSON.parse(String(init.body)) : undefined, key: new Headers(init!.headers).get('Idempotency-Key') }))
 const reads = (routes: Record<string, unknown> = {}) => ({
   [`GET ${inventoryPath}`]: inventory({ limit: 50, used: 3, remaining: 47 }),
+  ['GET /v1/functions/workspaces/synthetic-workspace/secrets']: { items: [], page: { size: 0 } },
   [`GET ${detailPath}`]: action(1, 'synthetic-hello'),
   [`GET ${versionsPath}`]: versions3,
   [`GET ${activationsPath}`]: activations(3),

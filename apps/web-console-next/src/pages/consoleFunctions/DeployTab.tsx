@@ -4,6 +4,7 @@ import { FormSection, StickyActionBar, ValidationSummary } from '@gntik-ai/block
 import type { DeployDraft } from './api'
 import i18n from '../../i18n'
 import { describeFailure, focusRing, useCopy } from './copy'
+import { SecretsSection } from './SecretsSection'
 import { FailurePanel, FunctionStatus, Loading } from './States'
 import { WRITE_REASON_ID } from './VersionsTab'
 import { FIELD_IDS, usesNativeLimits, type Fn } from './useFunctions'
@@ -109,6 +110,9 @@ export function DeployTab({ s }: { s: Fn }) {
         <FieldDescription className="sr-only">{t('form.codeHelp')}</FieldDescription>
       </Field>
     </FormSection>
+    {draft.nativeEngine && selectedLanguage && <SecretsSection s={s} language={selectedLanguage.language} />}
+    {deployOp.data?.warnings?.map((warning) => <div key={warning.code} role="status" data-testid="functions-deploy-warning" className="min-w-0"><Alert tone="warning" title={t('form.warningTitle')} actions={undefined} icon={undefined} onDismiss={undefined} dismissLabel=""
+      description={i18n.exists(`pages.console-functions-page:form.warnings.${warning.code}`) ? t(`form.warnings.${warning.code}`) : warning.message} /></div>)}
     {deployOp.failure && <FailurePanel section="deploy" failure={deployOp.failure} message={describeFailure(t, deployOp.failure, 'deploy')} retry={() => void s.submitDeploy()} retrying={deployOp.busy} />}
     {deployOp.data && <div role="status" data-testid="functions-deploy-result" className="min-w-0"><Alert tone="success" title={t('form.acceptedTitle')} actions={undefined} icon={undefined} onDismiss={undefined} dismissLabel=""
       description={<span className="flex min-w-0 flex-wrap items-center gap-2">{deployOp.data.status && <FunctionStatus value={deployOp.data.status} />}{deployOp.data.resourceId && <Text as="span" variant="body" tone="default" className="break-all">{t('form.resource', { id: deployOp.data.resourceId })}</Text>}</span>} /></div>}
