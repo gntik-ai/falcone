@@ -91,6 +91,7 @@ const expectedNavigation: Record<string, string[]> = {
     'Observabilidad|/console/observability|',
     'Cuentas de servicio|/console/service-accounts|',
     'Secretos del área de trabajo|/console/workspace-secrets|',
+    'Proveedor de IA|/console/ai-provider|',
     'Cuotas|/console/quotas|',
     'Funciones: administrar|/console/functions|',
     'Funciones: despliegue rápido|/console/functions/data|',

@@ -221,5 +221,10 @@
   "deleteMissing": "El flujo ya no existe.",
   "deleteError": "No se pudo eliminar el flujo. Inténtalo de nuevo.",
   "deleteCancel": "Cancelar",
-  "approversHint": "Usa hasta 20 entradas user:<nombre o id> o role:<rol>, separadas por comas."
+  "approversHint": "Usa hasta 20 entradas user:<nombre o id> o role:<rol>, separadas por comas.",
+  "connection": "Conexión",
+  "defaultConnection": "Por defecto",
+  "connectionMissing": "{id} (no encontrada)",
+  "connectionHelp": "Vacío usa la conexión por defecto del área de trabajo.",
+  "connectionsFailed": "No se pudieron cargar las conexiones del área de trabajo."
 }

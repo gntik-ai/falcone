@@ -1,9 +1,9 @@
 {
   "title": "AI provider",
-  "description": "The default AI provider of the active workspace, used by the AI text steps of its flows. The key stays in a workspace secret and is never typed or shown here.",
+  "description": "The AI connections of the active workspace, what its AI steps spend and the monthly limit. A key stays in a workspace secret and is never typed or shown here.",
   "activeWorkspace": "Active workspace",
   "guardDenied": "No access to the AI provider",
-  "guardDeniedDescription": "Only tenant owners, tenant administrators and platform superadministrators can configure it.",
+  "guardDeniedDescription": "Only members of the organization or its workspaces and platform administrators can open it.",
   "loading": "Loading the AI provider",
   "loadError": "Could not load the AI provider",
   "none": "This workspace has no default provider yet.",
@@ -12,7 +12,9 @@
     "endpoint": "Endpoint",
     "secret": "Workspace secret with the key",
     "models": "Allowed models",
-    "defaultModel": "Default model"
+    "defaultModel": "Default model",
+    "connectionId": "Connection identifier",
+    "name": "Connection name (optional)"
   },
   "providerTypes": {
     "openai": "OpenAI",
@@ -38,7 +40,8 @@
       "anthropic": "The full HTTPS address ending in /v1/messages, for example https://api.anthropic.com/v1/messages.",
       "gemini": "The HTTPS address ending in /models, for example https://generativelanguage.googleapis.com/v1beta/models. The server adds the model name."
     },
-    "endpointHint": "Expected ending: {ending}. You can still save this address if your provider uses a different path."
+    "endpointHint": "Expected ending: {ending}. You can still save this address if your provider uses a different path.",
+    "connectionId": "Lowercase letters, digits and hyphens. It cannot be changed later."
   },
   "addSecret": "Add a secret in Workspace secrets",
   "secretMissing": "{name} (not among the workspace secrets)",
@@ -49,7 +52,10 @@
     "endpoint": "Enter an address that starts with https://.",
     "secret": "Choose the workspace secret that holds the key.",
     "models": "Enter between 1 and {max} models.",
-    "defaultModel": "Choose the default model."
+    "defaultModel": "Choose the default model.",
+    "connectionId": "Enter up to 63 lowercase letters, digits or hyphens, starting with a letter or digit.",
+    "currency": "Enter a currency code of three letters, such as USD.",
+    "amount": "Enter an amount of 0 or more, with a point for decimals, at most six of them, and no thousands separators."
   },
   "save": "Save provider",
   "saved": "AI provider saved.",
@@ -63,7 +69,10 @@
     "forbidden": "You do not have permission for this action in this workspace.",
     "notFound": "The workspace is not available.",
     "unavailable": "AI providers are not enabled in this installation.",
-    "failed": "The operation failed. Try again later."
+    "failed": "The operation failed. Try again later.",
+    "connectionExists": "This workspace already has a connection with that identifier.",
+    "connectionLimit": "This workspace has reached the maximum number of connections.",
+    "currencyLocked": "This workspace already records its spending in another currency."
   },
   "errorPanel": {
     "support": "Contact support if the problem persists.",
@@ -80,5 +89,69 @@
     "loading": "Loading workspaces",
     "label": "Select workspace",
     "placeholder": "Select a workspace…"
+  },
+  "sectionLoading": "Loading…",
+  "sectionFailed": "Could not load this section",
+  "spending": {
+    "title": "Spending this month",
+    "spent": "Spent:",
+    "limit": "Monthly limit:",
+    "noLimit": "No limit set",
+    "monthEnds": "The month ends:",
+    "zeroLimit": "A limit of 0 stops every AI step that would cost anything.",
+    "checkedBefore": "The limit is checked before each call. Calls running at the same time can pass it by a small amount.",
+    "currency": "Currency",
+    "amount": "Amount",
+    "currencyHelp": "A three-letter code. It cannot be changed after it is first used.",
+    "currencyLocked": "This workspace already uses this currency.",
+    "amountHelp": "For each calendar month, UTC.",
+    "save": "Save limit",
+    "remove": "Remove limit",
+    "saved": "Limit saved.",
+    "removed": "Limit removed.",
+    "notSaved": "The limit was not changed"
+  },
+  "prices": {
+    "title": "Prices",
+    "caption": "Price per million tokens for each allowed model",
+    "model": "Model",
+    "provider": "Provider type",
+    "input": "Input",
+    "output": "Output",
+    "missing": "No price",
+    "missingEffect": "AI steps with this model stop while a limit is set.",
+    "empty": "No connection allows a model yet."
+  },
+  "connections": {
+    "title": "Connections",
+    "empty": "This workspace has no connections yet.",
+    "default": "Default",
+    "secret": "secret {name}",
+    "models": "models: {models}",
+    "change": "Change",
+    "changeNamed": "Change connection {name}",
+    "makeDefault": "Make default",
+    "makeDefaultNamed": "Make {name} the default connection",
+    "remove": "Remove",
+    "removeNamed": "Remove connection {name}",
+    "add": "Add connection",
+    "cancel": "Cancel",
+    "addTitle": "New connection",
+    "changeTitle": "Change {name}",
+    "defaultTitle": "Default connection",
+    "save": "Save connection",
+    "saved": "Connection saved.",
+    "defaultChanged": "{name} is now the default connection.",
+    "notChanged": "The connection was not changed",
+    "removeTitle": "Remove {name}",
+    "removeTypedName": "Type {name} to confirm",
+    "removeImpact": "AI steps that use this connection will fail.",
+    "removeDefault": "It is the default connection: AI steps with no connection chosen stop until another one is made default.",
+    "flowsReading": "Checking which flows use it…",
+    "flowsUnknown": "The flows that use it could not be checked.",
+    "flowsUsing": "Flows that use it: {flows}.",
+    "flowsNone": "No flow uses it.",
+    "removing": "Removing…",
+    "removed": "{name} was removed."
   }
 }
