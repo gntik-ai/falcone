@@ -144,7 +144,7 @@ test('Wait next must reference an existing reachable node', () => {
 test('Platform-event literal functions use graph form while manual literal flows retain sequence form', () => {
   const d = definition();
   const event = translateNativeDefinition(body({ ...d, triggers: [{ kind: 'platform-event', topic: 'orders' }] }));
-  assert.deepEqual(event.definition, { apiVersion: 'v1.0', graph: { nodes: d.nodes } });
+  assert.deepEqual(event.definition, { apiVersion: 'v1.0', graph: { inputs: { event: { type: 'object' } }, nodes: d.nodes } });
   assert.ok(translateNativeDefinition(body(d)).definition.sequence);
   assert.throws(() => translateNativeDefinition(body({ ...d, apiVersion: 'v2', triggers: [{ kind: 'platform-event', topic: 'orders' }] })), { code: 'NATIVE_DEFINITION_REJECTED' });
 });
@@ -267,4 +267,16 @@ for (const apiVersion of ['v1.0', 'v1.1']) test(`Platform events accept graph se
 test('Platform events accept v1.1 loops', () => {
   const d = { apiVersion: 'v1.1', nodes: [loop()], triggers: [{ kind: 'platform-event', topic: 'orders' }] };
   assert.deepEqual(translateNativeDefinition(body(d)).definition.graph.nodes, d.nodes);
+});
+
+
+test('Platform-event input declarations preserve object event inputs and refuse unstartable inputs', () => {
+  const d = { ...definition(), triggers: [{ kind: 'platform-event', topic: 'orders' }] };
+  const inputs = { event: { type: 'object', required: true }, count: { type: 'number', required: true, default: 0 } };
+  assert.deepEqual(translateNativeDefinition(body({ ...d, inputs })).definition.graph.inputs, inputs);
+  assert.equal(d.inputs, undefined);
+  for (const inputs of [{ event: { type: 'string' } }, { count: { type: 'number', required: true } }]) {
+    const name = Object.keys(inputs)[0];
+    assert.throws(() => translateNativeDefinition(body({ ...d, inputs })), { statusCode: 422, message: `Unsupported node: inputs.${name}` });
+  }
 });

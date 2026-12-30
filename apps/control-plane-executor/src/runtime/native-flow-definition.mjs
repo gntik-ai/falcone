@@ -115,7 +115,12 @@ export function translateNativeDefinition(body) {
   if (eventGraph) {
     const { flowId, version, definition } = body;
     if (!['v1.0', 'v1.1'].includes(definition.apiVersion) || !only(definition, ['apiVersion', 'name', 'description', 'canvasMetadata', 'inputs', 'nodes', 'timeout', 'onFailure'])) refuse('definition');
-    return { flowRef: flowId, definitionVersion: String(version), definition: translateGraph(definition) };
+    const translated = translateGraph(definition);
+    for (const [name, input] of Object.entries(definition.inputs ?? {})) {
+      if (name === 'event' ? input?.type !== 'object' : input?.required === true && !Object.hasOwn(input, 'default')) refuse(`inputs.${name}`);
+    }
+    translated.graph.inputs = { event: { type: 'object' }, ...definition.inputs };
+    return { flowRef: flowId, definitionVersion: String(version), definition: translated };
   }
   try { return translateLegacy(body); } catch (error) {
     if (error?.code !== 'NATIVE_DEFINITION_REJECTED') throw error;
