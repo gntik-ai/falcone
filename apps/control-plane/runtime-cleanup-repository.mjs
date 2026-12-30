@@ -1,3 +1,4 @@
+import { closeCallsOfDeletedFunction } from './function-background-store.mjs';
 const BATCH_LIMIT = 25;
 
 function rowOut(row) {
@@ -131,12 +132,16 @@ export function createRuntimeCleanupRepository(pool) {
         if (target) {
           await client.query("SELECT set_config('app.tenant_id', $1, true), set_config('app.workspace_id', $2, true)",
             [target.tenant_id, target.workspace_id]);
+          const kept = await closeCallsOfDeletedFunction(client,
+            { tenantId: target.tenant_id, workspaceId: target.workspace_id, functionId: resourceId });
           for (const table of ['activation_dedup', 'activation_outbox']) {
             await client.query(`DELETE FROM ${table} WHERE workspace_id=$1 AND activation_id IN
-              (SELECT activation_id FROM fn_activations WHERE resource_id=$2 AND workspace_id=$1)`,
-            [target.workspace_id, resourceId]);
+              (SELECT activation_id FROM fn_activations WHERE resource_id=$2 AND workspace_id=$1)
+              AND activation_id <> ALL($3::text[])`,
+            [target.workspace_id, resourceId, kept]);
           }
-          await client.query('DELETE FROM fn_activations WHERE workspace_id=$1 AND resource_id=$2', [target.workspace_id, resourceId]);
+          await client.query('DELETE FROM fn_activations WHERE workspace_id=$1 AND resource_id=$2 AND activation_id <> ALL($3::text[])',
+            [target.workspace_id, resourceId, kept]);
           for (const table of ['fn_action_versions', 'fn_actions']) {
             await client.query(`DELETE FROM ${table} WHERE tenant_id=$1 AND resource_id=$2`, [tenantId, resourceId]);
           }

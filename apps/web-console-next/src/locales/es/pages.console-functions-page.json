@@ -70,7 +70,8 @@
       "TOO_MANY_SECRETS": "Una función puede nombrar como máximo 16 secretos; «{name}» sobra.",
       "SECRETS_NOT_SUPPORTED": "Los secretos solo están disponibles para funciones Python, JavaScript y TypeScript compiladas desde el código.",
       "SECRET_UNAVAILABLE": "Ahora no se puede leer un secreto de esta función."
-    }
+    },
+    "queueFull": "Este espacio de trabajo tiene demasiadas llamadas en espera. Inténtelo más tarde."
   },
   "noAccess": {
     "inventory": "No tienes acceso a las funciones de esta área de trabajo",
@@ -295,7 +296,20 @@
     "platformError": "Error de la plataforma",
     "refused": "Llamada rechazada",
     "timeout": "Tiempo límite superado",
-    "line": "Línea"
+    "line": "Línea",
+    "notStarted": "La llamada no se inició",
+    "resultUnknown": "El resultado de la llamada se desconoce",
+    "reason": {
+      "POOL_FULL_TIMEOUT": "El grupo de Functions no tuvo capacidad libre en 10 minutos.",
+      "VERSION_START_TIMEOUT": "La versión de la función no terminó de arrancar en 10 minutos.",
+      "UNAVAILABLE_TIMEOUT": "No se pudo contactar con lo que ejecuta la función en 10 minutos.",
+      "INPUT_KEY_CHANGED": "La clave que protege la entrada en espera cambió, así que la llamada no se pudo enviar.",
+      "QUEUE_TIMEOUT": "La llamada no se pudo enviar en 10 minutos.",
+      "FUNCTION_DELETED": "La función se eliminó antes de enviar la llamada.",
+      "VERSION_REPLACED": "La versión con la que se aceptó esta llamada ya no está desplegada.",
+      "SECRET_UNAVAILABLE": "No se pudo leer un secreto de la función, así que la función no se ejecutó.",
+      "RESULT_UNKNOWN": "Puede que la llamada se enviara, pero no se registró ninguna respuesta. No se vuelve a enviar."
+    }
   },
   "log": {
     "levelFilter": "Filtrar por nivel",
@@ -421,7 +435,9 @@
     "unavailable": "No disponible",
     "deletion_pending": "Eliminación pendiente",
     "disabled": "Deshabilitado",
-    "refused": "Rechazada"
+    "refused": "Rechazada",
+    "not_started": "No iniciada",
+    "result_unknown": "Resultado desconocido"
   },
   "toast": {
     "deployed": "Solicitud de despliegue aceptada.",

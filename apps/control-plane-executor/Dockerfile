@@ -35,6 +35,8 @@ COPY apps/control-plane/audit-writer.mjs /app/apps/control-plane/audit-writer.mj
 COPY apps/control-plane/audit-store.mjs /app/apps/control-plane/audit-store.mjs
 COPY apps/control-plane/audit-hash.mjs /app/apps/control-plane/audit-hash.mjs
 COPY apps/control-plane/runtime-cleanup-repository.mjs /app/apps/control-plane/runtime-cleanup-repository.mjs
+COPY apps/control-plane/function-background-store.mjs /app/apps/control-plane/function-background-store.mjs
+COPY apps/control-plane/function-secret-attempts.mjs /app/apps/control-plane/function-secret-attempts.mjs
 COPY apps/control-plane/kc-admin.mjs /app/apps/control-plane/kc-admin.mjs
 COPY apps/control-plane/social-providers.mjs /app/apps/control-plane/social-providers.mjs
 COPY apps/control-plane/keycloak-public-base.mjs /app/apps/control-plane/keycloak-public-base.mjs

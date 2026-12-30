@@ -70,7 +70,8 @@
       "TOO_MANY_SECRETS": "A Function may name at most 16 secrets; \"{name}\" is one too many.",
       "SECRETS_NOT_SUPPORTED": "Secrets are available only to Python, JavaScript and TypeScript Functions built from source.",
       "SECRET_UNAVAILABLE": "A secret of this Function can't be read now."
-    }
+    },
+    "queueFull": "This workspace has too many waiting calls. Try again later."
   },
   "noAccess": {
     "inventory": "You do not have access to the functions in this workspace",
@@ -295,7 +296,20 @@
     "platformError": "Platform error",
     "refused": "Call refused",
     "timeout": "Time limit exceeded",
-    "line": "Line"
+    "line": "Line",
+    "notStarted": "The call was not started",
+    "resultUnknown": "The result of the call is unknown",
+    "reason": {
+      "POOL_FULL_TIMEOUT": "The Functions pool had no free capacity within 10 minutes.",
+      "VERSION_START_TIMEOUT": "The version of the Function did not finish starting within 10 minutes.",
+      "UNAVAILABLE_TIMEOUT": "What runs the Function could not be reached within 10 minutes.",
+      "INPUT_KEY_CHANGED": "The key that protects the waiting input changed, so the call could not be sent.",
+      "QUEUE_TIMEOUT": "The call could not be sent within 10 minutes.",
+      "FUNCTION_DELETED": "The Function was deleted before the call was sent.",
+      "VERSION_REPLACED": "The version this call was accepted with is no longer deployed.",
+      "SECRET_UNAVAILABLE": "A secret of the Function could not be read, so the Function did not run.",
+      "RESULT_UNKNOWN": "The call may have been sent, but no answer was recorded. It is not sent again."
+    }
   },
   "log": {
     "levelFilter": "Filter by level",
@@ -421,7 +435,9 @@
     "unavailable": "Unavailable",
     "deletion_pending": "Deletion pending",
     "disabled": "Disabled",
-    "refused": "Refused"
+    "refused": "Refused",
+    "not_started": "Not started",
+    "result_unknown": "Result unknown"
   },
   "toast": {
     "deployed": "Deploy request accepted.",

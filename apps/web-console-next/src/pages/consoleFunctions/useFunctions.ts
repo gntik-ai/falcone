@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  usesNativeLimits, functionState, scopedAction, scopedInventory, buildIdempotencyKey, buildInProgress, deleteFunction, deployFunction, failureOf, getAction, getActivation, getActivationLogs, getActivationResult, invokeFunction, isSourceRuntime, listActivations, listBuilds, listVersions, loadInventory,
+  usesNativeLimits, functionState, isOpenCall, scopedAction, scopedInventory, buildIdempotencyKey, buildInProgress, deleteFunction, deployFunction, failureOf, getAction, getActivation, getActivationLogs, getActivationResult, invokeFunction, isSourceRuntime, listActivations, listBuilds, listVersions, loadInventory,
   rollbackFunction, ROLLBACK_REASON, InventoryError,
   type SourceLanguage, type ActivationCollection, type ActivationLog, type BuildCollection, type ActivationResult, type DeployDraft, type Failure, type FunctionAction, type FunctionActivation, type FunctionInventory, type InvocationAccepted,
   type MutationAccepted, type ResponseMode, type RollbackAccepted, type VersionCollection,
@@ -21,9 +21,10 @@ const idle = <T,>(): Sect<T> => ({ phase: 'idle', data: null, failure: null, ret
 function useSect<T>() {
   const [state, setState] = useState<Sect<T>>(idle<T>())
   const token = useRef(0)
-  const run = useCallback(async (load: () => Promise<T>, options: { retry?: boolean; keepOnError?: boolean; failure?: (cause: unknown) => Failure } = {}): Promise<T | null> => {
+  const run = useCallback(async (load: () => Promise<T>, options: { retry?: boolean; silent?: boolean; keepOnError?: boolean; failure?: (cause: unknown) => Failure } = {}): Promise<T | null> => {
     const mine = ++token.current
-    setState((current) => ({ phase: 'loading', data: options.retry ? current.data : null, failure: options.retry ? current.failure : null, retrying: Boolean(options.retry) }))
+    // silent: a background refresh. What is on screen stays until new data arrives.
+    if (!options.silent) setState((current) => ({ phase: 'loading', data: options.retry ? current.data : null, failure: options.retry ? current.failure : null, retrying: Boolean(options.retry) }))
     try {
       const data = await load()
       if (token.current !== mine) return null
@@ -33,12 +34,29 @@ function useSect<T>() {
       // A superseded request never overwrites the section that replaced it.
       if (token.current !== mine) return null
       // keepOnError: a failed refresh keeps the last known data so the caller can retry.
-      setState((current) => ({ phase: 'error', data: options.keepOnError && options.retry ? current.data : null, failure: (options.failure ?? failureOf)(cause), retrying: false }))
+      if (!options.silent) setState((current) => ({ phase: 'error', data: options.keepOnError && options.retry ? current.data : null, failure: (options.failure ?? failureOf)(cause), retrying: false }))
       return null
     }
   }, [])
   const reset = useCallback(() => { token.current += 1; setState(idle<T>()) }, [])
   return [state, run, reset] as const
+}
+
+// Reads while needed, until a read says it is done. After a failure on screen the first one waits, so it can be seen.
+function useReadUntilDone(needed: boolean, failed: boolean, read: () => Promise<boolean>) {
+  useEffect(() => {
+    if (!needed) return
+    let stopped = false
+    let timer: ReturnType<typeof setTimeout>
+    let delay = 2000
+    const attempt = async () => {
+      if (await read() || stopped) return
+      timer = setTimeout(() => void attempt(), delay)
+      delay = Math.min(delay * 2, 30000)
+    }
+    timer = setTimeout(() => void attempt(), failed ? delay : 0)
+    return () => { stopped = true; clearTimeout(timer) }
+  }, [needed, failed, read])
 }
 
 // A write: busy while in flight, the accepted result or the failure afterwards.
@@ -262,6 +280,46 @@ export function useFunctions({ tenantId, workspaceId, notify, linkedResourceId, 
       for (const part of ['activation', 'logs', 'result'] as const) void loadPart(part, linkedActivationId, linkedResourceId)
     })
   }, [linkedResourceId, linkedActivationId, tenantId, workspaceId, resetSelection, loadDetail, loadVersions, loadActivations, loadPart])
+
+  // An accepted call runs in the background: the list and the open activation are read again until it ends.
+  const listOpen = activations.phase === 'ok' && Boolean(activations.data?.items.some((item) => isOpenCall(item.status)))
+  const activationOpen = activation.phase === 'ok' && isOpenCall(activation.data?.status)
+  useEffect(() => {
+    if (!selectedId || (!listOpen && !activationOpen)) return
+    let stopped = false
+    let timer: ReturnType<typeof setTimeout>
+    const poll = async () => {
+      await Promise.all([
+        listOpen ? runActivations(() => listActivations(selectedId), { silent: true }) : null,
+        activationOpen && activationId ? runActivation(() => getActivation(selectedId, activationId), { silent: true }) : null,
+      ])
+      if (!stopped) timer = setTimeout(() => void poll(), 2000)
+    }
+    timer = setTimeout(() => void poll(), 2000)
+    return () => { stopped = true; clearTimeout(timer) }
+  }, [selectedId, activationId, listOpen, activationOpen, runActivations, runActivation])
+  // Logs and result are written when a call ends, and their first reads may have been made before that, whatever
+  // the activation read says. Once it ended, each is read until that part has its final answer: log lines, or
+  // any read made now; a result that is not "pending".
+  const callKey = selectedId && activationId ? `${selectedId}/${activationId}` : null
+  const callEnded = Boolean(callKey) && activation.phase === 'ok' && !isOpenCall(activation.data?.status)
+  const settled = (part: Sect<unknown>) => part.phase === 'ok' || part.phase === 'error'
+  const [finalLogsFor, setFinalLogsFor] = useState<string | null>(null)
+  const logsMissing = callEnded && settled(logs) && !logs.data?.lines?.length && finalLogsFor !== callKey
+  const resultMissing = callEnded && settled(result) && (result.phase === 'error' || result.data?.status === 'pending')
+  const readFinalLogs = useCallback(async () => {
+    if (!selectedId || !activationId) return true
+    const read = await runLogs(() => getActivationLogs(selectedId, activationId), { silent: true })
+    if (read) setFinalLogsFor(`${selectedId}/${activationId}`)
+    return Boolean(read)
+  }, [selectedId, activationId, runLogs])
+  const readFinalResult = useCallback(async () => {
+    if (!selectedId || !activationId) return true
+    const read = await runResult(() => getActivationResult(selectedId, activationId), { silent: true })
+    return Boolean(read) && read?.status !== 'pending'
+  }, [selectedId, activationId, runResult])
+  useReadUntilDone(logsMissing, logs.phase === 'error', readFinalLogs)
+  useReadUntilDone(resultMissing, result.phase === 'error', readFinalResult)
 
   const retryPart = (part: ActivationPart) => { if (selectedId && activationId) void loadPart(part, activationId, selectedId, true) }
 

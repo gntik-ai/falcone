@@ -38,11 +38,11 @@ const RESERVED_FUNCTION_ENV_NAMES = new Set([
 ]);
 export const isReservedFunctionEnvName = (name) => RESERVED_FUNCTION_ENV_NAMES.has(name);
 
-function k8s(method, path, body, { contentType = 'application/json' } = {}) {
+function k8s(method, path, body, { contentType = 'application/json', signal } = {}) {
   return new Promise((resolve, reject) => {
     const data = body ? (typeof body === 'string' ? body : JSON.stringify(body)) : null;
     const req = https.request({
-      host: HOST, port: PORT, path, method, ca: CA,
+      host: HOST, port: PORT, path, method, ca: CA, signal,
       headers: {
         authorization: `Bearer ${readToken()}`, accept: 'application/json',
         ...(data ? { 'content-type': contentType, 'content-length': Buffer.byteLength(data) } : {})
@@ -551,6 +551,86 @@ export async function waitKsvcReady(name, timeoutMs = 90000) {
   return false;
 }
 
+const revisionPath = (name) => `/apis/serving.knative.dev/v1/namespaces/${encodeURIComponent(NS)}/revisions/${encodeURIComponent(name)}`;
+
+// The immutable Revision that the owned Service's template with this source produced. It is addressed
+// as ksvcHost(revision), whatever is deployed later. null when the Service does not show one in time.
+export async function resolveKnativeRevision(name, { tenantId, functionResourceId, source, request = k8s,
+  timeoutMs = 5000, pollMs = 200 } = {}) {
+  const labels = buildFunctionOwnershipLabels({ tenantId, functionResourceId });
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    let service;
+    try { service = await request('GET', servicePath(name)); }
+    catch (error) { if (error.statusCode === 404) return null; throw error; }
+    if (!hasFunctionOwnershipLabels(service, labels)) throw ownershipRetentionError('ownership_mismatch');
+    const env = service.spec?.template?.spec?.containers?.[0]?.env ?? [];
+    const revision = service.status?.latestCreatedRevisionName;
+    // The status names the Revision of this template only once Knative has observed it.
+    if (revision && service.status.observedGeneration === service.metadata?.generation
+        && env.find((entry) => entry.name === 'FN_SRC')?.value === source) return revision;
+    if (Date.now() + pollMs >= deadline) return null;
+    await new Promise((r) => setTimeout(r, pollMs));
+  }
+}
+
+// Asks a Revision itself whether it is up: the runtime answers GET without running the Function, and
+// Knative holds the request until a pod is ready. 'ready', 'starting', or 'absent' when it has no address.
+export function probeKnativeRevision(host, { timeoutMs = 30000, port = 80, lookup } = {}) {
+  return new Promise((resolve) => {
+    const failed = (error) => resolve(error.code === 'ENOTFOUND' ? 'absent' : 'starting');
+    const req = http.request({ host, port, path: '/', method: 'GET', agent: false, lookup, signal: AbortSignal.timeout(Math.ceil(timeoutMs)) }, (res) => {
+      let body = '';
+      res.on('data', (chunk) => { body += chunk; });
+      res.on('error', failed);
+      res.on('end', () => {
+        let parsed; try { parsed = JSON.parse(body); } catch { parsed = null; }
+        resolve(res.statusCode === 200 && parsed?.status === 'ready' ? 'ready' : 'starting');
+      });
+    });
+    req.on('error', failed);
+    req.end();
+  });
+}
+
+// 'ready', 'starting' or 'gone'. Without read access to Revisions the Revision is asked directly.
+export async function waitKnativeRevisionReady(name, revision, { timeoutMs = 90000, request = k8s, pollMs = 1500,
+  probe = probeKnativeRevision } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  // A request that does not answer is cancelled at the deadline. The wait ends then even if the transport ignores that.
+  const read = async (path) => {
+    const cancel = new AbortController();
+    let timer;
+    const late = new Promise((_, reject) => {
+      timer = setTimeout(() => { cancel.abort(); reject(new Error('Kubernetes did not answer in time')); },
+        Math.max(1, Math.ceil(deadline - Date.now())));
+    });
+    try { return await Promise.race([request('GET', path, undefined, { signal: cancel.signal }), late]); }
+    finally { clearTimeout(timer); }
+  };
+  for (;;) {
+    const service = await read(servicePath(name)).catch(() => null);
+    if (service?.status?.latestReadyRevisionName === revision) return 'ready';
+    try {
+      const found = await read(revisionPath(revision));
+      if (found?.status?.conditions?.some((c) => c.type === 'Ready' && c.status === 'True')) return 'ready';
+    } catch (error) {
+      if (error.statusCode === 404) return 'gone';
+      const left = deadline - Date.now();
+      if (error.statusCode === 403 && left > 0) {
+        const answer = await probe(ksvcHost(revision), { timeoutMs: Math.min(30000, left) });
+        if (answer === 'ready') return 'ready';
+        // No address, and the Service has moved past it: it was removed.
+        const latest = service?.status?.latestCreatedRevisionName;
+        if (answer === 'absent' && latest && latest !== revision) return 'gone';
+      }
+    }
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return 'starting';
+    await new Promise((r) => setTimeout(r, Math.min(pollMs, remaining)));
+  }
+}
+
 // Sign the target and verified caller identity, independently of user-controlled params.
 // Legacy identity headers remain for rollout compatibility; new runtimes use signed claims.
 export function buildInvokeHeaders(payload, caller = null, target = {}) {
@@ -584,23 +664,32 @@ export function invokeKnative(host, params, { timeoutMs = 60000, caller = null, 
     }
     const credential = headers.authorization.slice(7);
     const redact = (value) => String(value).split(credential).join('[REDACTED]');
+    // Non-enumerable marks for the background caller: the request never left, or no answer came back.
+    const marked = (result, mark) => Object.defineProperty(result, mark, { value: true });
     const req = http.request({
       host, port: 80, path: '/', method: 'POST',
       headers, timeout: timeoutMs
     }, (res) => {
       let buf = ''; res.on('data', (c) => { buf += c; });
+      // A connection lost inside the body ends neither the request with an error nor the response with 'end'.
+      const cut = () => resolve(marked({ status: 'failure', result: { error: 'runtime connection closed before the answer was complete' }, logs: [], durationMs: Date.now() - started, statusCode: 502 }, 'unanswered'));
+      res.on('error', cut);
+      res.on('close', () => { if (!res.complete) cut(); });
       res.on('end', () => {
         const durationMs = Date.now() - started;
         let parsed; try { parsed = JSON.parse(redact(buf)); } catch { parsed = null; }
         if (res.statusCode >= 200 && res.statusCode < 300 && parsed) {
           resolve({ status: parsed.status === 'success' ? 'success' : 'failure', result: parsed.result ?? {}, logs: parsed.logs ?? [], durationMs, statusCode: parsed.status === 'success' ? 200 : 502 });
         } else {
-          resolve({ status: 'failure', result: { error: `runtime HTTP ${res.statusCode}` }, logs: [], durationMs, statusCode: 502 });
+          const failure = { status: 'failure', result: { error: `runtime HTTP ${res.statusCode}` }, logs: [], durationMs, statusCode: 502 };
+          // A success status without a readable answer says nothing about how the Function ended.
+          resolve(res.statusCode >= 200 && res.statusCode < 300 ? marked(failure, 'unanswered') : failure);
         }
       });
     });
-    req.on('timeout', () => { req.destroy(); resolve({ status: 'failure', result: { error: 'invocation timed out' }, logs: [], durationMs: Date.now() - started, statusCode: 504 }); });
-    req.on('error', (e) => resolve({ status: 'failure', result: { error: redact(e.message ?? e) }, logs: [], durationMs: Date.now() - started, statusCode: 502 }));
+    req.on('timeout', () => { req.destroy(); resolve(marked({ status: 'failure', result: { error: 'invocation timed out' }, logs: [], durationMs: Date.now() - started, statusCode: 504 }, 'unanswered')); });
+    req.on('error', (e) => resolve(marked({ status: 'failure', result: { error: redact(e.message ?? e) }, logs: [], durationMs: Date.now() - started, statusCode: 502 },
+      ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH'].includes(e.code) ? 'notDispatched' : 'unanswered')));
     req.write(payload); req.end();
   });
 }
