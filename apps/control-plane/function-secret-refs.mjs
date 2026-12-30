@@ -15,6 +15,67 @@ export function normalizeFunctionSecretRefs(refs = []) {
   });
 }
 
+// A native Function reads by name and never sees an env variable, so only the names are validated: a
+// repeated one is refused. The stored mapping and the API still carry an alias per secret, and every
+// reader expects it to be unique, so a usable requested alias is kept and any other one is derived.
+export function normalizeNativeSecretRefs(refs = [], isReserved = () => false) {
+  if (!Array.isArray(refs)) throw new TypeError('execution.secrets must be an array');
+  const names = new Set();
+  const taken = new Set();
+  const usable = env => !taken.has(env) && !isReserved(env);
+  const parsed = refs.map((ref) => {
+    const name = typeof ref === 'string' ? ref : (ref?.name ?? ref?.secretName);
+    const requested = typeof ref === 'object' ? (ref?.env ?? ref?.mountAlias) : undefined;
+    if (!/^[a-z][a-z0-9_-]{0,62}$/.test(name ?? '') || names.has(name)
+      || (requested && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(requested))) {
+      throw new TypeError('Invalid or duplicate workspace secret reference');
+    }
+    names.add(name);
+    const env = requested && usable(requested) ? requested : null;
+    if (env) taken.add(env);
+    return { name, env };
+  });
+  return parsed.map(({ name, env }) => {
+    if (env) return { name, env };
+    const base = secretEnvVarName(name);
+    let alias = base;
+    for (let n = 1; !usable(alias); n += 1) alias = n === 1 ? `SECRET_${base}` : `SECRET_${base}_${n}`;
+    taken.add(alias);
+    return { name, env: alias };
+  });
+}
+
 export function functionSecretRefs(row) {
   return row?.secret_refs ?? row?.execution?.secrets ?? row?.secrets ?? row?.parameters?.execution?.secrets ?? [];
+}
+
+// Native Functions read named workspace secrets at run time (falcone.secret("name")).
+export const MAX_FUNCTION_SECRETS = 16;
+export const MIN_SECRET_VALUE_CHARS = 8;
+// The one audience of an execution credential (ctr-execution-credential v1 profile). The worker
+// sends the signed credential to the secret endpoint only when it has this audience.
+export const SECRET_CREDENTIAL_AUDIENCE = 'falcone-host-capabilities';
+export const SECRET_UNAVAILABLE_MESSAGE = "A secret of this Function can't be read now.";
+
+export const secretValueLongEnough = value => typeof value === 'string' && [...value].length >= MIN_SECRET_VALUE_CHARS;
+
+// The capability-grants form of one named secret. A grant needs a family and a scope; the scope is
+// the unreachable host every source build already holds, so the grant opens nothing but the name.
+export function secretGrants(names = []) {
+  return (names ?? []).map(name => ({ family: 'http', interface: 'falcone:host/http@0.2.0',
+    scope: { hosts: ['source-build.invalid'] }, secretRef: { name } }));
+}
+
+export function secretNamesOfGrants(grants) {
+  return [...new Set((Array.isArray(grants) ? grants : []).map(grant => grant?.secretRef?.name).filter(Boolean))];
+}
+
+// Does the source call the secret helper? Only a hint for a deployment warning.
+export function usesSecretHelper(language, source) {
+  if (language === 'python') {
+    return /\bfalcone\s*\.\s*secret\s*\(/.test(source)
+      || /^\s*from\s+falcone\s+import\s+[^\n#]*\bsecret\b/m.test(source)
+      || [...source.matchAll(/\bimport\s+falcone\s+as\s+([A-Za-z_]\w*)/g)].some(([, alias]) => new RegExp(`\\b${alias}\\s*\\.\\s*secret\\s*\\(`).test(source));
+  }
+  return /\bfalcone\s*(\?\.|\.)\s*secret\s*\(/.test(source);
 }

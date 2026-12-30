@@ -63,7 +63,14 @@
     "titleInvoke": "No se pudo invocar",
     "titleDeploy": "No se pudo desplegar",
     "titleRollback": "No se pudo revertir",
-    "titleDelete": "No se pudo eliminar"
+    "titleDelete": "No se pudo eliminar",
+    "secret": {
+      "SECRET_NOT_FOUND": "El secreto «{name}» del espacio de trabajo no existe.",
+      "SECRET_TOO_SHORT": "El secreto «{name}» del espacio de trabajo debe tener al menos 8 caracteres.",
+      "TOO_MANY_SECRETS": "Una función puede nombrar como máximo 16 secretos; «{name}» sobra.",
+      "SECRETS_NOT_SUPPORTED": "Los secretos solo están disponibles para funciones Python, JavaScript y TypeScript compiladas desde el código.",
+      "SECRET_UNAVAILABLE": "Ahora no se puede leer un secreto de esta función."
+    }
   },
   "noAccess": {
     "inventory": "No tienes acceso a las funciones de esta área de trabajo",
@@ -381,7 +388,11 @@
     "languages": { "python": "Python", "javascript": "JavaScript", "typescript": "TypeScript", "go": "Go", "java": "Java", "dotnet": ".NET" },
     "languageNotes": { "go": "Go: solo biblioteca estándar, sin red, sin reloj real y un único archivo de código. El punto de entrada es func Main(params) (result, error) y no se puede renombrar. Una compilación fallida muestra su código, mensaje y línea del código fuente en Compilación del código.", "java": "Java: un subconjunto de Java 21 sin bibliotecas Maven, sin red, sin reloj real y un único archivo de código (Function.java). El punto de entrada es Function.main(Map<String, Object>) y no se puede renombrar.", "dotnet": ".NET: herramientas de compilación preliminares, sin paquetes NuGet, sin red, sin reloj real y un único archivo de código (Function.cs). El punto de entrada es Function.Main(JsonObject) y no se puede renombrar." },
     "typescriptNotChecked": "TypeScript no comprueba los tipos.",
-    "settingsAfterCreation": "Después de crear una Function nativa de Python, edítala para añadir ajustes simples y configurar los límites nativos. Guardar los ajustes inicia otra compilación."
+    "settingsAfterCreation": "Después de crear una Function nativa de Python, edítala para añadir ajustes simples y configurar los límites nativos. Guardar los ajustes inicia otra compilación.",
+    "warningTitle": "Aceptado con una advertencia",
+    "warnings": {
+      "NO_SECRET_NAMED": "El código llama a falcone.secret, pero la función no nombra ningún secreto del espacio de trabajo, así que esa llamada fallará."
+    }
   },
   "status": {
     "building": "En construcción",
@@ -448,5 +459,20 @@
       "succeeded": "Compilación correcta",
       "failed": "La compilación falló"
     }
+  },
+  "secretChoice": {
+    "title": "Secretos",
+    "help": "Elige hasta 16 secretos del espacio de trabajo que esta función puede leer. La versión guarda solo los nombres; un valor cambiado se usa en la siguiente llamada sin una nueva compilación.",
+    "choose": "Secretos del espacio de trabajo",
+    "used": "Usados en este despliegue: {names}",
+    "none": "No se usa ningún secreto.",
+    "empty": "Este espacio de trabajo todavía no tiene secretos.",
+    "loading": "Cargando los secretos del espacio de trabajo",
+    "restricted": "No tienes permiso para ver los secretos de este espacio de trabajo.",
+    "failed": "No se pudieron cargar los secretos del espacio de trabajo.",
+    "retry": "Reintentar",
+    "example": "Ejemplo",
+    "unavailable": "Los secretos todavía no están disponibles para este lenguaje.",
+    "remove": "Quita los secretos elegidos para desplegar en este lenguaje."
   }
 }

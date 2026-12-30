@@ -10,7 +10,8 @@ fields; nothing is removed, narrowed or widened.
 No runtime component consumes this contract yet. The facade and CLI tasks pin major version 1 when they do.
 
 The source family also contains the later native beta call/settings extensions from
-issue #2292 and the native capacity refusal from #2354. The frozen v1 parity suites use the explicit legacy inventory view in
+issue #2292, the native capacity refusal from #2354, and the native workspace secrets
+from #2383 (deployment warnings and the `SECRET_IN_USE` refusal of a secret deletion). The frozen v1 parity suites use the explicit legacy inventory view in
 `tests/contracts/functions-api/support.mjs`; current native fields and the 64 MiB
 minimum are verified separately in `tests/unit/native-function-settings.test.mjs`.
 

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { normalizeFunctionSecretRefs } from './function-secret-refs.mjs';
+import { endSecretAttempt } from './function-secret-attempts.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 
 // Tenant registry (domain B) — pg-backed CRUD over the `tenants` table.
@@ -301,6 +302,7 @@ export async function ensureSchema(pool) {
   await pool.query(readFileSync(new URL('./migrations/006-native-function-settings.sql', import.meta.url), 'utf8'));
   await pool.query(readFileSync(new URL('./migrations/007-function-build-quota-wait.sql', import.meta.url), 'utf8'));
   await pool.query(readFileSync(new URL('./migrations/008-function-preparations.sql', import.meta.url), 'utf8'));
+  await pool.query(readFileSync(new URL('./migrations/009-function-secrets.sql', import.meta.url), 'utf8'));
   await pool.query("ALTER TABLE fn_activations ADD COLUMN IF NOT EXISTS backend TEXT CHECK (backend IN ('knative','native'))");
   await pool.query(readFileSync(new URL('./migrations/002-activation-acceptance.sql', import.meta.url), 'utf8'));
   await pool.query(readFileSync(new URL('./migrations/006-function-flow-run-index.sql', import.meta.url), 'utf8'));
@@ -806,6 +808,8 @@ export async function insertFnActivation(pool, a, action) {
       [a.activationId, action.resource_id, action.workspace_id, a.status, a.statusCode,
        a.result != null ? JSON.stringify(a.result) : null, a.logs != null ? JSON.stringify(a.logs) : null,
        a.durationMs, a.startedAt, a.finishedAt, ...optional.map(([, value]) => value)]);
+    // The write that says how a native call ended also ends its right to read secrets.
+    if (a.backend === 'native') await endSecretAttempt(db, a.activationId);
     return rows[0];
   });
 }
@@ -1515,7 +1519,7 @@ export async function purgeWorkspace(pool, workspaceId) {
     // Keep schedule state until the runner settles pending starts and cancels active runs.
     // Removing definitions prevents reconciliation from resurrecting deleted schedules.
     // Child rows first (every workspace-owned table is keyed by workspace_id), then the workspace.
-    for (const t of ['flow_public_hooks', 'flow_versions', 'flow_definitions', 'flow_schedule_occurrences', 'flow_schedules', 'activation_dedup', 'activation_outbox', 'fn_activations', 'function_builds', 'function_backend_selections', 'fn_action_versions', 'fn_actions', 'workspace_functions', 'workspace_topics',
+    for (const t of ['flow_public_hooks', 'flow_versions', 'flow_definitions', 'flow_schedule_occurrences', 'flow_schedules', 'activation_dedup', 'activation_outbox', 'fn_activations', 'function_secret_attempts', 'function_builds', 'function_backend_selections', 'fn_action_versions', 'fn_actions', 'workspace_functions', 'workspace_topics',
                      'workspace_buckets', 'workspace_databases', 'workspace_mongo_databases',
                      'workspace_api_keys', 'service_accounts', 'external_applications', 'tenant_invitations']) {
       await del(`DELETE FROM ${t} WHERE workspace_id = $1`, [workspaceId]);
@@ -1555,7 +1559,7 @@ export const TENANT_PURGE_TABLES = Object.freeze([
   'service_account_rotation_history', 'service_account_rotation_states', 'tenant_rotation_policies',
   'function_privilege_assignments', 'privilege_domain_assignments', 'runtime_cleanup_obligations',
   'tenant_config_reprovision_locks', 'saga_compensation_log', 'saga_steps', 'saga_instances',
-  'function_builds', 'function_backend_selections', 'fn_action_versions', 'fn_actions', 'workspace_functions', 'workspace_topics', 'workspace_buckets',
+  'function_secret_attempts', 'function_builds', 'function_backend_selections', 'fn_action_versions', 'fn_actions', 'workspace_functions', 'workspace_topics', 'workspace_buckets',
   'workspace_databases', 'workspace_mongo_databases', 'workspace_api_keys', 'service_accounts',
   'external_applications', 'tenant_invitations',
   'retry_overrides', 'manual_intervention_flags', 'retry_attempts', 'idempotency_key_records',

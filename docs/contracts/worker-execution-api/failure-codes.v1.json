@@ -34,7 +34,8 @@
     "origin": "worker",
     "status": 409,
     "reasons": [
-      "runtime_mode_not_wasm"
+      "runtime_mode_not_wasm",
+      "profile_not_admitted"
     ],
     "retryable": false,
     "class": "non_retryable"
@@ -174,5 +175,15 @@
     ],
     "retryable": false,
     "class": "non_retryable"
+  },
+  {
+    "code": "SECRET_UNAVAILABLE",
+    "origin": "worker",
+    "status": 503,
+    "reasons": [
+      "secret_unavailable"
+    ],
+    "retryable": true,
+    "class": "retryable"
   }
 ]

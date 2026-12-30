@@ -31,7 +31,7 @@ export const FUNCTION_OWNERSHIP_LABELS = Object.freeze({
 const KUBERNETES_LABEL_VALUE = /^(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$/;
 const KUBERNETES_SERVICE_NAME = /^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$/;
 const RESERVED_FUNCTION_ENV_NAMES = new Set([
-  'FN_SRC', 'FN_SECRET_ENV_NAMES', 'FN_KSVC_NAME', 'FN_TENANT_ID', 'FN_WORKSPACE_ID',
+  'FN_SRC', 'FN_SECRET_ENV_NAMES', 'FN_SECRET_REFS', 'FN_KSVC_NAME', 'FN_TENANT_ID', 'FN_WORKSPACE_ID',
   'FN_INVOCATION_JWKS', 'FN_INVOCATION_PRIVATE_KEY', 'FN_INVOCATION_KEY_ID',
   'FN_INVOCATION_SECRET_DIR',
   'K_SERVICE', 'NODE_OPTIONS', 'NODE_PATH',
@@ -157,6 +157,10 @@ export function buildFunctionKsvcManifest(
     })),
     { name: 'FN_SRC', value: source },
     { name: 'FN_SECRET_ENV_NAMES', value: secretEnvNames.join(',') },
+    // Which workspace secret each env name holds (names only). In the env list, which an update
+    // replaces whole, so it cannot outlive the mapping it describes.
+    ...(secretRefs?.length ? [{ name: 'FN_SECRET_REFS',
+      value: JSON.stringify(secretRefs.map((ref) => ({ name: ref.name, env: ref.env ?? ref.name }))) }] : []),
     { name: 'FN_KSVC_NAME', value: name },
     { name: 'FN_TENANT_ID', value: tenantId },
     { name: 'FN_WORKSPACE_ID', value: workspaceId },
@@ -338,6 +342,27 @@ export async function deployKnativeService(name, source, opts = {}) {
     throw projectionError(error);
   }
   return ksvcHost(name);
+}
+
+// What an owned Function Service runs now: its source, limits, the env names it projects from its
+// Secret and, unless it was deployed before that was recorded, which secret each name holds.
+// null when there is no such Service.
+export async function readKnativeDefinition(name, { tenantId, functionResourceId, request = k8s } = {}) {
+  let service;
+  try { service = await request('GET', servicePath(name)); }
+  catch (error) { if (error.statusCode === 404) return null; throw error; }
+  if (!hasFunctionOwnershipLabels(service, buildFunctionOwnershipLabels({ tenantId, functionResourceId }))) {
+    throw ownershipRetentionError('ownership_mismatch');
+  }
+  const spec = service.spec?.template?.spec;
+  const env = spec?.containers?.[0]?.env ?? [];
+  const recorded = env.find((entry) => entry.name === 'FN_SECRET_REFS')?.value;
+  const memory = /^(\d+)Mi$/.exec(spec?.containers?.[0]?.resources?.limits?.memory ?? '')?.[1];
+  return { source: env.find((entry) => entry.name === 'FN_SRC')?.value,
+    envNames: env.filter((entry) => entry.valueFrom?.secretKeyRef).map((entry) => entry.name),
+    secretRefs: recorded ? JSON.parse(recorded) : null,
+    ...(memory ? { memoryMb: Number(memory) } : {}),
+    ...(spec?.timeoutSeconds > 5 ? { timeoutMs: (spec.timeoutSeconds - 5) * 1000 } : {}) };
 }
 
 export async function deleteKnativeService(

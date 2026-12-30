@@ -46,7 +46,7 @@ export interface Op<T> { busy: boolean; data: T | null; failure: Failure | null 
 const idleOp = <T,>(): Op<T> => ({ busy: false, data: null, failure: null })
 
 export type DraftIssue = { fieldId: string; message: 'required' | 'pattern' | 'settingsInvalid' | 'timeoutInvalid' | 'memoryInvalid' }
-export const EMPTY_DRAFT: DeployDraft = { actionName: '', runtime: '', entrypoint: '', inlineCode: '', timeoutMs: '', memoryMb: '', environment: '' }
+export const EMPTY_DRAFT: DeployDraft = { actionName: '', runtime: '', entrypoint: '', inlineCode: '', timeoutMs: '', memoryMb: '', environment: '', secrets: [] }
 export const draftFrom = (action: FunctionAction): DeployDraft => ({
   nativeEngine: action.nativeEngine === true,
   environment: action.execution?.environment ? JSON.stringify(action.execution.environment, null, 2) : '',
@@ -54,6 +54,7 @@ export const draftFrom = (action: FunctionAction): DeployDraft => ({
   runtime: action.execution?.runtime ?? '',
   entrypoint: action.execution?.entrypoint ?? '',
   inlineCode: action.source?.inlineCode ?? '',
+  secrets: action.secretReferences?.map((ref) => ref.secretName) ?? [],
   timeoutMs: action.execution?.limits?.timeoutMs ? String(action.execution.limits.timeoutMs) : '',
   memoryMb: action.execution?.limits?.memoryMb ? String(action.execution.limits.memoryMb) : '',
 })
@@ -164,7 +165,7 @@ export function useFunctions({ tenantId, workspaceId, notify, linkedResourceId, 
   const deleteBlocked = !canMutate || (runtimeBlocked && runtimeReason !== 'deletion_pending')
   const invokeUnavailable = effective ? ['building', 'build_failed'].includes(functionState(effective, builds.data) ?? '') : false
   const baseline = mode === 'edit' && detail.data ? draftFrom(detail.data) : EMPTY_DRAFT
-  const dirty = (Object.keys(baseline) as (keyof DeployDraft)[]).some((field) => draft[field] !== baseline[field])
+  const dirty = (Object.keys(baseline) as (keyof DeployDraft)[]).some((field) => JSON.stringify(draft[field]) !== JSON.stringify(baseline[field]))
   // The form follows the loaded function (legacy :670-681).
   useEffect(() => { if (mode === 'edit' && detail.data) setDraft(draftFrom(detail.data)) }, [detail.data, mode])
 
@@ -301,7 +302,7 @@ export function useFunctions({ tenantId, workspaceId, notify, linkedResourceId, 
     setDeployOp({ ...idleOp<MutationAccepted>(), busy: true })
     const creating = mode === 'create'
     try {
-      const data = await deployFunction(mode, { tenantId, workspaceId, resourceId: selectedId, activationPolicy: detail.data?.activationPolicy }, draft, keyOf(deployKey), inventory.data?.sourceLanguages)
+      const data = await deployFunction(mode, { tenantId, workspaceId, resourceId: selectedId, activationPolicy: detail.data?.activationPolicy, secretReferences: mode === 'edit' ? detail.data?.secretReferences : undefined }, draft, keyOf(deployKey), inventory.data?.sourceLanguages)
       deployKey.current = ''
       setDeployOp({ ...idleOp<MutationAccepted>(), data })
       notify({ kind: creating ? 'created' : 'deployed', name: draft.actionName.trim() })
@@ -356,6 +357,7 @@ export function useFunctions({ tenantId, workspaceId, notify, linkedResourceId, 
   }
 
   return {
+    workspaceId, canMutate,
     inventory, detail, builds, versions, activations, activation, logs, result,
     selectedId, selectedRow, effective, mode, tab, activationId, rollbackTarget, parametersJson, responseMode,
     invokeOp, deployOp, rollbackOp, deleteOp, draft, issues, submitCount, notice, writeReason, writeBlocked, deleteBlocked, runtimeBlocked, runtimeReason, invokeUnavailable, canInvoke, dirty,

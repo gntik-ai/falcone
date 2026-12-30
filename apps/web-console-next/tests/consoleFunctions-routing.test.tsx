@@ -77,10 +77,11 @@ test('the cross-link to quick deploy opens that route in the router', async () =
   expect(link).toHaveAttribute('href', '/next/console/functions/data')
 })
 
-test('selecting a function inside the routed app requests exactly the detail and the versions', async () => {
-  setup('success', 'superadmin', { 'GET /v1/functions/actions/synthetic-function-1': action(1, 'synthetic-hello'), 'GET /v1/functions/actions/synthetic-function-1/versions?page[size]=50': { items: [] } })
+// This session may not deploy here, so the detail also asks whether it may list the secrets it would name.
+test('selecting a function inside the routed app requests exactly the detail, the versions and the secrets list', async () => {
+  setup('success', 'superadmin', { 'GET /v1/functions/workspaces/synthetic-workspace/secrets': { items: [] }, 'GET /v1/functions/actions/synthetic-function-1': action(1, 'synthetic-hello'), 'GET /v1/functions/actions/synthetic-function-1/versions?page[size]=50': { items: [] } })
   open(); await screen.findByRole('table', {}, timeout)
   fireEvent.click(screen.getByRole('radio', { name: 'synthetic-hello' }))
   await screen.findByTestId('functions-history', {}, timeout)
-  expect(functionCalls().map(([path]) => String(path))).toEqual([inventoryPath, '/v1/functions/actions/synthetic-function-1', '/v1/functions/actions/synthetic-function-1/versions?page[size]=50'])
+  expect(functionCalls().map(([path]) => String(path))).toEqual([inventoryPath, '/v1/functions/actions/synthetic-function-1', '/v1/functions/actions/synthetic-function-1/versions?page[size]=50', '/v1/functions/workspaces/synthetic-workspace/secrets'])
 })

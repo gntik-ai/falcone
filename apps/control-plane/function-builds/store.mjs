@@ -90,13 +90,18 @@ export async function supersedeBuilds(client, scope) {
 
 // Queues one build inside the caller's transaction, superseding every unfinished one of the Function.
 export async function queueBuild(client, scope, { sourceDigest, entrypoint, language = 'python', requestedBy = null, environment = {},
-  timeoutMs = 60000, memoryMb = 256, versionId = null, versionNumber = null }) {
+  timeoutMs = 60000, memoryMb = 256, versionId = null, versionNumber = null, secretNames = [] }) {
   const superseded = await supersedeBuilds(client, scope);
   // clock_timestamp: the transaction that took the lock last is the newest, whenever it began.
   const row = (await client.query(`INSERT INTO function_builds
     (build_id, tenant_id, workspace_id, function_id, language, source_digest, entrypoint, status, requested_by, environment, timeout_ms, memory_mb, version_id, version_number, created_at)
     VALUES ($1,$2,$3,$4,$5,$6,$7,'queued',$8,$9,$10,$11,$12,$13,clock_timestamp()) RETURNING *`,
   [newBuildId(), ...scopeArgs(scope), language, sourceDigest, entrypoint, requestedBy, JSON.stringify(environment), timeoutMs, memoryMb, versionId, versionNumber])).rows[0];
+  // Only a version that names secrets writes the column.
+  if (secretNames.length) {
+    row.secret_names = secretNames;
+    await client.query('UPDATE function_builds SET secret_names=$2 WHERE build_id=$1', [row.build_id, JSON.stringify(secretNames)]);
+  }
   return { build: row, superseded };
 }
 

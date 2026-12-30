@@ -33,7 +33,7 @@ export function nativeCallOutcome(result) {
   if (result.status === 'success') return { outcome: 'success', error: null };
   const failure = result.result;
   const reason = failure.detail?.reason;
-  const refused = ['busy', 'not_found', 'GW_ADMISSION_UNAVAILABLE'].includes(failure.code)
+  const refused = ['busy', 'not_found', 'GW_ADMISSION_UNAVAILABLE', 'SECRET_UNAVAILABLE'].includes(failure.code)
     || ['at_capacity', 'artifact_unavailable', 'budget_above_worker_ceiling', 'revision_pin_mismatch'].includes(reason);
   const kind = refused ? 'refused' : failure.code === 'timeout' || reason === 'max_runtime_exceeded' ? 'timeout'
     : ['handler_failed', 'invalid_input', 'invalid_handler_result', 'guest_trapped', 'fuel_exhausted', 'memory_budget_exceeded', 'host_call_budget_exceeded', 'buffer_limit_exceeded'].includes(reason) ? 'user' : 'platform';

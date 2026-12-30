@@ -131,6 +131,63 @@ Read a setting with `os.environ` in Python, `process.env` in JavaScript and
 TypeScript, `os.Getenv` in Go, `System.getenv` in Java, or
 `Environment.GetEnvironmentVariable` in .NET. Settings are not for passwords.
 
+## Workspace secrets
+
+A native Python, JavaScript or TypeScript Function built from source may name at
+most 16 secrets of its workspace in `execution.secrets`. Each must exist and be at
+least 8 characters long, otherwise the deployment is refused with HTTP 400 and the
+name. The version stores names only, and a rollback restores its list. Each name is
+one capability grant of the revision and one allowed capability of the call's
+execution credential. The source reads a value with `falcone.secret("name")`
+(Python needs `import falcone`). Native secrets are told apart by name only: two
+names that would share an environment variable (`api-key`, `api_key`) or take a
+reserved one (`node-options`) are accepted, and the alias the API reports for them
+is made unique.
+
+A value is read from OpenBao for every request, so a changed value is used by the
+next call without a build. A secret that a definition, an active version or an
+unfinished build names cannot be deleted (`SECRET_IN_USE` lists the Functions).
+If a value cannot be read, the call answers 503 `SECRET_UNAVAILABLE` without the
+name. Every read is audited with workspace, Function, version and secret name.
+
+A call of such a version is signed with the credential audience
+`falcone-host-capabilities`, lives at most 300 seconds, and its signed credential
+is sent to the worker, which presents it to the secret endpoint. Calls of versions
+without secrets are unchanged.
+
+An attempt may read secrets only while it is running and before its deadline. The
+transaction that records how the call ended (result, error, timeout, cancellation
+or lost connection, from the API or a flow step) also ends that right, so it does
+not depend on deleting the attempt's row. If that record cannot be written, or the
+control plane stops during a call, the right ends at the attempt's deadline. Every
+call gets its own attempt. Cancelling a flow run does not stop a Function call
+already in progress; that call's right ends with the call or at its deadline.
+The endpoint checks the attempt, its deadline and the Function again after the
+audit write, immediately before it answers. A request refused by that last check
+can therefore leave a read entry in the audit although no value was returned.
+
+A Knative Service records which secret each of its environment variables holds
+(`FN_SECRET_REFS`, names only), and a rotation keeps that mapping. A Service
+deployed before this record is rewritten only if all kept versions with its source
+and variable names map them alike; otherwise the rotation answers 502 with the
+Function pending, and deploying the Function again resolves it.
+
+### Secret endpoint and chart requirements
+
+The control plane serves `POST /v1/internal/host-secrets` on its own port and only
+when `FUNCTIONS_SECRET_GRANT_PORT` is set, together with the native switches,
+OpenBao, `NATIVE_EXECUTION_KEY_ID`, `NATIVE_EXECUTION_KEY_PATH` and
+`NATIVE_EXECUTION_MAX_LIFETIME_SECONDS`. The installation must add:
+
+- `FUNCTIONS_SECRET_GRANT_PORT` and that container port on the control plane;
+- a cluster-internal Service for the port, with no gateway or ingress route;
+- the worker setting `secrets_endpoint`, set to
+  `http://<service>.<namespace>.svc.cluster.local:<port>/v1/internal/host-secrets`;
+- a NetworkPolicy that admits only the Functions pool pods to that port, and the
+  matching pool egress.
+
+The builder and worker must include the secret helper (language matrix revision 15).
+
 `execution.limits.timeoutMs` accepts 1000–60000 and `memoryMb` accepts 64–512.
 Installation ceilings are `FUNCTIONS_NATIVE_MAX_TIMEOUT_MS` (default 60000) and
 `FUNCTIONS_NATIVE_MAX_MEMORY_MB` (default 256). Memory is also capped at the

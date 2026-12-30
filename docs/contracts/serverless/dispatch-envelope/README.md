@@ -8,8 +8,8 @@ The standalone revision record remains in `../revision-record/`.
 ## Provenance and offline validation
 
 `../../worker-execution-api.manifest.json` pins ctr-worker-execution-api v1 from
-[gntik-ai/falcone-serverless #124](https://github.com/gntik-ai/falcone-serverless/pull/124),
-commit `9a103abbd1e2e6b7a3ec627df0df2b292206c218`. Every imported source path,
+[gntik-ai/falcone-serverless #557](https://github.com/gntik-ai/falcone-serverless/pull/557),
+commit `81f533ebdb98f2903c8503990c11e7a3e4723296`. Every imported source path,
 local path, schema ID, Git blob hash and SHA256 is recorded. Import verification
 compared the received bytes with the source Git blob hashes. The entire upstream
 worker contract directory is unchanged (two upstream Markdown files are exempt

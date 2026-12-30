@@ -224,7 +224,8 @@
             "undeclared_import",
             "not_found",
             "stale_update",
-            "artifact_signature_invalid"
+            "artifact_signature_invalid",
+            "SECRET_UNAVAILABLE"
           ]
         },
         "message": {
@@ -270,13 +271,15 @@
                 "non_json_body",
                 "oci_not_authorized",
                 "runtime_mode_not_wasm",
+                "profile_not_admitted",
                 "sequence_not_newer",
                 "uncertain_side_effects",
                 "unknown_execution",
                 "unknown_operation",
                 "worker_lost",
                 "workspace_mismatch",
-                "artifact_signature_invalid"
+                "artifact_signature_invalid",
+                "secret_unavailable"
               ]
             }
           }
@@ -402,7 +405,8 @@
                 "properties": {
                   "reason": {
                     "enum": [
-                      "runtime_mode_not_wasm"
+                      "runtime_mode_not_wasm",
+                      "profile_not_admitted"
                     ]
                   }
                 }
@@ -767,6 +771,37 @@
                   "reason": {
                     "enum": [
                       "artifact_signature_invalid"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "const": "SECRET_UNAVAILABLE"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "then": {
+            "properties": {
+              "status": {
+                "const": 503
+              },
+              "retryable": {
+                "const": true
+              },
+              "detail": {
+                "properties": {
+                  "reason": {
+                    "enum": [
+                      "secret_unavailable"
                     ]
                   }
                 }

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { createIssuer, verify, verifyNoHostOperation } from './index.mjs';
 import { buildNativeDispatch } from '../../serverless-native-dispatch.mjs';
+import { secretNamesOfGrants } from '../../function-secret-refs.mjs';
 
 const load = path => JSON.parse(readFileSync(new URL(path, import.meta.url)));
 const ajv = new Ajv2020({ strict: false });
@@ -14,6 +15,11 @@ const interfaces = new Map([
 ]);
 
 const reject = reason => ({ verdict: 'reject', reason });
+
+// Projection grants are 0.2.0, credential capabilities 0.1.0; only the interface version differs.
+export const capabilityGrants = grants => grants.map(grant => ({ ...grant,
+  interface: `falcone:host/${interfaces.get(grant?.family)}@0.1.0`,
+}));
 
 // Host-only inputs: snapshot from the pinned reader, scope from invoke authorization,
 // pool/profile from host routing, and dependencies from installation configuration.
@@ -28,9 +34,7 @@ export async function createNativeAttemptContext(input, configuration) {
     const { snapshot, scope, pool_profile, activation_id, attempt_id, deadline,
       attempt_number = 1, invocation } = structuredClone(input);
     if (!Array.isArray(snapshot?.projection?.grants)) return reject('invalid-pinned-snapshot');
-    const grants = snapshot.projection.grants.map(grant => ({ ...grant,
-      interface: `falcone:host/${interfaces.get(grant?.family)}@0.1.0`,
-    }));
+    const grants = capabilityGrants(snapshot.projection.grants);
     if (!snapshot.projection.grants.every(grant => pinnedGrant(grant))
       || (grants.length !== 0 && !v1Grants(grants))) {
       return reject('pinned-grant-without-v1-counterpart');
@@ -73,7 +77,10 @@ export async function createNativeAttemptContext(input, configuration) {
         { ...verificationContext, requested_capability }, keySet));
     const verified = results[0];
     if (results.some(result => result.verdict !== 'accept')) return reject('native-credential-verification-failed');
-    const context = { credential: verified.claims, activation_id, attempt_id, attempt_number, deadline, invocation };
+    // The signed form leaves this function only for a revision that names secrets: the worker sends
+    // it to the secret endpoint as its proof.
+    const context = { credential: verified.claims, activation_id, attempt_id, attempt_number, deadline, invocation,
+      ...(secretNamesOfGrants(grants).length ? { signed_credential: issued.credential } : {}) };
     buildNativeDispatch(snapshot, {}, context);
     return { verdict: 'accept', reason: null, context,
       stand_ins: ['caller-identity', 'authorization', 'quota-reservation'] };

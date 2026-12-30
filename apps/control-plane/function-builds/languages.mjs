@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import Ajv2020 from 'ajv/dist/2020.js';
 
 const root = new URL('../../../docs/contracts/', import.meta.url);
-export const LANGUAGE_OWNER_COMMIT = 'ad8caabe9029240249839b22ed10e3f961fb0c81';
+export const LANGUAGE_OWNER_COMMIT = '81f533ebdb98f2903c8503990c11e7a3e4723296';
 export const languageProvenance = JSON.parse(readFileSync(new URL('language-profile-provenance.json', root)));
 if (languageProvenance.repository !== 'gntik-ai/falcone-serverless' || languageProvenance.commit !== LANGUAGE_OWNER_COMMIT) throw new Error('INVALID_OWNER_PROVENANCE');
 for (const file of languageProvenance.files) {
@@ -20,7 +20,7 @@ const previousBytes = readFileSync(new URL('language-profile-matrix.previous.jso
 if (previousLanguageProvenance.repository !== languageProvenance.repository
   || previousLanguageProvenance.files.length !== 1
   || previousLanguageProvenance.files[0].path !== 'docs/contracts/language-profile-matrix.previous.json'
-  || previousLanguageProvenance.commit !== '68fdc50d019811108b9bddab2d44857a94f342b6'
+  || previousLanguageProvenance.commit !== 'ad8caabe9029240249839b22ed10e3f961fb0c81'
   || createHash('sha256').update(previousBytes).digest('hex') !== previousLanguageProvenance.files[0].sha256
   || createHash('sha1').update(`blob ${previousBytes.length}\0`).update(previousBytes).digest('hex') !== previousLanguageProvenance.files[0].gitBlob) throw new Error('OWNER_DIGEST_MISMATCH');
 export const previousLanguageMatrix = JSON.parse(previousBytes);
@@ -73,7 +73,24 @@ export const componentProfiles = (sourceBuilds) => [...new Set(FUNCTION_LANGUAGE
   .filter(language => sourceBuilds || language.builderLanguage === 'python').map(language => language.matrixProfile))];
 export const componentLimit = name => FUNCTION_LANGUAGES.find(language => language.matrixProfile === name)?.componentPolicy.componentLimit;
 
-// Import equality includes multiplicity: duplicated or additional interfaces are refused.
-export const usesHttpHelper = (language, imports) => Array.isArray(imports)
-  && Array.isArray(language?.allowance.sourceImports) && Array.isArray(language.allowance.httpHelperImports)
-  && JSON.stringify([...imports].sort()) === JSON.stringify([...language.allowance.sourceImports, ...language.allowance.httpHelperImports].sort());
+// Which host helpers a component's imports say it uses, against one compiler record: exactly
+// sourceImports plus httpHelperImports and/or secretsHelperImports, multiplicity included. null for
+// every other list, which is then judged as a plain source.
+export function helperImports(allowance, imports) {
+  if (!Array.isArray(imports) || !Array.isArray(allowance?.sourceImports)) return null;
+  const actual = JSON.stringify([...imports].sort());
+  for (const [http, secrets] of [[true, false], [false, true], [true, true]]) {
+    if ((http && !allowance.httpHelperImports) || (secrets && !allowance.secretsHelperImports)) continue;
+    const expected = [...allowance.sourceImports, ...(http ? allowance.httpHelperImports : []), ...(secrets ? allowance.secretsHelperImports : [])];
+    if (JSON.stringify(expected.sort()) === actual) return { http, secrets };
+  }
+  return null;
+}
+
+// Each helper adds the host calls it may spend: 20 HTTPS calls, and one read for each of 16 secrets.
+export function maxHostCalls(language, helpers) {
+  return (language?.componentPolicy.maxHostCalls ?? 201) + (helpers?.http ? 20 : 0) + (helpers?.secrets ? 16 : 0);
+}
+
+// Only the languages whose compiler record has the secret helper can read workspace secrets.
+export const readsSecrets = language => Array.isArray(language?.allowance.secretsHelperImports);

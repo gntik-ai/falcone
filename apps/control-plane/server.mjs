@@ -58,6 +58,8 @@ import { createRuntimeCleanupRepository, recoverFunctionCleanupObligations } fro
 import { deleteKnativeService } from './function-executor.mjs';
 import { secretBackendHealth } from './fn-handlers.mjs';
 import { flowFunctionInvocationSettings } from './flow-function-invoke.mjs';
+import { startSecretGrantServer } from './function-secret-grant.mjs';
+import { getSharedVaultStore } from './vault-secrets.mjs';
 import { respondHealth } from './health-response.mjs';
 
 const { Pool } = pg;
@@ -83,6 +85,7 @@ const knativeRuntime = createKnativeRuntimeSource({ env: process.env });
 let functionCleanupTimer = null;
 let buildRunner = null; // source builds (non-production beta): created at startup only when the switch is fully on
 let preparer = null; // takes successful builds into service; same switch
+let secretGrantServer = null; // internal only: the Functions pool reads workspace secrets here
 
 const pool = DB_URL
   ? new Pool(withPostgresSsl({ connectionString: DB_URL, max: 12 }))
@@ -657,6 +660,9 @@ export async function bootstrapControlPlane() {
     },
   }).catch(() => undefined);
   void recoverCleanup();
+  // Its own port, so the gateway's route to the API never reaches it.
+  secretGrantServer = await startSecretGrantServer({ env: process.env, pool, vault: getSharedVaultStore() })
+    .catch((error) => { console.error(`[control-plane] the Function secret endpoint could not listen: ${error.code ?? 'ERROR'}`); return null; });
   // Prebuilt components wait for the worker too, with or without source builds.
   if (preparationEnabled(process.env)) {
     const kubernetes = createKubernetesApi(process.env);
@@ -693,6 +699,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       if (functionCleanupTimer) clearInterval(functionCleanupTimer);
       buildRunner?.stop();
       preparer?.stop();
+      secretGrantServer?.close();
       const closeServer = server.listening
         ? new Promise((resolve) => server.close(resolve))
         : Promise.resolve();

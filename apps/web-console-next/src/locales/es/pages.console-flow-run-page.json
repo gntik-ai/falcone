@@ -216,7 +216,8 @@
     "LLM_IDENTITY_PROFILE_NOT_ALLOWED": "El perfil de identidad de la conexión del modelo no está permitido.",
     "INVALID_LLM_PROVIDER_AUTH": "La configuración de autenticación de la conexión del modelo no es válida.",
     "INVALID_LLM_MESSAGES": "Los mensajes para el modelo no son válidos.",
-    "unknown": "El paso falló. El código de arriba identifica el motivo."
+    "unknown": "El paso falló. El código de arriba identifica el motivo.",
+    "SECRET_UNAVAILABLE": "Ahora no se puede leer un secreto de esta función."
   },
   "attempts": "Intentos",
   "attemptTitle": "Intento {number}",

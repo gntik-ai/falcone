@@ -63,7 +63,14 @@
     "titleInvoke": "The function could not be invoked",
     "titleDeploy": "The function could not be deployed",
     "titleRollback": "The rollback could not be requested",
-    "titleDelete": "The function could not be deleted"
+    "titleDelete": "The function could not be deleted",
+    "secret": {
+      "SECRET_NOT_FOUND": "The workspace secret \"{name}\" does not exist.",
+      "SECRET_TOO_SHORT": "The workspace secret \"{name}\" must be at least 8 characters long.",
+      "TOO_MANY_SECRETS": "A Function may name at most 16 secrets; \"{name}\" is one too many.",
+      "SECRETS_NOT_SUPPORTED": "Secrets are available only to Python, JavaScript and TypeScript Functions built from source.",
+      "SECRET_UNAVAILABLE": "A secret of this Function can't be read now."
+    }
   },
   "noAccess": {
     "inventory": "You do not have access to the functions in this workspace",
@@ -381,7 +388,11 @@
     "languages": { "python": "Python", "javascript": "JavaScript", "typescript": "TypeScript", "go": "Go", "java": "Java", "dotnet": ".NET" },
     "languageNotes": { "go": "Go: standard library only, no network, no real clock, one source file. The entry point is func Main(params) (result, error) and cannot be renamed. A failed build shows its code, message and source line under Source build.", "java": "Java: a subset of Java 21 without Maven libraries, no network, no real clock, one source file (Function.java). The entry point is Function.main(Map<String, Object>) and cannot be renamed.", "dotnet": ".NET: preview build tools, no NuGet packages, no network, no real clock, one source file (Function.cs). The entry point is Function.Main(JsonObject) and cannot be renamed." },
     "typescriptNotChecked": "TypeScript is not type-checked.",
-    "settingsAfterCreation": "After creating a native Python Function, edit it to add plain settings and configure native limits. Saving settings starts another build."
+    "settingsAfterCreation": "After creating a native Python Function, edit it to add plain settings and configure native limits. Saving settings starts another build.",
+    "warningTitle": "Accepted with a warning",
+    "warnings": {
+      "NO_SECRET_NAMED": "The source calls falcone.secret, but the Function names no workspace secret, so that call will fail."
+    }
   },
   "status": {
     "building": "Building",
@@ -448,5 +459,20 @@
       "succeeded": "Build succeeded",
       "failed": "Build failed"
     }
+  },
+  "secretChoice": {
+    "title": "Secrets",
+    "help": "Choose up to 16 workspace secrets this Function may read. Only the names are stored with the version; a changed value is used by the next call without a new build.",
+    "choose": "Workspace secrets",
+    "used": "Used by this deployment: {names}",
+    "none": "No secret is used.",
+    "empty": "This workspace has no secrets yet.",
+    "loading": "Loading the workspace secrets",
+    "restricted": "You do not have permission to see the secrets of this workspace.",
+    "failed": "The workspace secrets could not be loaded.",
+    "retry": "Retry",
+    "example": "Example",
+    "unavailable": "Secrets are not available yet for this language.",
+    "remove": "Remove the chosen secrets to deploy in this language."
   }
 }

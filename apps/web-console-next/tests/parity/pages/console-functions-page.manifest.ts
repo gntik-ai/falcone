@@ -68,6 +68,8 @@ export const functionsEndpoints = {
   'functions-actions': endpoint('GET', actionsPath, { success: ok({ items: functions3 }), 'actions-60': ok(actions60), '500': failure(500), '403': failure(403), network: { network: true } }),
   'functions-detail': endpoint('GET', actionPath(1), { success: ok(action(1, 'synthetic-hello')), 'python-detail': ok(pythonAction), 'action-detail': ok(action(1, 'synthetic-hello')), ...stateFixtures(1, 'synthetic-hello'), ...errors, 'network-then-ok': retry({ network: true }, action(1, 'synthetic-hello')), '500-then-ok': retry(failure(500), action(1, 'synthetic-hello')),
     '404-after-delete': failure(404), loaded: ok(action(1, 'synthetic-hello')) }),
+  // Asked for by sessions that may not deploy, before the detail names a Function's secrets.
+  'functions-secrets': endpoint('GET', `/v1/functions/workspaces/${workspace}/secrets`, { success: ok({ items: [{ secretName: 'synthetic-secret' }], page: { size: 1 } }) }),
   'functions-builds': endpoint('GET', `${actionPath(1)}/builds`, { success: ok({ items: [] }), 'build-failed': ok(buildsFailed), 'build-succeeded': ok(buildsSucceeded), 'build-queued': ok(buildsQueued), '404': failure(404) }),
   'functions-detail-2': endpoint('GET', actionPath(2), { success: ok(action(2, 'synthetic-billing')) }),
   'functions-detail-4': endpoint('GET', actionPath(4), { success: ok(action(4, 'synthetic-new')) }),

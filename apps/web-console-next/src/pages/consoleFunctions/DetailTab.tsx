@@ -3,6 +3,7 @@ import { CodeBlock, CopyButton, JsonViewer, Text } from '@gntik-ai/ui'
 import { DescriptionListCard, SectionHeader, StatusTimeline, type DescriptionItem } from '@gntik-ai/blocks'
 import { functionState, hasNoServingVersion, versionState, type FunctionAction, type FunctionVersion } from './api'
 import { focusRing, formatEnumLabel, formatValue, statusLabel, useCopy } from './copy'
+import { useSecretNames } from './SecretsSection'
 import { functionSnippets } from './snippets'
 import { FailurePanel, Loading, SectionFailure, statusTone } from './States'
 import type { Fn } from './useFunctions'
@@ -85,10 +86,13 @@ function History({ s }: { s: Fn }) {
 export function DetailTab({ s }: { s: Fn }) {
   const { t } = useCopy()
   const { detail } = s
+  // Names are shown to someone who may deploy; anyone else must be able to read the secrets list.
+  const names = detail.data?.secretReferences?.map((item) => item.secretName) ?? []
+  const { list } = useSecretNames(s.workspaceId, !s.canMutate && names.length > 0)
   if (detail.failure) return <SectionFailure section="detail" failure={detail.failure} retry={s.retryDetail} retrying={detail.phase === 'loading'} onBack={() => document.getElementById('functions-inventory-title')?.focus()} />
   if (detail.phase !== 'ok' || !detail.data) return <Loading label={t('detail.loading')} rows={4} columns={2} />
   const a = detail.data
-  const refs = a.secretReferences?.map((item) => item.secretName).join(', ') || '—'
+  const refs = !names.length ? '—' : s.canMutate || list.phase === 'ok' ? names.join(', ') : t(`secretChoice.${list.phase}`)
   return <div className="min-w-0 space-y-6" data-testid="functions-detail">
     {card(t, 'identity', t('identity.title'), [
       { id: 'actionName', label: t('identity.actionName'), value: a.actionName },

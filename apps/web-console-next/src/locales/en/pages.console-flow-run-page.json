@@ -216,7 +216,8 @@
     "LLM_IDENTITY_PROFILE_NOT_ALLOWED": "The identity profile of the model connection is not allowed.",
     "INVALID_LLM_PROVIDER_AUTH": "The authentication settings of the model connection are not valid.",
     "INVALID_LLM_MESSAGES": "The messages for the model are not valid.",
-    "unknown": "The step failed. The code above identifies the reason."
+    "unknown": "The step failed. The code above identifies the reason.",
+    "SECRET_UNAVAILABLE": "A secret of this Function can't be read now."
   },
   "attempts": "Attempts",
   "attemptTitle": "Attempt {number}",
