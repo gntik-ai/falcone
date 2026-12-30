@@ -1777,6 +1777,7 @@ export function createControlPlaneServer({ publicFlowHooks, registry, apiKeyStor
         envelope.capability = 'vector_search';
         envelope.message = VECTOR_UNAVAILABLE_MESSAGE;
       }
+      if (err.code === 'FLOW_IN_USE' && Array.isArray(err.users)) envelope.detail = { users: err.users };
       // Flow validation failures carry a node-scoped error array (FLW-E codes + nodeId) — surface
       // it on the 422 envelope so the console can highlight the offending canvas nodes.
       if (Array.isArray(err.errors) && statusCode < 500) envelope.errors = err.errors;

@@ -1,3 +1,4 @@
+import { validNativeRunTimeout } from './flow-native-limits.mjs';
 import { parseFlowCron, flowCatchupMs } from './flow-cron.mjs';
 /**
  * Semantic validator for the Falcone flow DSL.
@@ -181,7 +182,8 @@ function collectExpressions(node, nativeFlow) {
       for (const child of Object.values(value)) visit(child);
     }
   };
-  if (node?.type === 'task') visit(node.input);
+  if (node?.type === 'task' || node?.type === 'sub-flow') visit(node.input);
+  if (node?.type === 'map') visit(node.collection);
   if (node?.type === 'wait' && typeof node.duration === 'string' && node.duration.startsWith('${')) visit(node.duration);
   return expressions;
 }
@@ -195,7 +197,7 @@ function error(code, nodeId, message, params) {
  *
  * @param {object} definition Parsed flow document (already structurally valid, ideally).
  * @param {object} [options]
- * @param {boolean} [options.nativeFlow=false] Check native task and wait templates.
+ * @param {boolean} [options.nativeFlow=false] Check native task, wait, map and sub-flow templates.
  * @param {{ parse(expression: string): { ok: boolean } }} [options.expressionEngine]
  *        Expression engine for FLW-E005. Defaults to CEL (cel-js).
  * @param {(ref: { flowId: string, flowVersion: string }) => boolean} [options.resolveSubFlow]
@@ -222,7 +224,7 @@ export function validateFlowDefinition(definition, options = {}) {
   // FLW-E001: unique node IDs.
   const seen = new Set();
   const duplicates = new Set();
-  for (const node of nodes) {
+  for (const node of [...nodes, ...nodes.filter(node => node?.type === 'map').map(node => node.body), ...(definition.onFailure ? [definition.onFailure] : [])]) {
     const id = node?.id;
     if (typeof id !== 'string') continue;
     if (seen.has(id)) {
@@ -312,7 +314,7 @@ export function validateFlowDefinition(definition, options = {}) {
       const ref = { flowId: node.flowId, flowVersion: node.flowVersion };
       if (!resolveSubFlow(ref)) {
         errors.push(
-          error('FLW-E004', node.id ?? null, `Sub-flow reference ${node.flowId}@${node.flowVersion} could not be resolved.`, { flowId: node.flowId, flowVersion: node.flowVersion })
+          error('FLW-E004', node.id ?? null, `Sub-flow reference ${node.flowId}${node.flowVersion == null ? '' : `@${node.flowVersion}`} could not be resolved.`, { flowId: node.flowId, flowVersion: node.flowVersion })
         );
       }
     }
@@ -355,6 +357,27 @@ export function validateFlowDefinition(definition, options = {}) {
     }
   });
 
+  if (options.nativeFlow) {
+    const limitError = (nodeId, path, message) => errors.push({ code: 'NATIVE_LIMIT_UNSUPPORTED', nodeId, path, message, params: { field: path.split('/').at(-1) } });
+    if (definition.timeout !== undefined && !validNativeRunTimeout(definition.timeout)) {
+      limitError(null, '/timeout', 'Run timeout must be an ISO 8601 duration of at most 30 days');
+    }
+    nodes.forEach((node, index) => {
+      if (node?.type !== 'map') return;
+      const path = `/nodes/${index}`;
+      if (!Number.isInteger(node.maxItems) || node.maxItems < 1 || node.maxItems > 200) limitError(node.id, `${path}/maxItems`, 'Loops support 1 to 200 items');
+      if (!Number.isInteger(node.maxConcurrency) || node.maxConcurrency < 1 || node.maxConcurrency > 10) limitError(node.id, `${path}/maxConcurrency`, 'Loops support 1 to 10 concurrent items');
+      if (!['continue', 'fail-fast'].includes(node.failurePolicy?.mode) || Object.keys(node.failurePolicy ?? {}).some(key => key !== 'mode')) limitError(node.id, `${path}/failurePolicy`, 'Loops support only continue or fail-fast');
+    });
+  }
+
+  // Nested tasks and references have the same semantic checks as top-level steps.
+  const nested = nodes.filter(node => node?.type === 'map').map(node => node.body);
+  if (definition.onFailure) nested.push(definition.onFailure);
+  for (const node of nested) {
+    if (!node) continue;
+    errors.push(...validateFlowDefinition({ apiVersion: definition.apiVersion, nodes: [node] }, options).errors);
+  }
   return { ok: errors.length === 0, errors };
 }
 

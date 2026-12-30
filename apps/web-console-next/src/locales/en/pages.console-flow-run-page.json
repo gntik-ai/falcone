@@ -1,4 +1,5 @@
 {
+  "loopItemStatus": "Item {index}: {status}",
   "title": "Flow run",
   "flows": "Flows",
   "runs": "Runs",
@@ -71,7 +72,8 @@
     "wait": "Wait",
     "approval": "Approval",
     "sub-flow": "Sub-flow",
-    "sequence": "Sequence"
+    "sequence": "Sequence",
+    "map": "Loop"
   },
   "nodePending": "Pending",
   "nodeNamed": "{type}: {name}, status {status}",
@@ -164,6 +166,7 @@
     "INVALID_REQUEST": "The platform rejected the settings of this step.",
     "INVALID_FLOW_ASSERTION": "The platform could not verify the request of this run.",
     "FLOW_RUN_NOT_ACTIVE": "The run was no longer active.",
+    "FLOW_RUN_SCOPE_MISMATCH": "The step did not belong to this run’s workspace or flow.",
     "NO_ROUTE": "The platform service this step needs is not enabled.",
     "ACTION_NOT_FOUND": "The Function was not found in this workspace.",
     "FUNCTION_NOT_FOUND": "The Function was not found in this workspace.",
@@ -288,5 +291,15 @@
     "input": "Run input",
     "result": "Run result"
   },
-  "functionCall": "Open Function call"
+  "functionCall": "Open Function call",
+  "loopEnded": "{done} of {total} done, {failed} failed",
+  "loopFinished": "{done} done, {failed} failed",
+  "loopRunning": "{done} done, {failed} failed so far",
+  "loopStarted": "Running",
+  "loopItems": "Items (up to 200)",
+  "loopFailingIndex": "Failed item index: {index}",
+  "runTimeLimitPassed": "The run time limit passed.",
+  "failureResult": "Failure step result",
+  "childRun": "Open child run",
+  "parentRun": "Back to parent run"
 }

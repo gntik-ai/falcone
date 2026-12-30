@@ -1,4 +1,5 @@
 {
+  "deleteInUse": "Otros flujos publicados usan este flujo: {users}",
   "actions": "Acciones",
   "statusLabel": "Estado",
   "missing": "—",

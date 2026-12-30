@@ -150,12 +150,8 @@ test('flow-definition: input with unsupported type fails with an enum violation'
   );
 });
 
-test('flow-definition: sub-flow node missing flowVersion fails with a required violation', () => {
-  const errors = errorsFor(validDoc({ nodes: [{ id: 'n1', type: 'sub-flow', flowId: 'child' }] }));
-  assert.ok(
-    errors.some((e) => e.keyword === 'required' && e.params.missingProperty === 'flowVersion'),
-    JSON.stringify(errors)
-  );
+test('flow-definition: sub-flow can select the latest published version at publication', () => {
+  assert.deepEqual(errorsFor(validDoc({ nodes: [{ id: 'n1', type: 'sub-flow', flowId: 'child' }] })), []);
 });
 
 test('flow-definition: valid cron trigger and parallel/branches node validate', () => {

@@ -31,8 +31,8 @@ export async function flowAiCompletion(ctx) {
   const authority = await authorizeFlowRun(ctx, parse, 'The body must be {operationId, attemptId, params}.');
   if (authority.statusCode) return authority;
   const { claims: { tenantId, workspaceId, runId }, flowId, request: { params, operationId, attemptId } } = authority;
-  const audited = answer => ({ ...answer, auditActor: `flow:${flowId}`, auditScope: { tenantId, workspaceId },
-    flowAudit: { flowId, runId, operationId, attemptId, stepType: 'llm.complete' } });
+  const audited = answer => ({ ...answer, auditActor: `flow:${authority.rootFlowId}`, auditScope: { tenantId, workspaceId },
+    flowAudit: { flowId, runId: authority.actualRunId, ...(authority.actualRunId !== runId ? { rootRunId: runId } : {}), operationId, attemptId, stepType: 'llm.complete' } });
   if ((params.workspaceId !== undefined && params.workspaceId !== workspaceId)
     || (params.tenantId !== undefined && params.tenantId !== tenantId)) return audited(refusal(403, 'FORBIDDEN'));
   const supplied = params.invocation;
@@ -41,7 +41,7 @@ export async function flowAiCompletion(ctx) {
     || ![supplied.executionId, supplied.runId, supplied.nodeId, supplied.activityId].every(isId)
     || !Number.isSafeInteger(supplied.attempt) || supplied.attempt < 1)) return audited(refusal(400, 'INVALID_REQUEST'));
   // Native executionId is the verified root run; runId can identify a child run.
-  if (supplied && supplied.executionId !== runId) return audited(refusal(403, 'FORBIDDEN'));
+  if (supplied && (supplied.executionId !== runId || supplied.runId !== authority.actualRunId)) return audited(refusal(403, 'FORBIDDEN'));
   const invocation = supplied ? { executionId: runId, runId: supplied.runId,
     nodeId: supplied.nodeId, activityId: supplied.activityId, attempt: supplied.attempt } : undefined;
   const controller = new AbortController();

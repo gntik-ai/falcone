@@ -6,6 +6,7 @@ import { useCopy } from '../copy'
 // `onChangeDsl` (no save is triggered).
 import { useId, useState } from 'react'
 
+import { MapPanel } from './MapPanel'
 import { ExpressionField, StepIdsContext } from './ExpressionField'
 import { TaskPropertyPanel } from './TaskPropertyPanel'
 import type { FlowCanvasNode } from '../flowGraphModel'
@@ -158,9 +159,10 @@ function ApprovalPanel({ node, onChange }: { node: ApprovalNode; onChange: (next
   )
 }
 
-function SubFlowPanel({ node, onChange }: { node: SubFlowNode; onChange: (next: SubFlowNode) => void }) {
+export function SubFlowPanel({ node, onChange }: { node: SubFlowNode; onChange: (next: SubFlowNode) => void }) {
   const { t } = useCopy()
   const idBase = useId()
+  const [inputName, setInputName] = useState('')
   return (
     <div className="space-y-3" data-testid="sub-flow-property-panel">
       <Field invalid={false} className="space-y-1">
@@ -177,10 +179,21 @@ function SubFlowPanel({ node, onChange }: { node: SubFlowNode; onChange: (next: 
         <Input
           id={`${idBase}-version`}
           value={node.flowVersion ?? ''}
-          onChange={(event) => onChange({ ...node, flowVersion: event.target.value })}
+          onChange={(event) => { const next = { ...node }; if (event.target.value) next.flowVersion = event.target.value; else delete next.flowVersion; onChange(next) }}
           className="font-mono"
         />
       </Field>
+      <p className="text-xs">{t('subFlowInputHint')}</p>
+      {Object.entries(node.input ?? {}).map(([key, value]) => <div key={key} className="space-y-1">
+        {typeof value === 'string' ? (
+          <ExpressionField template label={t('subFlowInputKey', { key })} value={value} onChange={value => onChange({ ...node, input: { ...node.input, [key]: value } })} />
+        ) : (
+          <label className="block">{t('subFlowInputKey', { key })}<Input value={JSON.stringify(value)} readOnly className="font-mono" /></label>
+        )}
+        <Button variant="ghost" onClick={() => { const input = { ...node.input }; delete input[key]; onChange({ ...node, input }) }}>{t('removeInput')}</Button>
+      </div>)}
+      <label className="block">{t('inputName')}<Input value={inputName} onChange={event => setInputName(event.target.value)} /></label>
+      <Button variant="secondary" disabled={!inputName.trim() || Object.hasOwn(node.input ?? {}, inputName.trim())} onClick={() => { onChange({ ...node, input: { ...node.input, [inputName.trim()]: '' } }); setInputName('') }}>{t('addInput')}</Button>
     </div>
   )
 }
@@ -223,6 +236,7 @@ export function NodePropertyPanel({ node, taskTypes, stepIds, onChangeDsl, works
           workspaceId={workspaceId}
         />
       ) : null}
+      {dsl.type === 'map' ? <MapPanel workspaceId={workspaceId} node={dsl} taskTypes={taskTypes} onChange={apply} /> : null}
       {dsl.type === 'branch' ? <BranchPanel node={dsl as BranchNode} onChange={apply} /> : null}
       {dsl.type === 'wait' ? <WaitPanel node={dsl as WaitNode} onChange={apply} /> : null}
       {dsl.type === 'approval' ? <ApprovalPanel node={dsl as ApprovalNode} onChange={apply} /> : null}

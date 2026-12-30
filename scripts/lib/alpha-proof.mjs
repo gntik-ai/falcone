@@ -159,7 +159,8 @@ export async function seedAlphaProof(config, { api, workspaceApi, bao, kube, log
     if (name === 'alpha-temporal-control' && temporalEnabled === false) {
       const latest = versions.items.reduce((a, b) => Number(a.version) > Number(b.version) ? a : b);
       const published = await flowsApi(`${flowBase}/${flowId}/versions/${latest.version}`);
-      if (!published.definition.nodes.some(node => !NATIVE_NODE_KINDS.includes(node.type))) {
+      if (!published.definition.nodes.some(node => !NATIVE_NODE_KINDS.includes(node.type)
+        || (node.type === 'sub-flow' && !/^sha256:[a-f0-9]{64}$/.test(node.compiledPlanHash ?? '')))) {
         const definition = structuredClone(published.definition);
         const uniqueId = base => {
           let candidate = base;

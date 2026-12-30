@@ -12,6 +12,11 @@ const required: Record<string, string[]> = {
 
 // Preserve the post-blueprint formatter: structured parameters, safe fallbacks, no server copy.
 export function describeFlowValidationError(error: Pick<ValidationError, 'code' | 'nodeId' | 'params'>, locale = 'es'): string {
+  if (error.code === 'NATIVE_LIMIT_UNSUPPORTED') {
+    const fields: Record<string, string> = { maxItems: 'maxItemsHint', maxConcurrency: 'maxConcurrencyHint', failurePolicy: 'failurePolicyHint', timeout: 'runTimeoutHint' }
+    const field = error.params?.field
+    return formatMessage(typeof field === 'string' && Object.hasOwn(fields, field) ? fields[field] : 'validationUnknown', {}, locale)
+  }
   if (!Object.hasOwn(required, error.code)) return formatMessage('validationUnknown', {}, locale)
   const params = error.params
   const complete = params && required[error.code].every((name) => typeof params[name] === 'string')

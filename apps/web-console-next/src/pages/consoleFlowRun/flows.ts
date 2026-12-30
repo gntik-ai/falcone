@@ -1,4 +1,4 @@
-// Flow DSL types for the read-only run canvas (copied from the designer, trimmed to the graph projection).
+// Flow DSL types for the read-only run canvas.
 //
 // Mirrors packages/internal-contracts/src/flow-definition.json (apiVersion v1.0). This is the
 // console-side view of the shared contract; the AUTHORITATIVE structural + semantic rules stay
@@ -14,6 +14,7 @@ export type FlowNodeType =
   | 'wait'
   | 'approval'
   | 'sub-flow'
+  | 'map'
 
 export interface RetryPolicy {
   maxAttempts?: number
@@ -67,13 +68,24 @@ export interface ApprovalNode extends FlowNodeBase {
   type: 'approval'
   approvers?: string[]
   timeout?: string
+  onTimeout?: 'fail' | 'reject'
 }
 
 export interface SubFlowNode extends FlowNodeBase {
   type: 'sub-flow'
   flowId: string
-  flowVersion: string
+  flowVersion?: string
+  compiledPlanHash?: string
   input?: Record<string, unknown>
+}
+
+export interface MapNode extends FlowNodeBase {
+  type: 'map'
+  collection: string
+  maxItems: number
+  maxConcurrency: number
+  failurePolicy: { mode: 'continue' | 'fail-fast' }
+  body: TaskNode | SubFlowNode
 }
 
 export type FlowNode =
@@ -84,6 +96,7 @@ export type FlowNode =
   | WaitNode
   | ApprovalNode
   | SubFlowNode
+  | MapNode
 
 export interface CanvasNodePosition {
   x: number
@@ -96,7 +109,9 @@ export interface CanvasMetadata {
 }
 
 export interface FlowDefinition {
-  apiVersion: 'v1.0'
+  apiVersion: 'v1.0' | 'v1.1'
+  timeout?: string
+  onFailure?: TaskNode
   name: string
   description?: string
   inputs?: Record<string, { type: string; required?: boolean; description?: string; default?: unknown }>
@@ -105,8 +120,11 @@ export interface FlowDefinition {
   canvasMetadata?: CanvasMetadata
 }
 
-// Kept only so the shared node projection keeps its shape; a run view never sets validation errors.
+// A node-scoped semantic error (matches the shared validator's shape
+// { code, nodeId, message, params? } and the server 422 error entries).
 export interface ValidationError {
+  path?: string
+  source?: 'server' | 'interaction'
   code: string
   nodeId: string | null
   message: string

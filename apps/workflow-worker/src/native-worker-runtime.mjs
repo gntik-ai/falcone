@@ -129,7 +129,7 @@ export function createFunctionInvoker(config, assertion, scope, task, signal, fe
       response = await fetchImpl(`${config.invokeOrigin}/v1/internal/flow-runs/${encodeURIComponent(task.rootRunId)}/function-invocations`, {
         method: 'POST', redirect: 'error', signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
         headers: { 'content-type': 'application/json', authorization: `Bearer ${assertion(scope, config.invokeAudience, {
-          runId: task.rootRunId, jti: randomUUID(), bodySha256: createHash('sha256').update(body).digest('hex'),
+          runId: task.rootRunId, taskRunId: task.runId, jti: randomUUID(), bodySha256: createHash('sha256').update(body).digest('hex'),
         })}` }, body,
       });
     } catch { throw fail('FUNCTION_INVOKE_OUTCOME_UNKNOWN'); }
@@ -156,7 +156,7 @@ export function createAiCompletionInvoker(config, assertion, scope, task, signal
       response = await fetchImpl(`${config.invokeOrigin}/v1/internal/flow-runs/${encodeURIComponent(task.rootRunId)}/ai-completions`, {
         method: 'POST', redirect: 'error', signal,
         headers: { 'content-type': 'application/json', authorization: `Bearer ${assertion(scope, config.invokeAudience, {
-          runId: task.rootRunId, jti: randomUUID(), bodySha256: createHash('sha256').update(body).digest('hex'),
+          runId: task.rootRunId, taskRunId: task.runId, jti: randomUUID(), bodySha256: createHash('sha256').update(body).digest('hex'),
         })}` }, body,
       });
       result = await response.json();
@@ -180,7 +180,7 @@ export function createResourceStepClient(config, assertion, scope, task, signal,
       response = await fetchImpl(`${config.invokeOrigin}/v1/internal/flow-runs/${encodeURIComponent(task.rootRunId)}/${type.replace('.', '-')}`, {
         method: 'POST', redirect: 'error', signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
         headers: { 'content-type': 'application/json', authorization: `Bearer ${assertion(scope, config.invokeAudience, {
-          runId: task.rootRunId, jti: randomUUID(), bodySha256: createHash('sha256').update(body).digest('hex'),
+          runId: task.rootRunId, taskRunId: task.runId, jti: randomUUID(), bodySha256: createHash('sha256').update(body).digest('hex'),
         })}` }, body,
       });
       result = await response.json();

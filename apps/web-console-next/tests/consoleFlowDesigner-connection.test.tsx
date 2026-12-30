@@ -5,6 +5,8 @@ import i18n, { changeLocale } from '../src/i18n'
 import en from '../src/locales/en/pages.console-flow-designer-page.json'
 import es from '../src/locales/es/pages.console-flow-designer-page.json'
 import { TaskPropertyPanel } from '../src/pages/consoleFlowDesigner/panels/TaskPropertyPanel'
+import { MapPanel } from '../src/pages/consoleFlowDesigner/panels/MapPanel'
+import { FlowSettings } from '../src/pages/consoleFlowDesigner/panels/FlowSettings'
 import type { TaskNode } from '../src/pages/consoleFlowDesigner/flows'
 import { chooseOption, login } from './shell-support'
 
@@ -42,6 +44,19 @@ describe.each([['en', en], ['es', es]] as const)('in %s', (locale, copy) => {
     expect(inputs.at(-1)).toEqual({ model: 'm', connectionId: 'second' })
     await chooseOption(select, copy.defaultConnection)
     expect(inputs.at(-1)).toEqual({ model: 'm' })
+  })
+
+  test.each(['loop', 'failure'] as const)('offers workspace connections in the %s task', async (kind) => {
+    const task: TaskNode = { id: 'ask', type: 'task', taskType: 'llm.complete', input: {} }
+    if (kind === 'loop') {
+      render(<MapPanel workspaceId="ws-1" node={{ id: 'loop', type: 'map', collection: '${input.items}', maxItems: 200, maxConcurrency: 10, failurePolicy: { mode: 'continue' }, body: task }} taskTypes={[descriptor]} onChange={() => {}} />)
+    } else {
+      render(<FlowSettings workspaceId="ws-1" definition={{ apiVersion: 'v1.1', name: 'Flow', nodes: [], onFailure: task }} taskTypes={[descriptor]} onChange={() => {}} />)
+    }
+    const select = screen.getByRole('combobox', { name: copy.connection })
+    await waitFor(() => expect(fetch).toHaveBeenCalled())
+    await chooseOption(select, 'Second')
+    expect(fetch).toHaveBeenCalledWith('/v1/workspaces/ws-1/llm-providers', expect.anything())
   })
 
   test('keeps a stored connection that no longer exists, marked', async () => {
