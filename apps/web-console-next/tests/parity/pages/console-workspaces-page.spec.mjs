@@ -1,3 +1,4 @@
+import { overviewEndpoints } from './overview.manifest.ts';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import manifest, { endpoints, tenantId, tenant, quotasPath, overviewPath, createPath, rawMessage, success } from './console-workspaces-page.manifest.ts';
@@ -53,7 +54,7 @@ async function responsive(p, width) {
 }
 for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
   test.describe(`console-workspaces-page | ${locale} | ${width}`, () => {
-    test.use({ role: 'tenant_owner', locale, viewport: { width, height: 900 }, pageEndpoints: endpoints });
+    test.use({ role: 'tenant_owner', locale, viewport: { width, height: 900 }, pageEndpoints: { ...endpoints, 'overview.inventory': overviewEndpoints['overview.inventory'] } });
     let noTenant;
     async function open(p, variants = {}, shell = 'shell.tenant-admin') { noTenant = shell === 'shell.no-active-tenant'; await p.open(manifest.route, variants); }
     test.beforeEach(async ({ parity: p }) => {
@@ -75,7 +76,7 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
       });
     });
     test.afterEach(async ({ parity: p }) => {
-      const allowed = new Set([quotasPath, overviewPath, createPath, '/v1/tenants', `/v1/tenants/${tenantId}`, '/v1/workspaces', '/v1/auth/signups/policy', '/v1/auth/login-sessions/synthetic-session/refresh']);
+      const allowed = new Set([overviewEndpoints['overview.inventory'].path, quotasPath, overviewPath, createPath, '/v1/tenants', `/v1/tenants/${tenantId}`, '/v1/workspaces', '/v1/auth/signups/policy', '/v1/auth/login-sessions/synthetic-session/refresh']);
       for (const request of p.network.requests) {
         const url = new URL(request.path, 'http://synthetic.test'); expect(allowed.has(url.pathname)).toBe(true);
         if ([quotasPath, overviewPath, createPath].includes(url.pathname)) { expect(url.search).toBe(''); expect(request.method).toBe(url.pathname === createPath ? 'POST' : 'GET'); }

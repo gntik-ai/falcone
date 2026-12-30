@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import manifest from './overview.manifest.ts';
+import manifest, { overviewEndpoints } from './overview.manifest.ts';
 import { myPlanEndpoints } from './console-tenant-plan-overview-page.manifest.ts';
 import { observabilityEndpoints } from './console-observability-page.manifest.ts';
 import { test, expect } from '../harness.mjs';
@@ -10,7 +10,7 @@ import en from '../../../src/locales/en/pages.console-overview-page.json' with {
 const isTenantRole = (role) => role.startsWith('tenant_') || role.startsWith('workspace_');
 const copy = (parity) => parity.locale === 'es' ? es : en;
 const overview = (parity) => parity.page.locator('.console-overview');
-const variants = (variant) => ({ tenants: variant, tenant: variant });
+const variants = (variant) => ({ tenants: variant, tenant: variant, ...(variant === 'overview-without-summaries' ? { 'overview.inventory': 'empty' } : {}) });
 const summaries = { tenants: 'overview-summaries', tenant: 'overview-summaries' };
 const quickLinks = ['workspaces', 'members', 'flows', 'my-plan'];
 const errors = ['403', '404', '500', 'network'];
@@ -71,7 +71,7 @@ async function assertNoPageRequests(parity) {
 
 for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
   test.describe(`overview | ${role} | ${locale} | ${width}`, () => {
-    test.use({ role, locale, viewport: { width, height: 900 }, pageEndpoints: { ...myPlanEndpoints, ...observabilityEndpoints, 'flows.list': { method: 'GET', path: '/v1/flows/workspaces/synthetic-workspace/flows', fixtures: { success: { status: 200, body: { items: [] } } } } } });
+    test.use({ role, locale, viewport: { width, height: 900 }, pageEndpoints: { ...overviewEndpoints, ...myPlanEndpoints, ...observabilityEndpoints, 'flows.list': { method: 'GET', path: '/v1/flows/workspaces/synthetic-workspace/flows', fixtures: { success: { status: 200, body: { items: [] } } } } } });
     test.beforeEach(async ({ parity }) => {
       const open = parity.open.bind(parity);
       parity.open = async (route, selected = {}) => {
@@ -86,7 +86,7 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
     test('data', async ({ parity }) => {
       await check.data(parity, manifest);
       const text = copy(parity);
-      for (const total of Object.values(text.quota.total)) await expect(overview(parity).getByText(total.replace('{total}', '1'), { exact: true })).toBeVisible();
+      for (const total of ['nominal', 'warning', 'blocked'].map((severity) => text.quota.total[severity])) await expect(overview(parity).getByText(total.replace('{total}', '1'), { exact: true })).toBeVisible();
       const kpis = overview(parity).locator('dl');
       await expect(kpis.locator('dt')).toHaveText(Object.values(text.inventory).slice(2, 6));
       await expect(kpis.locator('dd')).toHaveText([2, 12345, 19876, 4321].map((value) => new Intl.NumberFormat(locale).format(value)));

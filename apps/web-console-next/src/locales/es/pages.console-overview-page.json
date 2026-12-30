@@ -33,7 +33,8 @@
     "total": {
       "nominal": "Nominal: {total}",
       "warning": "Advertencia: {total}",
-      "blocked": "Bloqueadas: {total}"
+      "blocked": "Bloqueadas: {total}",
+      "unavailable": "No disponible: {total}"
     },
     "disclosure": "Ver detalle de cuotas",
     "scope": "Ámbito: {scope}",
@@ -42,8 +43,11 @@
     "severity": {
       "nominal": "nominal",
       "warning": "warning",
-      "blocked": "blocked"
-    }
+      "blocked": "blocked",
+      "unavailable": "no disponible"
+    },
+    "unlimitedUsage": "Uso {used} · sin límite{unit}",
+    "unavailableUsage": "Uso no disponible"
   },
   "inventory": {
     "title": "Composición de la organización activa",
