@@ -43,7 +43,7 @@ const expectedNavigation: Record<string, string[]> = {
     'DB del área de trabajo|/console/database|',
     'Servidores MCP|/console/mcp/servers|',
     'Flujos / workflows|/console/flows|',
-    'Funciones: registro|/console/functions-registry|',
+    'Funciones: registrar metadatos|/console/functions-registry|',
     'Acceso IAM|/console/iam-access|',
     'Miembros|/console/members|',
     'Planes|/console/plans|',
@@ -63,8 +63,8 @@ const expectedNavigation: Record<string, string[]> = {
     'Secretos del área de trabajo|/console/workspace-secrets|',
     'Proveedor de IA|/console/ai-provider|',
     'Cuotas|/console/quotas|',
-    'Funciones: administrar|/console/functions|',
-    'Funciones: despliegue rápido|/console/functions/data|',
+    'Funciones: gestionar versiones y llamadas|/console/functions|',
+    'Funciones: desplegar JSON y probar|/console/functions/data|',
   ],
   platform_admin: [
     'Runtime de funciones|/console/runtime|',
@@ -76,7 +76,7 @@ const expectedNavigation: Record<string, string[]> = {
     'DB del área de trabajo|/console/database|',
     'Servidores MCP|/console/mcp/servers|',
     'Flujos / workflows|/console/flows|',
-    'Funciones: registro|/console/functions-registry|',
+    'Funciones: registrar metadatos|/console/functions-registry|',
     'Miembros|/console/members|',
     'Autenticación de la organización|/console/auth-config|',
     'PostgreSQL|/console/postgres|',
@@ -93,8 +93,8 @@ const expectedNavigation: Record<string, string[]> = {
     'Secretos del área de trabajo|/console/workspace-secrets|',
     'Proveedor de IA|/console/ai-provider|',
     'Cuotas|/console/quotas|',
-    'Funciones: administrar|/console/functions|',
-    'Funciones: despliegue rápido|/console/functions/data|',
+    'Funciones: gestionar versiones y llamadas|/console/functions|',
+    'Funciones: desplegar JSON y probar|/console/functions/data|',
   ],
   platform_operator: [
     'Runtime de funciones|/console/runtime|',
@@ -106,7 +106,7 @@ const expectedNavigation: Record<string, string[]> = {
     'DB del área de trabajo|/console/database|',
     'Servidores MCP|/console/mcp/servers|',
     'Flujos / workflows|/console/flows|',
-    'Funciones: registro|/console/functions-registry|',
+    'Funciones: registrar metadatos|/console/functions-registry|',
     'Miembros|/console/members|',
     'Autenticación de la organización|/console/auth-config|',
     'PostgreSQL|/console/postgres|',
@@ -122,8 +122,8 @@ const expectedNavigation: Record<string, string[]> = {
     'Cuentas de servicio|/console/service-accounts|',
     'Secretos del área de trabajo|/console/workspace-secrets|',
     'Cuotas|/console/quotas|',
-    'Funciones: administrar|/console/functions|',
-    'Funciones: despliegue rápido|/console/functions/data|',
+    'Funciones: gestionar versiones y llamadas|/console/functions|',
+    'Funciones: desplegar JSON y probar|/console/functions/data|',
   ],
   platform_auditor: [
     'Runtime de funciones|/console/runtime|',
@@ -147,9 +147,9 @@ const expectedNavigation: Record<string, string[]> = {
     'Cuotas|/console/quotas|',
     'Gestión de áreas de trabajo|/console/workspaces|',
     'DB del área de trabajo|/console/database|',
-    'Funciones: registro|/console/functions-registry|',
-    'Funciones: administrar|/console/functions|',
-    'Funciones: despliegue rápido|/console/functions/data|',
+    'Funciones: registrar metadatos|/console/functions-registry|',
+    'Funciones: gestionar versiones y llamadas|/console/functions|',
+    'Funciones: desplegar JSON y probar|/console/functions/data|',
     'Cuentas de servicio|/console/service-accounts|',
   ],
   tenant_owner: [
@@ -160,7 +160,7 @@ const expectedNavigation: Record<string, string[]> = {
     'DB del área de trabajo|/console/database|',
     'Servidores MCP|/console/mcp/servers|',
     'Flujos / workflows|/console/flows|',
-    'Funciones: registro|/console/functions-registry|',
+    'Funciones: registrar metadatos|/console/functions-registry|',
     'Miembros|/console/members|',
     'Autenticación de la organización|/console/auth-config|',
     'PostgreSQL|/console/postgres|',
@@ -177,8 +177,8 @@ const expectedNavigation: Record<string, string[]> = {
     'Secretos del área de trabajo|/console/workspace-secrets|',
     'Proveedor de IA|/console/ai-provider|',
     'Cuotas|/console/quotas|',
-    'Funciones: administrar|/console/functions|',
-    'Funciones: despliegue rápido|/console/functions/data|',
+    'Funciones: gestionar versiones y llamadas|/console/functions|',
+    'Funciones: desplegar JSON y probar|/console/functions/data|',
   ],
 }
 
@@ -400,9 +400,9 @@ function expectFunctionContext(readOnly: boolean, functionsAllowed: boolean, reg
   const context = screen.getByRole('region', { name: names.en.region })
   expect(within(context).queryByText('Read only') !== null).toBe(readOnly)
   for (const [label, allowed] of [
-    ['Functions: manage', functionsAllowed],
-    ['Functions: quick deploy', functionsAllowed],
-    ['Functions: registry', registryAllowed],
+    ['Functions: manage versions and calls', functionsAllowed],
+    ['Functions: deploy JSON and test', functionsAllowed],
+    ['Functions: register metadata', registryAllowed],
   ] as const) {
     const group = within(sidebar('en')).getByRole('list', { name: allowed ? 'Functions' : 'Administration (requires permissions)' })
     expect(within(group).getByRole('link', { name: label })).toBeVisible()

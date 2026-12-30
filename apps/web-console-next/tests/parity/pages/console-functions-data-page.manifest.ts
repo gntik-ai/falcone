@@ -6,7 +6,7 @@ export const deployPath = '/v1/functions/actions'
 export const invokePath = '/v1/functions/actions/synthetic-function-2/invocations'
 export const activationsPath = '/v1/functions/actions/synthetic-function-2/activations'
 const record = (resourceId: string, actionName: string, runtime: string) => ({
-  resourceId, actionName, tenantId: 'synthetic-tenant', workspaceId: workspace, execution: { runtime }, status: 'active',
+  resourceId, actionName, tenantId: 'synthetic-tenant', workspaceId: workspace, execution: { runtime }, status: 'active', activeVersionId: `version-${resourceId}`, servingRevisionId: `revision-${resourceId}`,
 })
 export const actions2 = { items: [record('synthetic-function-1', 'synthetic-user-hook', 'nodejs:20'), record('synthetic-function-2', 'synthetic-billing', 'python:3.12')] }
 export const deployedRecord = record('synthetic-function-3', 'hello', 'nodejs:20')

@@ -1,11 +1,11 @@
 {
-  "title": "Funciones: despliegue rápido",
-  "description": "Despliega funciones e invócalas contra el runtime del área de trabajo.",
+  "title": "Funciones: desplegar JSON y probar",
+  "description": "Despliega una función desde una especificación JSON y realiza una llamada de prueba aquí.",
   "adminPrefix": "Para versiones, rollback y disparadores, usa",
-  "adminLink": "Funciones: administrar",
+  "adminLink": "Funciones: gestionar versiones y llamadas",
   "sentenceEnd": ".",
   "category": "Funciones",
-  "sectionLabel": "Funciones: despliegue rápido",
+  "sectionLabel": "Funciones: desplegar JSON y probar",
   "blockedTitle": "Funciones bloqueadas",
   "blockedDescription": "Selecciona una organización para usar funciones.",
   "workspaceLoading": "Cargando áreas de trabajo",
@@ -114,5 +114,7 @@
   "preparingFirst": "La versión {version} se está preparando. No hay una versión anterior, así que las llamadas pueden tardar más hasta que esté lista.",
   "preparingUnnumbered": "La versión nueva se está preparando.",
   "invokeRoleRequired": "Requiere workspace_owner, workspace_admin, workspace_developer, workspace_operator, service_account, workspace_service_account o developer_external con acceso a esta área de trabajo. Pide a un propietario o administrador de la organización que te asigne el rol y acceso al área de trabajo.",
-  "permissionDenied": "Acceso denegado."
+  "permissionDenied": "Acceso denegado.",
+  "registryLink": "Funciones: registrar metadatos",
+  "resultMissing": "La llamada no devolvió ningún resultado."
 }

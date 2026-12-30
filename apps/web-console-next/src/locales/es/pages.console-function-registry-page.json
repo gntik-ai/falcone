@@ -1,6 +1,6 @@
 {
-  "title": "Funciones: registro",
-  "description": "Registra funciones para desplegarlas en el entorno de ejecución Knative.",
+  "title": "Funciones: registrar metadatos",
+  "description": "Registra aquí los metadatos de la función antes de desplegar código ejecutable en las otras páginas.",
   "activeWorkspace": "Área de trabajo activa",
   "noWorkspace": "Sin área de trabajo seleccionada",
   "register": "Registrar función",
@@ -21,7 +21,7 @@
   "listErrorDescription": "Reintenta para cargar las funciones.",
   "registerError": "No se pudo registrar la función.",
   "registerErrorDescription": "Reintenta con los valores del formulario.",
-  "retry": "Reintentar",
+  "retry": "Intentar de nuevo",
   "retrying": "Reintentando…",
   "requestId": "ID de solicitud",
   "copyRequestId": "Copiar ID de solicitud",
@@ -72,5 +72,7 @@
     "pending": "Pendiente",
     "disabled": "Deshabilitada",
     "deleting": "Eliminando"
-  }
+  },
+  "manageLink": "Funciones: gestionar versiones y llamadas",
+  "quickLink": "Funciones: desplegar JSON y probar"
 }

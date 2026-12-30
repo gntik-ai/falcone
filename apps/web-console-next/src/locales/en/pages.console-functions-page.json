@@ -1,9 +1,9 @@
 {
-  "title": "Functions: manage",
+  "title": "Functions: manage versions and calls",
   "badge": "Functions",
-  "description": "Inventory, operational detail, activations, invocation and deployment for the serverless environment.",
+  "description": "Manage Function code, versions, rollback, triggers and call history here.",
   "quickPrefix": "For a direct JSON test without operational history, use",
-  "quickLink": "Functions: quick deploy",
+  "quickLink": "Functions: deploy JSON and test",
   "sentenceEnd": ".",
   "deploy": "Deploy function",
   "retry": "Retry",
@@ -132,7 +132,7 @@
     "dialogTitle": "Delete function",
     "dialogDescription": "Review the impact before confirming the deletion.",
     "line": "You are about to delete {name}.",
-    "impact": "The function record, its version history, its activations and the associated Knative service will be deleted.",
+    "impact": "The function record, its version history and its activations will be deleted.",
     "irreversible": "This operation is irreversible.",
     "typed": "Type the exact name of the resource to confirm.",
     "cancel": "Cancel",
@@ -144,7 +144,7 @@
     "provisioning": "Write actions are disabled while the function finishes provisioning.",
     "degraded": "Write actions are disabled because the function provisioning is degraded.",
     "suspended": "Write actions are disabled because the function is suspended.",
-    "unavailable": "Write actions are disabled because the Knative runtime is unavailable.",
+    "unavailable": "Write actions are disabled because the Function runtime is unavailable.",
     "deletion_pending": "Write actions are disabled because the function deletion is pending cleanup.",
     "disabled": "Write actions are disabled because the runtime is disabled.",
     "deploying": "Write actions are disabled while the function is deploying.",
@@ -513,5 +513,6 @@
       "HTTP_LIMIT": "The call exceeded the size limit or the attempt’s 20-call limit.",
       "HTTP_FAILED": "The outside call failed. Its outcome may be unknown."
     }
-  }
+  },
+  "registryLink": "Functions: register metadata"
 }
