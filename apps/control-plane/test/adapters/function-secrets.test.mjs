@@ -327,7 +327,7 @@ scenario('each name is one grant of the revision and one capability of the crede
   assert.ok(claims.exp - claims.iat <= 300);
   assert.deepEqual(claims.allowed_capabilities.map(grant => grant.secretRef?.name).filter(Boolean), ['api-key', 'db-password']);
   assert.equal(claims.allowed_capabilities.length, projection.grants.length);
-  assert.equal(projection.budgets.max_host_calls, 217);
+  assert.equal(projection.budgets.max_host_calls, 1040);
 
   const versions = (await pool.query('SELECT version_id, version_number, secret_refs FROM fn_action_versions WHERE resource_id=$1 ORDER BY version_number', [fn])).rows;
   assert.deepEqual(versions.map(v => v.secret_refs.map(ref => ref.name)), [['db-password'], ['api-key', 'db-password']]);

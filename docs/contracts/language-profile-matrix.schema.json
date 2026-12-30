@@ -603,16 +603,30 @@
                 "const": "0.2.0"
               },
               "allowedInterfaces": {
-                "const": [
-                  "falcone:host/storage@0.2.0",
-                  "falcone:host/http@0.2.0",
-                  "falcone:host/events@0.2.0",
-                  "falcone:host/workflows@0.2.0",
-                  "falcone:host/logging@0.2.0",
-                  "falcone:host/cancellation@0.2.0",
-                  "falcone:host/progress@0.2.0",
-                  "falcone:host/invocation-context@0.2.0",
-                  "falcone:host/secrets@0.2.0"
+                "enum": [
+                  [
+                    "falcone:host/storage@0.2.0",
+                    "falcone:host/http@0.2.0",
+                    "falcone:host/events@0.2.0",
+                    "falcone:host/workflows@0.2.0",
+                    "falcone:host/logging@0.2.0",
+                    "falcone:host/cancellation@0.2.0",
+                    "falcone:host/progress@0.2.0",
+                    "falcone:host/invocation-context@0.2.0",
+                    "falcone:host/secrets@0.2.0"
+                  ],
+                  [
+                    "falcone:host/storage@0.2.0",
+                    "falcone:host/http@0.2.0",
+                    "falcone:host/events@0.2.0",
+                    "falcone:host/workflows@0.2.0",
+                    "falcone:host/logging@0.2.0",
+                    "falcone:host/cancellation@0.2.0",
+                    "falcone:host/progress@0.2.0",
+                    "falcone:host/invocation-context@0.2.0",
+                    "falcone:host/secrets@0.2.0",
+                    "falcone:host/clock@0.2.0"
+                  ]
                 ]
               },
               "wasmtimeVersion": {
@@ -647,16 +661,30 @@
                 "const": "none"
               },
               "allowedInterfaces": {
-                "const": [
-                  "falcone:host/storage@0.2.0",
-                  "falcone:host/http@0.2.0",
-                  "falcone:host/events@0.2.0",
-                  "falcone:host/workflows@0.2.0",
-                  "falcone:host/logging@0.2.0",
-                  "falcone:host/cancellation@0.2.0",
-                  "falcone:host/progress@0.2.0",
-                  "falcone:host/invocation-context@0.2.0",
-                  "falcone:host/secrets@0.2.0"
+                "enum": [
+                  [
+                    "falcone:host/storage@0.2.0",
+                    "falcone:host/http@0.2.0",
+                    "falcone:host/events@0.2.0",
+                    "falcone:host/workflows@0.2.0",
+                    "falcone:host/logging@0.2.0",
+                    "falcone:host/cancellation@0.2.0",
+                    "falcone:host/progress@0.2.0",
+                    "falcone:host/invocation-context@0.2.0",
+                    "falcone:host/secrets@0.2.0"
+                  ],
+                  [
+                    "falcone:host/storage@0.2.0",
+                    "falcone:host/http@0.2.0",
+                    "falcone:host/events@0.2.0",
+                    "falcone:host/workflows@0.2.0",
+                    "falcone:host/logging@0.2.0",
+                    "falcone:host/cancellation@0.2.0",
+                    "falcone:host/progress@0.2.0",
+                    "falcone:host/invocation-context@0.2.0",
+                    "falcone:host/secrets@0.2.0",
+                    "falcone:host/clock@0.2.0"
+                  ]
                 ]
               },
               "wasmtimeVersion": {
@@ -691,15 +719,28 @@
                 "const": "0.2.0"
               },
               "allowedInterfaces": {
-                "const": [
-                  "falcone:host/storage@0.2.0",
-                  "falcone:host/http@0.2.0",
-                  "falcone:host/events@0.2.0",
-                  "falcone:host/workflows@0.2.0",
-                  "falcone:host/logging@0.2.0",
-                  "falcone:host/cancellation@0.2.0",
-                  "falcone:host/progress@0.2.0",
-                  "falcone:host/invocation-context@0.2.0"
+                "enum": [
+                  [
+                    "falcone:host/storage@0.2.0",
+                    "falcone:host/http@0.2.0",
+                    "falcone:host/events@0.2.0",
+                    "falcone:host/workflows@0.2.0",
+                    "falcone:host/logging@0.2.0",
+                    "falcone:host/cancellation@0.2.0",
+                    "falcone:host/progress@0.2.0",
+                    "falcone:host/invocation-context@0.2.0"
+                  ],
+                  [
+                    "falcone:host/storage@0.2.0",
+                    "falcone:host/http@0.2.0",
+                    "falcone:host/events@0.2.0",
+                    "falcone:host/workflows@0.2.0",
+                    "falcone:host/logging@0.2.0",
+                    "falcone:host/cancellation@0.2.0",
+                    "falcone:host/progress@0.2.0",
+                    "falcone:host/invocation-context@0.2.0",
+                    "falcone:host/clock@0.2.0"
+                  ]
                 ]
               },
               "wasmtimeVersion": {
@@ -734,15 +775,28 @@
                 "const": "none"
               },
               "allowedInterfaces": {
-                "const": [
-                  "falcone:host/storage@0.2.0",
-                  "falcone:host/http@0.2.0",
-                  "falcone:host/events@0.2.0",
-                  "falcone:host/workflows@0.2.0",
-                  "falcone:host/logging@0.2.0",
-                  "falcone:host/cancellation@0.2.0",
-                  "falcone:host/progress@0.2.0",
-                  "falcone:host/invocation-context@0.2.0"
+                "enum": [
+                  [
+                    "falcone:host/storage@0.2.0",
+                    "falcone:host/http@0.2.0",
+                    "falcone:host/events@0.2.0",
+                    "falcone:host/workflows@0.2.0",
+                    "falcone:host/logging@0.2.0",
+                    "falcone:host/cancellation@0.2.0",
+                    "falcone:host/progress@0.2.0",
+                    "falcone:host/invocation-context@0.2.0"
+                  ],
+                  [
+                    "falcone:host/storage@0.2.0",
+                    "falcone:host/http@0.2.0",
+                    "falcone:host/events@0.2.0",
+                    "falcone:host/workflows@0.2.0",
+                    "falcone:host/logging@0.2.0",
+                    "falcone:host/cancellation@0.2.0",
+                    "falcone:host/progress@0.2.0",
+                    "falcone:host/invocation-context@0.2.0",
+                    "falcone:host/clock@0.2.0"
+                  ]
                 ]
               },
               "wasmtimeVersion": {
@@ -777,15 +831,28 @@
                 "const": "0.2.0"
               },
               "allowedInterfaces": {
-                "const": [
-                  "falcone:host/storage@0.2.0",
-                  "falcone:host/http@0.2.0",
-                  "falcone:host/events@0.2.0",
-                  "falcone:host/workflows@0.2.0",
-                  "falcone:host/logging@0.2.0",
-                  "falcone:host/cancellation@0.2.0",
-                  "falcone:host/progress@0.2.0",
-                  "falcone:host/invocation-context@0.2.0"
+                "enum": [
+                  [
+                    "falcone:host/storage@0.2.0",
+                    "falcone:host/http@0.2.0",
+                    "falcone:host/events@0.2.0",
+                    "falcone:host/workflows@0.2.0",
+                    "falcone:host/logging@0.2.0",
+                    "falcone:host/cancellation@0.2.0",
+                    "falcone:host/progress@0.2.0",
+                    "falcone:host/invocation-context@0.2.0"
+                  ],
+                  [
+                    "falcone:host/storage@0.2.0",
+                    "falcone:host/http@0.2.0",
+                    "falcone:host/events@0.2.0",
+                    "falcone:host/workflows@0.2.0",
+                    "falcone:host/logging@0.2.0",
+                    "falcone:host/cancellation@0.2.0",
+                    "falcone:host/progress@0.2.0",
+                    "falcone:host/invocation-context@0.2.0",
+                    "falcone:host/clock@0.2.0"
+                  ]
                 ]
               },
               "wasmtimeVersion": {
@@ -891,15 +958,28 @@
           "const": "falcone:host/handler@0.2.0#handle"
         },
         "imports": {
-          "const": [
-            "falcone:host/storage@0.2.0",
-            "falcone:host/http@0.2.0",
-            "falcone:host/events@0.2.0",
-            "falcone:host/workflows@0.2.0",
-            "falcone:host/logging@0.2.0",
-            "falcone:host/cancellation@0.2.0",
-            "falcone:host/progress@0.2.0",
-            "falcone:host/invocation-context@0.2.0"
+          "enum": [
+            [
+              "falcone:host/storage@0.2.0",
+              "falcone:host/http@0.2.0",
+              "falcone:host/events@0.2.0",
+              "falcone:host/workflows@0.2.0",
+              "falcone:host/logging@0.2.0",
+              "falcone:host/cancellation@0.2.0",
+              "falcone:host/progress@0.2.0",
+              "falcone:host/invocation-context@0.2.0"
+            ],
+            [
+              "falcone:host/storage@0.2.0",
+              "falcone:host/http@0.2.0",
+              "falcone:host/events@0.2.0",
+              "falcone:host/workflows@0.2.0",
+              "falcone:host/logging@0.2.0",
+              "falcone:host/cancellation@0.2.0",
+              "falcone:host/progress@0.2.0",
+              "falcone:host/invocation-context@0.2.0",
+              "falcone:host/clock@0.2.0"
+            ]
           ]
         },
         "readiness": {
@@ -919,9 +999,16 @@
           ]
         },
         "sourceImports": {
-          "const": [
-            "falcone:host/cancellation@0.2.0",
-            "falcone:host/logging@0.2.0"
+          "enum": [
+            [
+              "falcone:host/cancellation@0.2.0",
+              "falcone:host/logging@0.2.0"
+            ],
+            [
+              "falcone:host/cancellation@0.2.0",
+              "falcone:host/logging@0.2.0",
+              "falcone:host/clock@0.2.0"
+            ]
           ],
           "description": "Base exact imports for HTTP-helper source worlds only; plain sources use imports unchanged."
         },
@@ -1066,15 +1153,28 @@
           "const": "falcone:host/handler@0.2.0#handle"
         },
         "imports": {
-          "const": [
-            "falcone:host/storage@0.2.0",
-            "falcone:host/http@0.2.0",
-            "falcone:host/events@0.2.0",
-            "falcone:host/workflows@0.2.0",
-            "falcone:host/logging@0.2.0",
-            "falcone:host/cancellation@0.2.0",
-            "falcone:host/progress@0.2.0",
-            "falcone:host/invocation-context@0.2.0"
+          "enum": [
+            [
+              "falcone:host/storage@0.2.0",
+              "falcone:host/http@0.2.0",
+              "falcone:host/events@0.2.0",
+              "falcone:host/workflows@0.2.0",
+              "falcone:host/logging@0.2.0",
+              "falcone:host/cancellation@0.2.0",
+              "falcone:host/progress@0.2.0",
+              "falcone:host/invocation-context@0.2.0"
+            ],
+            [
+              "falcone:host/storage@0.2.0",
+              "falcone:host/http@0.2.0",
+              "falcone:host/events@0.2.0",
+              "falcone:host/workflows@0.2.0",
+              "falcone:host/logging@0.2.0",
+              "falcone:host/cancellation@0.2.0",
+              "falcone:host/progress@0.2.0",
+              "falcone:host/invocation-context@0.2.0",
+              "falcone:host/clock@0.2.0"
+            ]
           ]
         },
         "readiness": {
@@ -1084,9 +1184,16 @@
           "$ref": "#/$defs/toolchainIdentity"
         },
         "sourceImports": {
-          "const": [
-            "falcone:host/cancellation@0.2.0",
-            "falcone:host/logging@0.2.0"
+          "enum": [
+            [
+              "falcone:host/cancellation@0.2.0",
+              "falcone:host/logging@0.2.0"
+            ],
+            [
+              "falcone:host/cancellation@0.2.0",
+              "falcone:host/logging@0.2.0",
+              "falcone:host/clock@0.2.0"
+            ]
           ],
           "description": "Base exact imports for HTTP-helper source worlds only; plain sources use imports unchanged."
         },
@@ -1301,16 +1408,30 @@
           "const": "falcone:host/handler@0.2.0#handle"
         },
         "imports": {
-          "const": [
-            "falcone:host/storage@0.2.0",
-            "falcone:host/http@0.2.0",
-            "falcone:host/events@0.2.0",
-            "falcone:host/workflows@0.2.0",
-            "falcone:host/logging@0.2.0",
-            "falcone:host/cancellation@0.2.0",
-            "falcone:host/progress@0.2.0",
-            "falcone:host/invocation-context@0.2.0",
-            "wasi:random/random@0.2.0"
+          "enum": [
+            [
+              "falcone:host/storage@0.2.0",
+              "falcone:host/http@0.2.0",
+              "falcone:host/events@0.2.0",
+              "falcone:host/workflows@0.2.0",
+              "falcone:host/logging@0.2.0",
+              "falcone:host/cancellation@0.2.0",
+              "falcone:host/progress@0.2.0",
+              "falcone:host/invocation-context@0.2.0",
+              "wasi:random/random@0.2.0"
+            ],
+            [
+              "falcone:host/storage@0.2.0",
+              "falcone:host/http@0.2.0",
+              "falcone:host/events@0.2.0",
+              "falcone:host/workflows@0.2.0",
+              "falcone:host/logging@0.2.0",
+              "falcone:host/cancellation@0.2.0",
+              "falcone:host/progress@0.2.0",
+              "falcone:host/invocation-context@0.2.0",
+              "wasi:random/random@0.2.0",
+              "falcone:host/clock@0.2.0"
+            ]
           ]
         },
         "readiness": {
@@ -1772,15 +1893,28 @@
           "const": "falcone:host/handler@0.2.0#handle"
         },
         "imports": {
-          "const": [
-            "falcone:host/storage@0.2.0",
-            "falcone:host/http@0.2.0",
-            "falcone:host/events@0.2.0",
-            "falcone:host/workflows@0.2.0",
-            "falcone:host/logging@0.2.0",
-            "falcone:host/cancellation@0.2.0",
-            "falcone:host/progress@0.2.0",
-            "falcone:host/invocation-context@0.2.0"
+          "enum": [
+            [
+              "falcone:host/storage@0.2.0",
+              "falcone:host/http@0.2.0",
+              "falcone:host/events@0.2.0",
+              "falcone:host/workflows@0.2.0",
+              "falcone:host/logging@0.2.0",
+              "falcone:host/cancellation@0.2.0",
+              "falcone:host/progress@0.2.0",
+              "falcone:host/invocation-context@0.2.0"
+            ],
+            [
+              "falcone:host/storage@0.2.0",
+              "falcone:host/http@0.2.0",
+              "falcone:host/events@0.2.0",
+              "falcone:host/workflows@0.2.0",
+              "falcone:host/logging@0.2.0",
+              "falcone:host/cancellation@0.2.0",
+              "falcone:host/progress@0.2.0",
+              "falcone:host/invocation-context@0.2.0",
+              "falcone:host/clock@0.2.0"
+            ]
           ]
         },
         "readiness": {
@@ -1846,16 +1980,30 @@
           "const": "falcone:host/handler@0.2.0#handle"
         },
         "imports": {
-          "const": [
-            "falcone:host/storage@0.2.0",
-            "falcone:host/http@0.2.0",
-            "falcone:host/events@0.2.0",
-            "falcone:host/workflows@0.2.0",
-            "falcone:host/logging@0.2.0",
-            "falcone:host/cancellation@0.2.0",
-            "falcone:host/progress@0.2.0",
-            "falcone:host/invocation-context@0.2.0",
-            "wasi:random/random@0.2.0"
+          "enum": [
+            [
+              "falcone:host/storage@0.2.0",
+              "falcone:host/http@0.2.0",
+              "falcone:host/events@0.2.0",
+              "falcone:host/workflows@0.2.0",
+              "falcone:host/logging@0.2.0",
+              "falcone:host/cancellation@0.2.0",
+              "falcone:host/progress@0.2.0",
+              "falcone:host/invocation-context@0.2.0",
+              "wasi:random/random@0.2.0"
+            ],
+            [
+              "falcone:host/storage@0.2.0",
+              "falcone:host/http@0.2.0",
+              "falcone:host/events@0.2.0",
+              "falcone:host/workflows@0.2.0",
+              "falcone:host/logging@0.2.0",
+              "falcone:host/cancellation@0.2.0",
+              "falcone:host/progress@0.2.0",
+              "falcone:host/invocation-context@0.2.0",
+              "wasi:random/random@0.2.0",
+              "falcone:host/clock@0.2.0"
+            ]
           ]
         },
         "readiness": {
@@ -2084,7 +2232,9 @@
             "enum": [
               "13",
               "14",
-              "15"
+              "15",
+              "16",
+              "17"
             ]
           }
         },
@@ -2134,7 +2284,9 @@
         "properties": {
           "matrixVersion": {
             "enum": [
-              "15"
+              "15",
+              "16",
+              "17"
             ]
           }
         },
@@ -2167,6 +2319,389 @@
                         "required": [
                           "secretsHelperImports"
                         ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "matrixVersion": {
+            "enum": [
+              "16",
+              "17"
+            ]
+          }
+        },
+        "required": [
+          "matrixVersion"
+        ]
+      },
+      "then": {
+        "properties": {
+          "profiles": {
+            "properties": {
+              "python": {
+                "properties": {
+                  "allowedInterfaces": {
+                    "const": [
+                      "falcone:host/storage@0.2.0",
+                      "falcone:host/http@0.2.0",
+                      "falcone:host/events@0.2.0",
+                      "falcone:host/workflows@0.2.0",
+                      "falcone:host/logging@0.2.0",
+                      "falcone:host/cancellation@0.2.0",
+                      "falcone:host/progress@0.2.0",
+                      "falcone:host/invocation-context@0.2.0",
+                      "falcone:host/secrets@0.2.0",
+                      "falcone:host/clock@0.2.0"
+                    ]
+                  },
+                  "evidence": {
+                    "properties": {
+                      "januaryAlphaAllowance": {
+                        "properties": {
+                          "imports": {
+                            "const": [
+                              "falcone:host/storage@0.2.0",
+                              "falcone:host/http@0.2.0",
+                              "falcone:host/events@0.2.0",
+                              "falcone:host/workflows@0.2.0",
+                              "falcone:host/logging@0.2.0",
+                              "falcone:host/cancellation@0.2.0",
+                              "falcone:host/progress@0.2.0",
+                              "falcone:host/invocation-context@0.2.0",
+                              "falcone:host/clock@0.2.0"
+                            ]
+                          },
+                          "sourceImports": {
+                            "const": [
+                              "falcone:host/cancellation@0.2.0",
+                              "falcone:host/logging@0.2.0",
+                              "falcone:host/clock@0.2.0"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "javascript": {
+                "properties": {
+                  "allowedInterfaces": {
+                    "const": [
+                      "falcone:host/storage@0.2.0",
+                      "falcone:host/http@0.2.0",
+                      "falcone:host/events@0.2.0",
+                      "falcone:host/workflows@0.2.0",
+                      "falcone:host/logging@0.2.0",
+                      "falcone:host/cancellation@0.2.0",
+                      "falcone:host/progress@0.2.0",
+                      "falcone:host/invocation-context@0.2.0",
+                      "falcone:host/secrets@0.2.0",
+                      "falcone:host/clock@0.2.0"
+                    ]
+                  },
+                  "evidence": {
+                    "properties": {
+                      "javascriptBuildAllowance": {
+                        "properties": {
+                          "imports": {
+                            "const": [
+                              "falcone:host/storage@0.2.0",
+                              "falcone:host/http@0.2.0",
+                              "falcone:host/events@0.2.0",
+                              "falcone:host/workflows@0.2.0",
+                              "falcone:host/logging@0.2.0",
+                              "falcone:host/cancellation@0.2.0",
+                              "falcone:host/progress@0.2.0",
+                              "falcone:host/invocation-context@0.2.0",
+                              "falcone:host/clock@0.2.0"
+                            ]
+                          },
+                          "sourceImports": {
+                            "const": [
+                              "falcone:host/cancellation@0.2.0",
+                              "falcone:host/logging@0.2.0",
+                              "falcone:host/clock@0.2.0"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "go": {
+                "properties": {
+                  "allowedInterfaces": {
+                    "const": [
+                      "falcone:host/storage@0.2.0",
+                      "falcone:host/http@0.2.0",
+                      "falcone:host/events@0.2.0",
+                      "falcone:host/workflows@0.2.0",
+                      "falcone:host/logging@0.2.0",
+                      "falcone:host/cancellation@0.2.0",
+                      "falcone:host/progress@0.2.0",
+                      "falcone:host/invocation-context@0.2.0",
+                      "falcone:host/clock@0.2.0"
+                    ]
+                  },
+                  "evidence": {
+                    "properties": {
+                      "goBuildAllowance": {
+                        "properties": {
+                          "imports": {
+                            "const": [
+                              "falcone:host/storage@0.2.0",
+                              "falcone:host/http@0.2.0",
+                              "falcone:host/events@0.2.0",
+                              "falcone:host/workflows@0.2.0",
+                              "falcone:host/logging@0.2.0",
+                              "falcone:host/cancellation@0.2.0",
+                              "falcone:host/progress@0.2.0",
+                              "falcone:host/invocation-context@0.2.0",
+                              "wasi:random/random@0.2.0",
+                              "falcone:host/clock@0.2.0"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "java": {
+                "properties": {
+                  "allowedInterfaces": {
+                    "const": [
+                      "falcone:host/storage@0.2.0",
+                      "falcone:host/http@0.2.0",
+                      "falcone:host/events@0.2.0",
+                      "falcone:host/workflows@0.2.0",
+                      "falcone:host/logging@0.2.0",
+                      "falcone:host/cancellation@0.2.0",
+                      "falcone:host/progress@0.2.0",
+                      "falcone:host/invocation-context@0.2.0",
+                      "falcone:host/clock@0.2.0"
+                    ]
+                  },
+                  "evidence": {
+                    "properties": {
+                      "javaBuildAllowance": {
+                        "properties": {
+                          "imports": {
+                            "const": [
+                              "falcone:host/storage@0.2.0",
+                              "falcone:host/http@0.2.0",
+                              "falcone:host/events@0.2.0",
+                              "falcone:host/workflows@0.2.0",
+                              "falcone:host/logging@0.2.0",
+                              "falcone:host/cancellation@0.2.0",
+                              "falcone:host/progress@0.2.0",
+                              "falcone:host/invocation-context@0.2.0",
+                              "falcone:host/clock@0.2.0"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "dotnet": {
+                "properties": {
+                  "allowedInterfaces": {
+                    "const": [
+                      "falcone:host/storage@0.2.0",
+                      "falcone:host/http@0.2.0",
+                      "falcone:host/events@0.2.0",
+                      "falcone:host/workflows@0.2.0",
+                      "falcone:host/logging@0.2.0",
+                      "falcone:host/cancellation@0.2.0",
+                      "falcone:host/progress@0.2.0",
+                      "falcone:host/invocation-context@0.2.0",
+                      "falcone:host/clock@0.2.0"
+                    ]
+                  },
+                  "evidence": {
+                    "properties": {
+                      "dotnetBuildAllowance": {
+                        "properties": {
+                          "imports": {
+                            "const": [
+                              "falcone:host/storage@0.2.0",
+                              "falcone:host/http@0.2.0",
+                              "falcone:host/events@0.2.0",
+                              "falcone:host/workflows@0.2.0",
+                              "falcone:host/logging@0.2.0",
+                              "falcone:host/cancellation@0.2.0",
+                              "falcone:host/progress@0.2.0",
+                              "falcone:host/invocation-context@0.2.0",
+                              "wasi:random/random@0.2.0",
+                              "falcone:host/clock@0.2.0"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "profiles": {
+            "properties": {
+              "python": {
+                "properties": {
+                  "allowedInterfaces": {
+                    "not": {
+                      "contains": {
+                        "const": "falcone:host/clock@0.2.0"
+                      }
+                    }
+                  },
+                  "evidence": {
+                    "properties": {
+                      "januaryAlphaAllowance": {
+                        "properties": {
+                          "imports": {
+                            "not": {
+                              "contains": {
+                                "const": "falcone:host/clock@0.2.0"
+                              }
+                            }
+                          },
+                          "sourceImports": {
+                            "not": {
+                              "contains": {
+                                "const": "falcone:host/clock@0.2.0"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "javascript": {
+                "properties": {
+                  "allowedInterfaces": {
+                    "not": {
+                      "contains": {
+                        "const": "falcone:host/clock@0.2.0"
+                      }
+                    }
+                  },
+                  "evidence": {
+                    "properties": {
+                      "javascriptBuildAllowance": {
+                        "properties": {
+                          "imports": {
+                            "not": {
+                              "contains": {
+                                "const": "falcone:host/clock@0.2.0"
+                              }
+                            }
+                          },
+                          "sourceImports": {
+                            "not": {
+                              "contains": {
+                                "const": "falcone:host/clock@0.2.0"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "go": {
+                "properties": {
+                  "allowedInterfaces": {
+                    "not": {
+                      "contains": {
+                        "const": "falcone:host/clock@0.2.0"
+                      }
+                    }
+                  },
+                  "evidence": {
+                    "properties": {
+                      "goBuildAllowance": {
+                        "properties": {
+                          "imports": {
+                            "not": {
+                              "contains": {
+                                "const": "falcone:host/clock@0.2.0"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "java": {
+                "properties": {
+                  "allowedInterfaces": {
+                    "not": {
+                      "contains": {
+                        "const": "falcone:host/clock@0.2.0"
+                      }
+                    }
+                  },
+                  "evidence": {
+                    "properties": {
+                      "javaBuildAllowance": {
+                        "properties": {
+                          "imports": {
+                            "not": {
+                              "contains": {
+                                "const": "falcone:host/clock@0.2.0"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "dotnet": {
+                "properties": {
+                  "allowedInterfaces": {
+                    "not": {
+                      "contains": {
+                        "const": "falcone:host/clock@0.2.0"
+                      }
+                    }
+                  },
+                  "evidence": {
+                    "properties": {
+                      "dotnetBuildAllowance": {
+                        "properties": {
+                          "imports": {
+                            "not": {
+                              "contains": {
+                                "const": "falcone:host/clock@0.2.0"
+                              }
+                            }
+                          }
+                        }
                       }
                     }
                   }

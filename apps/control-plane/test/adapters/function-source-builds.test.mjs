@@ -1310,3 +1310,40 @@ for (const environment of [{}, { COLOR: 'blue' }]) {
     } finally { await upload.close(); }
   });
 }
+
+for (const language of FUNCTION_LANGUAGES) {
+  postgres(`${language.builderLanguage} uploads revision 15 and 17 components with every supported helper combination`, async pool => {
+    const kube = fakeKube();
+    const upload = await uploadServer(pool);
+    const runner = newRunner(pool, kube);
+    const seen = new Set();
+    try {
+      let sequence = 0;
+      for (const allowance of [language.previousAllowance, language.allowance]) {
+        for (const [http, secrets] of [[false, false], [true, false], [false, true], [true, true]]) {
+          if ((http && !allowance.httpHelperImports) || (secrets && !allowance.secretsHelperImports)) continue;
+          const body = { workspaceId: 'w1', actionName: `clock-${language.builderLanguage}-${++sequence}`,
+            source: { inlineCode: language.builderLanguage === 'python' ? source : language.starterExample },
+            execution: { runtime: language.runtimeIds[0], entrypoint: language.builderLanguage === 'python' ? 'handle' : language.entryPoint } };
+          const created = await FN_HANDLERS.fnDeploy(context(pool, { params: {}, body }));
+          assert.equal(created.statusCode, 202, JSON.stringify(created.body));
+          await runner.tick();
+          const name = kube.jobs().map(job => job.metadata.name).find(name => !seen.has(name));
+          seen.add(name);
+          const output = builderOutput(kube, name);
+          if (language.builderLanguage === 'python') output.result.build.compilerImage = allowance.compiler.image;
+          else output.result.build.compiler = structuredClone(allowance.compiler);
+          output.result.manifest.imports = http || secrets ? [...allowance.sourceImports,
+            ...(http ? allowance.httpHelperImports : []), ...(secrets ? allowance.secretsHelperImports : [])] : [...allowance.imports];
+          const token = kube.objects.get(`secrets/fn-builds/${name}`).stringData.token;
+          const answer = await postResult(`${upload.url}/v1/internal/function-builds/${created.body.buildId}/result`, token, output);
+          assert.equal(answer.status, 200, JSON.stringify(answer.body));
+          kube.end(name, 'Complete');
+          const { rows } = await pool.query('SELECT runtime_manifest FROM function_revisions WHERE function_id=$1', [created.body.resourceId]);
+          assert.equal(rows[0].runtime_manifest.budgets.maxHostCalls, 1024 + (http ? 20 : 0) + (secrets ? 16 : 0));
+          assert.ok(rows[0].runtime_manifest.grants.every(grant => grant.interface !== 'falcone:host/clock@0.2.0'));
+        }
+      }
+    } finally { await upload.close(); }
+  });
+}

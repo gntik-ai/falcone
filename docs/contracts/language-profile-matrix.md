@@ -445,8 +445,8 @@ synthetic system-interface stand-ins merged into Go's core module. The approved 
 uses neither compose nor wasi-virt and the builder refuses output unless exactly one core
 memory is defined. All eleven Go engine cases pass with the unchanged worker; see
 worker/function-builder/evidence/issue-531.json. `readiness: pinned` asserts identity only,
-not security qualification. It claims no measured image digest. Dates are unusable in this beta: there is no real
-clock. Builds are offline, standard-library only, with the existing compat_go refusal codes.
+not security qualification. It claims no measured image digest. Before revision 16, dates are unusable in this
+beta: there is no real clock. Builds are offline, standard-library only, with the existing compat_go refusal codes.
 
 Against immutable revision 8, only matrixVersion, Go's new allowance, JavaScript compiler
 recipeDigest and its enclosing digest change. Python's entry is unchanged. The revision test
@@ -489,7 +489,7 @@ wasm-tools, Binaryen and the shared build recipe. The shared Dockerfile changes 
 the JavaScript, Go and Java recipe digests; their allowances otherwise remain unchanged.
 The component import allowance is the eight host interfaces plus `wasi:random/random@0.2.0`.
 See the [builder README](../../worker/function-builder/README.md) for source restrictions,
-fixed time, unavailable waiting, the generated log sink and the 500,000,000-fuel manifest.
+fixed time (until revision 16), unavailable waiting, the generated log sink and the 500,000,000-fuel manifest.
 Rollback is another higher revision, never reuse of an old matrix version.
 
 The builder-only pin keys `ilcompiler_wasi` and `illink` add the WASI NativeAOT runtime
@@ -556,3 +556,44 @@ them; their pins do not. Rollback publishes a new, higher revision; no number is
 Owner and mirror SHA-256:
 `7da86c7c29767ef6b343b2efd1fcb657556224a62dada6ad2376515c38820e44`. Schema SHA-256:
 `7f312f17a8173b1177dad5a51644cf8cff49e938a440eb0596aba804eb9b37c8`.
+
+### RC 1 current time (revision 16, issue #562)
+
+Revision 16 adds one interface, `falcone:host/clock@0.2.0`, to the `allowedInterfaces` of all
+five profiles and to the `imports` of each build allowance, and to `sourceImports` for Python
+and JavaScript. It replaces the earlier no-real-clock rules for components built from this
+revision on; components built earlier keep their imports and behaviour. The interface is
+declared in [worker/wit/clock.wit](../../worker/wit/clock.wit), so `host.wit` keeps its bytes and
+world `function` its eight imports. WASI clocks remain refused.
+
+`now(utc)` is the worker's UTC time in milliseconds since 1970, and the local time zone of a
+Function is UTC. `now(steady)` never goes back. Both have a resolution of 1 ms: enough for
+timestamps and durations, and too coarse to serve as a precise timer for timing side channels
+between workloads. Each read is one host call under the invocation's existing host-call budget
+and deadline. No time is taken into a component while it is built or initialised in advance.
+Nothing waits: sleeping and timers behave as before. The
+[builder README](../../worker/function-builder/README.md#current-time-rc-1-issue-562) lists the
+calls each language supplies.
+
+No profile is enabled or newly security-qualified, and the non-production gates are unchanged.
+The builders and recipe lists changed, so the JavaScript, Go, Java and .NET `recipeDigest` and
+compiler `digest` change; their pins do not. A source build's manifest `maxHostCalls` rises from
+201 to 1024 (plus the helpers' share) where it was lower, to leave room for clock reads. A
+component takes effect after a new build and deployment; the previous worker refuses it. A
+matrix rollback publishes a new, higher revision. Owner and mirror SHA-256:
+`e78a50a81c4b22b409d0145c4e34bc1897f4a18255a6248ea0a8b55bc6f672cd`. Schema SHA-256:
+`aacfc569a7db8c9b640e5d79cd489dad2ba969b49526460e822094f9e823fedd`.
+
+### RC 1 Python size headroom (revision 17, issue #564)
+
+Python builds strip unused `name` and `component-name` debug sections after composition,
+before size enforcement and digest calculation. A strip failure returns BUILD_FAILED.
+Qualification requires the Python clock probe to leave at least 256 KiB free.
+The limit remains 18 MiB and imports remain those of revision 16. Shared builder bytes
+refresh only the Go, Java and .NET recipeDigest and compiler digest fields; all other
+profile fields and pins remain unchanged. No new runtime qualification is claimed.
+Administrator approval of revision 17 and updated matrix_version and matrix_sha256 in
+`deploy/alpha/allowance-pin.json` are required before deployment.
+Owner and mirror SHA-256:
+`b7c136d0df21b59244cb8a2f4d7328490e6850925dbf7950dbfbcfedc3f726d3`. Schema SHA-256:
+`3266af9040d84319aba5790400cbdde422dca7c9bd740903e5477286a67385bd`.

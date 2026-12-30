@@ -126,6 +126,12 @@ export async function deployPythonComponent(db, scope, input, { env = process.en
     if (build.componentizePy !== allowance.componentizePy || build.cpython !== allowance.cpython
     || build.wasmtimeVersion !== profile.wasmtimeVersion) refuse('TOOLCHAIN_MISMATCH');
   }
+  // Python's compiler image is unchanged; select one revision by its complete import list.
+  if (!isToolchain && allowSourceBuild && Array.isArray(manifest.imports) && !helperImports(allowance, manifest.imports)
+    && !isDeepStrictEqual([...manifest.imports].sort(), [...allowance.imports].sort())) {
+    allowance = language.previousAllowance;
+    provenance = previousLanguageProvenance;
+  }
   if (build.entryPoint !== allowance.entryPoint) refuse('ENTRY_POINT_MISMATCH');
   if ((isToolchain && build.wrapper === null) || (build.wrapper !== null && (!build.wrapper || typeof build.wrapper.originalEntryPoint !== 'string'
     || !(isToolchain ? /^[A-Za-z_$][A-Za-z0-9_$]*$/ : /^[A-Za-z_]\w*$/).test(build.wrapper.originalEntryPoint) || !/^sha256:[a-f0-9]{64}$/.test(build.wrapper.digest)))) refuse('INVALID_WRAPPER_EVIDENCE');
