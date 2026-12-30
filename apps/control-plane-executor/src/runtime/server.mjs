@@ -451,8 +451,7 @@ function workspaceDocsInternalClient(c, capabilities = {}) {
       capabilities: [
         {
           key: 'postgres-database',
-          endpoint: `${baseUrl}/v1/postgres/workspaces/${workspaceId}`,
-          name: 'workspace data'
+          endpoint: `${baseUrl}/v1/postgres/workspaces/${workspaceId}`
         },
         ...(capabilities.mongoExecutor ? [{
           key: 'mongo-collection',
@@ -1691,9 +1690,9 @@ export function createControlPlaneServer({ publicFlowHooks, registry, apiKeyStor
       if (structuralWrite && resolveWorkspaceTenant && workspaceToCheck && checkedWorkspaceTenant && !owningTenantId) {
         return sendJson(res, 404, { code: 'WORKSPACE_NOT_FOUND', message: `workspace ${workspaceToCheck} not found` });
       }
-      // The AI provider record belongs to one workspace (#2365): a caller scoped to other workspaces
-      // may not read it either.
-      if (!opts?.noAuth && method === 'GET' && /^\/v1\/workspaces\/[^/]+\/llm-provider$/.test(url.pathname)
+      // The AI connections, prices, limit and spending belong to one workspace (#2365, #2417): a
+      // caller scoped to other workspaces may not read them either.
+      if (!opts?.noAuth && method === 'GET' && /^\/v1\/workspaces\/[^/]+\/(?:llm-provider|llm-providers(?:\/.*)?|llm-usage(?:\/.*)?)$/.test(url.pathname)
           && workspaceScopeDeniesStructuralWrite(identity, workspaceInPath)) {
         return sendJson(res, 403, { code: 'FORBIDDEN', message: 'Caller workspace scope does not include the requested workspace' });
       }

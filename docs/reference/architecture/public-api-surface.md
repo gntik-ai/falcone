@@ -631,6 +631,17 @@ Workspace lifecycle, application inventory, workload identities, and managed-res
 | DELETE | `/v1/workspaces/{workspaceId}/functions/{functionId}` | workspace | workspaces | Delete one registered workspace function |
 | GET | `/v1/workspaces/{workspaceId}/llm-provider` | workspace | workspace | Read the workspace default llm provider |
 | PUT | `/v1/workspaces/{workspaceId}/llm-provider` | workspace | workspace | Configure the workspace llm provider credential reference |
+| GET | `/v1/workspaces/{workspaceId}/llm-providers` | workspace | workspace | List the workspace llm provider connections |
+| POST | `/v1/workspaces/{workspaceId}/llm-providers` | workspace | workspace | Add an llm provider connection |
+| DELETE | `/v1/workspaces/{workspaceId}/llm-providers/{connectionId}` | workspace | workspace | Remove an llm provider connection |
+| GET | `/v1/workspaces/{workspaceId}/llm-providers/{connectionId}` | workspace | workspace | Read an llm provider connection |
+| PUT | `/v1/workspaces/{workspaceId}/llm-providers/{connectionId}` | workspace | workspace | Replace an llm provider connection |
+| DELETE | `/v1/workspaces/{workspaceId}/llm-usage/budget` | workspace | workspace | Remove the monthly AI spending limit |
+| GET | `/v1/workspaces/{workspaceId}/llm-usage/budget` | workspace | workspace | Read the monthly AI spending limit |
+| PUT | `/v1/workspaces/{workspaceId}/llm-usage/budget` | workspace | workspace | Set the monthly AI spending limit |
+| GET | `/v1/workspaces/{workspaceId}/llm-usage/prices` | workspace | workspace | Read the model prices |
+| PUT | `/v1/workspaces/{workspaceId}/llm-usage/prices` | workspace | workspace | Replace the workspace price list |
+| GET | `/v1/workspaces/{workspaceId}/llm-usage/summary` | workspace | workspace | Summarize AI usage and cost |
 | POST | `/v1/workspaces/{workspaceId}/managed-resources` | workspace | managed_resource | Submit a canonical managed resource write request |
 | GET | `/v1/workspaces/{workspaceId}/managed-resources/{resourceId}` | workspace | managed_resource | Fetch one canonical managed resource entity |
 | POST | `/v1/workspaces/{workspaceId}/memberships` | workspace | workspace_membership | Submit a workspace membership write request |

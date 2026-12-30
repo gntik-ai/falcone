@@ -114,8 +114,7 @@ function defaultInternalClient(headers = {}) {
       baseUrl,
       capabilities: [{
         key: 'postgres-database',
-        endpoint: baseUrl ? `${baseUrl}/v1/postgres/workspaces/${workspaceId}` : `/v1/postgres/workspaces/${workspaceId}`,
-        name: 'workspace data'
+        endpoint: baseUrl ? `${baseUrl}/v1/postgres/workspaces/${workspaceId}` : `/v1/postgres/workspaces/${workspaceId}`
       }]
     })
   }

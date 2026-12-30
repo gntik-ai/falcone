@@ -4,6 +4,7 @@ import { expect, test } from 'vitest'
 import { buildConsoleSignupPolicyFixture, buildTenantCollectionFixture, buildWorkspaceCollectionFixture, buildWorkspaceFixture } from '@in-falcone/console-api/fixtures'
 import { App } from '../src/App'
 import { changeLocale } from '../src/i18n'
+import { usageRoutes } from './ai-provider-support'
 import { chooseOption, login, strictFetch, tenantUrl, workspaceUrl } from './shell-support'
 
 test('endpoint guidance follows every provider and only hints for unexpected paths', async () => {
@@ -12,6 +13,7 @@ test('endpoint guidance follows every provider and only hints for unexpected pat
   const providerPath = `/v1/workspaces/${workspaceId}/llm-provider`
   const endpoint = 'https://openrouter.ai/api/v1'
   const requests = strictFetch({
+    ...usageRoutes(workspaceId),
     [`GET ${tenantUrl}`]: buildTenantCollectionFixture(),
     'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0],
     [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(),

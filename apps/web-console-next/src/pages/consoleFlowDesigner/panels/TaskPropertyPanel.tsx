@@ -5,7 +5,9 @@ import { useCopy } from '../copy'
 // Schema). Per design.md D5 only the types the DSL actually needs are rendered:
 // string, number, boolean, and enum (select). Properties annotated with
 // `x-falcone-expression: true` render as expression inputs with FLW-E005 feedback.
-import { useId } from 'react'
+import { useEffect, useId, useState } from 'react'
+
+import { connectionName, listConnections, type Connection } from '../../consoleAiProvider/api'
 
 import { ExpressionField } from './ExpressionField'
 import { RetryPolicyEditor } from './RetryPolicyEditor'
@@ -24,6 +26,37 @@ interface TaskPropertyPanelProps {
   node: TaskDslNode
   descriptor: TaskTypeDescriptor | undefined
   onChange: (next: TaskDslNode) => void
+  workspaceId?: string
+}
+
+// The AI step's connection. No value means the workspace's default connection.
+function ConnectionField({ workspaceId, value, onChange }: { workspaceId: string; value: string; onChange: (value: unknown) => void }) {
+  const { t } = useCopy()
+  const id = useId()
+  const [connections, setConnections] = useState<Connection[] | null>(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let current = true
+    setConnections(null); setFailed(false)
+    listConnections(workspaceId).then(
+      (items) => { if (current) setConnections(items) },
+      () => { if (current) setFailed(true) })
+    return () => { current = false }
+  }, [workspaceId])
+
+  const items = (connections ?? []).map((connection) => ({ value: connection.connectionId, label: connectionName(connection) }))
+  // A stored value stays selectable, so opening the step never changes it.
+  if (value && !items.some((item) => item.value === value)) items.push({ value, label: connections ? t('connectionMissing', { id: value }) : value })
+
+  return (
+    <Field invalid={false} className="space-y-1">
+      <Label htmlFor={id}>{t('connection')}</Label>
+      <SimpleSelect id={id} value={value} defaultValue="" clearable={false} size="md" placeholder={t('defaultConnection')}
+        items={[{ value: '', label: t('defaultConnection') }, ...items]}
+        onValueChange={(next) => onChange(next || undefined)} />
+      <p className="text-xs text-muted-foreground">{t(failed ? 'connectionsFailed' : 'connectionHelp')}</p>
+    </Field>
+  )
 }
 
 function SchemaField({
@@ -116,7 +149,7 @@ function SchemaField({
   )
 }
 
-export function TaskPropertyPanel({ node, descriptor, onChange }: TaskPropertyPanelProps) {
+export function TaskPropertyPanel({ node, descriptor, onChange, workspaceId }: TaskPropertyPanelProps) {
   const { t, i18n } = useCopy()
   const properties = descriptor?.inputSchema?.properties ?? {}
   const required = new Set(descriptor?.inputSchema?.required ?? [])
@@ -151,7 +184,9 @@ export function TaskPropertyPanel({ node, descriptor, onChange }: TaskPropertyPa
           {t('unknownTask')}
         </p>
       ) : null}
-      {Object.entries(properties).map(([name, schema]) => (
+      {Object.entries(properties).map(([name, schema]) => name === 'connectionId' && node.taskType.startsWith('llm.') && workspaceId ? (
+        <ConnectionField key={name} workspaceId={workspaceId} value={typeof node.input?.[name] === 'string' ? String(node.input[name]) : ''} onChange={(value) => setInput(name, value)} />
+      ) : (
         <SchemaField
           key={name}
           name={name}
