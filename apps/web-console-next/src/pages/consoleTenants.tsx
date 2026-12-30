@@ -68,6 +68,7 @@ function TenantInventory() {
     })
   }, [context.tenants, context.activeTenantId, inventoryLoading])
   function activate(tenant: Tenant) {
+    if (tenant.state === 'deleted') return
     context.selectTenant(tenant.tenantId)
     announce(t('activated', { name: tenant.displayName || tenant.slug || tenant.tenantId }), 'polite')
   }
@@ -75,7 +76,7 @@ function TenantInventory() {
     { id: 'name', header: t('organization'), sortable: false, cell: (tenant) => <span className="inline-flex flex-wrap items-center gap-2">{tenant.displayName || tenant.slug || tenant.tenantId}{tenant.tenantId === context.activeTenantId && <Badge variant="soft">{t('active')}</Badge>}</span> },
     { id: 'slug', header: t('slug'), sortable: false, variant: 'mono', accessor: (tenant) => tenant.slug || tenant.tenantId },
     { id: 'status', header: t('statusLabel'), sortable: false, cell: (tenant) => { const status = tenantStatus(tenant); return <StatusTag status={status.key} label={t(`status.${status.key}`)} statuses={{ [status.key]: { label: t(`status.${status.key}`), tone: status.tone } }} uppercase={false} /> } },
-    { id: 'action', header: t('action'), sortable: false, align: 'right', cell: (tenant) => superadmin ? <Link href={`/console/tenants/${tenant.tenantId}/plan`} underline="always" external={false} externalLabel=""
+    { id: 'action', header: t('action'), sortable: false, align: 'right', cell: (tenant) => tenant.state === 'deleted' ? null : superadmin ? <Link href={`/console/tenants/${tenant.tenantId}/plan`} underline="always" external={false} externalLabel=""
       aria-label={t('openPlanName', { name: tenant.displayName })} onClick={() => activate(tenant)}>{t('openPlan')}</Link>
       : <Button type="button" variant="secondary" size="sm" disabled={tenant.tenantId === context.activeTenantId} onClick={() => activate(tenant)} aria-label={t(tenant.tenantId === context.activeTenantId ? 'alreadyActive' : 'useActiveName', { name: tenant.displayName })}>{t('useActive')}</Button> },
   ]

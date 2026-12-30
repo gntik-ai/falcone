@@ -137,6 +137,7 @@ export function ConsoleContextProvider({ children, routeWorkspaceId }: { childre
     // A click can precede this render's pending effect; that effect must not undo the newer selection.
     if (selection !== latestSelection.current) return
     const token = ++workspaceToken.current
+    const selectableTenants = tenants.filter((tenant) => tenant.state !== 'deleted')
     const tenantManager = session.principal?.platformRoles?.some(role => ['tenant_owner', 'tenant_admin'].includes(role))
     const membership = tenantManager ? [] : session.principal?.workspaceIds?.filter(Boolean) ?? []
     const load = async (tenantId: string) => {
@@ -152,7 +153,7 @@ export function ConsoleContextProvider({ children, routeWorkspaceId }: { childre
         // A route change overrides storage; a deliberate tenant switch clears that override.
         if (routeId && selection?.route !== routeId) {
           if (!membership.length || membership.includes(routeId)) {
-            for (const tenant of tenants!) {
+            for (const tenant of selectableTenants) {
               const candidates = await load(tenant.tenantId)
               if (token !== workspaceToken.current) return
               if (candidates.some((workspace) => workspace.workspaceId === routeId)) {
@@ -162,7 +163,7 @@ export function ConsoleContextProvider({ children, routeWorkspaceId }: { childre
           }
         } else {
           const preferredTenant = selection ? selection.tenantId : stored?.tenantId
-          tenantId = tenants!.some((tenant) => tenant.tenantId === preferredTenant) ? preferredTenant! : tenants!.length === 1 ? tenants![0].tenantId : null
+          tenantId = selectableTenants.some((tenant) => tenant.tenantId === preferredTenant) ? preferredTenant! : selectableTenants.length === 1 ? selectableTenants[0].tenantId : null
           if (tenantId) {
             options = await load(tenantId)
             const preferredWorkspace = pickedWorkspace.current?.tenantId === tenantId ? pickedWorkspace.current.workspaceId
@@ -192,7 +193,7 @@ export function ConsoleContextProvider({ children, routeWorkspaceId }: { childre
 
   function selectTenant(id: string | null) {
     const tenantId = normalizeId(id)
-    if (tenantId && !tenants?.some((tenant) => tenant.tenantId === tenantId)) return
+    if (tenantId && !tenants?.some((tenant) => tenant.tenantId === tenantId && tenant.state !== 'deleted')) return
     if (tenantId === activeTenantId) return
     pickedWorkspace.current = { tenantId, workspaceId: null }
     setTenant(tenantId); setWorkspace(null); setWorkspaces([]); setError(null)

@@ -82,7 +82,7 @@ function ShellContent({ platformGlobal }: { platformGlobal: boolean }) {
   return <LinkProvider component={ShellLink}>
     {/* storageKey is omitted on purpose: no persisted collapsed state, so screenshots do not depend on it. */}
     <ConsoleShell mainLabel={t('shell.mainContent')} sidebarLabel={t('shell.navigation')} navLabel={t('shell.navigation')} nav={groups} currentHref={pathname} breadcrumbs={null}
-      tenants={context.tenants.map((tenant) => ({ id: tenant.tenantId, name: tenant.displayName }))} currentTenantId={context.activeTenantId}
+      tenants={context.tenants.filter((tenant) => tenant.state !== 'deleted').map((tenant) => ({ id: tenant.tenantId, name: tenant.displayName }))} currentTenantId={context.activeTenantId}
       onTenantSelect={context.selectTenant} tenantLabel={t('shell.tenant')} tenantPlaceholder={t('shell.selectTenant')} tenantEmptyText={t('shell.noTenants')}
       workspaces={context.workspaces.map((workspace) => ({ id: workspace.workspaceId, name: workspace.displayName }))} currentWorkspaceId={context.activeWorkspaceId ?? ''}
       onWorkspaceChange={(workspace) => context.selectWorkspace(workspace.id)} workspaceLabel={t('shell.workspace')} workspaceEmptyText={t('shell.selectWorkspace')}
