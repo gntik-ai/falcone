@@ -155,3 +155,9 @@ prepared by the workers while the previous version keeps answering.
 Beta exception: `preparing` is added to the build status enum without `x-extensible-enum`, as `building` was
 in 1.5.0. Clients of this beta revision must treat it as a build still in progress. The exception does not
 apply to other properties or revisions.
+
+## Function Internet access revision
+
+[Internet access 1.8.0](internet-access.v1.8.md) documents
+`execution.allowedHosts`, version grants, installation switches and HTTP failures
+for #2385. `openapi.v1.8.yaml` adds the host list without changing earlier revisions.

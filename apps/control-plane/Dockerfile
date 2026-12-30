@@ -80,7 +80,7 @@ COPY apps/control-plane/server.mjs apps/control-plane/routes.mjs \
      apps/control-plane/mongo-handlers.mjs apps/control-plane/pg-handlers.mjs \
      apps/control-plane/kafka-handlers.mjs \
      apps/control-plane/fn-handlers.mjs apps/control-plane/function-executor.mjs \
-     apps/control-plane/function-secret-lock.mjs apps/control-plane/function-secret-refs.mjs \
+     apps/control-plane/function-secret-lock.mjs apps/control-plane/function-secret-refs.mjs apps/control-plane/function-egress.mjs \
      apps/control-plane/function-secret-attempts.mjs apps/control-plane/function-secret-grant.mjs \
      apps/control-plane/remediate-function-secrets.mjs \
      apps/control-plane/function-invocation-auth.mjs \

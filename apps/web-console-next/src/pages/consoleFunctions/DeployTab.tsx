@@ -4,6 +4,7 @@ import { FormSection, StickyActionBar, ValidationSummary } from '@gntik-ai/block
 import type { DeployDraft } from './api'
 import i18n from '../../i18n'
 import { describeFailure, focusRing, useCopy } from './copy'
+import { InternetSection } from './InternetSection'
 import { SecretsSection } from './SecretsSection'
 import { FailurePanel, FunctionStatus, Loading } from './States'
 import { WRITE_REASON_ID } from './VersionsTab'
@@ -110,6 +111,7 @@ export function DeployTab({ s }: { s: Fn }) {
         <FieldDescription className="sr-only">{t('form.codeHelp')}</FieldDescription>
       </Field>
     </FormSection>
+    {draft.nativeEngine && <InternetSection s={s} language={settingsLanguage} />}
     {draft.nativeEngine && selectedLanguage && <SecretsSection s={s} language={selectedLanguage.language} />}
     {deployOp.data?.warnings?.map((warning) => <div key={warning.code} role="status" data-testid="functions-deploy-warning" className="min-w-0"><Alert tone="warning" title={t('form.warningTitle')} actions={undefined} icon={undefined} onDismiss={undefined} dismissLabel=""
       description={i18n.exists(`pages.console-functions-page:form.warnings.${warning.code}`) ? t(`form.warnings.${warning.code}`) : warning.message} /></div>)}

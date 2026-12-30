@@ -103,6 +103,8 @@ export function loadFrozenV1Inventory() {
   delete invokeUnavailable.headers;
   delete schemas.FunctionWorkerBusyError;
   delete schemas.FunctionSecretUnavailableError;
+  // Frozen v1 predates versioned Internet host names (issue #2385).
+  for (const name of ['FunctionExecutionConfiguration', 'FunctionActionExecutionConfiguration']) delete schemas[name].properties.allowedHosts;
   // Frozen v1 predates native workspace secrets (issue #2383).
   for (const [route, method] of [['/v1/functions/actions', 'post'], ['/v1/functions/actions/{resourceId}', 'patch']]) {
     inventory.paths[route][method].responses['202'].content['application/json'].schema = { $ref: '#/components/schemas/GatewayMutationAccepted' };

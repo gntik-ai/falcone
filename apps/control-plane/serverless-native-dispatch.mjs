@@ -324,10 +324,16 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
           return { status: 'failure', result: failure, logs: [], ...nativeCallOutcome({ status: 'failure', result: failure }),
             class: 'retryable', workerStatus: 'failure', durationMs: now() - started, statusCode: 503 };
         }
+        // Helper codes start the handler exception; guest logs and source locations remain useful.
+        const httpCode = result.status === 'failure' && result.result.code === 'execution_failed'
+          && result.result.detail.reason === 'handler_failed'
+          && /^(?:RuntimeError: |Error: )?(HTTP_(?:DENIED|TIMEOUT|LIMIT|FAILED))(?=:|$)/.exec(result.result.message ?? '')?.[1];
+        const outcome = nativeCallOutcome(result);
+        if (httpCode) outcome.error.type = httpCode;
         const output = result.status === 'success' ? (result.result.body ?? {})
           : result.result.code === 'execution_failed' && result.result.detail.reason === 'handler_failed'
             ? { error: result.result.message } : result.result;
-        return { status: result.status, result: output, logs: result.logs, ...nativeCallOutcome(result), workerStatus: result.status,
+        return { status: result.status, result: output, logs: result.logs, ...outcome, workerStatus: result.status,
           durationMs: now() - started, statusCode: result.status === 'success' ? 200 : 502,
         };
       }

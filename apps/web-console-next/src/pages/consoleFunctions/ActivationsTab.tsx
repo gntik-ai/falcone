@@ -1,3 +1,4 @@
+import { HttpFailure } from './InternetSection'
 import { CodeBlock, Text } from '@gntik-ai/ui'
 import { DataTable, DescriptionListCard, InlineCallout, LogViewer, SectionHeader, type DataTableColumn, type DescriptionItem } from '@gntik-ai/blocks'
 import type { Failure, FunctionActivation } from './api'
@@ -81,10 +82,12 @@ function ResultBody({ s, running }: { s: Fn; running: boolean }) {
   if (!res) return <Text as="p" variant="body" tone="muted">{t(running ? 'activations.resultRunning' : 'activations.resultNone')}</Text>
   if ((res.contentType ?? '').includes('octet-stream')) return <Text as="p" variant="body" tone="muted">{t('activations.resultBinary')}</Text>
   if (res.result === null || res.result === undefined) return <Text as="p" variant="body" tone="muted">{t('activations.resultNone')}</Text>
+  const httpCode = typeof res.result === 'object' && res.result ? (res.result as Record<string, unknown>).error ?? (res.result as Record<string, unknown>).code : res.result
+  const explanation = <HttpFailure code={typeof httpCode === 'string' ? httpCode : undefined} />
   const label = t('activations.resultLabel')
-  if (typeof res.result === 'object') return <div data-testid="functions-activation-result" className="min-w-0"><Json value={res.result} label={label} /></div>
+  if (typeof res.result === 'object') return <div data-testid="functions-activation-result" className="min-w-0"><Json value={res.result} label={label} />{explanation}</div>
   const code = typeof res.result === 'string' ? res.result : JSON.stringify(res.result, null, 2)
-  return <div data-testid="functions-activation-result" className="min-w-0"><CodeBlock code={code} language="text" filename="" showLineNumbers={false} highlightLines={[]} defaultWrap={true} wrapToggle={false} copyable={false} maxHeight={288} highlight={undefined} label={label} className="min-w-0" /></div>
+  return <div data-testid="functions-activation-result" className="min-w-0"><CodeBlock code={code} language="text" filename="" showLineNumbers={false} highlightLines={[]} defaultWrap={true} wrapToggle={false} copyable={false} maxHeight={288} highlight={undefined} label={label} className="min-w-0" />{explanation}</div>
 }
 
 export function ActivationsTab({ s }: { s: Fn }) {
@@ -121,6 +124,7 @@ export function ActivationsTab({ s }: { s: Fn }) {
           <Text as="p" variant="body" tone="default">{t(s.activation.data.error.kind === 'user' ? 'activations.userError' : s.activation.data.error.kind === 'refused' ? 'activations.refused' : s.activation.data.error.kind === 'timeout' ? 'activations.timeout' : 'activations.platformError')}</Text>
           <Text as="p" variant="body" tone="default" className="break-words">{t('activations.errorValue', { type: s.activation.data.error.type ?? '', message: s.activation.data.error.message ?? '' })}{s.activation.data.error.line ? ` (${t('activations.line')}: ${s.activation.data.error.line})` : ''}</Text>
         </section>}
+        <HttpFailure code={s.activation.data?.error?.type} />
         <Logs s={s} running={running} />
         <section aria-label={t('activations.resultTitle')} className="min-w-0 space-y-2">
           <SectionHeader title={t('activations.resultTitle')} description={null} count={undefined} actions={[]} as="h3" bordered={false} headingId={undefined} className="min-w-0" />

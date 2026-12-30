@@ -54,6 +54,7 @@ export const draftFrom = (action: FunctionAction): DeployDraft => ({
   runtime: action.execution?.runtime ?? '',
   entrypoint: action.execution?.entrypoint ?? '',
   inlineCode: action.source?.inlineCode ?? '',
+  allowedHosts: action.execution?.allowedHosts ?? [],
   secrets: action.secretReferences?.map((ref) => ref.secretName) ?? [],
   timeoutMs: action.execution?.limits?.timeoutMs ? String(action.execution.limits.timeoutMs) : '',
   memoryMb: action.execution?.limits?.memoryMb ? String(action.execution.limits.memoryMb) : '',

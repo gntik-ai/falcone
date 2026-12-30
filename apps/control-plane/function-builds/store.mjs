@@ -90,7 +90,7 @@ export async function supersedeBuilds(client, scope) {
 
 // Queues one build inside the caller's transaction, superseding every unfinished one of the Function.
 export async function queueBuild(client, scope, { sourceDigest, entrypoint, language = 'python', requestedBy = null, environment = {},
-  timeoutMs = 60000, memoryMb = 256, versionId = null, versionNumber = null, secretNames = [] }) {
+  timeoutMs = 60000, memoryMb = 256, versionId = null, versionNumber = null, secretNames = [], allowedHosts = [] }) {
   const superseded = await supersedeBuilds(client, scope);
   // clock_timestamp: the transaction that took the lock last is the newest, whenever it began.
   const row = (await client.query(`INSERT INTO function_builds
@@ -101,6 +101,10 @@ export async function queueBuild(client, scope, { sourceDigest, entrypoint, lang
   if (secretNames.length) {
     row.secret_names = secretNames;
     await client.query('UPDATE function_builds SET secret_names=$2 WHERE build_id=$1', [row.build_id, JSON.stringify(secretNames)]);
+  }
+  if (allowedHosts.length) {
+    row.allowed_hosts = allowedHosts;
+    await client.query('UPDATE function_builds SET allowed_hosts=$2 WHERE build_id=$1', [row.build_id, JSON.stringify(allowedHosts)]);
   }
   return { build: row, superseded };
 }
