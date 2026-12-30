@@ -4,9 +4,9 @@ import type { Fn } from './useFunctions'
 import { useCopy } from './copy'
 
 export const httpExamples: Record<string, string> = {
-  python: 'import falcone\n\ndef main(params):\n    return falcone.http({"method": "GET", "url": "https://api.example.com/"})',
-  javascript: 'export function main(params) {\n  return falcone.http({ method: "GET", url: "https://api.example.com/" });\n}',
-  typescript: 'export function main(params: unknown): unknown {\n  return falcone.http({ method: "GET", url: "https://api.example.com/" });\n}',
+  python: 'import falcone\n\ndef main(params):\n    r = falcone.http("GET", "https://api.example.com/")\n    return {"status": r["status"], "text": r["body"].decode("utf-8")}',
+  javascript: 'export function main(params) {\n  const r = falcone.http("GET", "https://api.example.com/");\n  return { status: r.status, text: new TextDecoder().decode(r.body) };\n}',
+  typescript: 'export function main(params: unknown): unknown {\n  const r = falcone.http("GET", "https://api.example.com/");\n  return { status: r.status, text: new TextDecoder().decode(r.body) };\n}',
 }
 
 export function InternetSection({ s, language, readOnly = false }: { s: Fn; language: string; readOnly?: boolean }) {
