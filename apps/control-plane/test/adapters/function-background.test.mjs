@@ -1,3 +1,4 @@
+import { renderMetrics } from '../../metrics-registry.mjs';
 // Issue #2435: a call with responseMode "accepted" runs in the background. A real PostgreSQL, two
 // control planes (each with its own pool) and a worker double. A control plane "stops" when its
 // database connections fail from a chosen statement on: it writes nothing more and its claims run out.
@@ -376,10 +377,19 @@ scenario('a Kubernetes read that never answers ends the wait as not started', as
   assert.deepEqual(await h.open(), []);
 });
 
+const callMetrics = () => {
+  const text = renderMetrics();
+  const value = name => Number(text.match(new RegExp(`^${name} (\\d+)`, 'm'))?.[1] ?? 0);
+  return [value('falcone_function_calls_ended_total\\{result="success"\\}'),
+    value('falcone_function_calls_ended_total\\{result="refused"\\}'),
+    value('falcone_function_pool_full_total'), value('falcone_function_call_duration_seconds_count')];
+};
+
 const busy = () => Response.json({ status: 503, code: 'busy', message: 'The worker has no free execution capacity.',
   detail: { reason: 'at_capacity' }, retryable: true }, { status: 503 });
 
 scenario('the full pool: the call waits, runs when there is room, and ends as not started after ten minutes', async h => {
+  const before = callMetrics();
   const echo = h.worker.answer;
   h.worker.answer = busy;
   const id = await h.accept('fn_a');
@@ -387,6 +397,8 @@ scenario('the full pool: the call waits, runs when there is room, and ends as no
   const { runner } = h.controlPlane({ maxPerWorkspace: 1 });
   await runner.drain();
   assert.equal((await h.state('fn_a', id)).status, 'accepted');
+  for (let round = 0; round < 4; round++) { await sleep(40); await runner.drain(); }
+  assert.deepEqual(callMetrics(), before);
   assert.ok(h.worker.calls.every(call => call.activation_id === id), 'a later call does not overtake');
   h.worker.answer = echo;
   await sleep(40);
@@ -395,6 +407,7 @@ scenario('the full pool: the call waits, runs when there is room, and ends as no
   await runner.drain();
   assert.equal((await h.state('fn_b', later)).status, 'completed');
 
+  assert.deepEqual(callMetrics(), before.map((n, i) => n + ([0, 3].includes(i) ? 2 : 0)));
   h.worker.answer = busy;
   const late = await h.accept('fn_a');
   await runner.drain();
@@ -406,9 +419,11 @@ scenario('the full pool: the call waits, runs when there is room, and ends as no
   assert.match(ended.error.message, /no free capacity within 10 minutes/);
   assert.equal(h.worker.calls.length, sent);
   assert.deepEqual(await h.open(), []);
+  assert.deepEqual(callMetrics(), before.map((n, i) => n + [2, 1, 1, 3][i]));
 });
 
 scenario('a version that is starting is waited for', async h => {
+  const before = callMetrics();
   const echo = h.worker.answer;
   h.worker.answer = request => Response.json({ ...workerResult(request), status: 'failure', class: 'non_retryable',
     result: { status: 500, code: 'execution_failed', message: 'Component not loaded',
@@ -417,6 +432,7 @@ scenario('a version that is starting is waited for', async h => {
   const { runner } = h.controlPlane();
   await runner.drain();
   assert.equal((await h.state('fn_a', id)).status, 'accepted');
+  assert.deepEqual(callMetrics(), before);
   h.worker.answer = echo;
   await sleep(40);
   await runner.drain();

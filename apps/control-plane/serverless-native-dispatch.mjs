@@ -1,3 +1,4 @@
+import { recordFunctionCall, recordFunctionPoolResponse } from './metrics-registry.mjs';
 import { nativeCallOutcome } from './native-function-settings.mjs';
 import { secretNamesOfGrants, SECRET_UNAVAILABLE_MESSAGE } from './function-secret-refs.mjs';
 // Standalone native dispatch boundary. Production invocation does not import it.
@@ -240,7 +241,7 @@ const notDispatched = result => Object.defineProperty(result, 'notDispatched', {
 // Sent, or possibly sent, and no answer came back.
 const unanswered = result => Object.defineProperty(result, 'unanswered', { value: true });
 
-export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetimeMs = 300000, fetchImpl = fetch, now = Date.now,
+export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetimeMs = 300000, metricPool = 'default', fetchImpl = fetch, now = Date.now,
   sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), random = Math.random }) {
   if (!Number.isSafeInteger(maxAttemptLifetimeMs) || maxAttemptLifetimeMs < 60000) fail('INVALID_DISPATCHER_CONFIGURATION');
   const url = new URL(workerUrl);
@@ -249,7 +250,7 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
   // The adapter has no cancel call; if one is added it must send this same bearer token.
   // startWithinMs: how long after this call an attempt may still be sent to the worker.
   // mayStart: asked before every attempt, once its token is there; false ends the call as not dispatched.
-  return async function invokeNative(snapshot, input, context, { startWithinMs = Infinity, mayStart } = {}) {
+  const invokeNative = async function (snapshot, input, context, { startWithinMs = Infinity, mayStart } = {}) {
     const started = now();
     const startBy = started + startWithinMs;
     const retryUntil = Math.min(started + 30000, Date.parse(context.deadline), startBy);
@@ -257,9 +258,10 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
     let busy = { status: 503, code: 'busy', message: 'The worker has no free execution capacity.',
       detail: { reason: 'at_capacity' }, retryable: true };
     let busyLogs = [];
+    let poolFull = false;
     let revisionStarting = false;
     const exhausted = () => revisionStarting ? { revisionStarting: true } : notDispatched({ status: 'failure', ...nativeCallOutcome({ status: 'failure', result: busy }),
-      class: 'retryable', workerStatus: 'failure', result: busy, logs: busyLogs,
+      class: 'retryable', workerStatus: 'failure', result: busy, logs: busyLogs, poolFull,
       durationMs: now() - started, statusCode: 503 });
     const pause = async () => {
       const remaining = retryUntil - now();
@@ -280,12 +282,17 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
         if (now() >= startBy || (delay > 100 && now() >= retryUntil) || (mayStart && !await mayStart())) return exhausted();
         // Allow the worker one second to report a deadline result, within the configured lifetime bound.
         let response;
-        try { response = await fetchImpl(url, {
+        try {
+          response = await fetchImpl(url, {
           method: 'POST', redirect: 'error', signal: AbortSignal.timeout(Math.min(maxAttemptLifetimeMs,
             Math.max(60000, Date.parse(context.deadline) - now() + 1000))),
           headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
           body: JSON.stringify(envelope.execute),
-        }); } catch (error) {
+        });
+          recordFunctionPoolResponse(metricPool, true);
+        } catch (error) {
+          recordFunctionPoolResponse(metricPool, false);
+          poolFull = false;
           if (!['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT'].includes(error.cause?.code)) throw error;
           revisionStarting = false;
           if (await pause()) continue;
@@ -304,6 +311,7 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
           && typeof value.message === 'string';
         if (response.status === 503 && body?.type !== 'result' && refusalSchema(body) && isBusy(body)) {
           busy = body;
+          poolFull = true;
           revisionStarting = false;
           if (await pause()) continue;
           return exhausted();
@@ -311,6 +319,7 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
         const result = validateNativeResult(body, envelope.execute);
         if (result.status === 'failure' && isBusy(result.result)) {
           busy = result.result;
+          poolFull = true;
           busyLogs = result.logs;
           revisionStarting = false;
           if (await pause()) continue;
@@ -361,13 +370,22 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
           ? unanswered(failure) : failure;
     }
   };
+  return async (snapshot, input, context, options) => {
+    const started = now();
+    let result;
+    try {
+      result = await invokeNative(snapshot, input, context, options);
+      return result;
+    } finally { if (options?.recordCall !== false) recordFunctionCall(result, (now() - started) / 1000); }
+  };
 }
 
 // Returns null (nothing read, nothing created) while the alpha switch is off.
 // pool is a listed Functions pool; without one the call goes to NATIVE_WORKER_URL.
 export function createNativeDispatcherFromEnv(env = process.env, options = {}, pool) {
   const config = readNativeDispatcherConfig(env);
+  const slot = pool ? readNativeWorkerPools(env)?.findIndex(entry => entry.workerUrl === pool.workerUrl && entry.audience === pool.audience) : -1;
   return config && createNativeDispatcher({ ...config,
-    ...(pool ? { workerUrl: pool.workerUrl, identity: { ...config.identity, audience: pool.audience } } : {}), ...(env.NATIVE_EXECUTION_MAX_LIFETIME_SECONDS !== undefined
+    ...(pool ? { metricPool: slot >= 0 ? `pool_${slot + 1}` : 'other', workerUrl: pool.workerUrl, identity: { ...config.identity, audience: pool.audience } } : {}), ...(env.NATIVE_EXECUTION_MAX_LIFETIME_SECONDS !== undefined
     ? { maxAttemptLifetimeMs: Number(env.NATIVE_EXECUTION_MAX_LIFETIME_SECONDS) * 1000 } : {}), ...options });
 }

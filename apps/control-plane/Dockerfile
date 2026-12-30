@@ -114,6 +114,7 @@ COPY apps/control-plane/server.mjs apps/control-plane/routes.mjs \
 # services whose actions the route table dispatches to, plus internal-contracts
 # (shared) and apps/control-plane-executor (IAM/console modules). Add more dirs as
 # families are wired.
+COPY packages/observability /repo/packages/observability
 COPY packages/provisioning-orchestrator /repo/packages/provisioning-orchestrator
 COPY packages/internal-contracts        /repo/packages/internal-contracts
 # The flow proof imports the definition store and its lifecycle event builder.

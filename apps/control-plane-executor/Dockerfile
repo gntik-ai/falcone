@@ -41,6 +41,7 @@ COPY apps/control-plane/kc-admin.mjs /app/apps/control-plane/kc-admin.mjs
 COPY apps/control-plane/social-providers.mjs /app/apps/control-plane/social-providers.mjs
 COPY apps/control-plane/keycloak-public-base.mjs /app/apps/control-plane/keycloak-public-base.mjs
 COPY scripts/backfill-tenant-realm-audience.mjs /app/scripts/backfill-tenant-realm-audience.mjs
+COPY packages/observability /app/packages/observability
 COPY packages/adapters/src /app/packages/adapters/src
 COPY packages/internal-contracts/src /app/packages/internal-contracts/src
 # Realtime executor (add-ferretdb-realtime-cdc-remediation #460) imports the shared logical-

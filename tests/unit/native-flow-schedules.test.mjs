@@ -1,3 +1,4 @@
+import { renderMetrics } from '../../apps/control-plane-executor/src/runtime/metrics-registry.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID, generateKeyPairSync } from 'node:crypto';
@@ -626,4 +627,44 @@ test('Retention is bounded per hour and protects deleted flows with open starts'
   f.mode('normal'); f.at('2026-12-29T03:00:03Z'); await f.runners[0].tick();
   assert.equal((await f.outcomes()).length, 0);
   assert.equal((await f.pools[0].query('SELECT * FROM flow_schedule_state')).rowCount, 0);
+});
+
+
+test('scheduled metrics count accepted and skipped occurrences once across two runners', { skip: !databaseUrl }, async t => {
+  const metric = key => Number(renderMetrics().split('\n').find(line => line.startsWith(key + ' '))?.split(' ').at(-1) ?? 0);
+  const starts = 'falcone_flow_runs_started_total{start_type="cron"}';
+  const skipped = 'falcone_flow_starts_rejected_total{start_type="cron",reason="overlap"}';
+  const startsBefore = metric(starts), skippedBefore = metric(skipped);
+  const f = await fixture(t); await f.publish(); await f.due();
+  f.at('2026-12-29T00:01:07Z'); await f.tick(); await f.tick();
+  assert.equal(metric(starts), startsBefore + 1);
+  assert.equal(metric('falcone_flow_scheduled_start_delay_seconds'), 7);
+  f.at('2026-12-29T00:02:00Z'); await f.tick(); await f.tick();
+  assert.equal(metric(skipped), skippedBefore + 1);
+  assert.equal(metric(starts), startsBefore + 1);
+  f.finish(); await f.tick();
+  f.at('2026-12-29T00:02:15Z');
+  await f.executor.executeFlows({ operation: 'trigger_schedule', identity: f.identity, flowId: 'flow' });
+  assert.equal(metric('falcone_flow_scheduled_start_delay_seconds'), 7);
+});
+
+test('Ad hoc schedule preparation and overlap refusals count once', { skip: !databaseUrl }, async t => {
+  const f = await fixture(t); await f.publish();
+  const trigger = () => f.executor.executeFlows({ operation: 'trigger_schedule', identity: f.identity, flowId: 'flow' });
+  const snapshot = () => new Map(renderMetrics().split('\n').filter(line => line.startsWith('falcone_flow_starts_rejected_total{')).map(line => {
+    const [key, value] = line.split(' '); return [key, Number(value)];
+  }));
+  async function check(code, reason) {
+    const before = snapshot();
+    await assert.rejects(trigger(), error => error.code === code);
+    const key = `falcone_flow_starts_rejected_total{start_type="cron",reason="${reason}"}`;
+    for (const [series, value] of snapshot()) assert.equal(value, (before.get(series) ?? 0) + (series === key ? 1 : 0));
+    assert.equal(snapshot().get(key), (before.get(key) ?? 0) + 1);
+  }
+  for (const [code, reason] of [['QUOTA_EXCEEDED', 'quota'], ['INVALID_INPUT', 'invalid_input'], ['INVALID_WORKFLOW_REQUEST', 'refused']]) {
+    f.rejectPrepare(Object.assign(new Error('Preparation refused'), { code, statusCode: 422 }));
+    await check(code, reason);
+  }
+  f.rejectPrepare(null); await trigger();
+  await check('SCHEDULE_RUN_ACTIVE', 'overlap');
 });

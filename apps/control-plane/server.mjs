@@ -40,7 +40,7 @@ import { resolveWebhookKeyBeforeServing, sanitizedWebhookBootstrapError } from '
 import { setWebhookKeyContext } from './webhook-handlers.mjs';
 import { tenantIdentitiesEnabled } from './storage-handlers.mjs';
 import { cleanupLegacyWorkspaceIdentities } from './seaweedfs-identity.mjs';
-import { recordHttp, recordKnativeDependencyEvent, renderMetrics, setHttpRouteTemplates, METRICS_CONTENT_TYPE } from './metrics-registry.mjs';
+import { configureFunctionBuildMetrics, recordHttp, recordKnativeDependencyEvent, renderMetrics, setHttpRouteTemplates, METRICS_CONTENT_TYPE } from './metrics-registry.mjs';
 import { recordRouteAudit, recordRouteDenial, validateRouteAuditCoverage } from './audit-writer.mjs';
 import { recordAuditEvent } from './audit-store.mjs';
 import { withPostgresSsl } from './transport-security.mjs';
@@ -92,6 +92,7 @@ let secretGrantServer = null; // internal only: the Functions pool reads workspa
 const pool = DB_URL
   ? new Pool(withPostgresSsl({ connectionString: DB_URL, max: 12 }))
   : new Pool(withPostgresSsl({ max: 12 }));
+configureFunctionBuildMetrics(pool);
 // Always provide the aggregate teardown boundary. Without a live runtime adapter it fails closed
 // and returns 202, preventing destructive registry purges during an outage.
 const runtimeTeardownCoordinator = createRuntimeTeardownCoordinator({ store: tenantStore, runtime: createProductionRuntimeAdapter({ knativeRuntime }) });

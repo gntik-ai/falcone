@@ -1,3 +1,4 @@
+import { recordFunctionCall } from './metrics-registry.mjs';
 // Function calls with responseMode "accepted" (issue #2435). The call is written to the database before
 // it is answered; any control plane then claims it, sends it at most once and records how it ended.
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes, randomUUID, scrypt } from 'node:crypto';
@@ -158,18 +159,26 @@ export function createBackgroundRunner({ pool, context = {}, log = () => {}, max
   });
 
   // The end of the call and the removal of its input commit together.
-  const finish = (row, end) => owned(row, async (client, current) => {
-    await writeCallEnd(client, current, end);
-    // The record of a deleted Function's call is found only through this row, so the row stays.
-    const { rows } = await client.query(`SELECT 1 FROM fn_actions WHERE tenant_id=$1 AND workspace_id=$2 AND resource_id=$3
-      AND lifecycle_status IS DISTINCT FROM 'deletion_pending'`, [current.tenant_id, current.workspace_id, current.function_id]);
-    if (!rows.length) {
-      // A call that did not start loses its send mark: nothing of it reached a worker.
-      await client.query(`UPDATE function_background_calls SET closed_at=clock_timestamp(), input_sealed=NULL,
-        invocation=NULL, claimed_by=NULL, claim_expires_at=NULL, sent_at=CASE WHEN $2 THEN NULL ELSE sent_at END
-        WHERE activation_id=$1`, [current.activation_id, end.status === 'not_started']);
-    } else await client.query('DELETE FROM function_background_calls WHERE activation_id=$1', [current.activation_id]);
-  });
+  const finish = async (row, end) => {
+    const committed = await owned(row, async (client, current) => {
+      await writeCallEnd(client, current, end);
+      // The record of a deleted Function's call is found only through this row, so the row stays.
+      const { rows } = await client.query(`SELECT 1 FROM fn_actions WHERE tenant_id=$1 AND workspace_id=$2 AND resource_id=$3
+        AND lifecycle_status IS DISTINCT FROM 'deletion_pending'`, [current.tenant_id, current.workspace_id, current.function_id]);
+      if (!rows.length) {
+        // A call that did not start loses its send mark: nothing of it reached a worker.
+        await client.query(`UPDATE function_background_calls SET closed_at=clock_timestamp(), input_sealed=NULL,
+          invocation=NULL, claimed_by=NULL, claim_expires_at=NULL, sent_at=CASE WHEN $2 THEN NULL ELSE sent_at END
+          WHERE activation_id=$1`, [current.activation_id, end.status === 'not_started']);
+      } else await client.query('DELETE FROM function_background_calls WHERE activation_id=$1', [current.activation_id]);
+    });
+    if (committed && JSON.parse(row.invocation ?? '{}').backend === 'native') {
+      recordFunctionCall({ outcome: end.status === 'not_started' ? 'refused'
+        : end.metadata?.outcome ?? 'platform', poolFull: end.error?.type === 'POOL_FULL_TIMEOUT' },
+      Math.max(0, Date.now() - new Date(row.accepted_at).getTime()) / 1000);
+    }
+    return committed;
+  };
 
   const notStarted = (row, reason) => {
     const { type, message } = WAIT_REASONS[reason] ?? WAIT_REASONS.unsent;
@@ -227,7 +236,7 @@ export function createBackgroundRunner({ pool, context = {}, log = () => {}, max
       const pinned = { ...invocation.pinned, ...(target.workerUrl ? { pool: target } : {}) };
       const native = await dispatchPinnedNative({ ...context, pool, env }, fn, pinned, row.activation_id);
       return native.refusal ? { wait: 'unavailable' }
-        : { send: limits => native.invoke(input, undefined, limits) };
+        : { send: limits => native.invoke(input, undefined, { ...limits, recordCall: false }) };
     }
     const runtime = context.knativeRuntime;
     if (runtime && (!runtime.functionsEnabled || !runtime.canServeWorkloads(runtime.status()))) return { wait: 'unavailable' };

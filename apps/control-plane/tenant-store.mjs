@@ -253,6 +253,8 @@ export async function ensureSchema(pool) {
   await pool.query(readFileSync(new URL('./migrations/003-function-backend-selection.sql', import.meta.url), 'utf8'));
   await pool.query(readFileSync(new URL('./migrations/004-function-builds.sql', import.meta.url), 'utf8'));
   await pool.query(readFileSync(new URL('./migrations/005-function-builds-cleanup.sql', import.meta.url), 'utf8'));
+  await pool.query(readFileSync(new URL('./migrations/011-function-build-metrics.sql', import.meta.url), 'utf8'));
+  await pool.query(readFileSync(new URL('./migrations/012-function-build-metric-totals.sql', import.meta.url), 'utf8'));
   // Knative-backed functions: the ksvc name (added after the Job-era table).
   await pool.query('ALTER TABLE fn_actions ADD COLUMN IF NOT EXISTS ksvc_name TEXT');
   await pool.query("ALTER TABLE fn_actions ADD COLUMN IF NOT EXISTS secret_refs JSONB NOT NULL DEFAULT '[]'::jsonb");
