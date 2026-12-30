@@ -1515,7 +1515,7 @@ export async function purgeWorkspace(pool, workspaceId) {
     // Keep schedule state until the runner settles pending starts and cancels active runs.
     // Removing definitions prevents reconciliation from resurrecting deleted schedules.
     // Child rows first (every workspace-owned table is keyed by workspace_id), then the workspace.
-    for (const t of ['flow_versions', 'flow_definitions', 'flow_schedule_occurrences', 'flow_schedules', 'activation_dedup', 'activation_outbox', 'fn_activations', 'function_builds', 'function_backend_selections', 'fn_action_versions', 'fn_actions', 'workspace_functions', 'workspace_topics',
+    for (const t of ['flow_public_hooks', 'flow_versions', 'flow_definitions', 'flow_schedule_occurrences', 'flow_schedules', 'activation_dedup', 'activation_outbox', 'fn_activations', 'function_builds', 'function_backend_selections', 'fn_action_versions', 'fn_actions', 'workspace_functions', 'workspace_topics',
                      'workspace_buckets', 'workspace_databases', 'workspace_mongo_databases',
                      'workspace_api_keys', 'service_accounts', 'external_applications', 'tenant_invitations']) {
       await del(`DELETE FROM ${t} WHERE workspace_id = $1`, [workspaceId]);
@@ -1535,7 +1535,7 @@ export async function purgeWorkspace(pool, workspaceId) {
 // Static identifiers only. Children precede parents; the tenant root is deleted last.
 export const TENANT_PURGE_TABLES = Object.freeze([
   'activation_dedup', 'activation_outbox', 'fn_activations',
-  'flow_backend_locators', 'flow_start_receipts', 'flow_native_runs', 'flow_versions', 'flow_schedule_occurrences', 'flow_schedule_state', 'flow_schedules', 'flow_trigger_secrets', 'flow_trigger_registrations', 'flow_definitions',
+  'flow_public_hooks', 'flow_backend_locators', 'flow_start_receipts', 'flow_native_runs', 'flow_versions', 'flow_schedule_occurrences', 'flow_schedule_state', 'flow_schedules', 'flow_trigger_secrets', 'flow_trigger_registrations', 'flow_definitions',
   'tenant_plan_quota_impacts', 'tenant_plan_capability_impacts', 'tenant_plan_change_history',
   'tenant_oci_authorizations', 'workspace_sub_quotas', 'quota_overrides', 'billing_usage_records', 'serverless_tenant_quota_policies',
   'workspace_embedding_mappings', 'workspace_embedding_providers', 'workspace_llm_usage',

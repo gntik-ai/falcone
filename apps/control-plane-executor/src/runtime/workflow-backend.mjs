@@ -288,7 +288,7 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
         const body = { idempotencyKey: randomUUID(), flowRef: plan.flowRef ?? flowId, definitionVersion: String(prepared.version), compiledPlanHash: plan.compiledPlanHash, ...(input === undefined ? {} : { input }) };
         validate('StartRunRequest', body);
         // Definition outages must not leave a new unbound credential on every preparation attempt.
-        if (params.triggerType === 'cron' && !prepared.credential && services.prepareNativeCredential) prepared.credential = await services.prepareNativeCredential(prepared);
+        if (['cron', 'webhook'].includes(params.triggerType) && !prepared.credential && services.prepareNativeCredential) prepared.credential = await services.prepareNativeCredential(prepared);
         return { ...prepared, identity, flowId, definition: undefined, credential: prepared.credential ? { row: { ref_hash: prepared.credential.row.ref_hash } } : undefined, triggerType: params.triggerType ?? 'manual', body };
     },
     async sendStart(prepared) {
@@ -299,7 +299,7 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
       const row = { tenantId: prepared.identity.tenantId, workspaceId: prepared.identity.workspaceId,
         flowId: prepared.flowId, version: prepared.version, runId: receipt.runId,
         flowRef: prepared.body.flowRef, input: prepared.body.input ?? null };
-      await runs.set(prepared.workflowId, row, { replay: Boolean(prepared.body.startBefore) });
+      await runs.set(prepared.workflowId, row, { replay: prepared.triggerType === 'webhook' || Boolean(prepared.body.startBefore) });
     },
     async scheduledStatus(prepared, receipt) {
       let view;
@@ -426,6 +426,21 @@ export function createWorkflowBackend({ nativeAlpha = false, temporalAvailable =
   };
   backend.start = backend.execute;
   backend.get = backend.execute;
+  backend.prepareWebhookStart = async (params, services) => {
+    const membership = await cohort(params.identity, params.flowId);
+    if (nativeAlpha && (!temporalAvailable || membership)) {
+      if (!native) throw unavailable();
+      return native.prepareStart(params, { ...services, nativePlan: membership || undefined, admitPublishedVersion: !temporalAvailable });
+    }
+    if (!temporalAvailable) throw unavailable();
+    return services.prepareTemporalWebhookStart(params);
+  };
+  backend.sendWebhookStart = (prepared, temporalStart) => prepared.backend === 'temporal'
+    ? temporalStart({ identity: prepared.identity, flowId: prepared.flowId, version: prepared.version,
+      input: prepared.body.input, triggerType: 'webhook', workflowIdOverride: prepared.workflowIdOverride })
+    : native.sendStart(prepared);
+  backend.acceptWebhookStart = (prepared, receipt, services) => prepared.backend === 'temporal'
+    ? undefined : backend.acceptScheduledStart(prepared, receipt, services);
   backend.prepareScheduledStart = async (params, services) => {
     if (!nativeAlpha || !native) throw unavailable();
     const membership = await cohort(params.identity, params.flowId);

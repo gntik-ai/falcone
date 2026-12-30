@@ -567,7 +567,7 @@ test('Hourly bounded retention preserves the latest shown run and removes settle
   assert.equal((await f.pools[0].query('SELECT * FROM flow_schedule_state')).rowCount, 0);
 });
 
-test('Native trigger wiring attaches only schedules and leaves other triggers disabled', async () => {
+test('Native trigger wiring delegates durable rows to publication and disables legacy webhook ingestion', async () => {
   const executor = createFlowExecutor({ logger: { error() {} } });
   const scheduleGateway = { native: true };
   const registry = await wireFlowTriggers({ flowExecutor: executor, nativeScheduleGateway: scheduleGateway,

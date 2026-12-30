@@ -1,3 +1,4 @@
+import { isPublicFlowHook } from './flow-hook-policy.mjs';
 import { readFileSync } from 'node:fs';
 import YAML from 'yaml';
 import { isRealtimeSseOperation } from './realtime-sse-policy.mjs';
@@ -89,7 +90,7 @@ export function collectContractViolations(document) {
           parameter?.in === 'header' && parameter?.name === 'X-API-Version' && parameter?.required === true
       );
 
-      if (!versionHeader && !(method === 'get' && isRealtimeSseOperation(path, operation))) {
+      if (!isPublicFlowHook(path, method) && !versionHeader && !(method === 'get' && isRealtimeSseOperation(path, operation))) {
         violations.push(`${operationLabel} must require the X-API-Version header.`);
       }
 
@@ -98,7 +99,7 @@ export function collectContractViolations(document) {
           parameter?.in === 'header' && parameter?.name === 'X-Correlation-Id' && parameter?.required === true
       );
 
-      if (!correlationHeader && !(method === 'get' && isRealtimeSseOperation(path, operation))) {
+      if (!isPublicFlowHook(path, method) && !correlationHeader && !(method === 'get' && isRealtimeSseOperation(path, operation))) {
         violations.push(`${operationLabel} must require the X-Correlation-Id header.`);
       }
 
@@ -111,7 +112,7 @@ export function collectContractViolations(document) {
         violations.push(`${operationLabel} must declare at least one 4xx/5xx/default error response contract.`);
       }
 
-      if (!responseCodes.includes('403')) {
+      if (!isPublicFlowHook(path, method) && !responseCodes.includes('403')) {
         violations.push(`${operationLabel} must declare a 403 authorization error response.`);
       }
 

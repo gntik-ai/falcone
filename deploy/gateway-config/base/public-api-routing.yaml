@@ -79,6 +79,10 @@ spec:
       retryTimeoutSeconds: 0
       retryOnStatuses: []
   requestValidationProfiles:
+    flow_hook:
+      maxBodyBytes: 262144
+      allowedContentTypes:
+        - application/json
     platform_control:
       allowedContentTypes:
         - application/json
@@ -622,6 +626,20 @@ spec:
         requirementsCacheTtlSeconds: ${SCOPE_ENFORCEMENT_REQUIREMENTS_CACHE_TTL_SECONDS:-60}
         planCacheTtlSeconds: ${SCOPE_ENFORCEMENT_PLAN_CACHE_TTL_SECONDS:-30}
   publicRoutes:
+    - id: public-flow-hook
+      path: /v1/flow-hooks/{hookId}
+      methods:
+        - POST
+      upstreamService: control_api
+      routeClass: data-control
+      upstreamComponent: control-plane-executor
+      authMode: none
+      planCapabilityAnyOf: []
+      tenantBinding: stored_hook
+      workspaceBinding: stored_hook
+      propagatedHeaders: []
+      qosProfile: provisioning
+      requestValidationProfile: flow_hook
     - id: health
       path: /health
       methods:

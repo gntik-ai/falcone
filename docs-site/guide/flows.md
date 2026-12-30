@@ -78,7 +78,8 @@ credential — never from a client-supplied header.
 | Cancel / retry an execution | `POST .../executions/{executionId}/cancellations` · `…/retries` | `data_access` |
 | Send a signal (e.g. approval) | `POST .../executions/{executionId}/signals/{signalName}` | `data_access` |
 | Live run events (SSE) | `GET .../executions/{executionId}/events` | `data_access` |
-| Inbound webhook trigger | `POST .../triggers/webhooks/{triggerId}` | `data_access` |
+| Public webhook delivery | `POST /v1/flow-hooks/{hookId}` | HMAC signature |
+| Manage webhook addresses | `GET .../flows/{flowId}/webhooks` · `POST …/{hookId}/pause` · `…/resume` · `…/rotate-secret` | `data_access` |
 
 ## Designing on the canvas
 
@@ -272,18 +273,57 @@ triggers:
     path: orders-created
 ```
 
-Publishing returns a **per-trigger signing secret once** — store it; it is not shown again.
-Inbound deliveries hit `POST .../triggers/webhooks/{triggerId}` and must carry an HMAC signature:
+Publishing a flow returns `triggers.webhooks[]` with a random public `address` and a
+per-trigger `secret`, shown once. With a Temporal trigger registry these public-hook disclosures
+are in `triggers.publicWebhooks[]`; `triggers.webhooks[]` retains the separate legacy route
+secrets, refreshed on each publication, for the authenticated
+`POST /v1/flows/workspaces/{workspaceId}/triggers/webhooks/{triggerId}` route.
+That legacy route continues to use `x-platform-webhook-signature: sha256=<hex>`,
+with the HMAC computed over the raw body without a timestamp prefix. Save each route's secret securely. The public address and its secret stay the same
+across published versions; removing the trigger or flow removes the address.
 
-- **`X-Platform-Webhook-Signature: sha256=<hex>`** where `<hex>` is
-  `HMAC-SHA256(secret, raw-request-body)`.
-- **`X-Platform-Webhook-Id: <delivery-id>`** — an idempotency key; replaying the same delivery id
-  is a no-op (`202`, no second run).
+Send `POST /v1/flow-hooks/{hookId}` from outside Falcone without a sign-in. Tenant, workspace,
+and flow are resolved from the stored hook; caller-supplied identity headers cannot change them.
+Use `Content-Type: application/json` and a JSON object matching the flow's declared `inputs`,
+with at most **256 KiB** of raw request bytes. Include these headers:
 
-A missing or invalid signature is rejected with **`401`** and **no run is started** — the
-signature is checked before anything else happens. (Implementation:
-`packages/webhook-engine/src/webhook-signing.mjs`,
-`apps/control-plane-executor/src/runtime/flow-trigger-registry.mjs`.)
+- `x-falcone-timestamp`: Unix time in seconds, within five minutes of Falcone's clock.
+- `x-falcone-signature`: hexadecimal `HMAC-SHA256(secret, timestamp + "." + rawBody)`.
+  Sign the exact bytes sent, including whitespace and Unicode encoding.
+- `x-falcone-delivery`: optional delivery identifier, 1–128 characters. Reusing an identifier
+  returns the same run for 30 days on the same address. Different addresses have independent identifiers. Without it, Falcone uses `SHA-256(timestamp + "." + rawBody)`.
+
+An accepted delivery returns **`202 {"executionId":"…"}`**. Unknown addresses, paused hooks,
+and incorrect or expired signatures all return the same **401**. Invalid JSON, content type,
+size or inputs returns **400** without starting. Starts share manual-start quotas, owner
+credentials and audit, with `triggerType: webhook`. Each hook allows at most 60 accepted starts
+per minute; a source IP address allows 30 refused attempts per minute. **429** includes `Retry-After`.
+Retries of accepted deliveries do not consume another start. Preserve the delivery identifier
+when retrying after an uncertain response. Accepted payloads are erased from the delivery table
+immediately; accepted replay records expire after 30 days and are pruned hourly (also on the
+next delivery to that hook). Uncertain starts can recover using their prepared request for up to 24 hours from preparation,
+without extending this deadline on retries, so recovery cannot reuse an expired credential.
+Expired rows and their inputs are pruned hourly and before the next delivery to the hook. Definite engine
+refusals erase the delivery row and its input immediately. Use fresh identifiers for new
+deliveries; the engine may retain idempotency bindings longer than the replay window.
+Each pod admits at most 32 authenticated deliveries, with two concurrent starts and a 30-second
+waiting limit; saturation returns **429** with `Retry-After`. Unauthenticated refusals do not
+replace the owner's latest authenticated delivery result.
+
+People allowed to run flows can manage hooks through authenticated routes under
+`/v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks`:
+
+| Method | Suffix | Result |
+| --- | --- | --- |
+| GET | collection | Addresses, pause state, latest delivery and result |
+| GET | `/{hookId}` | One hook's address and latest result |
+| POST | `/{hookId}/pause` | Stop accepting deliveries |
+| POST | `/{hookId}/resume` | Accept deliveries again |
+| POST | `/{hookId}/rotate-secret` | Show a new secret once; previous secrets remain valid for ten minutes |
+
+Only the public delivery route skips sign-in. Management routes and all other Flow routes keep
+their existing authentication and workspace checks. Secrets and request bodies are excluded
+from logs and audit events.
 
 ### Platform event
 
