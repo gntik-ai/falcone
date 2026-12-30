@@ -1,3 +1,4 @@
+import { normalizeFunctionHosts, hostChanges, httpGrants } from './function-egress.mjs';
 import { FUNCTION_LANGUAGES, languageForRuntime, readsSecrets } from './function-builds/languages.mjs';
 import { readSelection } from './functions-api/backend-selection/index.mjs';
 import { nativeFunctionSettings } from './native-function-settings.mjs';
@@ -352,8 +353,8 @@ function functionAuditScope(row) {
   return { tenantId: row.tenant_id, workspaceId: row.workspace_id, resourceId: row.resource_id };
 }
 
-function auditedFunctionOk(statusCode, body, row) {
-  return { ...ok(statusCode, body), auditScope: functionAuditScope(row) };
+function auditedFunctionOk(statusCode, body, row, functionEgressAudit) {
+  return { ...ok(statusCode, body), auditScope: functionAuditScope(row), ...(functionEgressAudit ? { functionEgressAudit } : {}) };
 }
 
 // Public dispatch always injects this source. Requiring it at the handler boundary prevents a
@@ -453,6 +454,7 @@ function actionExecutionOut(r) {
     runtime: r.runtime,
     parameters: jsonObject(r.parameters),
     secrets: normalizedSecretRefs(r),
+    allowedHosts: r.allowed_hosts ?? [],
     ...(r.plain_settings ? { environment: r.plain_settings } : {}),
     limits: { timeoutMs: r.timeout_ms, memoryMb: r.memory_mb }
   };
@@ -464,6 +466,7 @@ function versionExecutionOut(r) {
     runtime: r.runtime,
     parameters: jsonObject(r.parameters),
     secrets: normalizedSecretRefs(r),
+    allowedHosts: r.allowed_hosts ?? [],
     environment: {},
     limits: { timeoutSeconds: Math.max(1, Math.ceil((Number(r.timeout_ms) || 60000) / 1000)), memoryMb: r.memory_mb },
     webAction: { enabled: false, requireAuthentication: true, rawHttpResponse: false }
@@ -657,18 +660,29 @@ async function fnDeploy(ctx) {
   }
   if (existing?.lifecycle_status === 'deletion_pending') return err(409, 'FUNCTION_CLEANUP_PENDING', 'Function cleanup must complete before deployment');
   if (existing?.action_name && existing.action_name !== actionName) return err(400, 'VALIDATION_ERROR', 'Function actionName cannot change during redeployment');
+  let allowedHosts;
+  try { allowedHosts = normalizeFunctionHosts(b.execution?.allowedHosts, ctx.env ?? process.env); }
+  catch (error) { return err(400, error.code, error.message); }
+  if (b.prebuiltComponent && allowedHosts.length) return err(400, 'HTTP_NOT_SUPPORTED', 'Internet access requires a Function built from source.');
   if (b.prebuiltComponent && (ctx.env ?? process.env).FUNCTIONS_NATIVE_ALPHA === 'true') {
     if (!existing) return err(400, 'EXISTING_FUNCTION_REQUIRED', 'Prebuilt deploy requires an existing Python function');
     // The workspace secret lock supplies a dedicated client; source cannot change during validation.
     try {
       const scope = { tenantId: ws.tenant_id, workspaceId: ws.id, functionId: existing.resource_id };
       const env = ctx.env ?? process.env;
+      // Prebuilt uploads replace the artifact of an existing version, never its Internet permissions.
+      const versionHosts = normalizeFunctionHosts(existing.allowed_hosts ?? [], env);
+      const component = structuredClone(b.prebuiltComponent);
+      if (Array.isArray(component.manifest?.grants)) component.manifest.grants = [
+        ...component.manifest.grants.filter(grant => grant?.family !== 'http' || grant.secretRef),
+        ...httpGrants(versionHosts),
+      ];
       // An update of an answering Function takes over only when the worker has prepared it.
       const snapshot = await changeFunction(ctx.pool, scope, async (client, action) => {
         await supersedeBuilds(client, scope);
         const deployed = await deployPythonComponent(client, {
           tenant_id: ws.tenant_id, workspace_id: ws.id, function_id: existing.resource_id,
-        }, b.prebuiltComponent, { env, clock: ctx.pythonAlphaClock, objects: ctx.pythonComponentObjects, readSigningKey: ctx.pythonSigningKeyReader, bind: false });
+        }, component, { env, clock: ctx.pythonAlphaClock, objects: ctx.pythonComponentObjects, readSigningKey: ctx.pythonSigningKeyReader, bind: false });
         await publishPrebuilt(client, env, scope, action, {
           revisionId: deployed.revision.revision_id, requestedBy: ctx.identity?.sub ?? null,
           // Both digests were checked against the source and the component bytes by the deploy.
@@ -677,7 +691,7 @@ async function fnDeploy(ctx) {
         return deployed;
       });
       void activePreparer()?.tick();
-      return ok(200, snapshot);
+      return auditedFunctionOk(200, snapshot, existing, hostChanges(versionHosts, versionHosts));
     } catch (error) {
       if (!error.code || !/^[A-Z_]+$/.test(error.code)) throw error;
       return err(error.code === 'COMPONENT_TOO_LARGE' ? 413 : error.statusCode ?? 400, error.code, error.message);
@@ -719,6 +733,9 @@ async function fnDeploy(ctx) {
   }
   const buildSource = registerNative && sourceBuildEnabled(ctx.env ?? process.env);
   const language = languageForRuntime(runtime);
+  if (allowedHosts.length && (!buildSource || !Array.isArray(language?.allowance.httpHelperImports))) {
+    return err(400, 'HTTP_NOT_SUPPORTED', 'Internet access is available to Python, JavaScript and TypeScript Functions built from source.');
+  }
   const fixedEntryPoint = buildSource && language.fixedEntryPoint ? language.entryPoint : null;
   if (fixedEntryPoint && (b.execution?.entrypoint ?? fixedEntryPoint) !== fixedEntryPoint) {
     return err(400, 'VALIDATION_ERROR', `The entry point of this language is ${fixedEntryPoint}.`);
@@ -760,7 +777,7 @@ async function fnDeploy(ctx) {
     resourceId, workspaceId: ws.id, tenantId: ws.tenant_id, actionName,
     runtime, entrypoint: fixedEntryPoint ?? b.execution?.entrypoint ?? 'main',
     sourceCode: code, parameters: b.execution?.parameters ?? null, memoryMb, timeoutMs,
-    ksvcName: name, createdBy: ctx.identity?.sub, secretRefs,
+    ksvcName: name, createdBy: ctx.identity?.sub, secretRefs, allowedHosts,
     ...(nativeSettings ? { plainSettings: nativeSettings.environment } : {})
   });
   // Deploy/update the function's Knative Service (new revision on code change).
@@ -808,7 +825,7 @@ async function fnDeploy(ctx) {
       language: language.builderLanguage, environment: nativeSettings?.environment ?? {}, timeoutMs, memoryMb,
       sourceDigest: sourceDigestOf(code), entrypoint: rec.entrypoint ?? b.execution?.entrypoint ?? 'main', requestedBy: ctx.identity?.sub ?? null,
       versionId: version?.version_id ?? null, versionNumber: version?.version_number ?? null,
-      secretNames: [...new Set(secretRefs.map(ref => ref.name))],
+      secretNames: [...new Set(secretRefs.map(ref => ref.name))], allowedHosts,
     });
     return { rec, buildId: build.build_id, superseded };
   });
@@ -824,7 +841,7 @@ async function fnDeploy(ctx) {
     ...(buildId ? { buildId } : {}),
     ...(buildSource && !secretRefs.length && readsSecrets(language) && usesSecretHelper(language.builderLanguage, code)
       ? { warnings: [{ code: 'NO_SECRET_NAMED', message: 'The source calls falcone.secret, but the Function names no workspace secret, so that call will fail.' }] } : {})
-  }, rec);
+  }, rec, hostChanges(existing?.allowed_hosts, allowedHosts));
 }
 
 // GET /v1/functions/workspaces/{workspaceId}/inventory
@@ -1202,6 +1219,9 @@ async function fnRollback(ctx) {
       return err(400, error.code ?? 'VALIDATION_ERROR', error.message);
     }
   }
+  let allowedHosts;
+  try { allowedHosts = normalizeFunctionHosts(target.allowed_hosts ?? [], ctx.env ?? process.env); }
+  catch (error) { return err(400, error.code, error.message); }
   const refs = normalizedSecretRefs(target);
   if (native && refs.length) {
     const refusal = await checkNativeSecrets(ctx, { id: r.workspace_id, tenant_id: r.tenant_id }, languageForRuntime(target.runtime), refs);
@@ -1250,7 +1270,7 @@ async function fnRollback(ctx) {
     const { build } = await queueBuild(client, scope, {
       ...settings, language: languageForRuntime(target.runtime)?.builderLanguage ?? 'python', sourceDigest: sourceDigestOf(target.source_code), entrypoint: target.entrypoint ?? 'main',
       requestedBy: ctx.identity?.sub ?? null, versionId: target.version_id, versionNumber: target.version_number,
-      secretNames: [...new Set(refs.map(ref => ref.name))],
+      secretNames: [...new Set(refs.map(ref => ref.name))], allowedHosts,
     });
     return { buildId: build.build_id, superseded: replaced };
   });
@@ -1268,7 +1288,7 @@ async function fnRollback(ctx) {
     status: 'accepted',
     correlationId: ctx.callerContext?.correlationId ?? randomUUID(),
     acceptedAt: new Date().toISOString()
-  }, r);
+  }, r, hostChanges(r.allowed_hosts, allowedHosts));
 }
 
 // ---- Workspace secrets (add-vault-secret-consumption, #612; console convergence,

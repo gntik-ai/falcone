@@ -97,6 +97,7 @@ export function auditEventForRoute(route, ctx, result) {
       status,
       ...(actionType === 'workspace.iam-client.create' && result?.iamClientAudit
         ? { iamClient: result.iamClientAudit } : {}),
+      ...(result?.functionEgressAudit ? { internetAccess: result.functionEgressAudit } : {}),
       ...(safeEvidence ? { knative: safeEvidence } : {}),
       ...(actionType === 'workspace.function.invoke' ? {
         resourceId: result?.auditScope?.resourceId ?? ctx.params?.actionId,

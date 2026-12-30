@@ -35,7 +35,7 @@ const signingKeys = generateKeyPairSync('ed25519');
 const keySource = { getSigningKey: async () => ({ kid: 'test-key', key: signingKeys.privateKey }) };
 // The public key a Knative Service carries to verify its callers.
 process.env.FN_INVOCATION_JWKS = JSON.stringify({ keys: [{ ...generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }), kid: 'invocation' }] });
-const env = { ...baseEnv, FUNCTIONS_NATIVE_ALPHA_ALLOWLIST: '', FUNCTIONS_SOURCE_BUILD: 'beta', FUNCTIONS_SOURCE_BUILD_TESTERS: 'tess',
+const env = { ...baseEnv, FUNCTION_EGRESS_ENABLED: 'true', PUBLIC_DOMAIN_ROOT: 'console.example.org', FUNCTIONS_NATIVE_ALPHA_ALLOWLIST: '', FUNCTIONS_SOURCE_BUILD: 'beta', FUNCTIONS_SOURCE_BUILD_TESTERS: 'tess',
   FUNCTIONS_BUILD_NAMESPACE: 'fn-builds', FUNCTIONS_BUILDER_IMAGE: IMAGE, FUNCTIONS_BUILD_UPLOAD_URL_BASE: 'http://127.0.0.1:1',
   NATIVE_WORKER_URL: 'http://worker/execute', NATIVE_DISPATCHER_TOKEN_URL: dispatcher.tokenUrl,
   NATIVE_DISPATCHER_CLIENT_ID: dispatcher.clientId, NATIVE_DISPATCHER_SECRET_FILE: dispatcher.clientSecretFile,
@@ -163,17 +163,17 @@ async function harness(pool, run) {
     deployKnativeService: async (...args) => { knative.push(args); }, ...overrides });
   const deploy = (body, overrides = {}) => FN_HANDLERS.fnDeploy(context({ params: overrides.actionId ? { actionId: overrides.actionId } : {},
     body: { workspaceId: 'w1', actionName: body.name ?? 'reader', source: { inlineCode: body.code ?? SOURCE },
-      execution: { runtime: body.runtime ?? 'python:3.12', ...(body.runtime ? { entrypoint: 'Main' } : { entrypoint: 'handle' }), ...(body.secrets ? { secrets: body.secrets.map(name => ({ name })) } : {}) } } }));
+      execution: { allowedHosts: body.hosts ?? [], runtime: body.runtime ?? 'python:3.12', ...(body.runtime ? { entrypoint: 'Main' } : { entrypoint: 'handle' }), ...(body.secrets ? { secrets: body.secrets.map(name => ({ name })) } : {}) } } }));
   let builds = 0;
   const seen = new Set();
   // The builder: takes the queued Job and uploads a component importing what the source uses.
-  const build = async () => {
+  const build = async ({ sameComponent = false } = {}) => {
     await runner.tick();
     const [key, job] = [...kube.objects].find(([k]) => k.startsWith('jobs/') && !seen.has(k));
     seen.add(key);
     const name = job.metadata.name;
     const request = JSON.parse(kube.objects.get(`configmaps/fn-builds/${name}`).data['request.json']);
-    const component = Buffer.from([0, 97, 115, 109, 13, 0, 1, 0, ++builds]);
+    const component = Buffer.from([0, 97, 115, 109, 13, 0, 1, 0, sameComponent ? builds : ++builds]);
     const input = fixture(component);
     const { allowance } = languageForBuild(request.language);
     const imports = [...allowance.sourceImports, ...allowance.secretsHelperImports];
@@ -315,7 +315,7 @@ scenario('each name is one grant of the revision and one capability of the crede
   await build();
   const { projection, revision_id } = await revisionOf(pool, fn);
   assert.deepEqual(names(projection), ['api-key', 'db-password']);
-  assert.equal(projection.grants.length, 6, 'the four grants every source Function has, and one per name');
+  assert.equal(projection.grants.length, 5, 'the three base grants, and one per secret name');
 
   const call = await invoke(fn);
   assert.deepEqual([call.statusCode, call.body.status], [202, 'completed'], JSON.stringify(call.body));
@@ -764,4 +764,78 @@ test('the listener starts only for a native installation that names its port', a
   const server = await startSecretGrantServer({ env: { ...env, FUNCTIONS_SECRET_GRANT_PORT: '0' }, pool: {}, vault });
   assert.ok(server.address().port > 0);
   server.close();
+});
+
+scenario('hosts and secrets are independent, revision grants never mix, and rollback restores hosts', async ({ pool, deploy, build, set, invoke, worker, context }) => {
+  await set('db-password', MARKER);
+  for (const [index, [secrets, hosts]] of [ [[], []], [['db-password'], []], [[], ['api.example.com']], [['db-password'], ['api.example.com']] ].entries()) {
+    const result = await deploy({ name: `combination-${index}`, secrets, hosts });
+    assert.equal(result.statusCode, 202, JSON.stringify(result.body));
+    await build();
+    const fn = result.body.resourceId;
+    const initial = await revisionOf(pool, fn);
+    const projection = initial.projection;
+    const network = grants => grants.filter(grant => grant.family === 'http' && !grant.secretRef).flatMap(grant => grant.scope.hosts);
+    assert.deepEqual(network(projection.grants), hosts);
+    assert.deepEqual(names(projection), secrets);
+    await invoke(fn);
+    const request = worker.requests.at(-1);
+    assert.deepEqual(network(request.credential.allowed_capabilities), hosts);
+    assert.deepEqual(request.secrets?.refs.map(ref => ref.name) ?? [], secrets);
+    assert.equal(Boolean(request.signed_credential), secrets.length > 0);
+    if (index !== 3) continue;
+    const first = (await pool.query('SELECT * FROM fn_action_versions WHERE resource_id=$1', [fn])).rows[0];
+    const changed = await deploy({ name: `combination-${index}`, secrets, hosts: ['other.example.com'] }, { actionId: fn });
+    assert.equal(changed.statusCode, 202);
+    assert.deepEqual(changed.functionEgressAudit, { addedHosts: ['other.example.com'], removedHosts: ['api.example.com'] });
+    const waiting = await FN_HANDLERS.fnVersions(context({ params: { actionId: fn } }));
+    assert.equal(waiting.statusCode, 200);
+    assert.equal(waiting.body.items.find(version => version.versionId === first.version_id).rollbackEligible, true, 'a host-only update makes the still-serving version restorable');
+    await build({ sameComponent: true });
+    const changedRevision = await revisionOf(pool, fn);
+    assert.notEqual(changedRevision.revision_id, initial.revision_id, 'the same component bytes with different host grants form different revisions');
+    assert.deepEqual(network(changedRevision.projection.grants), ['other.example.com']);
+    await invoke(fn);
+    assert.deepEqual(network(worker.requests.at(-1).credential.allowed_capabilities), ['other.example.com']);
+    assert.deepEqual(names((await revisionOf(pool, fn)).projection), secrets);
+    const retained = await createRevisionRuntimeReader(pool)({ tenant_id: TENANT, workspace_id: 'w1', function_id: fn }, initial.revision_id);
+    assert.deepEqual(network(retained.projection.grants), ['api.example.com']);
+    assert.deepEqual(names(retained.projection), secrets);
+    const rollback = await FN_HANDLERS.fnRollback(context({ params: { actionId: fn }, body: { versionId: first.version_id } }));
+    assert.equal(rollback.statusCode, 202, JSON.stringify(rollback.body));
+    await build({ sameComponent: true });
+    const restored = await revisionOf(pool, fn);
+    assert.equal(restored.revision_id, initial.revision_id);
+    assert.deepEqual(network(restored.projection.grants), hosts);
+    await invoke(fn);
+    assert.deepEqual(network(worker.requests.at(-1).credential.allowed_capabilities), hosts);
+    assert.deepEqual(names((await revisionOf(pool, fn)).projection), secrets);
+  }
+});
+
+scenario('host declarations require deploy authorization and invalid lists save no Function or build', async ({ pool, deploy, context }) => {
+  const forbidden = await FN_HANDLERS.fnDeploy(context({ identity: identity({ roles: ['workspace_viewer'] }), params: {},
+    body: { workspaceId: 'w1', actionName: 'forbidden', source: { inlineCode: SOURCE }, execution: { runtime: 'python:3.12', allowedHosts: ['api.example.com'] } } }));
+  assert.equal(forbidden.statusCode, 403);
+  for (const hosts of [['UPPER.example.com'], ['api.example.com:443'], ['127.0.0.1'], ['console.example.org'], Array.from({ length: 11 }, (_, i) => `api${i}.example.com`)]) {
+    const result = await deploy({ hosts });
+    assert.equal(result.statusCode, 400, JSON.stringify(result.body));
+    assert.equal(result.body.code, 'HTTP_HOST_NOT_ALLOWED');
+  }
+  for (const runtime of ['go:1.26', 'java:21', 'dotnet:10']) {
+    const result = await deploy({ hosts: ['api.example.com'], runtime });
+    assert.equal(result.statusCode, 400);
+    assert.equal(result.body.code, 'HTTP_NOT_SUPPORTED');
+  }
+  for (const settings of [{ FUNCTION_EGRESS_ENABLED: 'false' }, { FUNCTION_EGRESS_ALLOWED_HOSTS: 'other.example.com' }]) {
+    const result = await FN_HANDLERS.fnDeploy(context({ env: { ...env, ...settings }, params: {},
+      body: { workspaceId: 'w1', actionName: 'refused', source: { inlineCode: SOURCE }, execution: { runtime: 'python:3.12', allowedHosts: ['api.example.com'] } } }));
+    assert.equal(result.statusCode, 400);
+    assert.equal(result.body.code, settings.FUNCTION_EGRESS_ENABLED === 'false' ? 'HTTP_EGRESS_DISABLED' : 'HTTP_HOST_NOT_ALLOWED');
+    assert.equal(result.body.message, `${settings.FUNCTION_EGRESS_ENABLED === 'false'
+      ? 'This installation does not allow outside calls'
+      : 'This host is not allowed by the installation'}: "api.example.com".`);
+  }
+  assert.equal((await pool.query('SELECT * FROM fn_actions')).rows.length, 0);
+  assert.equal((await pool.query('SELECT * FROM function_builds')).rows.length, 0);
 });

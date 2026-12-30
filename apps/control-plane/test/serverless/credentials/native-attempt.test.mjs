@@ -211,3 +211,25 @@ test('native adapter transports mapped credentials and pinned projection unchang
   assert.equal(response.status, 'success');
   assert.equal(workerCalls, 1);
 });
+
+for (const code of ['HTTP_DENIED', 'HTTP_TIMEOUT', 'HTTP_LIMIT', 'HTTP_FAILED', null, 'ValueError']) test(`${code ?? 'unrelated exception'} preserves guest diagnostics`, async () => {
+  const { snapshot, context } = nativeFixture();
+  const message = code === 'ValueError' ? 'ValueError: HTTP_FAILED' : code ? `RuntimeError: ${code}` : 'ValueError: order 17 rejected: bank said HTTP_FAILED';
+  const logs = ['Function print line', `Traceback (most recent call last):\n  File "handler.py", line 7, in main\n    raise error\n${message}`];
+  const failure = { status: 500, code: 'execution_failed', message, detail: { reason: 'handler_failed' }, retryable: false };
+  const invoke = createNativeDispatcher({ workerUrl: 'http://worker.invalid/execute', identity,
+    fetchImpl: async (url, options) => {
+      if (url === identity.tokenUrl) return tokenResponse();
+      const request = JSON.parse(options.body);
+      const result = workerResult(request, failure);
+      Object.assign(result, { status: 'failure', class: 'non_retryable', logs });
+      return Response.json(result);
+    } });
+  const result = await invoke(snapshot, {}, context);
+  assert.deepEqual(result.result, { error: message });
+  assert.deepEqual(result.logs, logs);
+  assert.equal(result.error.type, code ?? 'ValueError');
+  assert.equal(result.error.line, 7);
+  assert.deepEqual(result.error.worker, failure);
+  assert.equal(result.error.message, message.slice(message.indexOf(': ') + 2));
+});

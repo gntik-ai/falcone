@@ -140,8 +140,8 @@ export async function deployPythonComponent(db, scope, input, { env = process.en
   if (!allowSourceBuild && secretNamesOfGrants(manifest.grants).length) refuse('SECRET_GRANT_NOT_ALLOWED');
   if (manifest.engineVersion !== profile.wasmtimeVersion || manifest.wasiVersion !== profile.wasiVersion
     || manifest.interfaceVersion !== '0.2.0') refuse('TOOLCHAIN_MISMATCH');
-  // Four grant families exist in the pinned schema; the other host interfaces need none.
-  for (const [family, name] of [['storage', 'storage'], ['http', 'http'], ['event', 'events'], ['workflow', 'workflows']]) {
+  // HTTP may have no destination grants; the other required families retain their existing policy.
+  for (const [family, name] of [['storage', 'storage'], ['event', 'events'], ['workflow', 'workflows']]) {
     if (!helpers && !manifest.grants?.some(grant => grant.family === family && grant.interface === `falcone:host/${name}@0.2.0`)) refuse('HOST_GRANT_REQUIRED', `Nonempty ${family} grant required`);
   }
   if (typeof payload.componentBase64 !== 'string') refuse('COMPONENT_BYTES_MISSING');

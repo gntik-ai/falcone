@@ -32,6 +32,13 @@ function database() {
       actions.set(row.resource_id, row);
       return { rows: [structuredClone(row)] };
     }
+    if (sql.startsWith('UPDATE fn_actions SET allowed_hosts=')) {
+      const row = actions.get(params[3]);
+      assert.equal(row?.tenant_id, params[1]);
+      assert.equal(row?.workspace_id, params[2]);
+      row.allowed_hosts = JSON.parse(params[0]);
+      return { rows: [] };
+    }
     if (sql.startsWith('DELETE FROM fn_actions')) {
       const row = actions.get(params[0]);
       if (row?.tenant_id !== params[1]) return { rows: [] };

@@ -411,6 +411,16 @@
       "FunctionActionExecutionConfiguration": {
         "additionalProperties": false,
         "properties": {
+          "allowedHosts": {
+            "description": "Exact lower-case host names allowed for this version. HTTPS port 443 to public addresses only. Requires deployment permission, FUNCTION_EGRESS_ENABLED=true and the installation allowlist. Empty grants no outside access. No IPs, ports, paths, wildcards, single-label names, .local, .internal, .svc or installation domains. International names use xn-- form. Calls are limited to 10 seconds, 1 MiB and 20 per attempt.",
+            "items": {
+              "maxLength": 253,
+              "type": "string"
+            },
+            "maxItems": 10,
+            "type": "array",
+            "uniqueItems": true
+          },
           "entrypoint": {
             "maxLength": 120,
             "minLength": 1,
@@ -1457,6 +1467,16 @@
       "FunctionExecutionConfiguration": {
         "additionalProperties": false,
         "properties": {
+          "allowedHosts": {
+            "description": "Exact lower-case host names allowed for this version. HTTPS port 443 to public addresses only. Requires deployment permission, FUNCTION_EGRESS_ENABLED=true and the installation allowlist. Empty grants no outside access. No IPs, ports, paths, wildcards, single-label names, .local, .internal, .svc or installation domains. International names use xn-- form. Calls are limited to 10 seconds, 1 MiB and 20 per attempt.",
+            "items": {
+              "maxLength": 253,
+              "type": "string"
+            },
+            "maxItems": 10,
+            "type": "array",
+            "uniqueItems": true
+          },
           "entrypoint": {
             "maxLength": 120,
             "minLength": 1,

@@ -57,8 +57,8 @@ async function definedVersions(client, scope) {
   return (await client.query(`SELECT v.version_id, v.version_number FROM fn_action_versions v
     JOIN fn_actions a ON a.resource_id=v.resource_id AND a.tenant_id=v.tenant_id
     WHERE a.tenant_id=$1 AND a.workspace_id=$2 AND a.resource_id=$3
-      AND (v.source_code, v.runtime, v.entrypoint, v.parameters, v.memory_mb, v.timeout_ms, v.plain_settings, v.secret_refs)
-        IS NOT DISTINCT FROM (a.source_code, a.runtime, a.entrypoint, a.parameters, a.memory_mb, a.timeout_ms, a.plain_settings, a.secret_refs)
+      AND (v.source_code, v.runtime, v.entrypoint, v.parameters, v.memory_mb, v.timeout_ms, v.plain_settings, v.secret_refs, v.allowed_hosts)
+        IS NOT DISTINCT FROM (a.source_code, a.runtime, a.entrypoint, a.parameters, a.memory_mb, a.timeout_ms, a.plain_settings, a.secret_refs, a.allowed_hosts)
     ORDER BY (v.version_id IS NOT DISTINCT FROM (SELECT b.version_id FROM function_builds b
         WHERE b.tenant_id=$1 AND b.workspace_id=$2 AND b.function_id=$3 ORDER BY b.created_at DESC, b.build_id DESC LIMIT 1)) DESC,
       (v.status='active') DESC, v.version_number DESC`,
@@ -78,8 +78,8 @@ export async function servingVersionRestorable(db, scope, versionId) {
   return (await db.query(`SELECT 1 FROM fn_action_versions v
     JOIN fn_actions a ON a.resource_id=v.resource_id AND a.tenant_id=v.tenant_id
     WHERE a.tenant_id=$1 AND a.workspace_id=$2 AND a.resource_id=$3 AND v.version_id=$4 AND v.status='active'
-      AND ((v.source_code, v.runtime, v.entrypoint, v.parameters, v.memory_mb, v.timeout_ms, v.plain_settings, v.secret_refs)
-          IS DISTINCT FROM (a.source_code, a.runtime, a.entrypoint, a.parameters, a.memory_mb, a.timeout_ms, a.plain_settings, a.secret_refs)
+      AND ((v.source_code, v.runtime, v.entrypoint, v.parameters, v.memory_mb, v.timeout_ms, v.plain_settings, v.secret_refs, v.allowed_hosts)
+          IS DISTINCT FROM (a.source_code, a.runtime, a.entrypoint, a.parameters, a.memory_mb, a.timeout_ms, a.plain_settings, a.secret_refs, a.allowed_hosts)
         OR EXISTS (SELECT 1 FROM function_builds b WHERE b.tenant_id=$1 AND b.workspace_id=$2 AND b.function_id=$3
           AND b.status IN ('queued','building','preparing') AND (b.prebuilt OR b.version_id IS DISTINCT FROM v.version_id)))`,
   [scope.tenantId, scope.workspaceId, scope.functionId, versionId])).rows.length > 0;

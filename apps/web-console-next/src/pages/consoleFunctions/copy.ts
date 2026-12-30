@@ -19,6 +19,10 @@ const SECRET_REFUSALS = new Set(['SECRET_NOT_FOUND', 'SECRET_TOO_SHORT', 'TOO_MA
 // Mapped statuses use the shared copy; any other status, or none, shows the section's page fallback.
 export function describeFailure(t: TFunction, failure: Failure, section: Section): string {
   const { status } = failure
+  if (failure.code === 'HTTP_EGRESS_MISCONFIGURED') return t('internet.misconfigured')
+  if (failure.code === 'HTTP_EGRESS_DISABLED') return t('internet.disabled')
+  if (failure.code === 'HTTP_HOST_NOT_ALLOWED') return t('internet.invalid', { entry: failure.message?.match(/: (.+)\.$/)?.[1] ?? '' })
+  if (failure.code === 'HTTP_NOT_SUPPORTED') return t('internet.unsupported')
   if (failure.code === 'FUNCTION_NOT_BUILT') return t('errors.functionNotBuilt')
   // These messages quote the secret's name; the sentence around it is from the catalog.
   if (failure.code && SECRET_REFUSALS.has(failure.code)) return t(`errors.secret.${failure.code}`, { name: failure.message?.match(/"([^"]+)"/)?.[1] ?? '' })

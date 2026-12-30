@@ -535,6 +535,7 @@ for (const sourceBuild of ['beta', 'off']) {
         body: { actionName: 'hello', prebuiltComponent: component },
         pythonAlphaClock: alphaClock, pythonComponentObjects: world.objects, pythonSigningKeyReader: readSigningKey }));
       assert.equal(response.statusCode, 200, JSON.stringify(response.body));
+      assert.deepEqual(response.body.projection.grants.filter(grant => grant.family === 'http'), [], 'a prebuilt upload cannot add an unnamed destination');
       return response.body.revision.revision_id;
     };
     const second = await prebuilt(2);

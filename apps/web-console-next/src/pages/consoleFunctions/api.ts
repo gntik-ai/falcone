@@ -8,6 +8,7 @@ const enc = encodeURIComponent
 
 export interface FunctionExecutionLimits { timeoutMs?: number; memoryMb?: number; logSizeKb?: number; concurrentInvocations?: number }
 export interface FunctionExecution {
+  allowedHosts?: string[]
   entrypoint?: string
   runtime?: string
   environment?: Record<string, string>
@@ -107,7 +108,7 @@ export interface MutationAccepted { warnings?: { code: string; message?: string 
 export interface RollbackAccepted { buildId?: string; requestId: string; resourceId: string; requestedVersionId: string; status: string; correlationId: string; acceptedAt: string }
 export type ResponseMode = 'accepted' | 'wait_for_result'
 
-export interface DeployDraft { nativeEngine?: boolean; actionName: string; runtime: string; entrypoint: string; inlineCode: string; timeoutMs: string; memoryMb: string; environment?: string; secrets?: string[] }
+export interface DeployDraft { nativeEngine?: boolean; actionName: string; runtime: string; entrypoint: string; inlineCode: string; timeoutMs: string; memoryMb: string; environment?: string; secrets?: string[]; allowedHosts?: string[] }
 
 // What a failed request keeps for display: the status picks the copy, the ids go to the error panel.
 export interface Failure { status?: number; code?: string; message?: string; reason?: string; requestId?: string }
@@ -201,7 +202,7 @@ export function deployFunction(mode: 'create' | 'edit', ctx: { tenantId: string;
     workspaceId: ctx.workspaceId,
     actionName: draft.actionName.trim(),
     activationPolicy: ctx.activationPolicy ?? { mode: 'workspace_default' },
-    execution: { ...(usesNativeLimits(draft, languages) && (mode === 'edit' || draft.environment?.trim()) ? { environment: draft.environment?.trim() ? JSON.parse(draft.environment) : {} } : {}), runtime: draft.runtime.trim(), entrypoint: draft.entrypoint.trim(), limits: { timeoutMs, memoryMb }, ...(secrets.length ? { secrets } : {}) },
+    execution: { ...(draft.nativeEngine ? { allowedHosts: (draft.allowedHosts ?? []).map(host => host.trim()).filter(Boolean) } : {}), ...(usesNativeLimits(draft, languages) && (mode === 'edit' || draft.environment?.trim()) ? { environment: draft.environment?.trim() ? JSON.parse(draft.environment) : {} } : {}), runtime: draft.runtime.trim(), entrypoint: draft.entrypoint.trim(), limits: { timeoutMs, memoryMb }, ...(secrets.length ? { secrets } : {}) },
     source: { kind: 'inline_code', inlineCode: draft.inlineCode, entryFile: 'index.js' },
   }
   return requestConsoleSessionJson<MutationAccepted>(mode === 'create' ? '/v1/functions/actions' : actionBase(ctx.resourceId ?? ''), {
