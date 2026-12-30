@@ -17,7 +17,8 @@ test('shutdown drains an in-flight request without the normal keep-alive wait', 
   socket.on('data', chunk => { response += chunk; });
   const [serverSocket] = await accepted;
   const received = once(serverSocket, 'data');
-  socket.write('GET /healthz HTTP/1.1\r\nHost: localhost\r\n');
+  // Metrics responds without a database; this test only exercises HTTP draining.
+  socket.write('GET /metrics HTTP/1.1\r\nHost: localhost\r\n');
   // Wait until the server has received the partial request before starting shutdown.
   await received;
   const closed = closeControlPlaneServer();
@@ -26,5 +27,5 @@ test('shutdown drains an in-flight request without the normal keep-alive wait', 
   await ended;
   await closed;
   assert.match(response, /^HTTP\/1\.1 200 OK\r\n/);
-  assert.match(response, /ok/);
+  assert.match(response, /\r\n0\r\n\r\n$/, 'the chunked response is complete');
 });
