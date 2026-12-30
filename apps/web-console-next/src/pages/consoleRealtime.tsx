@@ -101,7 +101,7 @@ function Realtime() {
         { id: 'channels', label: t('fields.channels'), value: channels.join(', '), mono: false, render: undefined, status: undefined, copyable: false, copyValue: '' },
       ]} />
     {!data?.features?.realtime || !channels.length ? <LinkProvider component={ProvisioningLink}><EmptyState title={t('emptyTitle')} description={t('emptyDescription')} titleAs="h2" bordered={false} icon={undefined}
-      primaryAction={null} secondaryAction={<Link href={`/console/workspaces/${workspaceId}/provisioning`} underline="always">{t('provisioning')}</Link>} /></LinkProvider>
+      primaryAction={null} secondaryAction={<Link href="/console/database" underline="always">{t('provisioning')}</Link>} /></LinkProvider>
       : <section aria-labelledby="realtime-snippets-heading" className="min-w-0 space-y-4">
         <h2 id="realtime-snippets-heading" className="text-lg font-semibold">{t('snippets')}</h2>
         <Tabs value={language} onValueChange={(value) => { setLanguage(value as Language); setCopiedId(null); setManualId(null); try { sessionStorage.setItem(storageKey, String(value)) } catch { /* Storage can be unavailable. */ } }}>

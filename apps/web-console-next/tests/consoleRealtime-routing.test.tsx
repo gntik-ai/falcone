@@ -8,7 +8,7 @@ import { login, strictFetch, tenantUrl, workspaceUrl } from './shell-support'
 import { ready, realtimePath, capabilitiesPath } from './parity/pages/console-realtime-page.manifest'
 import { consumption } from './parity/pages/console-workspace-dashboard-page.manifest'
 import es from '../src/locales/es/pages.console-realtime-page.json'
-import common from '../src/locales/es/common.json'
+import database from '../src/locales/es/pages.console-workspace-database-page.json'
 
 let requests: ReturnType<typeof strictFetch>
 afterEach(() => { requests?.verify(); document.documentElement.removeAttribute('data-same-document') })
@@ -21,6 +21,10 @@ const bootstrap = {
 function Controls() {
   const navigate = useNavigate()
   return <><NavLink to="/console/workspaces/ws-1/realtime">Realtime link fixture</NavLink><button onClick={() => navigate('/console/workspaces/ws-1/realtime')}>Realtime navigate fixture</button><button onClick={() => navigate('/console/workspaces/ws-1')}>Dashboard fixture</button></>
+}
+function HistoryBack() {
+  const navigate = useNavigate()
+  return <button onClick={() => navigate(-1)}>History back fixture</button>
 }
 test('NavLink and navigate load the lazy route once each in the same document with the shell visible', async () => {
   login(['superadmin'])
@@ -40,13 +44,14 @@ test('NavLink and navigate load the lazy route once each in the same document wi
   expect(requests.mock.mock.calls.filter(([path]) => path === realtimePath)).toHaveLength(2)
   expect(requests.mock.mock.calls.filter(([path]) => path === capabilitiesPath)).toHaveLength(1)
 }, 20000)
-test('the provisioning link reaches the unknown route and the back control restores realtime', async () => {
+test('the provisioning link opens the workspace database and history back restores realtime', async () => {
   login(['superadmin'])
-  requests = strictFetch({ ...bootstrap, [`GET ${realtimePath}`]: { ...ready, dataSources: [] } })
-  render(<MemoryRouter basename="/next" initialEntries={['/next/console/workspaces/ws-1/realtime']}><App /></MemoryRouter>)
+  requests = strictFetch({ ...bootstrap, [`GET ${realtimePath}`]: { ...ready, dataSources: [] },
+    'GET /v1/workspaces/ws-1/database': () => Response.json({ code: 'NOT_FOUND' }, { status: 404 }) })
+  render(<MemoryRouter basename="/next" initialEntries={['/next/console/workspaces/ws-1/realtime']}><HistoryBack /><App /></MemoryRouter>)
   fireEvent.click(await screen.findByRole('link', { name: es.provisioning }, { timeout: 10000 }))
-  expect(await screen.findByRole('heading', { name: common.states.unknown.title }, { timeout: 10000 })).toBeVisible()
-  fireEvent.click(screen.getByRole('button', { name: common.shell.back }))
+  expect(await screen.findByRole('button', { name: database.provision }, { timeout: 10000 })).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'History back fixture' }))
   expect(await screen.findByRole('heading', { name: es.emptyTitle }, { timeout: 10000 })).toBeVisible()
   expect(requests.mock.mock.calls.filter(([path]) => path === realtimePath)).toHaveLength(2)
   expect(requests.mock.mock.calls.filter(([path]) => path === capabilitiesPath)).toHaveLength(1)

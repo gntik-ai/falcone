@@ -58,7 +58,7 @@ test.each((['es', 'en'] as const).flatMap((locale) => (['workspace-realtime-no-s
   mock(realtimeFixtures[fixture].body); open()
   expect(await screen.findByRole('heading', { name: copy.emptyTitle })).toBeVisible()
   expect(document.querySelectorAll('dt')).toHaveLength(4)
-  expect(screen.getByRole('link', { name: copy.provisioning })).toHaveAttribute('href', '/console/workspaces/ws-1/provisioning')
+  expect(screen.getByRole('link', { name: copy.provisioning })).toHaveAttribute('href', '/console/database')
   expect(screen.queryByRole('button', { name: '' })).not.toBeInTheDocument()
   expect(screen.getAllByRole('button')).toHaveLength(1)
   expect(screen.getByRole('button', { name: copy.copyEndpoint })).toBeVisible()
