@@ -39,7 +39,8 @@ A compact JWS with header `{"alg":"EdDSA","typ":"JWT","kid":...}` and claims `is
 `tenantId`, `workspaceId`, `runId`, `iat`, `nbf`, `exp`, `jti` and `bodySha256` (lower-case hex
 SHA-256 of the exact request body bytes). `iat`, `nbf` and `exp` are integer seconds. The lifetime is
 at most 60 seconds. `iat` and `nbf` tolerate 5 seconds of clock difference; `exp` tolerates none.
-`runId` equals the `runId` in the path.
+`runId` equals the `runId` in the path. The optional `taskRunId` claim identifies the
+actual inner run executing the step; without it, the actual run is `runId`.
 
 Any failure of these checks is `401 INVALID_FLOW_ASSERTION`, with one same answer. The body hash and
 run binding stop an assertion from being reused for another body or run. `jti` is not recorded: the
@@ -50,6 +51,12 @@ same request can be replayed until the assertion expires.
 The run is active when `flow_native_runs` has a row with this `runId`, tenant and workspace, and that
 run's `flow_execution_credentials` row has not expired. Otherwise the answer is
 `403 FLOW_RUN_NOT_ACTIVE`, the same for an unknown run and for another tenant's run.
+
+Both run ids come from the engine task lease and are trusted through the worker signature;
+the control plane does not query the engine for ancestry. The root must remain active in the
+claimed tenant and workspace. An optional `flow_native_runs` row for `taskRunId` supplies its
+flow id. If that row belongs to another tenant or workspace, admission fails with
+`403 FLOW_RUN_SCOPE_MISMATCH`. A missing row never prevents admission.
 
 A start records the run only after the engine has accepted it, so the first step can call before
 that. While a native start of the same workspace is in flight (an unbound execution credential at
@@ -89,7 +96,7 @@ Refusals are `{"code", "message", "retryable"}`:
 | --- | --- | --- |
 | 400 | `INVALID_REQUEST` | no |
 | 401 | `INVALID_FLOW_ASSERTION` | no |
-| 403 | `FLOW_RUN_NOT_ACTIVE` | no |
+| 403 | `FLOW_RUN_NOT_ACTIVE`, `FLOW_RUN_SCOPE_MISMATCH` | no |
 | 404 | `ACTION_NOT_FOUND`, `GW_REVISION_UNAVAILABLE` | no |
 | 403 | `GW_OCI_NOT_AUTHORIZED` | no |
 | 409 | `NO_FUNCTIONS_POOL`, `FUNCTION_NOT_BUILT` | no |
@@ -103,8 +110,11 @@ Refusals are `{"code", "message", "retryable"}`:
 ## Records
 
 The activation (`fn_activations.payload.flow`) and the audit event
-`workspace.function.flow-invoke` name the flow, run, operation and attempt. An audit event is written
-once the run is confirmed active; earlier refusals have no trusted tenant to attribute it to.
+`workspace.function.flow-invoke` record the operation and attempt,
+with the actual `runId` and, for an inner run, `rootRunId`. When a local child row
+exists, `flowId` is the child flow. Otherwise `flowId` is omitted and `rootFlowId`
+records the root flow; the root flow is never used as the child flow. An audit event is written
+once the root run is confirmed active; earlier refusals have no trusted tenant to attribute it to.
 Assertions and inputs are not written to logs or audit records.
 
 The [storage and Events step routes](flow-resource-steps.md) share this assertion,

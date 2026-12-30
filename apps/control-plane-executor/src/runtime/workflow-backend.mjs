@@ -175,20 +175,6 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
     return { executionId, workflowId: executionId, signal: signalName, delivered: true };
   }
   const backend = {
-    async resolveInvocationRun(identity, rootRunId, runId) {
-      const visited = new Set();
-      let current = runId, actual;
-      // Verify every parent against the scoped engine, without relying on lazy console mappings.
-      while (current !== rootRunId && visited.size < 32 && !visited.has(current)) {
-        visited.add(current);
-        const view = await request('GET', `/runs/${encodeURIComponent(current)}`, identity);
-        if (view.runId !== current || !view.parentRunId || (view.rootRunId && view.rootRunId !== rootRunId)) return null;
-        actual ??= view;
-        current = view.parentRunId;
-      }
-      return current === rootRunId && typeof actual?.flowRef === 'string'
-        ? { runId, flowId: actual.flowRef } : null;
-    },
     async reconcile() {
       for (const row of await runs.unfinished?.() ?? []) {
         try {
@@ -557,7 +543,6 @@ export function workflowBackendFromEnv(env = process.env, { pool } = {}) {
   });
   const cohort = createNativeCohort({ pool, definitions: createFlowStore({ pool }), acceptDefinition: native.acceptDefinition });
   const backend = createWorkflowBackend({ locator, nativeAlpha: env.FLOWS_NATIVE_ALPHA === 'true', temporalAvailable: Boolean(env.TEMPORAL_ADDRESS), native, cohort: (identity, flowId) => cohort.resolve(identity, flowId) });
-  backend.resolveInvocationRun = native.resolveInvocationRun;
   backend.cohort = cohort;
   backend.reconcile = native.reconcile;
   backend.ensureSchema = async () => { await locator.ensureSchema(); await runStore.ensureSchema?.(); await cohort.ensureSchema(); };

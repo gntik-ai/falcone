@@ -150,6 +150,9 @@ revision and are recorded as refused, with empty logs and zero duration.
 
 Stored `payload.flow` identifies a trusted `flow_run` caller with `flowId`,
 `runId`, `operationId` (step), and `attemptId`; request bodies cannot set it.
+For inner runs, `runId` is the actual run and `rootRunId` identifies the root.
+`flowId` is optional: it comes from a local child run row; when absent,
+`rootFlowId` records the root flow instead.
 The native flow run step inspector links to its latest matching call using a
 tenant- and workspace-scoped activation lookup. The link opens the Function page at
 `/console/functions?function=<resourceId>&activation=<activationId>`.

@@ -25,7 +25,7 @@ async function resourceStep(ctx, type) {
   const { params, operationId, attemptId } = request;
   let resourceId;
   const audited = answer => ({ ...answer, auditActor: principal, auditScope: { tenantId, workspaceId, ...(resourceId ? { resourceId } : {}) },
-    flowAudit: { flowId, runId: authority.actualRunId, ...(authority.actualRunId !== runId ? { rootRunId: runId } : {}), operationId, attemptId, stepType: type, ...(resourceId ? { resourceId } : {}) } });
+    flowAudit: { ...(flowId ? { flowId } : { rootFlowId: authority.rootFlowId }), runId: authority.actualRunId, ...(authority.actualRunId !== runId ? { rootRunId: runId } : {}), operationId, attemptId, stepType: type, ...(resourceId ? { resourceId } : {}) } });
   try {
     assertPayloadSize({ params }, 'input');
     const identity = { tenantId, workspaceId, workspaceIds: [workspaceId], sub: principal, actorType: 'service_account', roles: ['workspace_service_account'] };

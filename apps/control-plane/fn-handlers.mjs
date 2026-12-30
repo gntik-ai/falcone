@@ -334,7 +334,9 @@ function activationOut(r) {
     startedAt: r.started_at, finishedAt: r.finished_at, durationMs: r.duration_ms ?? 0,
     triggerKind: 'manual', statusCode: r.status_code ?? undefined,
     ...r.call_metadata,
-    ...(r.payload?.flow ? { caller: { kind: 'flow_run', id: null, flowId: r.payload.flow.flowId, runId: r.payload.flow.runId, operationId: r.payload.flow.operationId, attemptId: r.payload.flow.attemptId } } : {})
+    ...(r.payload?.flow ? { caller: { kind: 'flow_run', id: null, ...(r.payload.flow.flowId ? { flowId: r.payload.flow.flowId } : {}),
+      ...(r.payload.flow.rootFlowId ? { rootFlowId: r.payload.flow.rootFlowId } : {}),
+      ...(r.payload.flow.rootRunId ? { rootRunId: r.payload.flow.rootRunId } : {}), runId: r.payload.flow.runId, operationId: r.payload.flow.operationId, attemptId: r.payload.flow.attemptId } } : {})
   };
 }
 
