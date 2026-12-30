@@ -635,3 +635,48 @@ database('unexpected AI failures log only safe identifiers and code', async ({ p
     assert.ok(!JSON.stringify([result, logged]).includes(INPUT));
   } finally { console.error = original; }
 });
+
+// #2417: from the flow route, through the real executor and Postgres stores, with a provider double.
+database('an AI step over the monthly limit or without a price never reaches the provider', async ({ pool }) => {
+  const { flowAiCompletion } = await import('../../flow-ai-completions.mjs');
+  const { createLlmExecutor, createLlmProviderStore, createLlmUsageStore } = await import('../../../control-plane-executor/src/runtime/llm-executor.mjs');
+  const providerStore = createLlmProviderStore({ pool });
+  const usageStore = createLlmUsageStore({ pool });
+  let calls = 0;
+  const llmExecutor = createLlmExecutor({ providerStore, usageStore,
+    workspaceSecretStore: { exists: async () => true, getValue: async () => randomUUID() },
+    endpointResolver: async () => ['93.184.216.34'],
+    fetchImpl: async () => {
+      calls++;
+      return Response.json({ choices: [{ message: { content: 'Hello' }, finish_reason: 'stop' }], model: 'model-a',
+        usage: { prompt_tokens: 2, completion_tokens: 3, total_tokens: 5 } });
+    } });
+  await llmExecutor.ensureSchema();
+  await llmExecutor.setProvider('ws-a', { tenantId: 'tenant-a', providerType: 'openai', endpoint: 'https://provider.example.test/v1/chat/completions',
+    allowedModels: ['model-a'], defaultModel: 'model-a', secretRef: { workspaceSecret: 'provider-key' } });
+  const step = async (params = {}) => {
+    const body = JSON.stringify({ operationId: 'step-a', attemptId: 'attempt-a', params: { model: 'model-a', prompt: INPUT, maxTokens: 100, ...params } });
+    const answer = await flowAiCompletion({ pool, env: settings, params: { runId: 'run-a' }, rawBody: Buffer.from(body), llmExecutor,
+      req: { headers: { authorization: `Bearer ${assertion({ body })}` } } });
+    return [answer.statusCode, answer.body.code, answer.body.retryable];
+  };
+  const limit = limitMicros => llmExecutor.putBudget('ws-a', { tenantId: 'tenant-a', currency: 'USD', limitMicros });
+  const original = console.error;
+  console.error = () => {};
+  try {
+    await limit('1000000');
+    assert.deepEqual(await step(), [422, 'LLM_PRICE_MISSING', false]);
+    await llmExecutor.putPrices('ws-a', { tenantId: 'tenant-a', currency: 'USD', entries: [{ providerType: 'openai', model: 'model-a', mode: 'sync', input_micros_per_mtok: 1000000, output_micros_per_mtok: 1000000 }] });
+    // The estimate is above 100 millionths: a limit of 0 and a limit below one cent both refuse it.
+    for (const micros of ['0', '50']) {
+      await limit(micros);
+      assert.deepEqual(await step(), [422, 'LLM_BUDGET_EXCEEDED', false], micros);
+    }
+    assert.deepEqual(await step({ connectionId: 'gone' }), [422, 'LLM_CONNECTION_NOT_FOUND', false]);
+    assert.equal(calls, 0);
+    // The same step passes once the limit has room, so the refusals above came from the limit.
+    await limit('1000');
+    assert.equal((await step())[0], 200);
+    assert.equal(calls, 1);
+  } finally { console.error = original; }
+});

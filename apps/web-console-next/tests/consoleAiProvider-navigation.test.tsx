@@ -4,6 +4,7 @@ import { expect, test, vi } from 'vitest'
 import { buildConsoleSignupPolicyFixture, buildTenantCollectionFixture, buildWorkspaceCollectionFixture, buildWorkspaceFixture } from '@in-falcone/console-api/fixtures'
 import { App } from '../src/App'
 import { changeLocale } from '../src/i18n'
+import { usageRoutes } from './ai-provider-support'
 import { login, tenantUrl, workspaceUrl } from './shell-support'
 
 // Issue #2365: the API can configure a workspace's AI provider, but no console page does.
@@ -28,6 +29,7 @@ function serve() {
     '/v1/auth/signups/policy': buildConsoleSignupPolicyFixture(),
     [`/v1/functions/workspaces/${workspaceId}/secrets`]: { items: [{ secretName: provider.secretRef }], page: { size: 25 } },
     [`/v1/workspaces/${workspaceId}/llm-provider`]: provider,
+    ...Object.fromEntries(Object.entries(usageRoutes(workspaceId)).map(([key, value]) => [key.slice('GET '.length), typeof value === 'function' ? null : value])),
   }
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
     const path = String(input)

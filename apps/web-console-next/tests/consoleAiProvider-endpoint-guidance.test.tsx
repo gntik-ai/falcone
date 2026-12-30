@@ -4,6 +4,7 @@ import { expect, test } from 'vitest'
 import { buildConsoleSignupPolicyFixture, buildTenantCollectionFixture, buildWorkspaceCollectionFixture, buildWorkspaceFixture } from '@in-falcone/console-api/fixtures'
 import { App } from '../src/App'
 import { changeLocale } from '../src/i18n'
+import { usageRoutes } from './ai-provider-support'
 import { chooseOption, login, strictFetch, tenantUrl, workspaceUrl } from './shell-support'
 
 test('OpenAI-compatible endpoint help names /chat/completions while a base address can still be saved unchanged', async () => {
@@ -13,6 +14,7 @@ test('OpenAI-compatible endpoint help names /chat/completions while a base addre
   const endpoint = 'https://openrouter.ai/api/v1'
   const savedBodies: unknown[] = []
   const requests = strictFetch({
+    ...usageRoutes(workspaceId),
     [`GET ${tenantUrl}`]: buildTenantCollectionFixture(),
     'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0],
     [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(),

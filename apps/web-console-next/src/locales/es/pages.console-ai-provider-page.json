@@ -1,9 +1,9 @@
 {
   "title": "Proveedor de IA",
-  "description": "El proveedor de IA por defecto del área de trabajo activa, que usan los pasos de texto con IA de sus flujos. La clave permanece en un secreto del área de trabajo y aquí nunca se escribe ni se muestra.",
+  "description": "Las conexiones de IA del área de trabajo activa, lo que gastan sus pasos con IA y el límite mensual. La clave permanece en un secreto del área de trabajo y aquí nunca se escribe ni se muestra.",
   "activeWorkspace": "Área de trabajo activa",
   "guardDenied": "Sin acceso al proveedor de IA",
-  "guardDeniedDescription": "Solo pueden configurarlo quienes son propietarios o administradores de la organización, o superadministradores de la plataforma.",
+  "guardDeniedDescription": "Solo pueden abrirlo quienes pertenecen a la organización o a sus áreas de trabajo y quienes administran la plataforma.",
   "loading": "Cargando el proveedor de IA",
   "loadError": "No se pudo cargar el proveedor de IA",
   "none": "Esta área de trabajo todavía no tiene un proveedor por defecto.",
@@ -12,7 +12,9 @@
     "endpoint": "Punto de conexión",
     "secret": "Secreto del área de trabajo con la clave",
     "models": "Modelos permitidos",
-    "defaultModel": "Modelo por defecto"
+    "defaultModel": "Modelo por defecto",
+    "connectionId": "Identificador de la conexión",
+    "name": "Nombre de la conexión (opcional)"
   },
   "providerTypes": {
     "openai": "OpenAI",
@@ -38,7 +40,8 @@
       "anthropic": "La dirección HTTPS completa terminada en /v1/messages, por ejemplo https://api.anthropic.com/v1/messages.",
       "gemini": "La dirección HTTPS terminada en /models, por ejemplo https://generativelanguage.googleapis.com/v1beta/models. El servidor añade el nombre del modelo."
     },
-    "endpointHint": "Terminación esperada: {ending}. Puedes guardar esta dirección si tu proveedor usa otra ruta."
+    "endpointHint": "Terminación esperada: {ending}. Puedes guardar esta dirección si tu proveedor usa otra ruta.",
+    "connectionId": "Letras minúsculas, dígitos y guiones. Después no se puede cambiar."
   },
   "addSecret": "Añadir un secreto en Secretos del área de trabajo",
   "secretMissing": "{name} (no está entre los secretos del área de trabajo)",
@@ -49,7 +52,10 @@
     "endpoint": "Escribe una dirección que empiece por https://.",
     "secret": "Elige el secreto del área de trabajo que guarda la clave.",
     "models": "Escribe entre 1 y {max} modelos.",
-    "defaultModel": "Elige el modelo por defecto."
+    "defaultModel": "Elige el modelo por defecto.",
+    "connectionId": "Escribe hasta 63 letras minúsculas, dígitos o guiones, empezando por una letra o un dígito.",
+    "currency": "Escribe un código de moneda de tres letras, como USD.",
+    "amount": "Escribe un importe de 0 o más, con coma decimal, como mucho seis decimales y sin separador de miles."
   },
   "save": "Guardar proveedor",
   "saved": "Proveedor de IA guardado.",
@@ -63,7 +69,10 @@
     "forbidden": "No tienes permiso para esta acción en esta área de trabajo.",
     "notFound": "El área de trabajo no está disponible.",
     "unavailable": "Los proveedores de IA no están habilitados en esta instalación.",
-    "failed": "La operación falló. Inténtalo más tarde."
+    "failed": "La operación falló. Inténtalo más tarde.",
+    "connectionExists": "Esta área de trabajo ya tiene una conexión con ese identificador.",
+    "connectionLimit": "Esta área de trabajo ha alcanzado el número máximo de conexiones.",
+    "currencyLocked": "Esta área de trabajo ya registra su gasto en otra moneda."
   },
   "errorPanel": {
     "support": "Contacta con soporte si el problema persiste.",
@@ -80,5 +89,69 @@
     "loading": "Cargando áreas de trabajo",
     "label": "Seleccionar área de trabajo",
     "placeholder": "Selecciona un área de trabajo…"
+  },
+  "sectionLoading": "Cargando…",
+  "sectionFailed": "No se pudo cargar esta sección",
+  "spending": {
+    "title": "Gasto de este mes",
+    "spent": "Gastado:",
+    "limit": "Límite mensual:",
+    "noLimit": "Sin límite",
+    "monthEnds": "El mes termina:",
+    "zeroLimit": "Un límite de 0 detiene todos los pasos con IA que costarían algo.",
+    "checkedBefore": "El límite se comprueba antes de cada llamada. Las llamadas que se ejecutan a la vez pueden superarlo por una cantidad pequeña.",
+    "currency": "Moneda",
+    "amount": "Importe",
+    "currencyHelp": "Un código de tres letras. No se puede cambiar después de usarlo por primera vez.",
+    "currencyLocked": "Esta área de trabajo ya usa esta moneda.",
+    "amountHelp": "Para cada mes natural, en UTC.",
+    "save": "Guardar límite",
+    "remove": "Quitar límite",
+    "saved": "Límite guardado.",
+    "removed": "Límite quitado.",
+    "notSaved": "No se cambió el límite"
+  },
+  "prices": {
+    "title": "Precios",
+    "caption": "Precio por millón de tokens de cada modelo permitido",
+    "model": "Modelo",
+    "provider": "Tipo de proveedor",
+    "input": "Entrada",
+    "output": "Salida",
+    "missing": "Sin precio",
+    "missingEffect": "Los pasos con IA que usan este modelo se detienen mientras haya un límite.",
+    "empty": "Todavía ninguna conexión permite un modelo."
+  },
+  "connections": {
+    "title": "Conexiones",
+    "empty": "Esta área de trabajo todavía no tiene conexiones.",
+    "default": "Por defecto",
+    "secret": "secreto {name}",
+    "models": "modelos: {models}",
+    "change": "Cambiar",
+    "changeNamed": "Cambiar la conexión {name}",
+    "makeDefault": "Usar por defecto",
+    "makeDefaultNamed": "Usar {name} como conexión por defecto",
+    "remove": "Quitar",
+    "removeNamed": "Quitar la conexión {name}",
+    "add": "Añadir conexión",
+    "cancel": "Cancelar",
+    "addTitle": "Nueva conexión",
+    "changeTitle": "Cambiar {name}",
+    "defaultTitle": "Conexión por defecto",
+    "save": "Guardar conexión",
+    "saved": "Conexión guardada.",
+    "defaultChanged": "{name} es ahora la conexión por defecto.",
+    "notChanged": "No se cambió la conexión",
+    "removeTitle": "Quitar {name}",
+    "removeTypedName": "Escribe {name} para confirmar",
+    "removeImpact": "Los pasos con IA que usen esta conexión fallarán.",
+    "removeDefault": "Es la conexión por defecto: los pasos con IA sin conexión elegida se detienen hasta que otra pase a serlo.",
+    "flowsReading": "Comprobando qué flujos la usan…",
+    "flowsUnknown": "No se pudo comprobar qué flujos la usan.",
+    "flowsUsing": "Flujos que la usan: {flows}.",
+    "flowsNone": "Ningún flujo la usa.",
+    "removing": "Quitando…",
+    "removed": "Se quitó {name}."
   }
 }

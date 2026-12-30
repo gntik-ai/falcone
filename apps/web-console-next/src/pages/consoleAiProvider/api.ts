@@ -1,4 +1,4 @@
-// Default AI provider of a workspace. Only the NAME of a workspace secret travels here: no method
+// AI connections, spending limit and prices of a workspace. Only the NAME of a workspace secret travels here: no method
 // sends or reads a key.
 import { requestConsoleSessionJson } from '@in-falcone/console-api/session'
 import type { JsonValue } from '@in-falcone/console-api/http'
@@ -59,4 +59,88 @@ export const parseModels = (text: string) => [...new Set(text.split(/[\n,]/).map
 
 export function isHttpsUrl(value: string) {
   try { return new URL(value).protocol === 'https:' } catch { return false }
+}
+
+export interface Connection extends Provider {
+  connectionId: string
+  displayName?: string | null
+  isDefault?: boolean
+}
+export type ConnectionInput = Omit<ProviderInput, 'secretRef'> & {
+  secretRef?: Provider['secretRef']
+  auth?: Provider['auth']
+  displayName?: string | null
+  isDefault?: boolean
+}
+
+const connectionsUrl = (workspaceId: string) => `/v1/workspaces/${encodeURIComponent(workspaceId)}/llm-providers`
+const connectionUrl = (workspaceId: string, connectionId: string) => `${connectionsUrl(workspaceId)}/${encodeURIComponent(connectionId)}`
+const usageUrl = (workspaceId: string) => `/v1/workspaces/${encodeURIComponent(workspaceId)}/llm-usage`
+const body = (value: unknown) => value as JsonValue
+
+export const connectionName = (connection: Connection) => connection.displayName || connection.connectionId
+
+export async function listConnections(workspaceId: string): Promise<Connection[]> {
+  const response = await requestConsoleSessionJson<{ items?: Connection[] }>(connectionsUrl(workspaceId), {})
+  return response?.items ?? []
+}
+export function createConnection(workspaceId: string, input: ConnectionInput & { connectionId: string }) {
+  return requestConsoleSessionJson<Connection>(connectionsUrl(workspaceId), { method: 'POST', body: body(input) })
+}
+export function replaceConnection(workspaceId: string, connectionId: string, input: ConnectionInput) {
+  return requestConsoleSessionJson<Connection>(connectionUrl(workspaceId, connectionId), { method: 'PUT', body: body(input) })
+}
+// The API replaces the whole record, so everything stored is sent back with the new mark.
+export function makeDefaultConnection(workspaceId: string, connection: Connection) {
+  const { connectionId, displayName, providerType, endpoint, secretRef, auth, allowedModels, defaultModel } = connection
+  return replaceConnection(workspaceId, connectionId, {
+    displayName, providerType: providerType ?? '', endpoint: endpoint ?? '', secretRef, auth,
+    allowedModels: allowedModels ?? [], defaultModel: defaultModel ?? '', isDefault: true,
+  })
+}
+export function removeConnection(workspaceId: string, connectionId: string) {
+  return requestConsoleSessionJson(connectionUrl(workspaceId, connectionId), { method: 'DELETE' })
+}
+
+// Amounts are millionths of the currency unit, as decimal strings.
+export interface Budget { currency: string; limitMicros: string }
+export interface Price { providerType: string; model: string; mode: string; input_micros_per_mtok: number; output_micros_per_mtok: number }
+export interface Prices { currency: string | null; catalogCurrency: string; entries: Price[] }
+export interface Summary { items: { costMicros?: Record<string, string> }[] }
+
+export const readBudget = (workspaceId: string) => requestConsoleSessionJson<Budget | null>(`${usageUrl(workspaceId)}/budget`, {})
+export const saveBudget = (workspaceId: string, budget: Budget) =>
+  requestConsoleSessionJson<Budget>(`${usageUrl(workspaceId)}/budget`, { method: 'PUT', body: body({ ...budget, period: 'month' }) })
+export const removeBudget = (workspaceId: string) => requestConsoleSessionJson(`${usageUrl(workspaceId)}/budget`, { method: 'DELETE' })
+export const readPrices = (workspaceId: string) => requestConsoleSessionJson<Prices>(`${usageUrl(workspaceId)}/prices`, {})
+export const readSummary = (workspaceId: string, from: Date, to: Date) =>
+  requestConsoleSessionJson<Summary>(`${usageUrl(workspaceId)}/summary?${new URLSearchParams({ from: from.toISOString(), to: to.toISOString() })}`, {})
+
+// The API does not report which flows use a connection, so the draft and the published version of
+// every flow are read. A step that names no connection uses the default one.
+export async function flowsUsing(workspaceId: string, connection: Connection): Promise<string[]> {
+  const base = `/v1/flows/workspaces/${encodeURIComponent(workspaceId)}/flows`
+  const uses = (value: unknown): boolean => {
+    if (!value || typeof value !== 'object') return false
+    const node = value as { taskType?: unknown; input?: { connectionId?: unknown } }
+    if (typeof node.taskType === 'string' && node.taskType.startsWith('llm.')) {
+      const named = node.input?.connectionId
+      if (named === connection.connectionId || (!named && connection.isDefault)) return true
+    }
+    return Object.values(value).some(uses)
+  }
+  const { items } = await requestConsoleSessionJson<{ items: { flowId: string; name?: string; publishedVersion?: number | null }[] }>(base, {})
+  const names: string[] = []
+  // A few at a time: a workspace may hold many flows.
+  for (let start = 0; start < items.length; start += 4) {
+    const found = await Promise.all(items.slice(start, start + 4).map(async (flow) => {
+      const path = `${base}/${encodeURIComponent(flow.flowId)}`
+      const reads = [requestConsoleSessionJson<{ definition?: unknown }>(path, {})]
+      if (flow.publishedVersion != null) reads.push(requestConsoleSessionJson<{ definition?: unknown }>(`${path}/versions/${flow.publishedVersion}`, {}))
+      const records = await Promise.all(reads)
+      return records.some((record) => uses(record?.definition)) ? flow.name || flow.flowId : null
+    }))
+    names.push(...found.filter((name): name is string => name !== null))
+  }
+  return names
 }

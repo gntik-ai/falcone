@@ -219,5 +219,10 @@
   "deleteMissing": "This flow no longer exists.",
   "deleteError": "The flow could not be deleted. Try again.",
   "deleteCancel": "Cancel",
-  "approversHint": "Use up to 20 user:<name or id> or role:<role> entries, separated by commas."
+  "approversHint": "Use up to 20 user:<name or id> or role:<role> entries, separated by commas.",
+  "connection": "Connection",
+  "defaultConnection": "Default",
+  "connectionMissing": "{id} (not found)",
+  "connectionHelp": "Empty uses the default connection of the workspace.",
+  "connectionsFailed": "The connections of the workspace could not be loaded."
 }

@@ -1,5 +1,15 @@
 # API changelog
 
+## AI connections, monthly limit and spending in the console (#2417)
+
+The contract now describes the existing `llm-providers` routes and the
+`llm-usage` `budget`, `prices` and `summary` routes. The monthly limit is checked
+before each provider call and reserves no funds, so calls running at the same
+time can exceed it.
+
+Reads of `llm-providers` and `llm-usage` now answer `403` to a caller scoped to
+other workspaces, as the `llm-provider` read already did.
+
 ## Native Gemini provider (#943)
 
 The existing `gemini` provider type now uses Gemini's native `generateContent`

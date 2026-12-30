@@ -4,6 +4,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import { buildConsoleSignupPolicyFixture, buildTenantCollectionFixture, buildWorkspaceCollectionFixture, buildWorkspaceFixture } from '@in-falcone/console-api/fixtures'
 import { App } from '../src/App'
 import { changeLocale } from '../src/i18n'
+import { usageRoutes } from './ai-provider-support'
 import { chooseOption, login, tenantUrl, workspaceUrl } from './shell-support'
 
 const { workspaceId } = buildWorkspaceFixture()
@@ -29,6 +30,7 @@ beforeEach(async () => {
     '/v1/auth/signups/policy': buildConsoleSignupPolicyFixture(),
     [secretsPath]: { items: [{ secretName: 'model_key' }], page: { size: 25, nextCursor: 'next' } },
     [`${secretsPath}?page%5Bafter%5D=next`]: { items: [{ secretName: 'second_key' }], page: { size: 25 } },
+    ...Object.fromEntries(Object.entries(usageRoutes(workspaceId)).map(([key, value]) => [key.slice('GET '.length), typeof value === 'function' ? null : value])),
   }
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
     const path = String(input)
@@ -103,12 +105,12 @@ test('an endpoint without https is not sent and takes focus', async () => {
   expect(puts).toEqual([])
 })
 
-test.each(['tenant_developer', 'tenant_viewer', 'workspace_viewer'])('%s neither sees the page nor can save', async (role) => {
+test.each(['platform_auditor', 'service_account'])('%s neither sees the page nor reads anything', async (role) => {
   open(role)
   expect(await screen.findByRole('heading', { name: 'No access to the AI provider' }, wait)).toBeVisible()
   expect(screen.queryByRole('link', { name: 'AI provider' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Save provider' })).toBeNull()
-  await waitFor(() => expect(paths.some((path) => path.includes('llm-provider'))).toBe(false))
+  await waitFor(() => expect(paths.some((path) => path.includes('llm-'))).toBe(false))
 })
 
 test('the page is in Spanish when the console is', async () => {
