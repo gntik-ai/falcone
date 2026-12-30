@@ -16,7 +16,10 @@ test('host validation refuses each invalid entry and identifies it', () => {
   assert.throws(() => normalizeFunctionHosts(['api.example.com', 'api.example.com'], env));
   const ten = Array.from({ length: 10 }, (_, index) => `api${index}.example.com`);
   assert.deepEqual(normalizeFunctionHosts(ten, env), ten);
-  assert.throws(() => normalizeFunctionHosts([...ten, 'extra.example.com'], env), /extra.example.com/);
+  assert.throws(() => normalizeFunctionHosts([...ten, 'extra.example.com'], env), {
+    code: 'HTTP_HOST_NOT_ALLOWED',
+    message: 'A Function may name at most 10 hosts: "extra.example.com".'
+  });
   assert.deepEqual(normalizeFunctionHosts(['xn--bcher-kva.example.com'], env), ['xn--bcher-kva.example.com']);
 });
 

@@ -832,7 +832,9 @@ scenario('host declarations require deploy authorization and invalid lists save 
       body: { workspaceId: 'w1', actionName: 'refused', source: { inlineCode: SOURCE }, execution: { runtime: 'python:3.12', allowedHosts: ['api.example.com'] } } }));
     assert.equal(result.statusCode, 400);
     assert.equal(result.body.code, settings.FUNCTION_EGRESS_ENABLED === 'false' ? 'HTTP_EGRESS_DISABLED' : 'HTTP_HOST_NOT_ALLOWED');
-    assert.ok(result.body.message.includes('api.example.com'));
+    assert.equal(result.body.message, `${settings.FUNCTION_EGRESS_ENABLED === 'false'
+      ? 'This installation does not allow outside calls'
+      : 'This host is not allowed by the installation'}: "api.example.com".`);
   }
   assert.equal((await pool.query('SELECT * FROM fn_actions')).rows.length, 0);
   assert.equal((await pool.query('SELECT * FROM function_builds')).rows.length, 0);
