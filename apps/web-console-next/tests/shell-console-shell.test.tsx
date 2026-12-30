@@ -29,7 +29,7 @@ const contextKey = 'in-falcone.console-active-context'
 const tenants = { items: [{ tenantId: 't1', displayName: 'Tenant One' }, { tenantId: 't2', displayName: 'Tenant Two' }] }
 const workspaces = { items: [{ workspaceId: 'w1', tenantId: 't1', displayName: 'Workspace One' }, { workspaceId: 'w2', tenantId: 't1', displayName: 'Workspace Two' }] }
 const names = { es: { region: 'Contexto activo', nav: 'Navegación de consola', account: /^Menú de la cuenta de Synthetic Operator$/, signOut: 'Cerrar sesión', workspace: 'Área de trabajo activa', tenant: 'Organización activa' },
-  en: { region: 'Active context', nav: 'Console navigation', account: /^Account menu for Synthetic Operator$/, signOut: 'Sign out', workspace: 'Active workspace', tenant: 'Active tenant' } }
+  en: { region: 'Active context', nav: 'Console navigation', account: /^Account menu for Synthetic Operator$/, signOut: 'Sign out', workspace: 'Active workspace', tenant: 'Active organization' } }
 
 // Expected label|href|aria-current order for es on /console/overview, including scoped Function grouping.
 const expectedNavigation: Record<string, string[]> = {

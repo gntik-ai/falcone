@@ -207,3 +207,16 @@ test('the back link navigates to the operations list under the next basename', a
   fireEvent.click(screen.getByRole('link', { name: 'Volver a operaciones' }))
   expect(screen.getByRole('heading', { name: 'Operations destination' })).toBeVisible()
 })
+
+vi.mock('../src/shell/context', () => ({ useConsoleContext: () => ({
+  tenants: [{ tenantId: 'synthetic-tenant', displayName: 'Operations organization' }],
+  workspaces: [{ workspaceId: 'synthetic-workspace', displayName: 'Operations workspace' }], activeTenantId: 'synthetic-tenant',
+}) }))
+vi.mock('../src/pages/consoleFlowRun/useUserNames', () => ({ useUserNames: () => new Map([['synthetic-user', 'Operations user']]) }))
+
+test('metadata resolves organization, workspace and actor names', async () => {
+  mockTransport(); open()
+  for (const name of ['Operations organization', 'Operations workspace', 'Operations user']) expect(await screen.findByText(name)).toBeVisible()
+  const metadata = document.querySelector('.operation-metadata')!
+  for (const id of ['synthetic-tenant', 'synthetic-workspace', 'synthetic-user']) expect(within(metadata as HTMLElement).queryByText(id, { exact: true })).toBeNull()
+})

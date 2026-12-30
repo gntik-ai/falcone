@@ -1,3 +1,5 @@
+import { RouteDocumentTitle } from '../src/shell/RouteDocumentTitle'
+import { appRoutes as titleRoutes } from '../src/router'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { Route, Routes } from 'react-router-dom'
@@ -20,7 +22,7 @@ function mock(value: unknown = ready, capabilities: unknown = { capabilities: { 
 }
 function open(route = '/console/workspaces/ws-1/realtime', strict = false) {
   login(['member'])
-  const page = <CapabilitiesProvider><Routes><Route path="/console/workspaces/:workspaceId/realtime" element={<ConsoleRealtimePage />} /><Route path="*" element={<ConsoleRealtimePage />} /></Routes></CapabilitiesProvider>
+  const page = <CapabilitiesProvider><Routes><Route path="/console/workspaces/:workspaceId/realtime" element={<><RouteDocumentTitle routes={titleRoutes} /><ConsoleRealtimePage /></>} /><Route path="*" element={<><RouteDocumentTitle routes={titleRoutes} /><ConsoleRealtimePage /></>} /></Routes></CapabilitiesProvider>
   return renderWithSession(strict ? <StrictMode>{page}</StrictMode> : page, { route })
 }
 const settled = () => screen.findByRole('tab', { name: 'JavaScript' })

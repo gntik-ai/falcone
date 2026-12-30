@@ -1,4 +1,5 @@
 import { lazy, Suspense, type ComponentType } from 'react'
+import { RouteDocumentTitle, withRouteTitles } from './shell/RouteDocumentTitle'
 import { Outlet, type RouteObject, useRoutes } from 'react-router-dom'
 import { StatusPage } from './StatusPage'
 import { ProtectedRoute } from './shell/session'
@@ -23,7 +24,7 @@ export function routerBasename(base = import.meta.env.VITE_BASE_PATH || '/'): st
 
 export function ConsoleRoutes() {
   const routes = useRoutes(appRoutes)
-  return <Suspense fallback={<StatusPage state="loading" />}>{routes}</Suspense>
+  return <><RouteDocumentTitle routes={appRoutes} /><Suspense fallback={<StatusPage state="loading" />}>{routes}</Suspense></>
 }
 
 function WelcomeLoading() {
@@ -60,7 +61,7 @@ export function pendingRouteElement(guard?: GuardKind) {
   return guard ? <Guard kind={guard}>{page}</Guard> : page
 }
 
-export const appRoutes: RouteObject[] = [
+export const appRoutes: RouteObject[] = withRouteTitles([
   {
     element: <Outlet />,
     children: [
@@ -140,4 +141,4 @@ export const appRoutes: RouteObject[] = [
       { path: '*', element: <RouteState state="unknown" /> }
     ]
   }
-]
+])

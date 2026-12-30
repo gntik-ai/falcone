@@ -13,6 +13,8 @@ import { useSession } from './session'
 import { useAccountMenu } from './AccountMenu'
 import { LocaleMenu } from '../i18n/LocaleMenu'
 import { canOpenNavigationPath, isMigratedRoute, navigation, navigationGroups } from './navigation'
+import './layout.css'
+import { FlowNameProvider, usePublishedFlowName } from './useFlowName'
 import { buildBreadcrumbs } from './breadcrumbs'
 
 // Unmigrated pages deliberately hand off to the legacy SPA in the same tab.
@@ -38,10 +40,10 @@ export function Shell() {
   const matches = matchRoutes(shellRoutes, location) ?? []
   const routeWorkspaceId = matches.at(-1)?.params.workspaceId
   const platformGlobal = matches.some((match) => match.route.handle?.platformGlobal)
-  return <ConsoleContextProvider routeWorkspaceId={routeWorkspaceId}><PermissionsProvider><ShellContent platformGlobal={platformGlobal} /></PermissionsProvider></ConsoleContextProvider>
+  return <ConsoleContextProvider routeWorkspaceId={routeWorkspaceId}><PermissionsProvider><FlowNameProvider><ShellContent platformGlobal={platformGlobal} flowId={matches.at(-1)?.params.flowId} /></FlowNameProvider></PermissionsProvider></ConsoleContextProvider>
 }
 
-function ShellContent({ platformGlobal }: { platformGlobal: boolean }) {
+function ShellContent({ platformGlobal, flowId }: { platformGlobal: boolean; flowId?: string }) {
   const { t } = useTranslation('common')
   const { pathname, state, key } = useLocation()
   useEffect(() => {
@@ -76,7 +78,8 @@ function ShellContent({ platformGlobal }: { platformGlobal: boolean }) {
       return resolved === group
     }).map((item) => ({ label: t(`navigation.${item.key}`), href: item.path, icon: (props: { size?: number; 'aria-hidden'?: boolean; className?: string }) => <item.icon {...props} />, current: pathname === item.path || (!('exactActive' in item) && pathname.startsWith(item.path + '/')) }))
   })).filter((group) => group.items.length)
-  const breadcrumbs = buildBreadcrumbs(pathname, t)
+  const flowName = usePublishedFlowName(context.activeWorkspaceId, flowId)
+  const breadcrumbs = buildBreadcrumbs(pathname, t, flowName)
   const account = useAccountMenu()
   const themeOptions = useThemeOptions().filter((option) => option.value === 'light' || option.value === 'dark')
   return <LinkProvider component={ShellLink}>
@@ -86,7 +89,7 @@ function ShellContent({ platformGlobal }: { platformGlobal: boolean }) {
       onTenantSelect={context.selectTenant} tenantLabel={t('shell.tenant')} tenantPlaceholder={t('shell.selectTenant')} tenantEmptyText={t('shell.noTenants')}
       workspaces={context.workspaces.map((workspace) => ({ id: workspace.workspaceId, name: workspace.displayName }))} currentWorkspaceId={context.activeWorkspaceId ?? ''}
       onWorkspaceChange={(workspace) => context.selectWorkspace(workspace.id)} workspaceLabel={t('shell.workspace')} workspaceEmptyText={t('shell.selectWorkspace')}
-      hideWorkspaceContext={platformGlobal} contextRegionLabel={t('shell.context')} contextBusy={context.loading} contextStatus={<ContextStatus />}
+      hideWorkspaceContext={platformGlobal} contextRegionLabel={t('shell.context')} contextBusy={context.loading} contextStatus={<span className="console-context-status"><ContextStatus /></span>}
       user={account.user} userMenuItems={account.userMenuItems} userMenuShowTheme={false} userMenuChildren={<LocaleMenu />} onSignOut={account.onSignOut}
       usage={null} helpHref={null}
       topbar={{ breadcrumb: <LinkProvider component={ContentLink}><Breadcrumbs items={breadcrumbs} /></LinkProvider>, environment: null, search: null, notifications: null, theme: 'cycle', themeOptions, user: null }}>

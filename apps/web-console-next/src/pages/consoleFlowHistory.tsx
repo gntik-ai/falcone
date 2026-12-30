@@ -7,6 +7,7 @@ import type { ApiError } from '@in-falcone/console-api/http'
 import { useConsoleContext } from '../shell/context'
 import { usePermissions } from '../shell/permissions'
 import i18n from '../i18n'
+import { useFlowName } from '../shell/useFlowName'
 import es from '../locales/es/pages.console-flow-history-page.json'
 import en from '../locales/en/pages.console-flow-history-page.json'
 import { emptyFilters, listExecutions, type ExecutionFilters, type ExecutionPage, type ExecutionSummary } from './consoleFlowHistory/api'
@@ -34,6 +35,7 @@ function failureFrom(cause: unknown): Failure {
 function History({ workspaceId, flowId }: { workspaceId: string; flowId: string }) {
   const { t } = useTranslation('pages.console-flow-history-page')
   const location = useLocation()
+  const flowName = useFlowName(workspaceId, flowId) ?? ''
   const announce = useAnnounce()
   const [query, setQuery] = useState({ filters: emptyFilters, tokens: [] as string[], attempt: 0 })
   const key = JSON.stringify(query)
@@ -81,8 +83,8 @@ function History({ workspaceId, flowId }: { workspaceId: string; flowId: string 
     retryLabel={t('retry')} retrying={busy} onRetry={retry} className="min-w-0"
     labels={{ title: t('errorTitle'), message: t('errorDescription'), support: t('support'), retry: t('retry'), retrying: t('retrying'), retryingStatus: t('retrying'), requestId: t('requestId'), copyRequestId: t('copyRequestId'), copied: t('copied'), requestIdCopied: t('copied'), details: t('details') }} />
   return <Page width="wide" title={null} description={null} actions={null} actionBar={null} actionBarLabel={t('actions')} className="console-flow-history min-w-0 space-y-4 wrap-anywhere" data-testid="console-flow-history-page"
-    header={<PageHeader as="div" wrapTitle={true} title={t('title')} description={flowId} breadcrumbs={[{ label: t('flows'), href: '/console/flows' }]} status="" statuses={{}} meta={[]} tabs={null} actions={[]}
-      labels={{ title: t('title'), description: flowId, moreActions: t('actions'), sections: t('actions') }} />}>
+    header={<PageHeader as="div" wrapTitle={true} title={t('title')} description={flowName} breadcrumbs={[{ label: t('flows'), href: '/console/flows' }]} status="" statuses={{}} meta={[]} tabs={null} actions={[]}
+      labels={{ title: t('title'), description: flowName, moreActions: t('actions'), sections: t('actions') }} />}>
     {trigger?.flowId === flowId && <section role="status" data-testid="flow-trigger-success">
       <InlineCallout tone="success" title={t('triggerTitle')} description={t('triggerDescription', { scheduleId: trigger.scheduleId })}
         actions={[{ id: 'refresh', label: t('refresh'), variant: 'secondary', disabled: busy, onClick: retry }]}
@@ -148,7 +150,7 @@ export default function ConsoleFlowHistoryPage() {
   return <I18nProvider locale={language.language}><LiveAnnouncer>
     {!flowId ? <EmptyState icon={undefined} title={t('blocked')} description={t('missingFlow')} primaryAction={<Link href="/console/flows" tone="primary" underline="always" external={false} externalLabel="" className={focus}>{t('back')}</Link>} secondaryAction={null} titleAs="h2" bordered={false} className="min-w-0" />
       : !activeWorkspaceId ? <Page width="wide" title={null} description={null} actions={null} actionBar={null} actionBarLabel={t('actions')} className="min-w-0 space-y-4 wrap-anywhere"
-        header={<PageHeader as="div" wrapTitle={true} title={t('title')} description={flowId} breadcrumbs={[{ label: t('flows'), href: '/console/flows' }]} status="" statuses={{}} meta={[]} tabs={null} actions={[]}
-          labels={{ title: t('title'), description: flowId, moreActions: t('actions'), sections: t('actions') }} />}><WorkspaceGate /></Page> : <History key={`${activeWorkspaceId}:${flowId}`} workspaceId={activeWorkspaceId} flowId={flowId} />}
+        header={<PageHeader as="div" wrapTitle={true} title={t('title')} description="" breadcrumbs={[{ label: t('flows'), href: '/console/flows' }]} status="" statuses={{}} meta={[]} tabs={null} actions={[]}
+          labels={{ title: t('title'), description: '', moreActions: t('actions'), sections: t('actions') }} />}><WorkspaceGate /></Page> : <History key={`${activeWorkspaceId}:${flowId}`} workspaceId={activeWorkspaceId} flowId={flowId} />}
   </LiveAnnouncer></I18nProvider>
 }

@@ -303,7 +303,7 @@ function FunctionsConsole({ tenantId, workspaceId }: { tenantId: string; workspa
     <div className="min-w-0 space-y-6 xl:col-span-3">
       <div className="grid min-w-0 gap-6 lg:grid-cols-2">
         <section aria-labelledby="functions-data-deploy" className="min-w-0 space-y-3">
-          <SectionHeader title={t('deployTitle')} description={undefined} count={undefined} actions={[]} as="h2" bordered={true} headingId="functions-data-deploy" />
+          <SectionHeader title={t('deployTitle')} description={null} count={undefined} actions={[]} as="h2" bordered={true} headingId="functions-data-deploy" />
           <Field invalid={deployInvalid} className="min-w-0">
             <FieldLabel htmlFor="functions-data-spec">{t('deploySpecLabel')}</FieldLabel>
             <Textarea id="functions-data-spec" value={deploySpec} onChange={(event) => setDeploySpec(event.target.value)} invalid={deployInvalid} disabled={busy} rows={7} resize="vertical" size="md" className="min-w-0 font-mono" />
@@ -318,7 +318,7 @@ function FunctionsConsole({ tenantId, workspaceId }: { tenantId: string; workspa
           <div ref={deployPanel}>{deployError ? <FailurePanel failure={deployError} kind="deploy" retry={() => void deploy(true)} retrying={operation === 'deploy'} /> : null}</div>
         </section>
         <section aria-labelledby="functions-data-invoke" className="min-w-0 space-y-3">
-          <SectionHeader title={t('invokeTitle')} description={undefined} count={undefined} actions={[]} as="h2" bordered={true} headingId="functions-data-invoke" />
+          <SectionHeader title={t('invokeTitle')} description={null} count={undefined} actions={[]} as="h2" bordered={true} headingId="functions-data-invoke" />
           <Field invalid={inputInvalid} className="min-w-0">
             <FieldLabel htmlFor="functions-data-input">{t('inputLabel')}</FieldLabel>
             <Textarea id="functions-data-input" value={input} onChange={(event) => setInput(event.target.value)} invalid={inputInvalid} disabled={busy} rows={5} resize="vertical" size="md" className="min-w-0 font-mono" />
@@ -338,7 +338,7 @@ function FunctionsConsole({ tenantId, workspaceId }: { tenantId: string; workspa
       </div>
       <div className="grid min-w-0 gap-6 lg:grid-cols-2">
         <section aria-labelledby="functions-data-result" className="min-w-0 space-y-3">
-          <SectionHeader title={t('resultTitle')} description={undefined} count={undefined} actions={[]} as="h2" bordered={true} headingId="functions-data-result" />
+          <SectionHeader title={t('resultTitle')} description={null} count={undefined} actions={[]} as="h2" bordered={true} headingId="functions-data-result" />
           <div ref={resultPanel} className="min-w-0 space-y-3">
             {invokeError ? failureView(invokeError, 'invoke', () => void invoke(true), operation === 'invoke') : null}
             {result ? <div className="min-w-0 space-y-2">
@@ -350,7 +350,7 @@ function FunctionsConsole({ tenantId, workspaceId }: { tenantId: string; workspa
           </div>
         </section>
         <section aria-labelledby="functions-data-activations" className="min-w-0 space-y-3">
-          <SectionHeader title={t('activationsTitle')} description={undefined} count={undefined} actions={[]} as="h2" bordered={true} headingId="functions-data-activations" />
+          <SectionHeader title={t('activationsTitle')} description={null} count={undefined} actions={[]} as="h2" bordered={true} headingId="functions-data-activations" />
           <div ref={activationsPanel} className="min-w-0 space-y-3">
             {operation === 'activations'
               ? <section aria-busy={true} aria-label={t('activationsLoading')}><div aria-hidden={true}><TableSkeleton rows={3} columns={3} label={t('activationsLoading')} className="min-w-0" /></div><Text variant="body" tone="muted">{t('activationsLoadingDescription')}</Text></section>

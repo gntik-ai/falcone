@@ -1,3 +1,5 @@
+import { RouteDocumentTitle } from '../src/shell/RouteDocumentTitle'
+import { appRoutes as titleRoutes } from '../src/router'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
@@ -31,7 +33,7 @@ function install(variants = ['success']) {
 }
 function open(entry = '/next/password-recovery', app = false) {
   const router = createMemoryRouter(app ? [{ path: '*', element: <App /> }] : [
-    { path: '/password-recovery', element: <RecoveryPage /> },
+    { path: '/password-recovery', element: <><RouteDocumentTitle routes={titleRoutes} /><RecoveryPage /></> },
     { path: '/login', element: <LoginPage /> },
   ], { basename: '/next', initialEntries: [entry] })
   const rendered = render(<StrictMode><RouterProvider router={router} /></StrictMode>)

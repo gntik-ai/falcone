@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Link as RouterLink } from 'react-router-dom'
 import { I18nProvider, Page, Input, Field, FieldLabel, SimpleSelect, Link, StatusTag, Timestamp, EmptyState, LiveAnnouncer, useAnnounce } from '@gntik-ai/ui'
 import { PageHeader, PageToolbar, DataTable, PaginationFooter, NoResultsEmpty, NotFoundEmpty, NoAccessEmpty, TableSkeleton, ErrorPanel, type DataTableColumn } from '@gntik-ai/blocks'
+import { useUserNames } from './consoleFlowRun/useUserNames'
 import { useConsoleContext } from '../shell/context'
 import i18n from '../i18n'
 import es from '../locales/es/pages.console-operations-page.json'
@@ -62,11 +63,13 @@ function Operations() {
     rowsPerPage: t('rowsPerPage'), rowsPerPageLabel: t('rowsPerPage'), rangeSummary: (from: number, to: number, total: number) => t('range', { from, to, total }),
     paginationNav: () => t('pagination'), previous: t('previous'), next: t('next'), page: (page: number) => t('page', { page }),
   }
+  const { workspaces } = useConsoleContext()
+  const userNames = useUserNames(true)
   const columns: DataTableColumn<OperationSummary>[] = [
     { id: 'type', header: t('type'), sortable: false, accessor: (row) => row.operationType, cell: (row) => <Link render={<RouterLink to={`/console/operations/${encodeURIComponent(row.operationId)}`} />} tone="primary" underline="always" external={false} externalLabel="">{row.operationType}</Link> },
     { id: 'status', header: t('statusLabel'), sortable: false, cell: (row) => <OperationStatusBadge status={row.status} /> },
-    { id: 'actor', header: t('actor'), sortable: false, accessor: (row) => row.actorId },
-    { id: 'workspace', header: t('workspace'), sortable: false, accessor: (row) => row.workspaceId ?? t('missing') },
+    { id: 'actor', header: t('actor'), sortable: false, accessor: (row) => userNames.get(row.actorId) ?? row.actorId },
+    { id: 'workspace', header: t('workspace'), sortable: false, accessor: (row) => workspaces.find((workspace) => workspace.workspaceId === row.workspaceId)?.displayName ?? row.workspaceId ?? t('missing') },
     { id: 'created', header: t('created'), sortable: false, cell: (row) => <Timestamp value={row.createdAt} locale={language.language} format="absolute" live={false} tooltip={false} fallback={row.createdAt} dateOptions={{ dateStyle: 'medium', timeStyle: 'short' }} /> },
   ]
   const back = <Link href="/console/overview" underline="always">{t('back')}</Link>

@@ -5,7 +5,7 @@ import { navigation } from './navigation'
 function decode(segment: string) {
   try { return decodeURIComponent(segment) } catch { return segment }
 }
-export function buildBreadcrumbs(pathname: string, t: TFunction): BreadcrumbItem[] {
+export function buildBreadcrumbs(pathname: string, t: TFunction, flowName?: string): BreadcrumbItem[] {
   const path = pathname.replace(/\/+$/, '') || '/console'
   // Account pages have translated breadcrumbs without shell navigation items.
   const match = [...navigation, { path: '/console/settings', key: 'settings' }, { path: '/console/profile', key: 'profile' }].sort((a, b) => b.path.length - a.path.length).find((item) => path === item.path || path.startsWith(item.path + '/'))
@@ -17,7 +17,7 @@ export function buildBreadcrumbs(pathname: string, t: TFunction): BreadcrumbItem
   const [id, child, executionId] = segments
   const translated = (key: string, value = id) => t(`shell.breadcrumb.${key}`, { id: decode(value) })
   if (base === '/console/flows') {
-    items.push({ label: translated('flow'), href: child ? `${base}/${id}` : undefined })
+    items.push({ label: flowName ?? translated('flow'), href: child ? `${base}/${id}` : undefined })
     if (child === 'runs') items.push({ label: translated('runs'), href: executionId ? `${base}/${id}/runs` : undefined })
     if (executionId) items.push({ label: translated('execution', executionId) })
   } else if (base === '/console/mcp/servers') {

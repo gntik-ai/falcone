@@ -34,11 +34,6 @@ function Recovery() {
   const stateLink = failure?.status === 403 || failure?.status === 404
 
   useEffect(() => () => request.current?.abort(), [])
-  useEffect(() => {
-    const previousTitle = document.title
-    document.title = t('documentTitle')
-    return () => { document.title = previousTitle }
-  }, [t])
   const retryButton = () => Array.from(result.current?.querySelectorAll('button') ?? []).find((button) => button.textContent === t('retry'))
   useLayoutEffect(() => {
     if (busy || !restoreFocus.current) return

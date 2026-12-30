@@ -23,11 +23,6 @@ export default function NotFoundPage() {
   const canGoBack = typeof historyIndex === 'number' && historyIndex > 0
 
   useEffect(() => { titleRef.current?.focus() }, [])
-  useEffect(() => {
-    const previousTitle = document.title
-    document.title = t('documentTitle')
-    return () => { document.title = previousTitle }
-  }, [t])
 
   return <StatusLayout mainId="not-found-main" tone="neutral" fullScreen={false} className="min-w-0"
     header={<Logo size={24} wordmark={true} aria-label={t('logo')} />} footer={null}

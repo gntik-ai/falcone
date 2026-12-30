@@ -1,3 +1,5 @@
+import { RouteDocumentTitle } from '../src/shell/RouteDocumentTitle'
+import { appRoutes as titleRoutes } from '../src/router'
 import { buildConsoleSignupPolicyFixture } from '@in-falcone/console-api/fixtures'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { StrictMode } from 'react'
@@ -24,7 +26,7 @@ function mock(response: unknown = ready) {
 }
 function open(role = 'platform_auditor', strict = false) {
   login([role])
-  const page = <ConsoleContextProvider><ConsoleRuntimePage /></ConsoleContextProvider>
+  const page = <ConsoleContextProvider><><RouteDocumentTitle routes={titleRoutes} /><ConsoleRuntimePage /></></ConsoleContextProvider>
   return renderWithSession(strict ? <StrictMode>{page}</StrictMode> : page, { route: '/console/runtime' })
 }
 const settled = () => screen.findByText('platform')
@@ -179,13 +181,14 @@ test('network failure clears the previous status and offers retry', async () => 
 test.each(['es', 'en'] as const)('document title and its restoration follow locale %s', async (locale) => {
   await i18n.changeLanguage(locale)
   const copy = locale === 'es' ? es : en
+  const previousTitle = document.title
   mock(); const view = open(); await settled()
   expect(document.title).toBe(copy.documentTitle)
   fireEvent.click(screen.getByRole('tab', { name: copy.history }))
   const date = screen.getByRole('list', { name: copy.history }).querySelector('time')
   expect(date).toHaveAttribute('dateTime', new Date(ready.lastTransitionAt).toISOString())
   view.unmount()
-  expect(document.title).toBe(copy.consoleTitle)
+  expect(document.title).toBe(previousTitle)
 })
 
 test.each(['rejected', 'refresh-ok', 'after-refresh'])('401 session flow: %s', async (variant) => {

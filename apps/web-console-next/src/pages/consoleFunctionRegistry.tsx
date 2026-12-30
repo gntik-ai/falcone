@@ -93,11 +93,12 @@ function Registry({ workspaceId }: { workspaceId: string }) {
       if (mounted.current) { setRegisterError(failureFrom(cause)); announce(t('registerError'), 'assertive') }
     } finally { inFlight.current = false; if (mounted.current) setBusy(false) }
   }
+  const statusLabel = (status: string) => t(`statusLabels.${status}`, { defaultValue: status.replace(/_/g, ' ') })
   const columns: DataTableColumn<FunctionRecord>[] = [
     { id: 'name', header: t('name'), sortable: false, cell: (fn) => fn.name },
     { id: 'runtime', header: t('runtime'), sortable: false, cell: (fn) => <div><Text as="p" variant="body" tone="default">{fn.runtime}</Text><Text as="p" variant="supporting" tone="muted">{t('handlerValue', { handler: fn.handler ?? 'main' })}</Text></div> },
-    { id: 'status', header: t('status'), sortable: false, cell: (fn) => <StatusTag status={fn.status} label={fn.status} statuses={{ [fn.status]: { label: fn.status, tone: 'neutral' } }} uppercase={false} /> },
-    { id: 'runtime_status', header: t('runtimeStatus'), sortable: false, cell: (fn) => <Badge tone="neutral" variant="outline" size="sm" shape="rounded" dot={false} onRemove={undefined} removeLabel="">{fn.runtime_status}</Badge> },
+    { id: 'status', header: t('status'), sortable: false, cell: (fn) => <StatusTag status={fn.status} label={statusLabel(fn.status)} statuses={{ [fn.status]: { label: statusLabel(fn.status), tone: 'neutral' } }} uppercase={false} /> },
+    { id: 'runtime_status', header: t('runtimeStatus'), sortable: false, cell: (fn) => <Badge tone="neutral" variant="outline" size="sm" shape="rounded" dot={false} onRemove={undefined} removeLabel="">{statusLabel(fn.runtime_status)}</Badge> },
     ...(can('workspace.write') ? [{ id: 'actions', header: t('actions'), sortable: false, cell: (fn: FunctionRecord) => <Button type="button" variant="destructive" size="sm" loading={false} disabled={false} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} aria-label={t('deleteNamed', { name: fn.name })} onClick={(event) => { opener.current = event.currentTarget; setDeleting(fn) }}>{t('delete')}</Button> }] : []),
   ]
   if (listError?.status === 403) return <NoAccessEmpty resource={t('title')} owner="" showRequestAccess={false} onRequestAccess={undefined} action={undefined} defaultRequested={false} titleAs="h2" bordered={false} className="min-w-0" labels={{ title: () => t('noAccess'), description: () => listError?.reason || listError?.message || t('noAccessDescription'), request: '', requested: '', sent: '' }} />

@@ -48,8 +48,8 @@
   "details": "Detalles",
   "support": "Contactar con soporte",
   "edit": "Editar",
-  "documentTitle": "Tiempo real | In Falcone",
-  "consoleTitle": "In Falcone Console",
+  "documentTitle": "Tiempo real del área de trabajo | Falcone",
+  "consoleTitle": "Resumen | Falcone",
   "entries": {
     "realtime-js-browser-basic": {
       "label": "JavaScript (navegador) — suscripción WebSocket",

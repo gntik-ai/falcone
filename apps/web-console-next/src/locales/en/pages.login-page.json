@@ -1,5 +1,5 @@
 {
-  "documentTitle": "Sign in · In Falcone Console",
+  "documentTitle": "Sign in | Falcone",
   "title": "Sign in to In Falcone Console",
   "subtitle": "Authentication backed by Keycloak, the same identity layer that protects the rest of the platform.",
   "logo": "In Falcone",
@@ -61,7 +61,7 @@
   "statuses": {
     "login": {
       "title": "Sign in to Falcone",
-      "message": "Use your console credentials to access your tenants and workspaces."
+      "message": "Use your console credentials to access your organizations and workspaces."
     },
     "active": {
       "title": "Account active",
@@ -69,7 +69,7 @@
     },
     "signup": {
       "title": "Create your console account",
-      "message": "Complete registration to request access to Falcone or activate signup for your tenant."
+      "message": "Complete registration to request access to Falcone or activate signup for your organization."
     },
     "pending_activation": {
       "title": "Your registration is pending activation",

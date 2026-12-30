@@ -56,7 +56,7 @@ const manifest: ParityManifest = {
   data: [
     // The wrapping title span owns the text; :text-is on h1 only checks its own text nodes.
     { name: 'title', locator: { es: 'h1:has(> span:text-is("Detalle de operación"))', en: 'h1:has(> span:text-is("Operation detail"))' } },
-    ...['synthetic-workspace-create', 'synthetic-user', 'synthetic-tenant', 'synthetic-workspace', 'synthetic-correlation', 'synthetic-saga'].map((value) => ({ name: value, locator: `.operation-metadata dd :text-is("${value}")` })),
+    ...['synthetic-workspace-create', 'synthetic-user', 'Synthetic Tenant', 'Synthetic Workspace', 'synthetic-correlation', 'synthetic-saga'].map((value) => ({ name: value, locator: `.operation-metadata dd :text-is("${value}")` })),
     { name: 'eight metadata fields', locator: '.operation-metadata dt >> nth=0' },
     { name: 'first log', locator: 'td:text-is("' + entries[0].message + '")' },
     { name: 'range', locator: { es: 'p:text-is("1–20 de 45")', en: 'p:text-is("1–20 of 45")' } },

@@ -43,7 +43,7 @@ test('shell organization picker omits deleted organizations while inventory stil
   setup('superadmin')
   renderWithSession(<Routes><Route element={<Shell />}><Route path="/console/tenants" element={<ConsoleTenantsPage />} /></Route></Routes>, { route: '/console/tenants' })
   await screen.findByRole('rowheader', { name: 'Deleted organization' })
-  fireEvent.click(screen.getByRole('combobox', { name: 'Active tenant' }))
+  fireEvent.click(screen.getByRole('combobox', { name: 'Active organization' }))
   expect(await screen.findByRole('option', { name: 'Active organization' })).toBeVisible()
   expect(screen.queryByRole('option', { name: 'Deleted organization' })).toBeNull()
 })
