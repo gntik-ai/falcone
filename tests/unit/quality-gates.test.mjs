@@ -10,6 +10,23 @@ test('isSemver accepts stable and prerelease versions', () => {
   assert.equal(isSemver('latest'), false);
 });
 
+test('collectContractViolations exempts only the public flow hook POST from the 403 requirement', () => {
+  const operation = { responses: { '401': { description: 'Unauthorized' } } };
+  const violations = collectContractViolations({
+    paths: {
+      '/v1/flow-hooks/{hookId}': { post: operation, get: operation },
+      '/v1/flow-hooks/{hookId}/deliveries': { post: operation },
+      '/v1/flows/workspaces/{workspaceId}/flows/{flowId}/runs': { post: operation }
+    }
+  });
+
+  assert.deepEqual(violations.filter((violation) => violation.includes('403 authorization error response')), [
+    'GET /v1/flow-hooks/{hookId} must declare a 403 authorization error response.',
+    'POST /v1/flow-hooks/{hookId}/deliveries must declare a 403 authorization error response.',
+    'POST /v1/flows/workspaces/{workspaceId}/flows/{flowId}/runs must declare a 403 authorization error response.'
+  ]);
+});
+
 test('validateImagePolicy rejects mutable tags and missing repositories', () => {
   const violations = validateImagePolicy({
     controlPlane: {

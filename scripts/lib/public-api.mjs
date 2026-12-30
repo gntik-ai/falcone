@@ -1,3 +1,4 @@
+import { isPublicFlowHook } from './flow-hook-policy.mjs';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
@@ -191,9 +192,12 @@ function normalizeSecurity(operation) {
   return Array.isArray(operation?.security) && operation.security.length > 0;
 }
 
-function resolveGatewayProfiles(gatewayRouting, familyId) {
+export function resolveGatewayProfiles(gatewayRouting, familyId, path = '', method = '') {
   const routingFamilies = new Map((gatewayRouting?.spec?.families ?? []).map((family) => [family.id, family]));
-  const routing = routingFamilies.get(familyId) ?? {};
+  const familyRouting = routingFamilies.get(familyId) ?? {};
+  const hookRoute = familyId === 'flows' && isPublicFlowHook(path, method)
+    ? gatewayRouting?.spec?.publicRoutes?.find(route => route.id === 'public-flow-hook') : undefined;
+  const routing = hookRoute ? { ...familyRouting, ...hookRoute } : familyRouting;
   const qosProfileName = routing.qosProfile ?? null;
   const requestValidationProfileName = routing.requestValidationProfile ?? null;
   const qosProfile = qosProfileName ? gatewayRouting?.spec?.qosProfiles?.[qosProfileName] ?? {} : {};
@@ -222,7 +226,7 @@ export function buildRouteCatalog(
     .map(({ path, method, operation }) => {
       const family = taxonomy.families.find((entry) => entry.id === operation['x-family']);
       const { routing, qosProfileName, requestValidationProfileName, qosProfile, requestValidationProfile } =
-        resolveGatewayProfiles(gatewayRouting, operation['x-family']);
+        resolveGatewayProfiles(gatewayRouting, operation['x-family'], path, method);
       const requiredHeaders = normalizeRequiredHeaders(document, operation);
       const supportsIdempotencyKey = resolveParameters(document, operation).some(parameter => parameter?.in === 'header' && parameter.name === 'Idempotency-Key');
 
@@ -249,7 +253,7 @@ export function buildRouteCatalog(
         gatewayRetryProfile: qosProfile.retryProfile ?? null,
         maxRequestBodyBytes: requestValidationProfile.maxBodyBytes ?? null,
         allowedContentTypes: requestValidationProfile.allowedContentTypes ?? [],
-        correlationIdRequired: isRealtimeSseOperation(path, operation) ? false : gatewayRouting?.spec?.correlationHeader?.required !== false,
+        correlationIdRequired: isRealtimeSseOperation(path, operation) || isPublicFlowHook(path, method) ? false : gatewayRouting?.spec?.correlationHeader?.required !== false,
         correlationIdGeneratedWhenMissing: gatewayRouting?.spec?.correlationHeader?.generateWhenMissing === true,
         tenantBinding: operation['x-tenant-binding'] ?? routing.tenantBinding ?? null,
         workspaceBinding: operation['x-workspace-binding'] ?? routing.workspaceBinding ?? null,
@@ -453,19 +457,19 @@ function collectOperationViolations(document, taxonomy, violations) {
     // prefix. Keep this exception confined to its exact GET operation and path.
     const isSecretInventory = familyId === 'platform' && method === 'get'
       && operation.operationId === 'listSecretInventory' && path === '/v1/secrets/inventory';
-    if (!isSecretInventory && !allowedPrefixes.some((prefix) => path.startsWith(prefix))) {
+    if (!isSecretInventory && !(familyId === 'flows' && isPublicFlowHook(path, method)) && !allowedPrefixes.some((prefix) => path.startsWith(prefix))) {
       violations.push(`${method.toUpperCase()} ${path} must use one of the allowed prefixes (${allowedPrefixes.join(', ')}) for family ${familyId}.`);
     }
 
-    if (!headers.includes(taxonomy.shared_http.headers.api_version.name) && !(method === 'get' && isRealtimeSseOperation(path, operation))) {
+    if (!isPublicFlowHook(path, method) && !headers.includes(taxonomy.shared_http.headers.api_version.name) && !(method === 'get' && isRealtimeSseOperation(path, operation))) {
       violations.push(`${method.toUpperCase()} ${path} must require ${taxonomy.shared_http.headers.api_version.name}.`);
     }
 
-    if (!headers.includes(taxonomy.shared_http.headers.correlation_id.name) && !(method === 'get' && isRealtimeSseOperation(path, operation))) {
+    if (!isPublicFlowHook(path, method) && !headers.includes(taxonomy.shared_http.headers.correlation_id.name) && !(method === 'get' && isRealtimeSseOperation(path, operation))) {
       violations.push(`${method.toUpperCase()} ${path} must require ${taxonomy.shared_http.headers.correlation_id.name}.`);
     }
 
-    if (declaredMutationMethods.has(method) && !resolveParameters(document, operation).some(parameter => parameter?.in === 'header' && parameter.name === taxonomy.shared_http.headers.idempotency_key.name)) {
+    if (!isPublicFlowHook(path, method) && declaredMutationMethods.has(method) && !resolveParameters(document, operation).some(parameter => parameter?.in === 'header' && parameter.name === taxonomy.shared_http.headers.idempotency_key.name)) {
       violations.push(`${method.toUpperCase()} ${path} must declare ${taxonomy.shared_http.headers.idempotency_key.name}.`);
     }
 
@@ -575,8 +579,8 @@ function collectRouteCatalogViolations(document, taxonomy, routeCatalog, gateway
       violations.push(`Route catalog entry ${operation.operationId} must preserve method/path ${method.toUpperCase()} ${path}.`);
     }
 
-    const routing = routingById.get(route.family);
-    if (!routing) continue;
+    const routing = resolveGatewayProfiles(gatewayRouting, route.family, path, method).routing;
+    if (!routingById.has(route.family)) continue;
 
     if (route.gatewayAuthMode !== routing.authMode) {
       violations.push(`Route catalog entry ${operation.operationId} must expose gatewayAuthMode ${routing.authMode}.`);

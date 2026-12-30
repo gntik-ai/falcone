@@ -785,5 +785,35 @@
     "method": "DELETE",
     "path": "/v1/tenants/{tenantId}/users/{userId}/workspace-access",
     "privilege_domain": "structural_admin"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks",
+    "privilege_domain": "data_access"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks/{hookId}",
+    "privilege_domain": "data_access"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks/{hookId}/pause",
+    "privilege_domain": "data_access"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks/{hookId}/resume",
+    "privilege_domain": "data_access"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks/{hookId}/rotate-secret",
+    "privilege_domain": "data_access"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/flow-hooks/{hookId}",
+    "privilege_domain": "data_access"
   }
 ]

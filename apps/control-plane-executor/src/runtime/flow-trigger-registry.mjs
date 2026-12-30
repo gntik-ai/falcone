@@ -893,7 +893,7 @@ export async function wireFlowTriggers({
   logger = console,
 } = {}) {
   if (nativeScheduleGateway) {
-    // Native publication already writes cron rows atomically. Other listeners still require Temporal.
+    // Native publication writes cron and public webhook rows atomically. Platform events still require Temporal.
     const registry = { scheduleGateway: nativeScheduleGateway,
       async registerTriggers() { return { cron: [], webhooks: [], events: [] }; },
       async swapTriggers() { return { cron: [], webhooks: [], events: [] }; },

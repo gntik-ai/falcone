@@ -300,6 +300,7 @@ export async function ensureSchema(pool) {
   await pool.query('CREATE INDEX IF NOT EXISTS fn_activations_resource_started_idx ON fn_activations (resource_id, started_at DESC, activation_id DESC)');
   await pool.query(readFileSync(new URL('./migrations/006-native-function-settings.sql', import.meta.url), 'utf8'));
   await pool.query(readFileSync(new URL('./migrations/007-function-build-quota-wait.sql', import.meta.url), 'utf8'));
+  await pool.query(readFileSync(new URL('./migrations/008-function-preparations.sql', import.meta.url), 'utf8'));
   await pool.query("ALTER TABLE fn_activations ADD COLUMN IF NOT EXISTS backend TEXT CHECK (backend IN ('knative','native'))");
   await pool.query(readFileSync(new URL('./migrations/002-activation-acceptance.sql', import.meta.url), 'utf8'));
   await pool.query(readFileSync(new URL('./migrations/006-function-flow-run-index.sql', import.meta.url), 'utf8'));
@@ -523,7 +524,8 @@ function legacyFnVersionSummary(action) {
   };
 }
 
-async function snapshotFnActionVersion(pool, row, { createdBy = null, originType = 'publish', originVersionId = null } = {}) {
+// activate=false saves the version while another one keeps answering (the route decides which).
+async function snapshotFnActionVersion(pool, row, { createdBy = null, originType = 'publish', originVersionId = null, activate = true } = {}) {
   const versionId = newFnVersionId();
   const { rows } = await pool.query(
     `INSERT INTO fn_action_versions (
@@ -568,6 +570,7 @@ async function snapshotFnActionVersion(pool, row, { createdBy = null, originType
     ]);
   const version = rows[0];
   if (!version) return null;
+  if (!activate) return version;
   await pool.query(
     `UPDATE fn_action_versions
         SET status='historical', updated_at=NOW()
@@ -615,7 +618,7 @@ export async function upsertFnAction(pool, a) {
       [JSON.stringify(a.plainSettings), row.tenant_id, row.workspace_id, row.resource_id]);
     row.plain_settings = a.plainSettings;
   }
-  if (row) await snapshotFnActionVersion(pool, row, { createdBy: a.createdBy, originType: 'publish' });
+  if (row) await snapshotFnActionVersion(pool, row, { createdBy: a.createdBy, originType: 'publish', activate: !a.keepActiveVersion });
   return row;
 }
 export async function getFnAction(pool, resourceId, tenantId = null) {
@@ -678,6 +681,9 @@ export async function getFnActionVersionSummary(pool, action) {
 export async function deleteFnAction(pool, action) {
   if (!action?.resource_id || !action?.tenant_id || !action?.workspace_id) return null;
   return withFnActivationScope(pool, action, async client => {
+    // Lock order of every Function change: the Function row first, then builds, then routes.
+    await client.query('SELECT 1 FROM fn_actions WHERE resource_id=$1 AND tenant_id=$2 FOR UPDATE',
+      [action.resource_id, action.tenant_id]);
     for (const table of ['activation_dedup', 'activation_outbox']) {
       await client.query(`DELETE FROM ${table} WHERE workspace_id=$1 AND activation_id IN
         (SELECT activation_id FROM fn_activations WHERE resource_id=$2 AND workspace_id=$1)`,
@@ -688,13 +694,13 @@ export async function deleteFnAction(pool, action) {
     const buildScope = [action.tenant_id, action.workspace_id, action.resource_id];
     await client.query(`DELETE FROM function_builds
       WHERE tenant_id=$1 AND workspace_id=$2 AND function_id=$3
-        AND status NOT IN ('queued', 'building') AND NOT cleanup_pending`, buildScope);
+        AND status NOT IN ('queued', 'building', 'preparing') AND NOT cleanup_pending`, buildScope);
     await client.query(`UPDATE function_builds
       SET status='failed', code='FUNCTION_DELETED', message='The Function was deleted.',
           finished_at=NOW(), upload_token_hash=NULL,
           cleanup_pending=(cleanup_pending OR status='building')
       WHERE tenant_id=$1 AND workspace_id=$2 AND function_id=$3
-        AND status IN ('queued', 'building')`, buildScope);
+        AND status IN ('queued', 'building', 'preparing')`, buildScope);
     await client.query(`UPDATE function_builds SET environment='{}'::jsonb, upload_token_hash=NULL
       WHERE tenant_id=$1 AND workspace_id=$2 AND function_id=$3`, buildScope);
     await client.query('DELETE FROM fn_action_versions WHERE resource_id=$1 AND tenant_id=$2',
@@ -713,22 +719,28 @@ export async function deleteFnAction(pool, action) {
     return rows[0] ?? null;
   });
 }
-export async function activateFnActionVersion(pool, action, version) {
-  if (!action || !version || action.resource_id !== version.resource_id || action.tenant_id !== version.tenant_id) {
-    return null;
-  }
+// The status flip of fn_action_versions: always in the transaction that moves the route.
+export async function setActiveFnActionVersion(pool, resourceId, versionId) {
   await pool.query(
     `UPDATE fn_action_versions
         SET status='historical', updated_at=NOW()
       WHERE resource_id=$1 AND version_id<>$2 AND status='active'`,
-    [action.resource_id, version.version_id]);
-  const { rows: versionRows } = await pool.query(
+    [resourceId, versionId]);
+  const { rows } = await pool.query(
     `UPDATE fn_action_versions
         SET status='active', activated_at=NOW(), updated_at=NOW()
       WHERE resource_id=$1 AND version_id=$2
       RETURNING *`,
-    [action.resource_id, version.version_id]);
-  const activeVersion = versionRows[0] ?? version;
+    [resourceId, versionId]);
+  return rows[0] ?? null;
+}
+
+// keepActiveVersion copies the version into the definition without saying that it answers yet.
+export async function activateFnActionVersion(pool, action, version, { keepActiveVersion = false } = {}) {
+  if (!action || !version || action.resource_id !== version.resource_id || action.tenant_id !== version.tenant_id) {
+    return null;
+  }
+  const activeVersion = (keepActiveVersion ? null : await setActiveFnActionVersion(pool, action.resource_id, version.version_id)) ?? version;
   const { rows } = await pool.query(
     `UPDATE fn_actions SET
        source_code=$3,
@@ -1503,7 +1515,7 @@ export async function purgeWorkspace(pool, workspaceId) {
     // Keep schedule state until the runner settles pending starts and cancels active runs.
     // Removing definitions prevents reconciliation from resurrecting deleted schedules.
     // Child rows first (every workspace-owned table is keyed by workspace_id), then the workspace.
-    for (const t of ['flow_versions', 'flow_definitions', 'flow_schedule_occurrences', 'flow_schedules', 'activation_dedup', 'activation_outbox', 'fn_activations', 'function_builds', 'function_backend_selections', 'fn_action_versions', 'fn_actions', 'workspace_functions', 'workspace_topics',
+    for (const t of ['flow_public_hooks', 'flow_versions', 'flow_definitions', 'flow_schedule_occurrences', 'flow_schedules', 'activation_dedup', 'activation_outbox', 'fn_activations', 'function_builds', 'function_backend_selections', 'fn_action_versions', 'fn_actions', 'workspace_functions', 'workspace_topics',
                      'workspace_buckets', 'workspace_databases', 'workspace_mongo_databases',
                      'workspace_api_keys', 'service_accounts', 'external_applications', 'tenant_invitations']) {
       await del(`DELETE FROM ${t} WHERE workspace_id = $1`, [workspaceId]);
@@ -1523,7 +1535,7 @@ export async function purgeWorkspace(pool, workspaceId) {
 // Static identifiers only. Children precede parents; the tenant root is deleted last.
 export const TENANT_PURGE_TABLES = Object.freeze([
   'activation_dedup', 'activation_outbox', 'fn_activations',
-  'flow_backend_locators', 'flow_start_receipts', 'flow_native_runs', 'flow_versions', 'flow_schedule_occurrences', 'flow_schedule_state', 'flow_schedules', 'flow_trigger_secrets', 'flow_trigger_registrations', 'flow_definitions',
+  'flow_public_hooks', 'flow_backend_locators', 'flow_start_receipts', 'flow_native_runs', 'flow_versions', 'flow_schedule_occurrences', 'flow_schedule_state', 'flow_schedules', 'flow_trigger_secrets', 'flow_trigger_registrations', 'flow_definitions',
   'tenant_plan_quota_impacts', 'tenant_plan_capability_impacts', 'tenant_plan_change_history',
   'tenant_oci_authorizations', 'workspace_sub_quotas', 'quota_overrides', 'billing_usage_records', 'serverless_tenant_quota_policies',
   'workspace_embedding_mappings', 'workspace_embedding_providers', 'workspace_llm_usage',

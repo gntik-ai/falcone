@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createActiveRevisionBinding, ActiveRevisionNotFound } from '../functions-api/revisions/active-binding.mjs';
+import { createRevisionRouteStore } from '../revision-route-store.mjs';
 
 // Builder deadline (Job activeDeadlineSeconds) plus a short margin for the final upload.
 export const BUILD_DEADLINE_SECONDS = 420;
@@ -20,14 +21,17 @@ export function buildOut(row, servingRevisionId = null, knativeServing = false) 
     code: row.code ?? null, message: row.message ?? null, line: row.line ?? null,
     revisionId: row.revision_id ?? null,
     createdAt: row.created_at, startedAt: row.started_at ?? null, finishedAt: row.finished_at ?? null,
-    previousVersionServing: row.status !== 'succeeded' && (servingRevisionId != null || knativeServing),
+    versionNumber: row.version_number ?? null,
+    // A first deployment is routed while it is being prepared: there is no previous version then.
+    previousVersionServing: row.status !== 'succeeded'
+      && ((servingRevisionId != null && servingRevisionId !== row.revision_id) || knativeServing),
   };
 }
 
 
 // A Pool needs its own connection for a transaction; a client that is already checked out (the
 // Function secret lock hands one to fnDeploy) or a bare client runs the transaction itself.
-async function inTransaction(db, work) {
+export async function inTransaction(db, work) {
   const pooled = typeof db.connect === 'function' && typeof db.release !== 'function' && 'totalCount' in db;
   const client = pooled ? await db.connect() : db;
   try {
@@ -43,21 +47,62 @@ async function inTransaction(db, work) {
 
 const scopeArgs = scope => [scope.tenantId, scope.workspaceId, scope.functionId];
 
-// Queues one build and supersedes every unfinished build of the same Function. Returns the new row
-// and the superseded rows whose Jobs must be deleted by the caller.
-export async function createBuild(pool, scope, { sourceDigest, entrypoint, language = 'python', requestedBy = null, environment = {}, timeoutMs = 60000, memoryMb = 256 }) {
-  return inTransaction(pool, async (client) => {
-    const superseded = (await client.query(`UPDATE function_builds
-      SET status='failed', code='SUPERSEDED', message='A newer deployment replaced this build before it finished.',
-          finished_at=NOW(), upload_token_hash=NULL, cleanup_pending=(status='building')
-      WHERE tenant_id=$1 AND workspace_id=$2 AND function_id=$3 AND status IN ('queued','building') RETURNING *`,
-    scopeArgs(scope))).rows;
-    const row = (await client.query(`INSERT INTO function_builds
-      (build_id, tenant_id, workspace_id, function_id, language, source_digest, entrypoint, status, requested_by, environment, timeout_ms, memory_mb)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,'queued',$8,$9,$10,$11) RETURNING *`,
-    [newBuildId(), ...scopeArgs(scope), language, sourceDigest, entrypoint, requestedBy, JSON.stringify(environment), timeoutMs, memoryMb])).rows[0];
-    return { build: row, superseded };
-  });
+// The revision the route points to, read on the caller's client.
+export async function routedRevisionId(db, scope) {
+  const state = await createRevisionRouteStore(db).getRouteState({ tenant_id: scope.tenantId, workspace_id: scope.workspaceId, function_id: scope.functionId });
+  return state?.targets?.length === 1 && state.targets[0].weight === 100 ? state.targets[0].revision_id : null;
+}
+
+// Locks the Function row. Every change of a Function takes this lock first, then builds, then routes,
+// and reads what it decides on after it.
+export async function lockFunction(client, scope) {
+  await client.query("SELECT set_config('app.tenant_id', $1, true), set_config('app.workspace_id', $2, true)",
+    [scope.tenantId, scope.workspaceId]);
+  const { rows } = await client.query('SELECT * FROM fn_actions WHERE tenant_id=$1 AND workspace_id=$2 AND resource_id=$3 FOR UPDATE',
+    scopeArgs(scope));
+  return rows[0] ?? null;
+}
+
+// One change of a Function: everything work() writes is saved, or nothing is.
+export async function changeFunction(db, scope, work) {
+  // Injected stores without a database have nothing to lock.
+  if (typeof db?.query !== 'function') return work(db, null);
+  return inTransaction(db, async client => work(client, await lockFunction(client, scope)));
+}
+
+// Ends every unfinished build and preparation of a Function; the caller holds the Function lock.
+// A first deployment already answers while it is prepared, so it ends as succeeded.
+export async function supersedeBuilds(client, scope) {
+  const preparing = (await client.query(`SELECT build_id, revision_id FROM function_builds
+    WHERE tenant_id=$1 AND workspace_id=$2 AND function_id=$3 AND status='preparing' FOR UPDATE`, scopeArgs(scope)))?.rows ?? [];
+  if (preparing.length) {
+    const routed = await routedRevisionId(client, scope);
+    for (const row of preparing.filter(row => row.revision_id === routed)) {
+      await client.query(`UPDATE function_builds SET status='succeeded', finished_at=NOW() WHERE build_id=$1`, [row.build_id]);
+    }
+  }
+  return (await client.query(`UPDATE function_builds
+    SET status='failed', code='SUPERSEDED', message='A newer deployment replaced this build before it finished.',
+        finished_at=NOW(), upload_token_hash=NULL, cleanup_pending=(cleanup_pending OR status='building')
+    WHERE tenant_id=$1 AND workspace_id=$2 AND function_id=$3 AND status IN ('queued','building','preparing') RETURNING *`,
+  scopeArgs(scope)))?.rows ?? [];
+}
+
+// Queues one build inside the caller's transaction, superseding every unfinished one of the Function.
+export async function queueBuild(client, scope, { sourceDigest, entrypoint, language = 'python', requestedBy = null, environment = {},
+  timeoutMs = 60000, memoryMb = 256, versionId = null, versionNumber = null }) {
+  const superseded = await supersedeBuilds(client, scope);
+  // clock_timestamp: the transaction that took the lock last is the newest, whenever it began.
+  const row = (await client.query(`INSERT INTO function_builds
+    (build_id, tenant_id, workspace_id, function_id, language, source_digest, entrypoint, status, requested_by, environment, timeout_ms, memory_mb, version_id, version_number, created_at)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,'queued',$8,$9,$10,$11,$12,$13,clock_timestamp()) RETURNING *`,
+  [newBuildId(), ...scopeArgs(scope), language, sourceDigest, entrypoint, requestedBy, JSON.stringify(environment), timeoutMs, memoryMb, versionId, versionNumber])).rows[0];
+  return { build: row, superseded };
+}
+
+// Returns the new row and the superseded rows whose Jobs must be deleted by the caller.
+export async function createBuild(pool, scope, spec) {
+  return changeFunction(pool, scope, client => queueBuild(client, scope, spec));
 }
 
 export async function listBuilds(pool, scope, limit = 20) {

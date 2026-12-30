@@ -133,16 +133,27 @@ test('lost completion answer followed by refusal ends the task without error', {
 });
 
 test('engine outage ends reports at lease expiry when heartbeats also fail', { timeout: 10000 }, async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+  t.mock.method(Math, 'random', () => 1);
+  const flush = () => new Promise(resolve => setImmediate(resolve));
   const fixture = retryFixture(t, { leaseMs: 600,
     report: () => { throw new TypeError('Engine unavailable'); },
     heartbeat: () => { throw new TypeError('Engine unavailable'); } });
-  await fixture.execute();
+  const execution = fixture.execute();
+  await flush();
+  // Advance retries and heartbeats without letting transport setup straddle expiry.
+  for (let elapsed = 0; elapsed < 600; elapsed += 25) {
+    t.mock.timers.tick(25);
+    await flush();
+  }
+  await execution;
   const count = fixture.reports.length;
   assert.ok(count >= 2);
   assert.ok(fixture.heartbeats.length > 0);
   const expiry = Date.parse(fixture.options.task.leaseUntil);
   assert.ok(fixture.reports.every(report => report.at < expiry));
-  await delay(350);
+  t.mock.timers.tick(350);
+  await flush();
   assert.equal(fixture.reports.length, count);
   assert.equal(fixture.executions(), 1);
 });

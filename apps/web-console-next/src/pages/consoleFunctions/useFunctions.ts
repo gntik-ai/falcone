@@ -200,16 +200,30 @@ export function useFunctions({ tenantId, workspaceId, notify, linkedResourceId, 
     if (!pythonId || !buildInProgress(latestBuild) || builds.phase === 'loading') return
     const timer = setTimeout(async () => {
       const next = await loadBuilds(pythonId, true)
-      if (next && !buildInProgress(next.items[0]) && selected.current === pythonId) {
-        if (next.items[0]?.status === 'succeeded') {
-          void loadDetail(pythonId, true); void loadVersions(pythonId, true)
-        }
-        void loadInventoryNow(true)
-      }
+      if (!next || selected.current !== pythonId) return
+      const status = next.items[0]?.status
+      const finished = !buildInProgress(next.items[0])
+      const startedPreparing = status === 'preparing' && latestStatus !== 'preparing'
+      // Another deployment replaced the build between two polls, possibly in the same state.
+      const replaced = next.items[0]?.buildId !== latestBuild?.buildId
+      // A replaced build, and a preparation that ends either way, change which version the detail and the list name.
+      if (replaced || (finished && (status === 'succeeded' || latestStatus === 'preparing'))) {
+        void loadDetail(pythonId, true); void loadVersions(pythonId, true)
+      } else if (startedPreparing) void loadVersions(pythonId, true)
+      if (replaced || finished || startedPreparing) void loadInventoryNow(true)
     }, 3000)
     return () => clearTimeout(timer)
   // The poll restarts whenever the latest build or its state changes.
   }, [pythonId, latestBuild?.buildId, latestStatus, builds.data, builds.phase, loadBuilds, loadDetail, loadVersions, loadInventoryNow])
+
+  // Rows nobody has selected also change from "being prepared" without a reload.
+  const polledId = pythonId && buildInProgress(latestBuild) ? pythonId : null
+  const rowBeingPrepared = inventory.data?.actions.some((item) => item.resourceId !== polledId && item.latestBuild?.status === 'preparing') ?? false
+  useEffect(() => {
+    if (!rowBeingPrepared || inventory.phase === 'loading') return
+    const timer = setTimeout(() => void loadInventoryNow(true), 3000)
+    return () => clearTimeout(timer)
+  }, [rowBeingPrepared, inventory.data, inventory.phase, loadInventoryNow])
 
   const select = (id: string) => {
     setNotice(null); setMode('edit'); setSelectedId(id); resetSelection()

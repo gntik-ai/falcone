@@ -24,7 +24,7 @@ test('the Go table entry uses the owner allowance, a fixed Main and its own budg
   assert.equal(go.componentPolicy.componentLimit, 18 * 1048576);
   assert.match(go.starterExample, /func Main\(params map\[string\]any\) \(any, error\)/);
   assert.equal(builtFunctionPolicy({ language: 'go' }).budgets.maxHostCalls, 1024);
-  for (const language of ['python', 'javascript', 'typescript']) assert.equal(builtFunctionPolicy({ language }).budgets.maxHostCalls, 1);
+  for (const language of ['python', 'javascript', 'typescript']) assert.equal(builtFunctionPolicy({ language }).budgets.maxHostCalls, 201);
 });
 
 test('a Go component with a subset of the allowed imports passes the static checks', async () => {

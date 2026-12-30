@@ -15,8 +15,9 @@ import { isDeepStrictEqual } from 'node:util';
 import { pinSynchronousInvoke, dispatchPinnedNative, invokeRefusal, functionsPoolFor } from './synchronous-native-invoke.mjs';
 import { deployPythonComponent, fetchPythonComponent } from './functions-api/revisions/python-component.mjs';
 import { activeBuildRunner } from './function-builds/runner.mjs';
-import { isSourceBuildTester, sourceBuildEnabled } from './function-builds/mode.mjs';
-import { buildOut, createBuild, getBuild, listBuilds, servingRevisionId, sourceDigestOf } from './function-builds/store.mjs';
+import { isSourceBuildTester, preparationEnabled, sourceBuildEnabled } from './function-builds/mode.mjs';
+import { buildOut, changeFunction, getBuild, listBuilds, queueBuild, servingRevisionId, sourceDigestOf, supersedeBuilds } from './function-builds/store.mjs';
+import { activePreparer, publishPrebuilt, servingState, servingVersionRestorable } from './function-builds/preparer.mjs';
 import { withFunctionSecretLock } from './function-secret-lock.mjs';
 import { normalizeFunctionSecretRefs, functionSecretRefs } from './function-secret-refs.mjs';
 import * as store from './tenant-store.mjs';
@@ -405,7 +406,7 @@ function legacyVersionOut(action) {
   };
 }
 
-function versionOut(r, activeVersionNumber) {
+function versionOut(r, activeVersionNumber, servingRestorable) {
   const versionNumber = Number(r.version_number ?? 1) || 1;
   const active = r.status === 'active';
   return {
@@ -417,7 +418,7 @@ function versionOut(r, activeVersionNumber) {
     status: active ? 'active' : 'historical',
     originType: r.origin_type === 'rollback_restore' ? 'rollback_restore' : 'publish',
     ...(r.origin_version_id ? { originVersionId: r.origin_version_id } : {}),
-    rollbackEligible: !active && versionNumber < activeVersionNumber,
+    rollbackEligible: active ? servingRestorable : versionNumber < activeVersionNumber,
     source: sourceOut(r),
     execution: versionExecutionOut(r),
     activationPolicy: activationPolicyOut(),
@@ -430,6 +431,12 @@ function activeVersionNumber(versions, action) {
   return Number(active?.version_number ?? action?.version ?? 1) || 1;
 }
 
+// Only the native engine leaves an older version active behind a newer definition.
+async function restorableVersion(ctx, r, versionId) {
+  if ((ctx.env ?? process.env).FUNCTIONS_NATIVE_ALPHA !== 'true' || typeof ctx.pool?.query !== 'function') return false;
+  return servingVersionRestorable(ctx.pool, { tenantId: r.tenant_id, workspaceId: r.workspace_id, functionId: r.resource_id }, versionId);
+}
+
 async function knativeVersionServing(ctx, r) {
   if (!r.ksvc_name) return false;
   const selection = await readSelection(ctx.pool, {
@@ -438,18 +445,42 @@ async function knativeVersionServing(ctx, r) {
   return selection.backend === 'knative';
 }
 
+// Does a native version answer for this locked Function? A Knative deployment does not replace it.
+async function nativeAnswers(ctx, client, scope, action) {
+  if (!action || (ctx.env ?? process.env).FUNCTIONS_NATIVE_ALPHA !== 'true') return false;
+  return (await servingState(client, scope, action)).routedNative;
+}
+
 async function actionWithBuild(ctx, r, latest, versionState, runtimeStatus) {
   const action = actionOut(r, latest, versionState, runtimeStatus);
-  if (runtimeStatus !== null || !sourceBuildEnabled(ctx.env ?? process.env)) return action;
+  if (!action.rollbackAvailable && versionState?.hasHistory) {
+    action.rollbackAvailable = await restorableVersion(ctx, r, versionState.activeVersionId);
+  }
+  const env = ctx.env ?? process.env;
+  // Injected stores without a database have no build records.
+  if (runtimeStatus !== null || !preparationEnabled(env) || typeof ctx.pool?.query !== 'function') return action;
   const scope = { tenantId: r.tenant_id, workspaceId: r.workspace_id, functionId: r.resource_id };
-  const serving = await servingRevisionId(ctx.pool, scope);
   const builds = await listBuilds(ctx.pool, scope, 1);
+  // With source builds off, only the preparation of a prebuilt component is shown.
+  if (!sourceBuildEnabled(env) && !builds[0]?.prebuilt) return action;
+  const serving = await servingRevisionId(ctx.pool, scope);
   const knativeServing = await knativeVersionServing(ctx, r);
   const state = action.status === 'deletion_pending' ? action.status
     : serving || knativeServing ? 'active' : builds[0]?.status === 'failed' ? 'build_failed' : 'building';
+  const latestBuild = builds[0] ? buildOut(builds[0], serving, knativeServing) : null;
   return { ...action, status: state, provisioning: { ...action.provisioning, state }, servingRevisionId: serving,
-    latestBuild: builds[0] ? buildOut(builds[0], serving, knativeServing) : null,
-    activeVersionId: serving || knativeServing ? action.activeVersionId : null };
+    latestBuild,
+    activeVersionId: serving || knativeServing ? action.activeVersionId : null,
+    ...versionNumbers(latestBuild, versionState, serving || knativeServing) };
+}
+
+// "Version 4 is being prepared, version 3 answers": a first deployment has no answering version yet.
+// A new component for the version that already answers keeps that number in both.
+function versionNumbers(latestBuild, versionState, answers) {
+  const preparing = latestBuild?.status === 'preparing' ? latestBuild.versionNumber : null;
+  const active = answers ? versionState?.activeVersionNumber ?? null : null;
+  const first = active === preparing && !latestBuild?.previousVersionServing;
+  return { preparingVersionNumber: preparing, activeVersionNumber: first ? null : active };
 }
 
 function actionOut(r, latest, versionState = null, runtimeStatus = null) {
@@ -544,17 +575,27 @@ async function fnDeploy(ctx) {
   if (b.prebuiltComponent && (ctx.env ?? process.env).FUNCTIONS_NATIVE_ALPHA === 'true') {
     if (!existing) return err(400, 'EXISTING_FUNCTION_REQUIRED', 'Prebuilt deploy requires an existing Python function');
     // The workspace secret lock supplies a dedicated client; source cannot change during validation.
-    await ctx.pool.query('BEGIN');
     try {
-      const snapshot = await deployPythonComponent(ctx.pool, {
-        tenant_id: ws.tenant_id, workspace_id: ws.id, function_id: existing.resource_id,
-      }, b.prebuiltComponent, { env: ctx.env ?? process.env, clock: ctx.pythonAlphaClock, objects: ctx.pythonComponentObjects, readSigningKey: ctx.pythonSigningKeyReader });
-      await ctx.pool.query('COMMIT');
+      const scope = { tenantId: ws.tenant_id, workspaceId: ws.id, functionId: existing.resource_id };
+      const env = ctx.env ?? process.env;
+      // An update of an answering Function takes over only when the worker has prepared it.
+      const snapshot = await changeFunction(ctx.pool, scope, async (client, action) => {
+        await supersedeBuilds(client, scope);
+        const deployed = await deployPythonComponent(client, {
+          tenant_id: ws.tenant_id, workspace_id: ws.id, function_id: existing.resource_id,
+        }, b.prebuiltComponent, { env, clock: ctx.pythonAlphaClock, objects: ctx.pythonComponentObjects, readSigningKey: ctx.pythonSigningKeyReader, bind: false });
+        await publishPrebuilt(client, env, scope, action, {
+          revisionId: deployed.revision.revision_id, requestedBy: ctx.identity?.sub ?? null,
+          // Both digests were checked against the source and the component bytes by the deploy.
+          sourceDigest: b.prebuiltComponent.sourceDigest, artifactDigest: b.prebuiltComponent.artifactDigest,
+        });
+        return deployed;
+      });
+      void activePreparer()?.tick();
       return ok(200, snapshot);
     } catch (error) {
-      await ctx.pool.query('ROLLBACK');
       if (!error.code || !/^[A-Z_]+$/.test(error.code)) throw error;
-      return err(error.code === 'COMPONENT_TOO_LARGE' ? 413 : 400, error.code, error.message);
+      return err(error.code === 'COMPONENT_TOO_LARGE' ? 413 : error.statusCode ?? 400, error.code, error.message);
     }
   }
   const code = b.source?.inlineCode ?? b.source?.code;
@@ -620,7 +661,8 @@ async function fnDeploy(ctx) {
   // so a function only ever sees its own tenant/workspace secrets.
   const { secretEnv, error: resolutionError } = await resolveDeclaredFunctionSecrets(ctx, ws.tenant_id, ws.id, secretRefs);
   if (resolutionError) return resolutionError;
-  const saveAction = () => st.upsertFnAction(ctx.pool, {
+  const saveAction = (db = ctx.pool, options = {}) => st.upsertFnAction(db, {
+    ...options,
     resourceId, workspaceId: ws.id, tenantId: ws.tenant_id, actionName,
     runtime, entrypoint: fixedEntryPoint ?? b.execution?.entrypoint ?? 'main',
     sourceCode: code, parameters: b.execution?.parameters ?? null, memoryMb, timeoutMs,
@@ -655,17 +697,28 @@ async function fnDeploy(ctx) {
     }
     return err(e.statusCode && e.statusCode < 500 ? e.statusCode : 502, 'FN_DEPLOY_FAILED', 'Function runtime deployment could not be completed.');
   }
-  const rec = await saveAction();
-  // The saved row is the last good source; the build publishes a new revision only if it succeeds,
-  // and an unfinished earlier build of this Function is superseded.
-  let buildId;
-  if (buildSource) {
-    const { build, superseded } = await createBuild(ctx.pool, { tenantId: ws.tenant_id, workspaceId: ws.id, functionId: rec.resource_id }, {
+  // Source, version and build are saved together; what answers today is read under the Function lock.
+  const scope = { tenantId: ws.tenant_id, workspaceId: ws.id, functionId: resourceId };
+  const { rec, buildId, superseded } = await changeFunction(ctx.pool, scope, async (client, action) => {
+    if (!buildSource) {
+      const keepActiveVersion = await nativeAnswers(ctx, client, scope, action);
+      // A Function that does not exist yet has no builds to replace.
+      const replaced = action ? await supersedeBuilds(client, scope) : [];
+      return { rec: await saveAction(client, { keepActiveVersion }), superseded: replaced };
+    }
+    const keepActiveVersion = action ? (await servingState(client, scope, action)).answers : false;
+    const rec = await saveAction(client, { keepActiveVersion });
+    const version = (await client.query('SELECT version_id, version_number FROM fn_action_versions WHERE resource_id=$1 AND version_number=$2',
+      [rec.resource_id, rec.version]))?.rows[0];
+    const { build, superseded } = await queueBuild(client, { ...scope, functionId: rec.resource_id }, {
       language: language.builderLanguage, environment: nativeSettings?.environment ?? {}, timeoutMs, memoryMb,
       sourceDigest: sourceDigestOf(code), entrypoint: rec.entrypoint ?? b.execution?.entrypoint ?? 'main', requestedBy: ctx.identity?.sub ?? null,
+      versionId: version?.version_id ?? null, versionNumber: version?.version_number ?? null,
     });
-    buildId = build.build_id;
-    // Fire and forget: the secret lock is held here, and the runner's own tick retries on any failure.
+    return { rec, buildId: build.build_id, superseded };
+  });
+  // Fire and forget: the secret lock is held here, and the runner's own tick retries on any failure.
+  if (buildSource || superseded.length) {
     const runner = ctx.functionBuildRunner ?? activeBuildRunner();
     void Promise.resolve(runner?.cancel(superseded)).then(() => runner?.kick()).catch(() => {});
   }
@@ -995,8 +1048,10 @@ async function fnVersions(ctx) {
   const r = await store.getFnAction(ctx.pool, ctx.params.actionId, callerTenantId(ctx.identity));
   if (!functionVisible(ctx, r, 'read')) return err(404, 'ACTION_NOT_FOUND', 'action not found');
   const rows = await store.listFnActionVersions(ctx.pool, r.resource_id);
+  const active = rows.find((row) => row.status === 'active');
+  const restorable = active ? await restorableVersion(ctx, r, active.version_id) : false;
   const items = rows.length
-    ? rows.map((row) => versionOut(row, activeVersionNumber(rows, r)))
+    ? rows.map((row) => versionOut(row, activeVersionNumber(rows, r), restorable))
     : [legacyVersionOut(r)];
   return ok(200, { items, page: { size: items.length } });
 }
@@ -1027,7 +1082,8 @@ async function fnRollback(ctx) {
 
   const activeNumber = activeVersionNumber(rows, r);
   const targetNumber = Number(target.version_number ?? 0);
-  if (target.status === 'active' || targetNumber >= activeNumber) {
+  // The serving version is a target too while an update is waiting or has failed: restoring it cancels that update.
+  if (target.status === 'active' ? !await restorableVersion(ctx, r, versionId) : targetNumber >= activeNumber) {
     return err(409, 'VERSION_NOT_ELIGIBLE', 'rollback target must be a retained prior version');
   }
 
@@ -1064,19 +1120,38 @@ async function fnRollback(ctx) {
     }
   }
 
-  const updated = await st.activateFnActionVersion(ctx.pool, r, target);
-  if (!updated) return err(409, 'ROLLBACK_STATE_CONFLICT', 'function version could not be activated');
-  let buildId;
-  if (native) {
-    const { build, superseded } = await createBuild(ctx.pool, {
-      tenantId: r.tenant_id, workspaceId: r.workspace_id, functionId: r.resource_id,
-    }, {
+  const scope = { tenantId: r.tenant_id, workspaceId: r.workspace_id, functionId: r.resource_id };
+  const changed = await changeFunction(ctx.pool, scope, async (client, action) => {
+    // Everything checked above is read again under the Function lock.
+    if (action?.lifecycle_status === 'deletion_pending') return { failure: err(409, 'FUNCTION_CLEANUP_PENDING', 'Function cleanup must complete before rollback') };
+    const conflict = { failure: err(409, 'ROLLBACK_STATE_CONFLICT', 'function version could not be activated') };
+    let keepActiveVersion = false;
+    if (action) {
+      const current = await st.listFnActionVersions(client, r.resource_id);
+      const still = current.find((row) => row.version_id === versionId);
+      if (!still || (still.status === 'active' ? !await restorableVersion({ ...ctx, pool: client }, r, versionId)
+        : targetNumber >= activeVersionNumber(current, action))) return conflict;
+      if ((ctx.env ?? process.env).FUNCTIONS_NATIVE_ALPHA === 'true') {
+        const serving = await servingState(client, scope, action);
+        if (serving.native !== native) return conflict;
+        keepActiveVersion = native && serving.answers;
+      }
+    }
+    const replaced = typeof client?.query === 'function' ? await supersedeBuilds(client, scope) : [];
+    const updated = await st.activateFnActionVersion(client, r, target, { keepActiveVersion });
+    if (!updated) return conflict;
+    if (!native) return { superseded: replaced };
+    const { build } = await queueBuild(client, scope, {
       ...settings, language: languageForRuntime(target.runtime)?.builderLanguage ?? 'python', sourceDigest: sourceDigestOf(target.source_code), entrypoint: target.entrypoint ?? 'main',
-      requestedBy: ctx.identity?.sub ?? null,
+      requestedBy: ctx.identity?.sub ?? null, versionId: target.version_id, versionNumber: target.version_number,
     });
-    buildId = build.build_id;
+    return { buildId: build.build_id, superseded: replaced };
+  });
+  if (changed.failure) return changed.failure;
+  const buildId = changed.buildId;
+  if (native || changed.superseded.length) {
     const runner = ctx.functionBuildRunner ?? activeBuildRunner();
-    void Promise.resolve(runner?.cancel(superseded)).then(() => runner?.kick()).catch(() => {});
+    void Promise.resolve(runner?.cancel(changed.superseded)).then(() => runner?.kick()).catch(() => {});
   }
   return auditedFunctionOk(202, {
     requestId: randomUUID(),
@@ -1350,12 +1425,19 @@ async function importDefinitions(ctx, { expectPackage = false } = {}) {
     // Normalize to the package-qualified name when a packageName is provided separately.
     const qualifiedName = def?.packageName && !actionName.includes('/') ? `${def.packageName}/${actionName}` : actionName;
     if (!qualifiedName || !def?.sourceCode) { skipped.push({ actionName: qualifiedName, reason: 'MISSING_NAME_OR_SOURCE' }); continue; }
-    const rec = await store.upsertFnAction(ctx.pool, {
-      resourceId: `fn_${randomUUID().slice(0, 12)}`,
-      workspaceId: ws.id, tenantId: ws.tenant_id, actionName: qualifiedName,
-      runtime: def.runtime ?? 'nodejs:22', entrypoint: def.entrypoint ?? 'main',
-      sourceCode: def.sourceCode, parameters: def.parameters ?? null,
-      memoryMb: 256, timeoutMs: 60000, ksvcName: null, createdBy: ctx.identity?.sub
+    const found = (ctx.env ?? process.env).FUNCTIONS_NATIVE_ALPHA === 'true'
+      ? await store.getFnActionByName(ctx.pool, ws.id, qualifiedName, ws.tenant_id) : null;
+    const resourceId = found?.resource_id ?? `fn_${randomUUID().slice(0, 12)}`;
+    const scope = { tenantId: ws.tenant_id, workspaceId: ws.id, functionId: resourceId };
+    const rec = await changeFunction(ctx.pool, scope, async (client, action) => {
+      const keepActiveVersion = await nativeAnswers(ctx, client, scope, action);
+      if (action) await supersedeBuilds(client, scope);
+      return store.upsertFnAction(client, {
+        resourceId, workspaceId: ws.id, tenantId: ws.tenant_id, actionName: qualifiedName,
+        runtime: def.runtime ?? 'nodejs:22', entrypoint: def.entrypoint ?? 'main',
+        sourceCode: def.sourceCode, parameters: def.parameters ?? null,
+        memoryMb: 256, timeoutMs: 60000, ksvcName: null, createdBy: ctx.identity?.sub, keepActiveVersion
+      });
     });
     imported.push({ resourceId: rec.resource_id, actionName: qualifiedName });
   }
@@ -1421,8 +1503,14 @@ async function fnBuilds(ctx) {
   const r = await st.getFnAction(ctx.pool, ctx.params.actionId, callerTenantId(ctx.identity));
   if (!functionVisible(ctx, r, 'read')) return err(404, 'ACTION_NOT_FOUND', `action ${ctx.params.actionId} not found`);
   // Authorization first, so the switch is never an oracle for another tenant's Function.
-  if (!sourceBuildEnabled(ctx.env ?? process.env)) return err(404, 'NO_ROUTE', 'not found');
+  const env = ctx.env ?? process.env;
+  const sourceBuild = sourceBuildEnabled(env);
+  if (!sourceBuild && !preparationEnabled(env)) return err(404, 'NO_ROUTE', 'not found');
   const scope = { tenantId: r.tenant_id, workspaceId: r.workspace_id, functionId: r.resource_id };
+  // With source builds off, the route exists only for the preparation of prebuilt components.
+  const visible = row => sourceBuild || row.prebuilt;
+  const rows = await listBuilds(ctx.pool, scope, 20);
+  if (!sourceBuild && !rows[0]?.prebuilt) return err(404, 'NO_ROUTE', 'not found');
   const serving = await servingRevisionId(ctx.pool, scope);
   // A build succeeds without a pool; say that nothing runs it yet.
   const noPool = (await functionsPoolFor(ctx.env ?? process.env, scope)) === null;
@@ -1431,10 +1519,11 @@ async function fnBuilds(ctx) {
     ? { noFunctionsPool: true, notice: 'No Functions pool serves this workspace, so nothing runs this Function yet.' } : {}) });
   if (ctx.params.buildId) {
     const row = await getBuild(ctx.pool, scope, ctx.params.buildId);
-    return row ? ok(200, out(row)) : err(404, 'BUILD_NOT_FOUND', `build ${ctx.params.buildId} not found`);
+    return row && visible(row) ? ok(200, out(row)) : err(404, 'BUILD_NOT_FOUND', `build ${ctx.params.buildId} not found`);
   }
-  const rows = await listBuilds(ctx.pool, scope, 20);
-  return ok(200, { items: rows.map(out), servingRevisionId: serving });
+  const answers = serving || knativeServing;
+  const versionState = answers ? await st.getFnActionVersionSummary?.(ctx.pool, r) : null;
+  return ok(200, { items: rows.filter(visible).map(out), servingRevisionId: serving, ...versionNumbers(rows[0] ? buildOut(rows[0], serving, knativeServing) : null, versionState, answers) });
 }
 
 export const FN_HANDLERS = {

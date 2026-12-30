@@ -88,6 +88,8 @@ export function loadFrozenV1Inventory() {
   schemas.FunctionAction.properties.activeVersionId.type = 'string';
   delete schemas.FunctionAction.properties.latestBuild;
   delete schemas.FunctionAction.properties.servingRevisionId;
+  delete schemas.FunctionAction.properties.activeVersionNumber;
+  delete schemas.FunctionAction.properties.preparingVersionNumber;
   delete schemas.FunctionBuildSummary;
   for (const status of [schemas.FunctionAction.properties.status, schemas.FunctionLifecycleState]) {
     status.enum = status.enum.filter(value => !['building', 'build_failed'].includes(value));

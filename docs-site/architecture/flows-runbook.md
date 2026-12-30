@@ -265,3 +265,35 @@ kubectl scale deploy/<release>-temporal-worker -n <ns> --replicas=1   # back to 
 ```
 
 Teardown was the namespace delete (`kubectl delete namespace <ns>`), leaving no pods.
+
+
+## RC 1 public webhook deployment
+
+Requires the native schedule deployment from #2378. The companion **falcone-charts** change must:
+
+- Inject `FLOW_TRIGGER_SECRET_KEY` into every control-plane-executor pod from the same Kubernetes
+  Secret key reference. Keep it stable across pod restarts; different keys prevent decryption.
+  In production, publishing webhook triggers without it returns `TRIGGER_SECRET_KEY_UNCONFIGURED`.
+- Add an exact POST route `/v1/flow-hooks/{hookId}` (matching one path segment) to
+  **control-plane-executor**, with higher priority than generic `/v1` routing. It needs no OIDC
+  sign-in, API key, `X-API-Version`, `X-Correlation-Id`, generic `Idempotency-Key`, or Temporal
+  capability gate. HMAC authentication runs in the executor. Preserve raw request bytes and the
+  `Content-Type`, `x-falcone-timestamp`, `x-falcone-signature`, `x-falcone-delivery` headers.
+  Set the body limit to 262144 bytes and return 400 for oversized hook bodies. Forward `Retry-After` and the executor response unchanged.
+- Strip caller identity/context headers on that public route and disable request-body/header
+  logging. Overwrite `x-real-ip` with the caller IP and set the trusted `x-gateway-auth` header
+  so refusal limits use the original source address. Keep every other `/v1/flows` route behind the existing authenticated route.
+- Allow the executor metadata role to own `flow_public_hooks`, `flow_hook_deliveries`, and
+  `flow_hook_refusals`, created by boot schema initialization. Do not grant the tenant data roles
+  access to them. Rollback may leave these tables in place.
+
+Boot also backfills addresses for already published flows. An existing encrypted trigger
+secret is retained when available; otherwise use the authenticated rotate-secret route to obtain
+a signing secret.
+
+On falcone-staging, publish a webhook flow and save its one-time address and secret. An outside
+signed JSON POST without sign-in must return 202 with only `executionId` and start one run.
+Repeat its delivery id through another pod and verify the same execution id and one run.
+A wrong signature must return 401 with no new run. Check the authenticated hook's latest result,
+pause/resume, and secret rotation; the old secret expires after ten minutes. The administrator
+performs this check once the chart key and public route are deployed.

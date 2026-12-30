@@ -124,6 +124,9 @@ async function database(run) {
     }
     await pool.query('CREATE TABLE fn_activations (activation_id TEXT)');
     await pool.query(readFileSync(new URL('../../migrations/006-native-function-settings.sql', import.meta.url), 'utf8'));
+    await pool.query(`CREATE TABLE fn_action_versions (version_id text PRIMARY KEY, resource_id text, tenant_id text, version_number int,
+      status text, timeout_ms int, memory_mb int, plain_settings jsonb, activated_at timestamptz, updated_at timestamptz)`);
+    await pool.query(readFileSync(new URL('../../migrations/008-function-preparations.sql', import.meta.url), 'utf8'));
     await run(pool);
   } finally {
     await pool?.end();
@@ -141,7 +144,7 @@ function fakeStore(pool) {
     getFnAction: async (_p, id, tenant) => (await pool.query('SELECT * FROM fn_actions WHERE resource_id=$1 AND ($2::text IS NULL OR tenant_id=$2)', [id, tenant])).rows[0] ?? null,
     getFnActionByName: async (_p, ws, name, tenant) => (await pool.query('SELECT * FROM fn_actions WHERE workspace_id=$1 AND action_name=$2 AND tenant_id=$3', [ws, name, tenant])).rows[0] ?? null,
     countTenantFunctions: async () => 0,
-    upsertFnAction: async (_p, a) => (await pool.query(`INSERT INTO fn_actions (resource_id, tenant_id, workspace_id, action_name, source_code, runtime, entrypoint)
+    upsertFnAction: async (db, a) => (await db.query(`INSERT INTO fn_actions (resource_id, tenant_id, workspace_id, action_name, source_code, runtime, entrypoint)
       VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (resource_id) DO UPDATE SET source_code=EXCLUDED.source_code, runtime=EXCLUDED.runtime, entrypoint=EXCLUDED.entrypoint, version=fn_actions.version+1
       RETURNING *`, [a.resourceId, a.tenantId, a.workspaceId, a.actionName, a.sourceCode, a.runtime, a.entrypoint])).rows[0],
   };
@@ -732,8 +735,8 @@ for (const language of FUNCTION_LANGUAGES) postgres(`${language.builderLanguage}
       memory_mb: 128, timeout_ms: 3000 };
     const store = { ...fakeStore(pool),
       listFnActionVersions: async () => [{ ...current, version_number: 2, status: 'active' }, target],
-      activateFnActionVersion: async (_p, _action, version) => {
-        await pool.query('UPDATE fn_actions SET source_code=$1, plain_settings=$2 WHERE resource_id=$3', [version.source_code, JSON.stringify(version.plain_settings), fn]);
+      activateFnActionVersion: async (db, _action, version) => {
+        await db.query('UPDATE fn_actions SET source_code=$1, plain_settings=$2 WHERE resource_id=$3', [version.source_code, JSON.stringify(version.plain_settings), fn]);
         return version;
       },
     };
@@ -775,8 +778,8 @@ for (const runtime of ['nodejs:22', 'typescript']) postgres(`native rollback fro
       source_code: language.starterExample, entrypoint: 'main', plain_settings: {} };
     const store = { ...fakeStore(pool),
       listFnActionVersions: async () => [{ ...current, version_number: 2, status: 'active' }, target],
-      activateFnActionVersion: async (_p, _action, version) => {
-        await pool.query('UPDATE fn_actions SET runtime=$1, source_code=$2, entrypoint=$3 WHERE resource_id=$4',
+      activateFnActionVersion: async (db, _action, version) => {
+        await db.query('UPDATE fn_actions SET runtime=$1, source_code=$2, entrypoint=$3 WHERE resource_id=$4',
           [version.runtime, version.source_code, version.entrypoint, fn]);
         return version;
       },
@@ -1233,7 +1236,15 @@ for (const name of ['go', 'java', 'dotnet']) {
 
 }
 
-for (const refusal of ['legacy message', 'specific code']) for (const language of FUNCTION_LANGUAGES) postgres(`${language.builderLanguage} rebuilds settings and preserves a legacy running version on old-builder refusal by ${refusal}`, async pool => {
+const presentSettingsRefusals = {
+  javascript: 'Plain settings are not supported for JavaScript',
+  typescript: 'Plain settings are not supported for JavaScript',
+  go: 'Plain settings are not supported for Go',
+  java: 'Plain settings are not supported for Java',
+  dotnet: 'Plain settings are not supported for .NET',
+};
+
+for (const refusal of ['legacy message', 'present message', 'specific code']) for (const language of FUNCTION_LANGUAGES.filter(language => refusal !== 'present message' || presentSettingsRefusals[language.builderLanguage])) postgres(`${language.builderLanguage} rebuilds settings and preserves a legacy running version on old-builder refusal by ${refusal}`, async pool => {
   const kube = fakeKube();
   const upload = await uploadServer(pool);
   try {
@@ -1261,9 +1272,10 @@ for (const refusal of ['legacy message', 'specific code']) for (const language o
     assert.deepEqual(JSON.parse(kube.objects.get(`configmaps/fn-builds/${changedJob}`).data['request.json']).environment, body.execution.environment);
     const token = kube.objects.get(`secrets/fn-builds/${changedJob}`).stringData.token;
     assert.equal((await postResult(`${upload.url}/v1/internal/function-builds/${changed.body.buildId}/result`, token,
-      { result: { status: 'failed', code: refusal === 'specific code' ? 'SETTINGS_NOT_SUPPORTED' : 'INVALID_REQUEST', message: refusal === 'specific code' ? 'Unsupported language settings' : 'Environment settings are only supported for Python by this builder' } })).status, 200);
+      { result: { status: 'failed', code: refusal === 'specific code' ? 'SETTINGS_NOT_SUPPORTED' : refusal === 'present message' ? 'SETTING_NOT_ALLOWED' : 'INVALID_REQUEST', message: refusal === 'specific code' ? 'Unsupported language settings' : refusal === 'present message' ? presentSettingsRefusals[language.builderLanguage] : 'Environment settings are only supported for Python by this builder' } })).status, 200);
     kube.end(changedJob, 'Complete');
     const failed = (await getBuilds(pool, fn, changed.body.buildId)).body;
+    assert.equal(failed.code, 'SETTINGS_NOT_SUPPORTED');
     assert.equal(failed.message, `This installation's builder does not support plain settings for ${language.builderLanguage}.`);
     assert.equal(await active(), original);
     const retried = await FN_HANDLERS.fnDeploy(context(pool, { params: { actionId: fn }, body }));
@@ -1276,6 +1288,7 @@ for (const environment of [{}, { COLOR: 'blue' }]) {
   for (const failure of [
     { code: 'COMPILE_ERROR', message: "Function.cs(3,9): error CA1416: 'Environment.Exit(int)' is unsupported on: 'wasi'", line: 3 },
     { code: 'SETTING_NOT_ALLOWED', message: 'Setting name is refused', line: 1 },
+    { code: 'SETTING_NOT_ALLOWED', message: 'Invalid plain settings', line: 1 },
     ...(Object.keys(environment).length ? [] : [{ code: 'SETTINGS_NOT_SUPPORTED', message: 'Environment settings are only supported for Python by this builder', line: 2 }]),
   ]) postgres(`builder preserves ${failure.code} with ${Object.keys(environment).length} settings`, async pool => {
     const kube = fakeKube();

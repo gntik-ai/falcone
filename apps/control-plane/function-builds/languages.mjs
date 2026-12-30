@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import Ajv2020 from 'ajv/dist/2020.js';
 
 const root = new URL('../../../docs/contracts/', import.meta.url);
-export const LANGUAGE_OWNER_COMMIT = '68fdc50d019811108b9bddab2d44857a94f342b6';
+export const LANGUAGE_OWNER_COMMIT = 'ad8caabe9029240249839b22ed10e3f961fb0c81';
 export const languageProvenance = JSON.parse(readFileSync(new URL('language-profile-provenance.json', root)));
 if (languageProvenance.repository !== 'gntik-ai/falcone-serverless' || languageProvenance.commit !== LANGUAGE_OWNER_COMMIT) throw new Error('INVALID_OWNER_PROVENANCE');
 for (const file of languageProvenance.files) {
@@ -14,14 +14,25 @@ for (const file of languageProvenance.files) {
 }
 export const languageMatrix = JSON.parse(readFileSync(new URL('language-profile-matrix.json', root)));
 const schema = JSON.parse(readFileSync(new URL('language-profile-matrix.schema.json', root)));
-if (!new Ajv2020({ strict: false }).compile(schema)(languageMatrix) || languageMatrix.matrixVersion !== '11') throw new Error('INVALID_OWNER_MATRIX');
+if (!new Ajv2020({ strict: false }).compile(schema)(languageMatrix) || languageMatrix.matrixVersion !== languageProvenance.matrixVersion) throw new Error('INVALID_OWNER_MATRIX');
+export const previousLanguageProvenance = JSON.parse(readFileSync(new URL('language-profile-provenance.previous.json', root)));
+const previousBytes = readFileSync(new URL('language-profile-matrix.previous.json', root));
+if (previousLanguageProvenance.repository !== languageProvenance.repository
+  || previousLanguageProvenance.files.length !== 1
+  || previousLanguageProvenance.files[0].path !== 'docs/contracts/language-profile-matrix.previous.json'
+  || previousLanguageProvenance.commit !== '68fdc50d019811108b9bddab2d44857a94f342b6'
+  || createHash('sha256').update(previousBytes).digest('hex') !== previousLanguageProvenance.files[0].sha256
+  || createHash('sha1').update(`blob ${previousBytes.length}\0`).update(previousBytes).digest('hex') !== previousLanguageProvenance.files[0].gitBlob) throw new Error('OWNER_DIGEST_MISMATCH');
+export const previousLanguageMatrix = JSON.parse(previousBytes);
+if (previousLanguageMatrix.matrixVersion !== previousLanguageProvenance.matrixVersion) throw new Error('INVALID_OWNER_MATRIX');
 const language = ({ allowance, componentPolicy, ...entry }) => {
   const profile = languageMatrix.profiles[entry.matrixProfile];
   return Object.freeze({
     entryPoint: 'main', fixedEntryPoint: false, plainSettings: true,
     ...entry, profile, allowance: profile.evidence[allowance],
-    // Python and JavaScript budget one host call; a language that needs more says so.
-    componentPolicy: Object.freeze({ maxHostCalls: 1, ...componentPolicy }),
+    previousAllowance: previousLanguageMatrix.profiles[entry.matrixProfile].evidence[allowance],
+    // Plain Python and JavaScript sources budget 201 host calls.
+    componentPolicy: Object.freeze({ maxHostCalls: 201, ...componentPolicy }),
   });
 };
 const javascriptPolicy = name => ({ checkVariant: 'javascript', componentLimit: 18 * 1048576, wasmToolsVersion: '1.240.0',
@@ -61,3 +72,8 @@ export const languageForBuild = name => FUNCTION_LANGUAGES.find(item => item.bui
 export const componentProfiles = (sourceBuilds) => [...new Set(FUNCTION_LANGUAGES
   .filter(language => sourceBuilds || language.builderLanguage === 'python').map(language => language.matrixProfile))];
 export const componentLimit = name => FUNCTION_LANGUAGES.find(language => language.matrixProfile === name)?.componentPolicy.componentLimit;
+
+// Import equality includes multiplicity: duplicated or additional interfaces are refused.
+export const usesHttpHelper = (language, imports) => Array.isArray(imports)
+  && Array.isArray(language?.allowance.sourceImports) && Array.isArray(language.allowance.httpHelperImports)
+  && JSON.stringify([...imports].sort()) === JSON.stringify([...language.allowance.sourceImports, ...language.allowance.httpHelperImports].sort());

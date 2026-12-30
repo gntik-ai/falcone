@@ -107,6 +107,7 @@ Workspace-scoped workflow definition, schedule, execution, event, and trigger ma
 
 | Method | Path | Scope | Resource | Summary |
 | --- | --- | --- | --- | --- |
+| POST | `/v1/flow-hooks/{hookId}` | workspace | flow_webhook | Start a published flow using a signed public address |
 | GET | `/v1/flows/workspaces/{workspaceId}/executions/{executionId}/events` | workspace | flow_execution | Stream flow execution events |
 | GET | `/v1/flows/workspaces/{workspaceId}/flows` | workspace | flow_definition | List workflow definitions for one workspace |
 | POST | `/v1/flows/workspaces/{workspaceId}/flows` | workspace | flow_definition | Create or import a workflow definition for one workspace |
@@ -123,6 +124,11 @@ Workspace-scoped workflow definition, schedule, execution, event, and trigger ma
 | POST | `/v1/flows/workspaces/{workspaceId}/flows/{flowId}/schedule/trigger` | workspace | flow_schedule | Trigger flow schedule |
 | POST | `/v1/flows/workspaces/{workspaceId}/flows/{flowId}/validate` | workspace | flow_definition | Validate flow |
 | POST | `/v1/flows/workspaces/{workspaceId}/flows/{flowId}/versions` | workspace | flow_definition | Publish flow version |
+| GET | `/v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks` | workspace | flow_webhook | List flow webhook addresses and latest delivery results |
+| GET | `/v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks/{hookId}` | workspace | flow_webhook | Get flow webhook address and latest delivery result |
+| POST | `/v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks/{hookId}/pause` | workspace | flow_webhook | Pause a flow webhook |
+| POST | `/v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks/{hookId}/resume` | workspace | flow_webhook | Resume a flow webhook |
+| POST | `/v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks/{hookId}/rotate-secret` | workspace | flow_webhook | Rotate a flow webhook secret with ten minutes of overlap |
 | GET | `/v1/flows/workspaces/{workspaceId}/schedules` | workspace | flow_schedule | List flow schedules |
 | GET | `/v1/flows/workspaces/{workspaceId}/task-types` | workspace | flow_task_type | List flow task types |
 

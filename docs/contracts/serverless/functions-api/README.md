@@ -129,3 +129,28 @@ the serving revision and latest build summary in action responses for #2332.
 
 [Synchronous invoke refusals 1.6.0](refusals.v1.6.md) adds the native worker
 `503 busy` capacity refusal, including an unreachable worker, with `Retry-After: 1`.
+
+## Function update preparation revision
+
+`openapi.v1.7.yaml` is revision `1.7.0` for #2388. After a successful build of an update, the new version is
+prepared by the workers while the previous version keeps answering.
+
+- `FunctionBuildSummary.status` adds `preparing`. The build ends as `succeeded` when the new version takes
+  over, or `failed` with a `code` and `message` while the previous version stays active.
+- `FunctionBuildSummary.versionNumber` is the Function version of the build.
+- `FunctionAction.preparingVersionNumber` is the version being prepared, or null.
+- `FunctionAction.activeVersionNumber` is the version that answers, or null when no earlier component answers
+  (first deployment). A new component for the version that already answers shows that number in both fields.
+- A preparation belongs to the version with the code and settings it was made from. A prebuilt component
+  after a rollback belongs to the restored version. If the definition changes before the preparation ends,
+  nothing is activated and the build fails with `DEFINITION_CHANGED`.
+- `latestBuild.previousVersionServing` is false for a first deployment, which is routed while it is prepared.
+- While a newer definition or build is pending, or after it failed, the version that still answers has
+  `rollbackEligible: true` and the Function has `rollbackAvailable: true`. A rollback to it restores its code
+  and settings and supersedes the pending build, which never becomes active.
+- With source builds off, a Function whose latest build record is the preparation of a prebuilt component
+  reports these fields too, and its builds route lists those records. Otherwise the route answers 404 as before.
+
+Beta exception: `preparing` is added to the build status enum without `x-extensible-enum`, as `building` was
+in 1.5.0. Clients of this beta revision must treat it as a build still in progress. The exception does not
+apply to other properties or revisions.
