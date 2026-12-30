@@ -1,6 +1,6 @@
 import { readDeploymentTopology, resolveValues } from './deployment-topology.mjs';
 import { readDomainModel } from './domain-model.mjs';
-import { readGatewayRouting, readPublicRouteCatalog } from './public-api.mjs';
+import { readGatewayRouting, readPublicRouteCatalog, resolveGatewayProfiles } from './public-api.mjs';
 import { readYaml } from './quality-gates.mjs';
 import { collectRealtimeSseRouteViolations, REALTIME_SSE_AUTH_MODE, REALTIME_SSE_PLUGINS, REALTIME_SSE_ROUTES, SPOOFED_CONTEXT_HEADERS } from './realtime-sse-policy.mjs';
 
@@ -379,7 +379,7 @@ function collectRoutingAlignmentViolations(values, gatewayRouting, routeCatalog,
   }
 
   for (const route of routeCatalog?.routes ?? []) {
-    const routing = routingById.get(route.family);
+    const routing = resolveGatewayProfiles(gatewayRouting, route.family, route.path, route.method).routing;
     if (!routing) continue;
 
     if (route.gatewayAuthMode !== routing.authMode) {

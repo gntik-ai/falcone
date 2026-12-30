@@ -333,7 +333,15 @@ export function validateFlowDefinition(definition, options = {}) {
 
   // FLW-E007: cron trigger schedule must be a valid POSIX cron expression.
   const triggers = Array.isArray(definition.triggers) ? definition.triggers : [];
+  const webhookPaths = new Set();
   triggers.forEach((trigger, index) => {
+    if (trigger?.kind === 'webhook') {
+      const path = trigger.path ?? 'default';
+      if (webhookPaths.has(path)) {
+        errors.push(error('WEBHOOK_PATH_DUPLICATE', `triggers[${index}]`, 'Webhook trigger paths must be unique, including the default path.', { path }));
+      }
+      webhookPaths.add(path);
+    }
     if (trigger?.kind !== 'cron') return;
     let cronError;
     if (!options.nativeFlow && trigger.options?.timezone !== undefined) cronError = 'options.timezone applies to native schedules only';

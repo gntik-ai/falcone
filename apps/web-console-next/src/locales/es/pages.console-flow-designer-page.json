@@ -159,6 +159,7 @@
     "CONNECTION_REJECTED": "Conexión rechazada."
   },
   "validation": {
+    "WEBHOOK_PATH_DUPLICATE": "Las rutas de los disparadores webhook deben ser únicas, incluida la ruta predeterminada.",
     "FLW-E001": "Los ID de nodo deben ser únicos dentro del flujo.",
     "FLW-E002": "El grafo de nodos contiene un ciclo.",
     "FLW-E003": "Una conexión referencia un nodo desconocido.",
@@ -172,6 +173,7 @@
     "INVALID_APPROVERS": "La lista de aprobadores no es válida."
   },
   "validationParams": {
+    "WEBHOOK_PATH_DUPLICATE": "Las rutas de los disparadores webhook deben ser únicas, incluida la ruta predeterminada.",
     "FLW-E001": "ID de nodo duplicado \"{nodeId}\"; los ID de nodo deben ser únicos dentro del flujo.",
     "FLW-E002": "El grafo de nodos contiene un ciclo alcanzable desde el nodo \"{nodeId}\".",
     "FLW-E003": "El nodo \"{nodeId}\" referencia el nodo desconocido \"{target}\".",

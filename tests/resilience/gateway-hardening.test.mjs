@@ -23,8 +23,8 @@ test('gateway hardening contract covers QoS, uniform errors, idempotency, and co
     assert.equal(typeof route.gatewayQosProfile, 'string');
     assert.equal(typeof route.gatewayRequestValidationProfile, 'string');
     assert.equal(route.errorEnvelope, 'ErrorResponse');
-    // EventSource cannot supply custom headers; only these two GET streams may
-    // omit the client correlation header. The gateway must still generate it.
+    // EventSource and the signed public webhook have their own header contracts.
+    // Other operations keep the required client correlation header.
     if (eventSourcePaths.has(route.operationId)) {
       assert.equal(route.path, eventSourcePaths.get(route.operationId));
       assert.equal(route.method, 'GET');
@@ -32,6 +32,14 @@ test('gateway hardening contract covers QoS, uniform errors, idempotency, and co
       assert.equal(route.gatewayAuthMode, 'query_api_key_sse');
       assert.equal(route.correlationIdRequired, false, route.operationId);
       eventSourceOperations.push(route.operationId);
+    } else if (route.operationId === 'deliverFlowWebhook') {
+      assert.equal(route.path, '/v1/flow-hooks/{hookId}');
+      assert.equal(route.method, 'POST');
+      assert.equal(route.family, 'flows');
+      assert.equal(route.gatewayAuthMode, 'none');
+      assert.equal(route.correlationIdRequired, false);
+      assert.equal(route.supportsIdempotencyKey, false);
+      assert.equal(route.maxRequestBodyBytes, 262144);
     } else {
       assert.equal(route.correlationIdRequired, true, route.operationId);
       assert.notEqual(route.gatewayAuthMode, 'query_api_key_sse', route.operationId);
