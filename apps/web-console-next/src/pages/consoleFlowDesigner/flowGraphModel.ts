@@ -56,7 +56,7 @@ const AUTO_LAYOUT_Y_START = 80
 function nodeLabel(node: FlowNode): string {
   if (node.name && node.name.trim()) return node.name
   if (node.type === 'task') return node.taskType
-  if (node.type === 'sub-flow') return `${node.flowId}@${node.flowVersion}`
+  if (node.type === 'sub-flow') return node.flowVersion ? `${node.flowId}@${node.flowVersion}` : node.flowId
   return node.type
 }
 

@@ -1,0 +1,38 @@
+import { nativeOperationNodeId } from './native-run-observability.mjs';
+
+// A configured item limit is never a progress total. Only terminal output supplies a total.
+export function nativeLoopProgress(node, events = [], children = []) {
+  const ended = ['completed', 'failed', 'skipped'].includes(node.status);
+  const index = node.error?.index ?? node.error?.itemIndex;
+  const failure = ended && Number.isInteger(index) && index >= 0 ? { failingIndex: index } : {};
+  const outputItems = ended && Array.isArray(node.output?.items) ? node.output.items : null;
+  const observed = new Map();
+  for (const event of events) {
+    if ((event.parentNodeId ?? event.nodeId ?? nativeOperationNodeId(event.operationId)) !== node.nodeId || !Number.isInteger(event.itemIndex) || event.itemIndex < 0 || event.itemIndex >= 200) continue;
+    const previous = observed.get(event.itemIndex);
+    const failed = Boolean(event.error) || event.kind === 'task.failed' || (event.kind === 'node.ended' && previous?.status === 'failed');
+    const status = failed ? 'failed' : ['node.ended', 'task.completed'].includes(event.kind) ? 'completed' : previous?.status ?? 'started';
+    observed.set(event.itemIndex, { index: event.itemIndex, status, result: event.output ?? event.result ?? previous?.result ?? null, error: status === 'completed' ? null : event.error ?? previous?.error ?? null });
+  }
+  for (const child of children) {
+    if (child.parentNodeId !== node.nodeId || !Number.isInteger(child.itemIndex) || child.itemIndex < 0 || child.itemIndex >= 200) continue;
+    const previous = observed.get(child.itemIndex);
+    const childStatus = child.status === 'done' ? 'completed' : child.status === 'running' ? 'started' : child.status === 'pending' ? 'scheduled' : child.status ?? 'started';
+    const status = ['completed', 'failed', 'skipped'].includes(previous?.status) ? previous.status : childStatus;
+    observed.set(child.itemIndex, { index: child.itemIndex, status, result: child.output ?? child.result ?? previous?.result ?? null, error: status === 'completed' ? null : child.error ?? previous?.error ?? null });
+  }
+  if (outputItems) {
+    const items = outputItems.map((item, index) => {
+      const observedItem = observed.get(index);
+      const failed = observedItem ? observedItem.status === 'failed' : item != null && typeof item === 'object' && item.error != null;
+      return { index, status: observedItem?.status ?? (failed ? 'failed' : 'completed'),
+        result: observedItem?.result ?? (failed ? null : item), error: failed ? observedItem?.error ?? item?.error ?? null : null };
+    });
+    return { ended, done: items.filter(item => item.status === 'completed').length,
+      failed: items.filter(item => item.status === 'failed').length, total: items.length, ...failure, items: items.slice(0, 200) };
+  }
+  const items = [...observed.values()].sort((a, b) => a.index - b.index);
+  const failed = items.filter(item => item.status === 'failed').length;
+  const done = items.filter(item => item.status === 'completed').length;
+  return { ended, done, failed, items, ...failure };
+}

@@ -19,7 +19,7 @@
  *   bbx-flows-dsl-006  Input parameter with unsupported type is rejected
  *   bbx-flows-dsl-007  Task node with retryPolicy passes; node missing id rejected
  *   bbx-flows-dsl-008  Node with unknown type rejected (enum on /type)
- *   bbx-flows-dsl-009  Sub-flow node requires flowId and flowVersion
+ *   bbx-flows-dsl-009  Sub-flow requires flowId; optional flowVersion resolves at publication
  *   bbx-flows-dsl-010  Parallel node with a branches array passes
  *   bbx-flows-dsl-011  canvasMetadata round-trips and is optional
  *   bbx-flows-dsl-012  All five example fixtures validate against the schema
@@ -149,10 +149,11 @@ test('bbx-flows-dsl-008 node with unknown type is rejected', () => {
   );
 });
 
-test('bbx-flows-dsl-009 sub-flow node requires flowId and flowVersion', () => {
-  const errors = errorsFor(baseDoc({ nodes: [{ id: 'n1', type: 'sub-flow', flowId: 'child' }] }));
+test('bbx-flows-dsl-009 sub-flow requires flowId; optional flowVersion resolves at publication', () => {
+  assert.equal(isValid(baseDoc({ nodes: [{ id: 'n1', type: 'sub-flow', flowId: 'child' }] })), true);
+  const errors = errorsFor(baseDoc({ nodes: [{ id: 'n1', type: 'sub-flow' }] }));
   assert.ok(
-    hasError(errors, (e) => e.keyword === 'required' && e.params.missingProperty === 'flowVersion'),
+    hasError(errors, (e) => e.keyword === 'required' && e.params.missingProperty === 'flowId'),
     JSON.stringify(errors)
   );
 });

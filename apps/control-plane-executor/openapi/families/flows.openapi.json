@@ -424,6 +424,27 @@
           },
           {
             "additionalProperties": false,
+            "description": "Loop item progress changed; refresh execution details without changing the loop node status.",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "nodeId": {
+                "type": "string"
+              },
+              "type": {
+                "const": "node-progress"
+              }
+            },
+            "required": [
+              "type",
+              "id",
+              "nodeId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
             "properties": {
               "id": {
                 "type": "string"
@@ -1642,6 +1663,7 @@
     },
     "/v1/flows/workspaces/{workspaceId}/flows/{flowId}/executions/{executionId}": {
       "get": {
+        "description": "Native loop nodes include loop progress: done and failed counts, a total only from terminal output.items, and at most 200 item results and errors. Running loops never infer the total from maxItems. Sub-flow nodes may include childRun {flowId, executionId}; child executions include parentRun with the same shape. Run errors retain the original failure beside the onFailure result and failure-task node output. Engine-created child runs count toward workspace run quotas.",
         "operationId": "getFlowExecution",
         "parameters": [
           {
@@ -3607,6 +3629,7 @@
     },
     "/v1/flows/workspaces/{workspaceId}/flows/{flowId}/versions": {
       "post": {
+        "description": "Native RC 1 supports map bodies containing one task or sub-flow (at most 200 items and 10 concurrent items; fail-fast or continue), root timeout (ISO 8601, at most 30 days), and one onFailure task. Sub-flow references resolve within the same workspace to the explicit or latest published version and its engine plan hash. Unpublished, foreign and self-containing references are rejected with the step name. Referenced published flows cannot be deleted (409 FLOW_IN_USE identifies users). Existing published versions are immutable.",
         "operationId": "publishFlowVersion",
         "parameters": [
           {

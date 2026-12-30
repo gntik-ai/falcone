@@ -20,6 +20,8 @@ export type NodeStatus = 'scheduled' | 'started' | 'retrying' | 'completed' | 'f
 export interface ExecutionAttempt { status: NodeStatus; attemptNumber?: number; startedAt?: string | null; completedAt?: string | null }
 export interface ExecutionNodeDetail {
   nodeId: string
+  childRun?: { flowId: string; executionId: string }
+  loop?: { ended?: boolean; done: number; failed: number; total?: number; failingIndex?: number; items: Array<{ index: number; status: string; childRun?: { flowId: string; executionId: string }; result: JsonValue | null; error: JsonValue | null }> }
   approvalPolicy?: { approvers?: string[]; canDecide: boolean }
   operationId?: string
   functionCall?: { resourceId: string; activationId: string }
@@ -32,6 +34,11 @@ export interface ExecutionNodeDetail {
   decision?: { approved: boolean; decidedBy: string | null; decidedAt: string }
 }
 export interface ExecutionDetail {
+  definition?: FlowDefinition
+  parentRun?: { flowId: string; executionId: string }
+  error?: { code: string; message?: string; index?: number }
+  onFailure?: JsonValue
+
   executionId: string
   workflowId: string
   status?: string | null

@@ -92,3 +92,21 @@ internal-route isolation, legacy gateway arguments, native status and unsupporte
 operations. The discovery regression forces each new suite to fail and asserts
 the root command exits non-zero. PostgreSQL routing storage is tested in an
 isolated disposable schema when `DATABASE_URL` is available.
+
+### RC 1 run time limit
+
+The staging engine emits `RUN_TIMEOUT` for the whole-run deadline, with an empty
+`nodeId`. This is separate from task and approval deadlines. Falcone displays the
+translated run-time-limit sentence for this code and preserves the original error
+beside the failure handler result.
+
+Verified against supplied staging engine commit
+`ca990cbb0c292e2b5a636cf50f456ad0b17d2638`, in its
+`packages/engine/src/graph/index.ts` deadline transition and
+`packages/engine/src/graph/lifecycle.test.ts` (the #469/#470 RC 1 behavior).
+
+Sub-flow publication acquires the workspace reference advisory lock and locks the
+parent and directly referenced flow rows in flow-id order before resolving and
+pinning immutable versions and plan hashes. Deletion takes the same workspace lock
+and queries published versions once, grouping users by flow. PostgreSQL regression
+tests cover both publication and deletion winning the race.

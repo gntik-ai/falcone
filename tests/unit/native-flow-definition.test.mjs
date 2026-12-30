@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { translateNativeDefinition } from '../../apps/control-plane-executor/src/runtime/native-flow-definition.mjs';
+import { translateNativeDefinition, assertNativeStepsAvailable } from '../../apps/control-plane-executor/src/runtime/native-flow-definition.mjs';
 import { createNativeCohort } from '../../apps/control-plane-executor/src/runtime/flow-native-cohort.mjs';
 import { harness, identity, flowId } from '../support/workflow-backend.mjs';
 
@@ -28,8 +28,8 @@ test('Native translation preserves sequence order, IDs, targets, literals and st
 });
 
 const unsupported = [
-  ...['sub-flow', 'map'].map(type => [type, d => { d.nodes[1].type = type; }]),
-  ['v1.1 map', d => { d.apiVersion = 'v1.1'; d.nodes[1].type = 'map'; }],
+  ...['sub-flow', 'map'].map(type => [`malformed ${type}`, d => { d.nodes[1].type = type; }]),
+  ['malformed v1.1 map', d => { d.apiVersion = 'v1.1'; d.nodes[1].type = 'map'; }],
   ['other task', d => { d.nodes[1].taskType = 'shell.exec'; }],
   ['retry', d => { d.nodes[1].retry = { maxAttempts: 2 }; }],
   ['timeout', d => { d.nodes[1].timeout = '1s'; }],
@@ -139,4 +139,112 @@ test('Engine validates wait durations and retry policy values and returns its re
 test('Wait next must reference an existing reachable node', () => {
   assert.throws(() => translateNativeDefinition(body({ apiVersion: 'v1.0', nodes: [wait('pause', { next: 'missing' })] })),
     { code: 'NATIVE_DEFINITION_REJECTED', message: 'Unsupported node: missing' });
+});
+
+const pinnedChild = (extra = {}) => ({ id: 'child', type: 'sub-flow', flowId: 'invoice', flowVersion: '3', compiledPlanHash: `sha256:${'b'.repeat(64)}`, input: { order: '${input.order}' }, ...extra });
+const loop = (extra = {}) => ({ id: 'orders', type: 'map', collection: 'input.orders', maxItems: 200, maxConcurrency: 10, failurePolicy: { mode: 'continue' }, body: graphTask('send', { input: { actionId: 'send', params: { order: '${item}', position: '${index}' } } }), ...extra });
+
+test('RC1 translates a loop, pinned child, run time limit and failure task without changing the source', () => {
+  const d = { apiVersion: 'v1.1', name: 'Orders', timeout: 'P30D', onFailure: graphTask('report', { input: { actionId: 'report', params: { error: '${error}' } } }),
+    nodes: [loop({ next: 'child' }), pinnedChild()] };
+  const before = structuredClone(d);
+  const translated = translateNativeDefinition(body(d));
+  assert.deepEqual(translated, { flowRef: 'flow', definitionVersion: '12', definition: { apiVersion: 'v1.0', graph: {
+    nodes: [d.nodes[0], { id: 'child', type: 'sub-flow', compiledPlanHash: pinnedChild().compiledPlanHash, input: pinnedChild().input, flowRef: 'invoice', definitionVersion: '3' }],
+    timeout: 'P30D', onFailure: d.onFailure,
+  } } });
+  assert.deepEqual(d, before);
+});
+
+for (const mode of ['continue', 'fail-fast']) test(`RC1 translates a ${mode} loop with a pinned sub-flow body`, () => {
+  const node = loop({ failurePolicy: { mode }, body: pinnedChild({ input: { order: '${item}', position: '${index}' } }) });
+  const translated = translateNativeDefinition(body({ apiVersion: 'v1.1', nodes: [node] })).definition.graph.nodes[0];
+  assert.equal(translated.body.flowRef, 'invoice');
+  assert.equal(translated.body.definitionVersion, '3');
+  assert.equal(translated.body.compiledPlanHash, node.body.compiledPlanHash);
+  assert.deepEqual(translated.body.input, node.body.input);
+  assert.deepEqual(translated.failurePolicy, { mode });
+  assert.equal(Object.hasOwn(translated.body, 'flowId'), false);
+  assert.equal(Object.hasOwn(translated.body, 'flowVersion'), false);
+});
+
+for (const [label, patch] of [
+  ['more than 200 items', { maxItems: 201 }],
+  ['zero items limit', { maxItems: 0 }],
+  ['fractional items limit', { maxItems: 1.5 }],
+  ['more than 10 workers', { maxConcurrency: 11 }],
+  ['zero workers', { maxConcurrency: 0 }],
+  ['fractional workers', { maxConcurrency: 1.5 }],
+  ['threshold failure policy', { failurePolicy: { mode: 'min-success-count', minSuccessCount: 1 } }],
+  ['extra policy field', { failurePolicy: { mode: 'continue', minSuccessCount: 1 } }],
+  ['missing failure policy', { failurePolicy: undefined }],
+  ['a body chain', { body: graphTask('send', { next: 'other' }) }],
+  ['a nested loop', { body: loop() }],
+  ['an unsupported task', { body: graphTask('send', { taskType: 'shell.exec' }) }],
+  ['an unpinned child', { body: pinnedChild({ compiledPlanHash: undefined }) }],
+]) test(`RC1 refuses ${label}, naming the loop`, () => {
+  assert.throws(() => translateNativeDefinition(body({ apiVersion: 'v1.1', nodes: [loop(patch)] })),
+    { statusCode: 422, code: 'NATIVE_DEFINITION_REJECTED', message: 'Unsupported node: orders' });
+});
+
+test('RC1 retains the v1.1 requirement for loops', () => {
+  assert.throws(() => translateNativeDefinition(body({ apiVersion: 'v1.0', nodes: [loop()] })),
+    { code: 'NATIVE_DEFINITION_REJECTED', message: 'Unsupported node: orders' });
+});
+
+test('RC1 names a loop when refusing an unsupported failure policy', () => {
+  assert.throws(() => translateNativeDefinition(body({ apiVersion: 'v1.1', nodes: [loop({ name: 'Send invoices', failurePolicy: { mode: 'min-success-ratio', minSuccessRatio: 0.5 } })] })),
+    { statusCode: 422, message: 'Unsupported node: orders (Send invoices)' });
+});
+
+for (const [label, patch] of [
+  ['missing digest', { compiledPlanHash: undefined }],
+  ['invalid digest', { compiledPlanHash: 'untrusted' }],
+  ['missing version', { flowVersion: undefined }],
+  ['missing flow', { flowId: '' }],
+  ['input that is a list', { input: [] }],
+  ['input larger than 256 KiB', { input: { value: 'x'.repeat(256 * 1024) } }],
+  ['workspace override', { workspaceId: 'other' }],
+]) test(`RC1 refuses a child with ${label}`, () => {
+  assert.throws(() => translateNativeDefinition(body({ apiVersion: 'v1.0', nodes: [pinnedChild(patch)] })),
+    { statusCode: 422, code: 'NATIVE_DEFINITION_REJECTED', message: 'Unsupported node: child' });
+});
+
+for (const apiVersion of ['v1.0', 'v1.1']) test(`RC1 accepts pinned sub-flows and flow settings in ${apiVersion}`, () => {
+  const d = { apiVersion, nodes: [pinnedChild()], timeout: 'PT1H', onFailure: graphTask('report') };
+  assert.equal(translateNativeDefinition(body(d)).definition.graph.timeout, 'PT1H');
+});
+
+for (const timeout of ['P30DT0.001S', 'P1M', 'P1Y', 'P', 'PT', 'P1DT', 'PT-1S', '${input.timeout}', 42]) test(`RC1 refuses invalid run time limit ${timeout}`, () => {
+  assert.throws(() => translateNativeDefinition(body({ apiVersion: 'v1.0', nodes: [graphTask('send')], timeout })),
+    { statusCode: 422, code: 'NATIVE_DEFINITION_REJECTED', message: 'Unsupported node: timeout' });
+});
+
+for (const timeout of ['PT0S', 'P4W', 'P30D', 'PT720H', 'P0.5D']) test(`RC1 accepts fixed run time limit ${timeout}`, () => {
+  assert.equal(translateNativeDefinition(body({ apiVersion: 'v1.0', nodes: [graphTask('send')], timeout })).definition.graph.timeout, timeout);
+});
+
+for (const onFailure of [graphTask('send'), graphTask('report', { next: 'send' }), { id: 'report', type: 'wait', duration: 'PT1S' }, graphTask('report', { taskType: 'shell.exec' })]) {
+  test(`RC1 refuses invalid failure task ${onFailure.id}/${onFailure.type}/${onFailure.taskType}`, () => {
+    assert.throws(() => translateNativeDefinition(body({ apiVersion: 'v1.0', nodes: [graphTask('send')], onFailure })), { code: 'NATIVE_DEFINITION_REJECTED' });
+  });
+}
+
+test('RC1 applies native task availability checks to loop bodies and failure tasks', () => {
+  const mongo = { id: 'query', type: 'task', taskType: 'db.query', input: { engine: 'mongo' } };
+  for (const [definition, path] of [[{ nodes: [loop({ body: mongo })] }, '/nodes/0/body/input/engine'], [{ nodes: [graphTask('send')], onFailure: mongo }, '/onFailure/input/engine']]) {
+    assert.throws(() => assertNativeStepsAvailable(definition), error => {
+      assert.equal(error.code, 'FLOW_VALIDATION_FAILED');
+      assert.equal(error.errors[0].nodeId, 'query');
+      assert.equal(error.errors[0].path, path);
+      return true;
+    });
+  }
+});
+
+test('RC1 rejects body IDs shared with top-level steps or the failure task', () => {
+  for (const definition of [
+    { apiVersion: 'v1.1', nodes: [loop({ next: 'send' }), graphTask('send')] },
+    { apiVersion: 'v1.1', nodes: [loop()], onFailure: graphTask('send') },
+  ]) assert.throws(() => translateNativeDefinition(body(definition)), { code: 'NATIVE_DEFINITION_REJECTED', message: 'Unsupported node: send' });
 });

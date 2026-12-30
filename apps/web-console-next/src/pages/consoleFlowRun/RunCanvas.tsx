@@ -39,7 +39,7 @@ function RunCanvasSurface({ definition, nodeStatuses, selectedNodeId, onSelectNo
       return next
     })
   }, [])
-  const nodes = useMemo<Node<RunNodeData>[]>(() => definitionToNodes(definition).map((node) => {
+  const nodes = useMemo<Node<RunNodeData>[]>(() => definitionToNodes(definition.onFailure ? { ...definition, nodes: [...definition.nodes, definition.onFailure] } : definition).map((node) => {
     const snapshot = nodeStatuses.get(node.id) ?? null
     const typeLabel = t(`nodeTypes.${node.type}`, { defaultValue: node.type })
     const statusLabel = snapshot ? t(`nodeStatus.${snapshot.status}`, { defaultValue: snapshot.status }) : t('nodePending')

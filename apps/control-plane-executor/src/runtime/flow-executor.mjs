@@ -36,6 +36,7 @@ import {
 } from '../../../../packages/internal-contracts/src/flow-definition-schema-validator.mjs';
 import { clientError } from './errors.mjs';
 import { matchApprover, validateDefinitionApprovers } from './approval-policy.mjs';
+import { pinNativeSubFlows, publishedFlowUsers, subFlowReferences } from './native-flow-references.mjs';
 import { assertNativeStepsAvailable } from './native-flow-definition.mjs';
 // Shared write-capable admin role set + deny predicate (#760). Single source of truth shared with
 // server.mjs's API-key management gate (KEY_MGMT_ADMIN_ROLES) so the two role checks cannot drift.
@@ -355,6 +356,17 @@ function createInMemoryFlowStore() {
       return versionRowToResource(row);
     },
 
+    async publishedFlowUsers({ tenantId, workspaceId, flowId }) {
+      const users = [];
+      for (const flow of await this.listDefinitions({ tenantId, workspaceId })) {
+        if (flow.flowId === flowId) continue;
+        const matching = (versions.get(key(tenantId, workspaceId, flow.flowId)) ?? [])
+          .filter(row => subFlowReferences(row.definition_json).some(step => step.flowId === flowId));
+        if (matching.length) users.push({ flowId: flow.flowId, name: flow.name, version: Math.max(...matching.map(row => row.version)) });
+      }
+      return users;
+    },
+
     async listVersions({ tenantId, workspaceId, flowId }) {
       const list = versions.get(key(tenantId, workspaceId, flowId)) ?? [];
       return list.map((row) => versionRowToResource(row)).sort((a, b) => a.version - b.version);
@@ -376,6 +388,24 @@ function createInMemoryFlowStore() {
 
 function createPostgresFlowStore(pool) {
   return {
+    async lockReferences(identity) {
+      await pool.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [JSON.stringify(['flow-references', identity.tenantId, identity.workspaceId])]);
+    },
+    async lockReferenceRows({ tenantId, workspaceId }, flowIds) {
+      await pool.query(`SELECT flow_id FROM flow_definitions WHERE tenant_id=$1 AND workspace_id=$2
+        AND flow_id = ANY($3::text[]) ORDER BY flow_id FOR UPDATE`, [tenantId, workspaceId, [...new Set(flowIds)]]);
+    },
+    async publishedFlowUsers({ tenantId, workspaceId, flowId }) {
+      const result = await pool.query(`SELECT d.flow_id AS "flowId", d.name, max(v.version) AS version
+        FROM flow_versions v JOIN flow_definitions d
+          ON d.tenant_id=v.tenant_id AND d.workspace_id=v.workspace_id AND d.flow_id=v.flow_id
+        WHERE v.tenant_id=$1 AND v.workspace_id=$2 AND d.flow_id <> $3 AND EXISTS (
+          SELECT 1 FROM jsonb_array_elements(v.definition_json->'nodes') node
+          WHERE (node->>'type'='sub-flow' AND node->>'flowId'=$3)
+             OR (node->>'type'='map' AND node->'body'->>'type'='sub-flow' AND node->'body'->>'flowId'=$3)
+        ) GROUP BY d.flow_id, d.name ORDER BY d.flow_id`, [tenantId, workspaceId, flowId]);
+      return result.rows;
+    },
     // The callback uses this transaction's client for the mutation and outbox insert.
     async withMutationAudit(mutate, eventForResult) {
       return withFlowAuditTransaction(pool, mutate, eventForResult, createPostgresFlowStore);
@@ -595,16 +625,22 @@ function resolveParsedDefinition(record) {
 // FLW-E006 remains optional through `taskTypeCatalog`. Returns
 // `{ ok, kind, errors }` where kind is 'schema' (→ 400) or 'semantic' (→ 422) on failure.
 async function runValidation(definition, { taskTypeCatalog, resolveSubFlow, store, identity, nativeFlow }) {
+  if (!nativeFlow && (definition?.timeout !== undefined || definition?.onFailure !== undefined)) throw clientError('Run time limits and failure steps require the native workflow engine', 422, 'NATIVE_DEFINITION_REJECTED');
   validateDefinitionApprovers(definition);
   const schema = validateFlowDefinitionSchema(definition);
   if (!schema.ok) return { ok: false, kind: 'schema', errors: schema.errors };
   if (!resolveSubFlow) {
     const key = ({ flowId, flowVersion }) => JSON.stringify([flowId, flowVersion]);
-    const references = new Map(definition.nodes
+    const references = new Map(definition.nodes.flatMap(node => [node, ...(node.type === 'map' ? [node.body] : [])])
       .filter((node) => node.type === 'sub-flow')
       .map((node) => [key(node), node]));
     const resolved = new Set();
     for (const [refKey, { flowId, flowVersion }] of references) {
+      // Native publication can select the current published version when omitted.
+      if (nativeFlow && flowVersion === undefined) {
+        if (await store.getLatestVersion({ tenantId: identity.tenantId, workspaceId: identity.workspaceId, flowId })) resolved.add(refKey);
+        continue;
+      }
       // PostgreSQL versions are positive integers; invalid aliases/ranges must never be queried.
       if (!/^[1-9][0-9]*$/.test(flowVersion) || Number(flowVersion) > 2147483647) continue;
       const row = await store.getVersion({
@@ -642,6 +678,7 @@ function assertWriteDefinitionSchema(definition) {
 
 // The Temporal interpreter has no time limit rule: it would ignore `onTimeout` and go on to `next`.
 function assertTemporalSupports(definition) {
+  if (definition?.timeout !== undefined || definition?.onFailure !== undefined) throw clientError('Run time limits and failure steps require the native workflow engine', 422, 'NATIVE_DEFINITION_REJECTED');
   const node = definition?.nodes?.find((entry) => entry?.type === 'approval' && entry.onTimeout !== undefined);
   if (node) {
     throw clientError(`Approval step "${node.id}" sets onTimeout, which only the native workflow engine supports; this run would use the previous engine. Remove onTimeout or run the flow on the native engine.`, 422, 'APPROVAL_ON_TIMEOUT_UNSUPPORTED');
@@ -1338,12 +1375,11 @@ export function createFlowExecutor({
     return { valid: true };
   }
 
-  async function publishVersion({ identity, flowId, correlationId, nativeFlow }) {
+  async function publishVersion({ identity, flowId, correlationId, nativeFlow, acceptNativeDefinition }) {
     const def = await getDefinitionOr404({ identity, flowId });
-    const parsed = resolveParsedDefinition(def);
+    let parsed = resolveParsedDefinition(def);
     const result = await runValidation(parsed, { taskTypeCatalog, resolveSubFlow, store, identity, nativeFlow });
     if (!result.ok) throw validationError(result);
-    if (nativeFlow) assertNativeStepsAvailable(parsed);
     // Published-version quota gate (per flow). Usage = current published versions of this flow.
     let currentUsage;
     if (quotaGate) {
@@ -1351,11 +1387,21 @@ export function createFlowExecutor({
       currentUsage = existing.length;
     }
     await enforceQuota('max_flow_versions', { identity, currentUsage, attemptedAction: 'flow.publish' });
-    const created = await mutateWithAudit(FLOW_AUDIT_EVENT_TYPES.VERSION_PUBLISHED, identity, flowId, correlationId, (tx) => tx.insertVersion({
-      tenantId: identity.tenantId, workspaceId: identity.workspaceId, flowId,
-      definitionYaml: def.definitionYaml, definition: parsed,
-      dslApiVersion: parsed.apiVersion ?? def.dslApiVersion ?? 'v1.0', createdBy: identity.actorId, nativeScheduling: nativeFlow, scheduleNow: now(),
-    }), (row) => row.version);
+    const created = await mutateWithAudit(FLOW_AUDIT_EVENT_TYPES.VERSION_PUBLISHED, identity, flowId, correlationId, async (tx) => {
+      await tx.lockReferences?.(identity);
+      if (nativeFlow) {
+        await tx.lockReferenceRows?.(identity, [flowId, ...subFlowReferences(parsed).map(step => step.flowId)]);
+        parsed = await pinNativeSubFlows({ definition: parsed, flowId, identity, store: tx, acceptDefinition: acceptNativeDefinition });
+        const result = await runValidation(parsed, { taskTypeCatalog, resolveSubFlow, store: tx, identity, nativeFlow });
+        if (!result.ok) throw validationError(result);
+        assertNativeStepsAvailable(parsed);
+      }
+      return tx.insertVersion({
+        tenantId: identity.tenantId, workspaceId: identity.workspaceId, flowId,
+        definitionYaml: def.definitionYaml, definition: parsed,
+        dslApiVersion: parsed.apiVersion ?? def.dslApiVersion ?? 'v1.0', createdBy: identity.actorId, nativeScheduling: nativeFlow, scheduleNow: now(),
+      });
+    }, (row) => row.version);
 
     // Trigger plane (change: add-flows-triggers). Register/swap the declared triggers AFTER the
     // version row is durable. Publishing v1 registers; re-publishing (v>1) atomically swaps v(N-1)
@@ -1520,6 +1566,7 @@ export function createFlowExecutor({
   // -- Dispatch -------------------------------------------------------------------------------
 
   const nativeStartServices = {
+      async nativeDefinition({ identity, flowId, version }) { return (await resolvePinnedVersion({ identity, flowId, requestedVersion: version })).definition; },
       prepareNativeCredential: ({ identity, workflowId }) => prepareCredential(identity, workflowId, null),
       async prepareNativeStart({ identity, flowId, version, nativeUsage, triggerType }) {
         const pinned = await resolvePinnedVersion({ identity, flowId, requestedVersion: version });
@@ -1576,7 +1623,7 @@ export function createFlowExecutor({
     return dispatch.call(workflowBackend, params, executeTemporalFlows, { ...nativeStartServices });
   }
 
-  async function executeTemporalFlows(params = {}, { nativeFlow = false } = {}) {
+  async function executeTemporalFlows(params = {}, { nativeFlow = false, acceptNativeDefinition } = {}) {
     const { operation, identity } = params;
     requireIdentity(identity);
     // Role-gate the DEFINITION-WRITE operations (create / update / delete / publish a version) —
@@ -1620,12 +1667,19 @@ export function createFlowExecutor({
       }
       case 'delete_definition': {
         await getDefinitionOr404({ identity, flowId });
+        const users = await publishedFlowUsers({ identity, flowId, store });
+        if (users.length) throw Object.assign(clientError(`Flow is used by ${users.map(user => `${user.name} (${user.flowId}@${user.version})`).join(', ')}`, 409, 'FLOW_IN_USE'), { users });
         // Reject the delete while any non-terminal execution still references the flow (spec).
         if (await hasActiveExecutions({ identity, flowId })) {
           throw clientError('Flow has active executions and cannot be deleted', 409, 'FLOW_HAS_ACTIVE_EXECUTIONS');
         }
         const removed = await mutateWithAudit(FLOW_AUDIT_EVENT_TYPES.DEFINITION_DELETED, identity, flowId, params.correlationId,
-          (tx) => tx.deleteDefinition({ tenantId: identity.tenantId, workspaceId: identity.workspaceId, flowId }));
+          async (tx) => {
+            await tx.lockReferences?.(identity);
+            const users = await publishedFlowUsers({ identity, flowId, store: tx });
+            if (users.length) throw Object.assign(clientError(`Flow is used by ${users.map(user => `${user.name} (${user.flowId}@${user.version})`).join(', ')}`, 409, 'FLOW_IN_USE'), { users });
+            return tx.deleteDefinition({ tenantId: identity.tenantId, workspaceId: identity.workspaceId, flowId });
+          });
         // Keep triggers intact if the audited deletion rolls back. Remove them before
         // acknowledging a committed deletion so callers do not observe stale triggers.
         if (flowTriggerRegistry) {
@@ -1638,7 +1692,7 @@ export function createFlowExecutor({
       case 'validate':
         return validateDraft({ identity, flowId, nativeFlow });
       case 'publish_version':
-        return publishVersion({ identity, flowId, correlationId: params.correlationId, nativeFlow });
+        return publishVersion({ identity, flowId, correlationId: params.correlationId, nativeFlow, acceptNativeDefinition });
       case 'list_versions':
         await getDefinitionOr404({ identity, flowId });
         return { items: await store.listVersions({ tenantId: identity.tenantId, workspaceId: identity.workspaceId, flowId }) };

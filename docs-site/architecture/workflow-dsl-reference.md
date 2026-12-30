@@ -347,3 +347,40 @@ curl -sX POST $API/v1/flows/workspaces/$WS/flows/$FLOW/executions -H "$H" \
 
 Authoring/version management is `structural_admin`; running/observing executions is `data_access`.
 Live execution status streams over SSE at `…/executions/{executionId}/events`.
+
+## Native RC 1 flow controls
+
+On the native engine, `apiVersion: v1.1` supports a `map` step with a task or
+`sub-flow` as its `body`. Set `collection` to an expression, `maxItems` between
+1 and 200, `maxConcurrency` between 1 and 10, and `failurePolicy.mode` to
+`fail-fast` or `continue`. Other failure policies are refused with the step name.
+The body can use `${item}` and `${index}`. Results preserve collection order.
+
+A native `sub-flow` references a flow in the same workspace. Omit `flowVersion`
+to select its latest published version, or supply a positive version string.
+Publication pins that version and its engine plan hash. Unpublished, foreign,
+and self-containing references are refused with the step name. Deleting a flow
+used by a published version returns `409 FLOW_IN_USE` and identifies its users.
+Publication resolves each distinct child version once, with at most 32 nested
+references and 100 distinct child versions; refusals identify the step.
+Previously published definitions are never rewritten. An existing reference from
+a flow to its own older version does not prevent deletion of that flow.
+
+The optional root `timeout` is a fixed ISO 8601 duration of at most 30 days.
+The optional root `onFailure` is one task without `next`, using `${error}` to
+inspect the original failure. The original error remains visible beside the
+failure task's result. Nested tasks use the normal task credentials and checks;
+engine-created child runs contribute to run quota usage.
+
+While a loop runs, the run inspector shows observed counts, such as
+“7 done, 1 failed so far”, or just “Running” when item counts are unavailable.
+It never treats `maxItems` as a total. Once finished, it reads `{items: [...]}`
+to show “11 of 12 done, 1 failed”, with at most 200 items in a folded list.
+An item containing a non-null `error` is failed unless its observed task or
+child status says otherwise. Fail-fast errors retain the failing index.
+When a loop ends without an item output, the inspector shows finished counts,
+such as “3 done, 1 failed”, using observed events and child nodes. The folded list
+includes their item statuses, results and errors, capped at 200 items. These
+counts do not imply a total for items the engine never started. Indexed item
+events emit `node-progress` SSE frames (id and nodeId) to refresh counts without
+changing the loop status, attempts, output or error.

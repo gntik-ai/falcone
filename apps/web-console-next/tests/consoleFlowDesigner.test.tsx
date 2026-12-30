@@ -672,3 +672,33 @@ test('resets the approver draft when selection or external approvers change', as
   view.rerender(panel({ ...nodes[1], data: { ...nodes[1].data, dsl: { id: 'other', type: 'approval', approvers: ['user:ben'] } } }))
   expect(input).toHaveValue('user:ben')
 })
+
+test.each(['en', 'es'] as const)('native RC 1 settings survive editing from YAML and canvas in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'en' ? en : es
+  setup({ [`GET ${flowPath}`]: { ...flowRecord, nativeFlow: true } })
+  open(); await ready()
+  const definition: import('../src/pages/consoleFlowDesigner/flows').FlowDefinition = {
+    apiVersion: 'v1.1', name: flowRecord.name, timeout: 'PT2H',
+    onFailure: { id: 'handler', type: 'task', taskType: 'synthetic-task', input: {} },
+    nodes: [{ id: 'loop', type: 'map', collection: '${inputs.items}', maxItems: 200, maxConcurrency: 10, failurePolicy: { mode: 'continue' },
+      body: { id: 'child', type: 'sub-flow', flowId: 'published-child', input: { item: '${item}', index: '${index}' } } }],
+  }
+  fireEvent.click(screen.getByRole('tab', { name: copy.yaml }))
+  fireEvent.change(await screen.findByRole('textbox', { name: copy.yamlLabel }), { target: { value: serializeFlowToYaml(definition) } })
+  fireEvent.click(screen.getByRole('tab', { name: copy.canvas }))
+  fireEvent.change(await screen.findByDisplayValue('PT2H'), { target: { value: 'PT3H' } })
+  fireEvent.click(screen.getByRole('tab', { name: copy.yaml }))
+  expect(parseYamlToFlow(String((screen.getByRole('textbox', { name: copy.yamlLabel }) as HTMLTextAreaElement).value))).toMatchObject({ ...definition, timeout: 'PT3H' })
+})
+
+test.each(['en', 'es'] as const)('incomplete YAML loop renders editable invalid fields in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  const nodes = definitionToNodes({ apiVersion: 'v1.1', name: 'Incomplete', nodes: [{ id: 'loop', type: 'map' }] } as Parameters<typeof definitionToNodes>[0])
+  render(<NodePropertyPanel node={nodes[0]} taskTypes={[]} stepIds={[]} onChangeDsl={vi.fn()} />)
+  expect(screen.getAllByRole('spinbutton')).toHaveLength(2)
+  for (const field of screen.getAllByRole('spinbutton')) {
+    expect(field).toHaveAttribute('aria-invalid', 'true')
+    expect(field).toHaveValue(null)
+  }
+})

@@ -1,4 +1,5 @@
 {
+  "loopItemStatus": "Elemento {index}: {status}",
   "title": "Ejecución de flujo",
   "flows": "Flujos",
   "runs": "Ejecuciones",
@@ -71,7 +72,8 @@
     "wait": "Espera",
     "approval": "Aprobación",
     "sub-flow": "Subflujo",
-    "sequence": "Secuencia"
+    "sequence": "Secuencia",
+    "map": "Bucle"
   },
   "nodePending": "pendiente",
   "nodeNamed": "{type}: {name}, estado {status}",
@@ -288,5 +290,15 @@
     "input": "Entrada de la ejecución",
     "result": "Resultado de la ejecución"
   },
-  "functionCall": "Abrir llamada a Function"
+  "functionCall": "Abrir llamada a Function",
+  "loopEnded": "{done} de {total} completados, {failed, plural, one {# fallido} other {# fallidos}}",
+  "loopFinished": "{done, plural, one {# completado} other {# completados}}, {failed, plural, one {# fallido} other {# fallidos}}",
+  "loopRunning": "{done, plural, one {# completado} other {# completados}}, {failed, plural, one {# fallido} other {# fallidos}} hasta ahora",
+  "loopStarted": "En ejecución",
+  "loopItems": "Elementos (hasta 200)",
+  "loopFailingIndex": "Índice del elemento fallido: {index}",
+  "runTimeLimitPassed": "Se superó el límite de tiempo de la ejecución.",
+  "failureResult": "Resultado del paso de error",
+  "childRun": "Abrir ejecución hija",
+  "parentRun": "Volver a la ejecución principal"
 }

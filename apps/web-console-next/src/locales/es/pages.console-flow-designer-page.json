@@ -1,4 +1,5 @@
 {
+  "deleteInUse": "Otros flujos publicados usan este flujo: {users}",
   "flows": "Flujos",
   "title": "Diseñador de flujos",
   "actions": "Acciones del borrador",
@@ -140,7 +141,8 @@
     "sequence": "Secuencia",
     "wait": "Espera",
     "approval": "Aprobación",
-    "sub-flow": "Subflujo"
+    "sub-flow": "Subflujo",
+    "map": "Bucle"
   },
   "retryBadge": "reintento ×{count}",
   "armsBadge": "{count, plural, one {# brazo} other {# brazos}}",
@@ -219,5 +221,30 @@
   "deleteMissing": "El flujo ya no existe.",
   "deleteError": "No se pudo eliminar el flujo. Inténtalo de nuevo.",
   "deleteCancel": "Cancelar",
-  "approversHint": "Usa hasta 20 entradas user:<nombre o id> o role:<rol>, separadas por comas."
+  "approversHint": "Usa hasta 20 entradas user:<nombre o id> o role:<rol>, separadas por comas.",
+  "collection": "Colección",
+  "maxItems": "Límite de elementos",
+  "maxConcurrency": "Concurrencia",
+  "maxItemsHint": "Entre 1 y 200 elementos.",
+  "maxConcurrencyHint": "Entre 1 y 10 a la vez.",
+  "failurePolicyHint": "Elige continuar o detener al primer fallo.",
+  "failurePolicy": "Política de errores",
+  "failureModes": {
+    "continue": "Continuar",
+    "fail-fast": "Detener al fallar"
+  },
+  "body": "Cuerpo del bucle",
+  "loopExpressions": "Expresiones disponibles: item e index.",
+  "flowSettings": "Configuración del flujo",
+  "runTimeout": "Límite de tiempo de la ejecución",
+  "runTimeoutHint": "Duración ISO 8601, como máximo 30 días.",
+  "onFailure": "Paso de error",
+  "noFailureStep": "Sin paso de error",
+  "failureExpressions": "Expresión disponible: error.",
+  "bodyTask": "Tarea del cuerpo",
+  "subFlowInputHint": "La entrada hija es un objeto de hasta 256 KiB. Los valores admiten expresiones. Edita los valores complejos en YAML.",
+  "subFlowInputKey": "Entrada: {key}",
+  "inputName": "Nombre de la entrada",
+  "addInput": "Añadir entrada",
+  "removeInput": "Eliminar entrada"
 }

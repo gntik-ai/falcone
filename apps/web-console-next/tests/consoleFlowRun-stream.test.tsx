@@ -8,6 +8,7 @@ import ConsoleFlowRunPage from '../src/pages/consoleFlowRun'
 import { eventsPath, executionPath, executionVariants, flowPath, flowRecord, frame, sse } from './parity/pages/console-flow-run-page.manifest'
 import { animations, openStream, sseResponse } from './consoleFlowRun-support'
 import { login, strictFetch } from './shell-support'
+import i18n from '../src/i18n'
 import es from '../src/locales/es/pages.console-flow-run-page.json'
 
 const context = vi.hoisted(() => ({ value: {} as Record<string, unknown>, announce: vi.fn() }))
@@ -160,4 +161,29 @@ test('terminal Temporal details without persisted nodes retain their live status
   await waitFor(() => expect(screen.getByTestId('run-static-indicator')).toBeVisible())
   expect(statusOf('review')).toBe('completed')
   expect(loads).toBe(2)
+})
+
+test.each(['en', 'es'] as const)('item progress refreshes loop details without changing its live status or announcing a failure in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  const stream = openStream()
+  let reads = 0
+  setup('running', {
+    [`GET ${flowPath}`]: { ...flowRecord, definition: { apiVersion: 'v1.1', nodes: [{ id: 'loop', type: 'map', collection: '${inputs.items}', maxItems: 2, maxConcurrency: 1, failurePolicy: { mode: 'continue' }, body: { id: 'body', type: 'task', taskType: 'http.request' } }] } },
+    [`GET ${eventsPath}`]: () => stream.response,
+    [`GET ${executionPath}`]: () => {
+      reads++
+      return Response.json({ ...executionVariants.running, nodes: [{ nodeId: 'loop', status: 'started', attempts: [], loop: { ended: false, done: 0, failed: reads > 1 ? 1 : 0, items: [] } }] })
+    },
+  })
+  open(); await screen.findByTestId('react-flow-stub')
+  await waitFor(() => expect(eventCalls()).toHaveLength(1))
+  stream.push(frame('1', 'node-status', { nodeId: 'loop', status: 'started' }))
+  await waitFor(() => expect(statusOf('loop')).toBe('started'))
+  await waitFor(() => expect(reads).toBe(2))
+  const announcements = context.announce.mock.calls.length
+  stream.push(frame('2', 'node-progress', { nodeId: 'loop' }))
+  await waitFor(() => expect(reads).toBe(3))
+  expect(statusOf('loop')).toBe('started')
+  expect(context.announce.mock.calls).toHaveLength(announcements)
+  stream.end()
 })

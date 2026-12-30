@@ -196,3 +196,12 @@ it.each(['close', 'abort'] as const)('%s prevents a refresh when a pending conne
   expect(onFrame).not.toHaveBeenCalled()
   expect(onError).not.toHaveBeenCalled()
 }))
+
+it('delivers indexed item progress without adding a node status', () => withSession(async () => {
+  persistConsoleShellSession(loginSession())
+  const progress = { type: 'node-progress', nodeId: 'loop' }
+  recordFetch(() => sse(frame('1', progress), frame('2', end)))
+  const received: unknown[] = []
+  await streamFlowExecutionEvents({ ...params, onFrame: event => received.push(event) }).done
+  expect(received).toEqual([{ ...progress, id: '1' }, { ...end, id: '2' }])
+}))

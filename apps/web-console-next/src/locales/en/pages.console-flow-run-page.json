@@ -1,4 +1,5 @@
 {
+  "loopItemStatus": "Item {index}: {status}",
   "title": "Flow run",
   "flows": "Flows",
   "runs": "Runs",
@@ -71,7 +72,8 @@
     "wait": "Wait",
     "approval": "Approval",
     "sub-flow": "Sub-flow",
-    "sequence": "Sequence"
+    "sequence": "Sequence",
+    "map": "Loop"
   },
   "nodePending": "Pending",
   "nodeNamed": "{type}: {name}, status {status}",
@@ -288,5 +290,15 @@
     "input": "Run input",
     "result": "Run result"
   },
-  "functionCall": "Open Function call"
+  "functionCall": "Open Function call",
+  "loopEnded": "{done} of {total} done, {failed} failed",
+  "loopFinished": "{done} done, {failed} failed",
+  "loopRunning": "{done} done, {failed} failed so far",
+  "loopStarted": "Running",
+  "loopItems": "Items (up to 200)",
+  "loopFailingIndex": "Failed item index: {index}",
+  "runTimeLimitPassed": "The run time limit passed.",
+  "failureResult": "Failure step result",
+  "childRun": "Open child run",
+  "parentRun": "Back to parent run"
 }

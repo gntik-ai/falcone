@@ -86,7 +86,7 @@ export function FlowPalette({ workspaceId, onCatalogLoaded, onInsert }: { worksp
     {result.attempt !== attempt ? <TableSkeleton rows={3} columns={1} label={t('paletteLoading')} className="min-w-0" />
       : result.error !== null ? <div data-testid="flow-palette-error"><Text variant="body" tone="destructive">{t('paletteError')}</Text><Text variant="supporting" tone="muted">{result.error.message ?? t('paletteErrorFallback')}</Text><Button variant="secondary" disabled={false} onClick={() => setAttempt((value) => value + 1)}>{t('retry')}</Button></div>
       : result.items.length === 0 ? <Text variant="body" tone="muted">{t('paletteEmpty')}</Text>
-      : <div data-testid="flow-palette"><Text variant="supporting" tone="muted">{t('paletteHint')}</Text>{[...byCategory].map(([category, items]) => <section key={category} className="space-y-2"><h2 className="text-sm font-semibold">{category}</h2>{items.map((descriptor) =>
+      : <div data-testid="flow-palette">{(['map', 'sub-flow'] as const).map(id => <Button key={id} variant="secondary" disabled={false} onClick={() => onInsert({ id, label: t(`nodeTypes.${id}`), category: '', inputSchema: {} })}>{t(`nodeTypes.${id}`)}</Button>)}<Text variant="supporting" tone="muted">{t('paletteHint')}</Text>{[...byCategory].map(([category, items]) => <section key={category} className="space-y-2"><h2 className="text-sm font-semibold">{category}</h2>{items.map((descriptor) =>
         <Button key={descriptor.id} variant="secondary" disabled={false} draggable={true} onDragStart={(event) => drag(event, descriptor)} onClick={() => onInsert(descriptor)} title={t('paletteHint')} data-testid={`flow-palette-item-${descriptor.id}`} className="w-full whitespace-normal">{descriptor.label}</Button>)}</section>)}</div>}
   </ScrollArea>
 }
@@ -98,7 +98,7 @@ export function FlowProblemsPanel({ problems, onSelectNode }: { problems: FlowPr
     <TableHeader><TableRow><TableHead scope="col">{t('code')}</TableHead><TableHead scope="col">{t('node')}</TableHead><TableHead scope="col">{t('message')}</TableHead></TableRow></TableHeader>
     <TableBody>{problems.map((problem, index) => <TableRow key={`${problem.code}-${problem.nodeId}-${index}`} data-testid="flow-problem-entry">
       <TableCell>{problem.code}</TableCell><TableCell className="whitespace-normal wrap-anywhere">{problem.nodeId ? <Button variant="ghost" disabled={false} aria-label={t('selectNode', { id: problem.nodeId })} onClick={() => onSelectNode(problem.nodeId!)}>{problem.nodeId}</Button> : problem.path ?? t('flow')}</TableCell>
-      <TableCell className="whitespace-normal wrap-anywhere">{problem.source === 'interaction' || (problem.source === 'server' && !['NATIVE_MONGO_UNAVAILABLE', 'INVALID_APPROVERS'].includes(problem.code)) ? problem.message : describeFlowValidationError(problem, i18n.language)}</TableCell>
+      <TableCell className="whitespace-normal wrap-anywhere">{problem.source === 'interaction' || (problem.source === 'server' && !['NATIVE_MONGO_UNAVAILABLE', 'INVALID_APPROVERS', 'NATIVE_LIMIT_UNSUPPORTED'].includes(problem.code)) ? problem.message : describeFlowValidationError(problem, i18n.language)}</TableCell>
     </TableRow>)}</TableBody>
   </Table></div>
 }

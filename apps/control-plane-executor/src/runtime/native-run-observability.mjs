@@ -17,6 +17,7 @@ function eventNodeId(event) {
 
 export function nativeEventFrame(source, nodeStatus) {
   const event = { ...source, nodeId: eventNodeId(source) };
+  if (Number.isInteger(event.itemIndex)) return (event.parentNodeId ?? event.nodeId) ? { type: 'node-progress', id: String(event.sequence), nodeId: event.parentNodeId ?? event.nodeId } : null;
   const status = { 'node.started': 'started', 'node.waiting': 'waiting-approval', 'node.ended': nodeStatus ?? (event.outcome === 'cancelled' ? 'skipped' : event.error ? 'failed' : 'completed'),
     'task.scheduled': 'scheduled', 'task.failed': 'failed', 'task.retry_scheduled': 'retrying', 'task.completed': 'completed' }[event.kind];
   if (event.kind === 'log-line' || (event.kind === 'unknown' && typeof event.message === 'string')) return { type: 'log-line', id: String(event.sequence), nodeId: event.nodeId, level: event.level ?? 'info', message: event.message ?? '', timestamp: event.at ?? null };
@@ -33,9 +34,9 @@ function normaliseError(error) {
 
 export function nativeNodes(nodes, events, runError) {
   return nodes.map(node => {
-    const history = events.filter(event => eventNodeId(event) === node.nodeId);
+    const history = events.filter(event => eventNodeId(event) === node.nodeId && !Number.isInteger(event.itemIndex));
     const attempts = [];
-    let input, output, error, operationId;
+    let input = node.input, output = node.output ?? node.result, error = node.error ? normaliseError(node.error) : undefined, operationId;
     for (const event of history) {
       const frame = nativeEventFrame({ ...event, nodeId: node.nodeId });
       if (Object.hasOwn(event, 'input')) input = event.input;

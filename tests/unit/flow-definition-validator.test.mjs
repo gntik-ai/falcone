@@ -431,3 +431,22 @@ test('Temporal flows reject native-only timezone rather than silently using UTC'
   });
   assert.ok(result.errors.some(error => error.code === 'FLW-E007' && error.message.includes('native schedules only')));
 });
+
+test('FLW-E004: unresolved latest published sub-flow omits the absent version', () => {
+  const result = validateFlowDefinition({ apiVersion: 'v1.1', name: 'Parent', nodes: [{ id: 'child', type: 'sub-flow', flowId: 'unpublished' }] }, { resolveSubFlow: () => false });
+  assert.equal(result.errors.find(error => error.code === 'FLW-E004').message, 'Sub-flow reference unpublished could not be resolved.');
+});
+
+test('native loop limits report each field and leave Temporal validation unchanged', () => {
+  const loop = { id: 'loop', type: 'map', collection: '${inputs.items}', maxItems: 200, maxConcurrency: 10, failurePolicy: { mode: 'continue' }, body: { id: 'body', type: 'task', taskType: 'http.request' } };
+  for (const [field, value] of [['maxItems', 201], ['maxConcurrency', 11], ['failurePolicy', { mode: 'min-success-count', minSuccessCount: 1 }]]) {
+    const definition = { apiVersion: 'v1.1', nodes: [{ ...loop, [field]: value }] };
+    const result = validateFlowDefinition(definition, { nativeFlow: true });
+    assert.ok(result.errors.some(error => error.nodeId === 'loop' && error.path === `/nodes/0/${field}` && error.code === 'NATIVE_LIMIT_UNSUPPORTED'));
+    assert.equal(validateFlowDefinition(definition).errors.some(error => error.code === 'NATIVE_LIMIT_UNSUPPORTED'), false);
+  }
+  assert.equal(validateFlowDefinition({ apiVersion: 'v1.1', nodes: [loop], timeout: 'P30D' }, { nativeFlow: true }).ok, true);
+  for (const timeout of ['P31D', 'not-a-duration']) {
+    assert.ok(validateFlowDefinition({ apiVersion: 'v1.1', nodes: [loop], timeout }, { nativeFlow: true }).errors.some(error => error.path === '/timeout'));
+  }
+});

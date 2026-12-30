@@ -4,6 +4,7 @@
 // node type verbatim onto the canvas node `type`.
 import type { NodeTypes } from '@xyflow/react'
 
+import { MapNode } from './MapNode'
 import { ApprovalNode } from './ApprovalNode'
 import { BranchNode } from './BranchNode'
 import { ParallelNode } from './ParallelNode'
@@ -14,6 +15,7 @@ import { WaitNode } from './WaitNode'
 
 export const flowNodeTypes: NodeTypes = {
   task: TaskNode,
+  map: MapNode,
   branch: BranchNode,
   parallel: ParallelNode,
   wait: WaitNode,

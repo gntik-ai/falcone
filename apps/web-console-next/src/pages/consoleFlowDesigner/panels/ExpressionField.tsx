@@ -18,6 +18,8 @@ interface ExpressionFieldProps {
 }
 
 // The flow's step ids, to explain a failure caused by a step name.
+export const ExpressionNamesContext = createContext<string[]>([])
+
 export const StepIdsContext = createContext<string[]>([])
 
 export function ExpressionField({ label, value, onChange, placeholder, description }: ExpressionFieldProps) {
@@ -25,6 +27,7 @@ export function ExpressionField({ label, value, onChange, placeholder, descripti
   const id = useId()
   const invalid = value.length > 0 && !isExpressionParseable(value)
   const stepIds = useContext(StepIdsContext)
+  const names = useContext(ExpressionNamesContext)
   const stepName = invalid ? unusableStepName(value, stepIds) : undefined
   return (
     <Field invalid={false} className="space-y-1">
@@ -33,12 +36,14 @@ export function ExpressionField({ label, value, onChange, placeholder, descripti
       </Label>
       <Input
         id={id}
+        list={names.length ? `${id}-expressions` : undefined}
         value={value}
         placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)}
         className={invalid ? 'border-destructive font-mono' : 'font-mono'}
         aria-invalid={invalid}
       />
+      {names.length > 0 && <datalist id={`${id}-expressions`}>{names.map(name => <option key={name} value={'${' + name + '}'} />)}</datalist>}
       {description ? <p className="text-xs text-muted-foreground">{description}</p> : null}
       {invalid ? (
         <p data-testid="expression-field-error" className="text-xs text-destructive">
