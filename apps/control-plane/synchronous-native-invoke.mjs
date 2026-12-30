@@ -124,7 +124,7 @@ export async function pinSynchronousInvoke(ctx, row) {
 export async function dispatchPinnedNative(ctx, row, pinned, activationId) {
   const env = ctx.env ?? process.env;
   try {
-    const dispatcher = createNativeDispatcherFromEnv(env, {}, pinned.pool);
+    const dispatcher = createNativeDispatcherFromEnv(env, ctx.nativeDispatcherOptions ?? {}, pinned.pool);
     const kid = env.NATIVE_EXECUTION_KEY_ID;
     const path = env.NATIVE_EXECUTION_KEY_PATH;
     const pool_profile = pinned.pool?.poolProfile ?? env.NATIVE_EXECUTION_POOL_PROFILE;
@@ -146,13 +146,13 @@ export async function dispatchPinnedNative(ctx, row, pinned, activationId) {
       audience: usesSecrets ? SECRET_CREDENTIAL_AUDIENCE : pinned.pool?.audience ?? env.NATIVE_WORKER_AUDIENCE,
     });
     if (issued.verdict !== 'accept') throw new Error('Execution credential refused');
-    const invoke = (parameters, caller) => dispatcher(pinned.snapshot, { parameters, caller }, issued.context);
+    const invoke = (parameters, caller, limits) => dispatcher(pinned.snapshot, { parameters, caller }, issued.context, limits);
     if (!usesSecrets) return { invoke };
     await openSecretAttempt(ctx.pool, { attemptId, tenantId: pinned.scope.tenantId, workspaceId: pinned.scope.workspaceId,
       functionId: pinned.scope.resourceId, revisionId: pinned.snapshot.revision.revision_id, activationId,
       poolProfile: pool_profile, deadline });
-    return { invoke: async (parameters, caller) => {
-      try { return await invoke(parameters, caller); }
+    return { invoke: async (parameters, caller, limits) => {
+      try { return await invoke(parameters, caller, limits); }
       // Tidying: the activation's transaction ends the right, and the deadline ends it without one.
       finally { await closeSecretAttempt(ctx.pool, attemptId).catch(() => {}); }
     } };

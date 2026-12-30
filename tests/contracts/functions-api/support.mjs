@@ -115,6 +115,16 @@ export function loadFrozenV1Inventory() {
   schemas.FunctionExecutionConfiguration.properties.secrets.description =
     'Declared workspace-secret names and env mappings only; resolved values are never persisted.';
   delete schemas.FunctionRollbackAccepted.properties.buildId;
+  // Frozen v1 predates background calls (issue #2435).
+  schemas.FunctionActivation.properties.status.enum = schemas.FunctionActivation.properties.status.enum
+    .filter(value => !['accepted', 'completed', 'not_started', 'result_unknown'].includes(value));
+  delete schemas.FunctionActivation.properties.status.description;
+  schemas.FunctionInvocationAccepted.properties.status.enum = ['completed', 'failed'];
+  delete schemas.FunctionInvocationAccepted.properties.status.description;
+  delete schemas.FunctionInvocationWriteRequest.properties.responseMode.description;
+  const invokeThrottled = inventory.paths['/v1/functions/actions/{resourceId}/invocations'].post.responses['429'];
+  invokeThrottled.description = 'Gateway QoS policy rejected the request rate for this route family.';
+  delete invokeThrottled.headers;
   delete schemas.FunctionActionExecutionConfiguration.properties.environment;
   for (const field of ['revisionId', 'workerStatus', 'outcome', 'caller', 'error']) delete schemas.FunctionActivation.properties[field];
   schemas.FunctionActivation.properties.status.enum = schemas.FunctionActivation.properties.status.enum.filter(value => value !== 'refused');

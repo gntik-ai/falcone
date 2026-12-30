@@ -57,6 +57,7 @@ import {
 import { createRuntimeCleanupRepository, recoverFunctionCleanupObligations } from './runtime-cleanup-repository.mjs';
 import { deleteKnativeService } from './function-executor.mjs';
 import { secretBackendHealth } from './fn-handlers.mjs';
+import { createBackgroundRunner, setActiveBackgroundRunner } from './function-background.mjs';
 import { flowFunctionInvocationSettings } from './flow-function-invoke.mjs';
 import { startSecretGrantServer } from './function-secret-grant.mjs';
 import { getSharedVaultStore } from './vault-secrets.mjs';
@@ -85,6 +86,7 @@ const knativeRuntime = createKnativeRuntimeSource({ env: process.env });
 let functionCleanupTimer = null;
 let buildRunner = null; // source builds (non-production beta): created at startup only when the switch is fully on
 let preparer = null; // takes successful builds into service; same switch
+let backgroundRunner = null; // runs the calls accepted with responseMode "accepted"
 let secretGrantServer = null; // internal only: the Functions pool reads workspace secrets here
 
 const pool = DB_URL
@@ -397,7 +399,9 @@ const server = http.createServer(async (req, res) => {
 
     const query = Object.fromEntries(parsed.searchParams.entries());
     const rawBody = await readBody(req, route.bodyLimit === 'python-component' ? PYTHON_DEPLOY_BODY_LIMIT : (route.localHandler === 'fnDeploy' && process.env.FUNCTIONS_NATIVE_ALPHA === 'true' ? PYTHON_DEPLOY_BODY_LIMIT : 8e6));
-    idempotency = await reserveHttpRequest({ pool, key: headers['idempotency-key'], method, url: parsed.href, rawBody, identity, route });
+    // A background call keeps its key with the call (per workspace and Function, issue #2435).
+    idempotency = isBackgroundInvocation(route, rawBody) ? null
+      : await reserveHttpRequest({ pool, key: headers['idempotency-key'], method, url: parsed.href, rawBody, identity, route });
     if (idempotency?.response) {
       const replay = idempotency.response;
       return sendJson(res, replay.statusCode, replay.body, replay.headers);
@@ -535,6 +539,12 @@ const server = http.createServer(async (req, res) => {
     sendJson(res, statusCode, envelope);
   }
 });
+
+function isBackgroundInvocation(route, rawBody) {
+  if (route.localHandler !== 'fnInvoke' || !rawBody.length) return false;
+  const parsed = normalizeJsonBody(rawBody);
+  return parsed.ok && parsed.body.responseMode === 'accepted';
+}
 
 export async function bootstrapControlPlane() {
   // A wrong Functions pools file stops the start before anything is touched or bound.
@@ -681,6 +691,11 @@ export async function bootstrapControlPlane() {
       buildRunner.start();
     }).catch(() => console.warn('[control-plane] source builds are enabled but the in-cluster client is unavailable'));
   }
+  // Takes up the calls a previous process left, and those of new requests.
+  backgroundRunner = createBackgroundRunner({ pool, context: { env: process.env, knativeRuntime },
+    log: (...args) => console.warn('[control-plane]', ...args) });
+  setActiveBackgroundRunner(backgroundRunner);
+  backgroundRunner.start();
   functionCleanupTimer = setInterval(recoverCleanup, 30_000);
   functionCleanupTimer.unref();
 }
@@ -703,7 +718,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       const closeServer = server.listening
         ? new Promise((resolve) => server.close(resolve))
         : Promise.resolve();
-      closeServer
+      // Calls in flight get a moment to be recorded; what is cut off ends as "result unknown".
+      Promise.all([closeServer, backgroundRunner?.stop(20_000)])
         .then(() => closePools(
           webhookSchemaPool,
           webhookRuntimePool,

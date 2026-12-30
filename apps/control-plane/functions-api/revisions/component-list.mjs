@@ -37,6 +37,11 @@ export async function selectComponents(db, { tenantId, workspaceId }, { env = pr
     ${env.FUNCTIONS_NATIVE_ALPHA === 'true' ? `UNION ALL
     SELECT w.function_id,w.revision_id,w.revision_id,false,w.prepare_started_at,1 FROM function_builds w
     WHERE w.tenant_id=$1 AND w.workspace_id=$2 AND w.status='preparing'` : ''}
+    ${env.FUNCTIONS_NATIVE_ALPHA === 'true' ? `UNION ALL
+    -- A waiting background call runs the version it was accepted with, so the workers keep it.
+    SELECT w.function_id,w.invocation::jsonb->'pinned'->'snapshot'->'revision'->>'revision_id',h.targets->0->>'revision_id',false,w.accepted_at,3
+    FROM function_background_calls w JOIN heads h ON h.function_id=w.function_id
+    WHERE w.tenant_id=$1 AND w.workspace_id=$2 AND w.closed_at IS NULL AND w.invocation::jsonb->>'backend'='native'` : ''}
     UNION ALL
     SELECT h.function_id,p.targets->0->>'revision_id',h.targets->0->>'revision_id',false,p.created_at,2 FROM heads h
     CROSS JOIN LATERAL (SELECT g.* FROM function_route_generations g
