@@ -6,9 +6,9 @@ import { createHash } from 'node:crypto';
 import { LANGUAGE_OWNER_COMMIT, languageProvenance, languageMatrix, previousLanguageMatrix, previousLanguageProvenance, FUNCTION_LANGUAGES } from '../../apps/control-plane/function-builds/languages.mjs';
 import { readPythonOwnerImport } from '../../apps/control-plane/python-wasm-preflight.mjs';
 
-test('revision 15 owner matrix is byte-identical and pinned to the source-secrets merge commit', () => {
-  assert.equal(LANGUAGE_OWNER_COMMIT, '81f533ebdb98f2903c8503990c11e7a3e4723296');
-  assert.equal(languageMatrix.matrixVersion, '15');
+test('revision 17 owner matrix is byte-identical and pinned to the clock merge commit', () => {
+  assert.equal(LANGUAGE_OWNER_COMMIT, '7aa3cc06786251a278de473908740f0551c1fc17');
+  assert.equal(languageMatrix.matrixVersion, '17');
   assert.equal(languageProvenance.files.length, 3);
   for (const file of languageProvenance.files) {
     const bytes = readFileSync(file.path);
@@ -29,11 +29,11 @@ test('the flat control-plane image ships every matrix file required at startup',
   }
 });
 
-test('previous revision 14 has its own immutable owner digest', () => {
-  assert.equal(previousLanguageMatrix.matrixVersion, '14');
-  assert.equal(previousLanguageProvenance.commit, 'ad8caabe9029240249839b22ed10e3f961fb0c81');
+test('previous revision 15 has its own immutable owner digest', () => {
+  assert.equal(previousLanguageMatrix.matrixVersion, '15');
+  assert.equal(previousLanguageProvenance.commit, '81f533ebdb98f2903c8503990c11e7a3e4723296');
   const bytes = readFileSync('docs/contracts/language-profile-matrix.previous.json');
-  assert.equal(previousLanguageProvenance.files[0].sha256, '32e22f2aa88226ee95c7484991b0a58a4490b9c25971884853fa5af3819e2c6e');
+  assert.equal(previousLanguageProvenance.files[0].sha256, '7da86c7c29767ef6b343b2efd1fcb657556224a62dada6ad2376515c38820e44');
   assert.equal(createHash('sha256').update(bytes).digest('hex'), previousLanguageProvenance.files[0].sha256);
   for (const language of FUNCTION_LANGUAGES) {
     assert.deepEqual(language.previousAllowance.compiler, Object.values(previousLanguageMatrix.profiles[language.matrixProfile].evidence)[0].compiler);

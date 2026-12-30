@@ -955,3 +955,14 @@ for (const locale of ['en', 'es']) test(`switching native Python to Knative Node
   await screen.findByTestId('functions-deploy-result')
   expect(writes().at(-1)?.body.execution).not.toHaveProperty('environment')
 })
+
+
+test.each([['en', en], ['es', es]] as const)('%s language notes explain clock limits and redeployment', (locale, catalog) => {
+  for (const note of Object.values(catalog.form.languageNotes)) {
+    expect(note).toContain('UTC')
+    expect(note).toContain('1024')
+    expect(note).toContain('sleep')
+    expect(note).toContain(locale === 'en' ? 'deployed again' : 'desplegarse de nuevo')
+    expect(note).not.toMatch(/no real clock|sin reloj real/)
+  }
+})

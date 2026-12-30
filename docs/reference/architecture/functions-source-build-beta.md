@@ -64,40 +64,43 @@ limits use the same validation and installation ceilings as Python. Their input 
 
 Go (`go:1.26`, input `source.go`) is one more table entry, with profile `go-wasi-v1` and the owner's
 `goBuildAllowance` (same window and non-production scope). The entry point is always `Main`
-(`func Main(params map[string]any) (any, error)`); another one is refused. Plain settings and the time and memory limits follow the rules above. One source file, standard library only, no network, no real clock.
+(`func Main(params map[string]any) (any, error)`); another one is refused. Plain settings and the time and memory limits follow the rules above. One source file, standard library only, no network.
 A refused import such as `net/http` fails the build with the builder's code and line.
 Two component checks differ from JavaScript because the Go builder differs: its result carries no `language` or
 `engine` claim and reports `typeChecked: true`, and its imports are any subset of the allowance (JavaScript and
 Python accept exactly their plain import list, or the HTTP-helper import list with the current compiler).
 A published Go revision gets `maxHostCalls: 1024`, the builder's figure, because the runtime draws
-`wasi:random` and each log line is a host call. Python, JavaScript and TypeScript receive 201 host calls
-for plain sources, or 221 for HTTP-helper sources. HTTP imports do not grant access to any host.
+`wasi:random` and each log line is a host call. Python, JavaScript and TypeScript receive 1024 host calls
+for plain sources, or 1044 for HTTP-helper sources. HTTP imports do not grant access to any host.
 
 Java (`java:21`) and .NET (`dotnet:10`) use this same path. Java reads `Function.java` with fixed
 `Function.main(Map<String, Object>)`; it supports a subset of Java 21 without Maven libraries.
 .NET reads `Function.cs` with fixed `Function.Main(JsonObject)` using preview build tools and no NuGet
-packages. Both allow one source file, no network and no real clock. The console offers working examples
-and displays builder failure codes, messages and source lines. Java uses 220,000,000 fuel and 201 host
+packages. Both allow one source file, no network. The console offers working examples
+and displays builder failure codes, messages and source lines. Java uses 220,000,000 fuel and 1024 host
 calls; .NET uses 500,000,000 fuel and 1024 host calls. The other language budgets stay unchanged.
 The .NET language profile is exactly `dotnet@0.8.0-preview00011`. Its catalog base version is the pinned
 SDK version `10.0.403`, since the frozen worker catalog contract requires a stable three-part version;
 the base digest still authenticates the complete preview compiler record.
 
-The revision 14 owner matrix is imported byte-for-byte at
-`ad8caabe9029240249839b22ed10e3f961fb0c81` into `docs/contracts/language-profile-matrix.*`.
+The revision 17 owner matrix is imported byte-for-byte at
+`7aa3cc06786251a278de473908740f0551c1fc17` into `docs/contracts/language-profile-matrix.*`.
 `language-profile-provenance.json` records its hashes and Git blobs. Reproduce the import with
-`node scripts/import-language-profiles.mjs OWNER_CHECKOUT ad8caabe9029240249839b22ed10e3f961fb0c81`.
-The previous compiler records from revision 11 at `68fdc50d019811108b9bddab2d44857a94f342b6`
+`node scripts/import-language-profiles.mjs OWNER_CHECKOUT 7aa3cc06786251a278de473908740f0551c1fc17`.
+The previous compiler records from revision 15 at `81f533ebdb98f2903c8503990c11e7a3e4723296`
 remain accepted with their own pinned provenance. Source builds must match either record exactly;
-matching records count as current. See [Function builder compatibility](../../contracts/language-profile-compatibility.md)
+Python selects by its complete import list because its compiler image is unchanged. See [Function builder compatibility](../../contracts/language-profile-compatibility.md)
 for compiler matching, import forms and budgets. Java and .NET keep the same beta switch, named testers,
 non-production scope and window (2026-12-23 through 2027-01-31) as Python; no production enablement occurs.
 
 Existing Functions keep their stored runtime and backend selection until their owner redeploys.
 Nothing migrates at startup or on reads. A failed redeployment leaves the previous published revision serving.
 Deploy this compatibility change to staging before releasing the next builder, which must use exactly
-the compiler records of the imported revision 14 commit. The present revision 11 builder remains accepted;
+the compiler records of the imported revision 17 commit. The present revision 15 builder remains accepted;
 other compiler records are refused with `COMPILER_DIGEST_MISMATCH`. An administrator verifies six builds
 with the present builder, calls and rollback of a previous version, then six builds after pinning the new builder.
 Before pinning the new builder, rollback is a revert; afterwards, pin the present builder first, then revert.
 Versions built by the new builder may need rebuilding after revert.
+
+Time is UTC, each reading uses one of the 1024 calls, waiting (sleep, timers) does not work, and previously deployed Functions must be deployed again to get it.
+The clock requires no manifest grant and does not imply HTTPS or secrets use.

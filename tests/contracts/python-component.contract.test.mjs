@@ -278,7 +278,26 @@ for (const name of ['python', 'javascript', 'typescript', 'go', 'java', 'dotnet'
       const payload = make();
       if (name === 'python') payload.build.compilerImage = allowance.compiler.image;
       else payload.build.compiler = structuredClone(allowance.compiler);
-      payload.manifest.budgets.maxHostCalls = language.componentPolicy.maxHostCalls;
+      payload.manifest.imports = [...allowance.imports];
+      payload.manifest.budgets.maxHostCalls = 201;
+      for (const [http, secrets] of [[false, false], [true, false], [false, true], [true, true]]) {
+        if ((http && !allowance.httpHelperImports) || (secrets && !allowance.secretsHelperImports)) continue;
+        const candidate = structuredClone(payload);
+        candidate.manifest.imports = http || secrets ? [...allowance.sourceImports,
+          ...(http ? allowance.httpHelperImports : []), ...(secrets ? allowance.secretsHelperImports : [])] : [...allowance.imports];
+        candidate.manifest.budgets.maxHostCalls = 1024 + (http ? 20 : 0) + (secrets ? 16 : 0);
+        assert.equal((await deployPythonComponent(db, scope, candidate, options)).projection.budgets.max_host_calls, candidate.manifest.budgets.maxHostCalls);
+        candidate.manifest.budgets.maxHostCalls++;
+        await assert.rejects(deployPythonComponent(db, scope, candidate, options), { code: 'HOST_CALL_BUDGET_EXCEEDED' });
+      }
+      for (const imports of [[...allowance.imports, 'unknown:host/import@0.2.0'],
+        ...(allowance.sourceImports ? [[], [...allowance.sourceImports],
+          [...allowance.sourceImports, ...allowance.httpHelperImports, allowance.sourceImports[0]]] : []),
+        ...(allowance === language.previousAllowance ? [name === 'python' ? [...language.previousAllowance.imports, ...language.allowance.imports] : [...allowance.imports, 'falcone:host/clock@0.2.0']] : [])]) {
+        const bad = structuredClone(payload);
+        bad.manifest.imports = imports;
+        await assert.rejects(deployPythonComponent(db, scope, bad, options), { code: 'UNSUPPORTED_IMPORTS' });
+      }
       const snapshot = await deployPythonComponent(db, scope, payload, options);
       revisions.push(snapshot.revision.revision_id);
       assert.equal(snapshot.projection.base.digest, allowance.compiler.digest ?? allowance.compiler.image.split('@')[1]);
@@ -293,36 +312,5 @@ for (const name of ['python', 'javascript', 'typescript', 'go', 'java', 'dotnet'
     const previous = await createRevisionRuntimeReader(db)(scope, revisions[0]);
     assert.equal(previous.projection.base.digest, language.previousAllowance.compiler.digest ?? language.previousAllowance.compiler.image.split('@')[1]);
     assert.deepEqual(await fetchPythonComponent(db, worker, scope, previous.projection.artifact_digest, options), Buffer.from(make().componentBase64, 'base64'));
-    if (!language.allowance.sourceImports) return;
-    const http = make();
-    http.manifest.imports = [...language.allowance.sourceImports, ...language.allowance.httpHelperImports];
-    http.manifest.grants = [];
-    http.manifest.budgets.maxHostCalls = 221;
-    const accepted = await deployPythonComponent(db, scope, http, options);
-    assert.equal(accepted.projection.budgets.max_host_calls, 221);
-    assert.deepEqual(accepted.projection.grants, []);
-    const plain = make();
-    plain.manifest.budgets.maxHostCalls = 221;
-    await assert.rejects(deployPythonComponent(db, scope, plain, options), { code: 'HOST_CALL_BUDGET_EXCEEDED' });
-    // The secret helper adds one host call per secret a Function may name, with and without HTTPS.
-    for (const [extra, maxHostCalls] of [[[], 217], [language.allowance.httpHelperImports, 237]]) {
-      const secrets = make();
-      secrets.manifest.imports = [...language.allowance.sourceImports, ...extra, ...language.allowance.secretsHelperImports];
-      secrets.manifest.grants = [];
-      secrets.manifest.budgets.maxHostCalls = maxHostCalls;
-      assert.equal((await deployPythonComponent(db, scope, secrets, options)).projection.budgets.max_host_calls, maxHostCalls);
-      // Revision 14 has no secret helper.
-      const old = structuredClone(secrets);
-      if (name === 'python') old.build.compilerImage = language.previousAllowance.compiler.image;
-      else old.build.compiler = structuredClone(language.previousAllowance.compiler);
-      if (JSON.stringify(language.previousAllowance.compiler) !== JSON.stringify(language.allowance.compiler)) {
-        await assert.rejects(deployPythonComponent(db, scope, old, options), { code: 'UNSUPPORTED_IMPORTS' });
-      }
-    }
-    for (const imports of [[], [...http.manifest.imports, http.manifest.imports[0]], [...language.allowance.sourceImports]]) {
-      const bad = make();
-      bad.manifest.imports = imports;
-      await assert.rejects(deployPythonComponent(db, scope, bad, options), { code: 'UNSUPPORTED_IMPORTS' });
-    }
   }));
 }

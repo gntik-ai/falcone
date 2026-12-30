@@ -48,7 +48,7 @@ export function parseMultipart(body, contentType) {
 // secret the version names becomes one grant; nothing else is granted for it.
 export function builtFunctionPolicy(row, imports) {
   const language = languageForBuild(row.language);
-  // The record that has the helpers: the present one, or the previous one for its HTTPS helper.
+  // Match the complete helper import form against one revision at a time.
   const helpers = helperImports(language?.allowance, imports) ?? helperImports(language?.previousAllowance, imports);
   const path = `source-builds/${row.tenant_id}/${row.workspace_id}/${row.function_id}`;
   return {
