@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto'
 
 import { Kafka, logLevel } from 'kafkajs'
 
+import { FLOW_CHAIN_HEADER } from './flow-event-delivery.mjs'
 import { clientError } from './errors.mjs'
 import { resolveKafkaSecurity } from '../../../../packages/internal-contracts/src/transport-security.mjs'
 
@@ -93,6 +94,7 @@ export function createEventsExecutor(options = {}) {
       if (op === 'publish') {
         const physical = physicalTopic(workspaceId, params.topic)
         const records = (params.payload?.messages ?? [params.payload ?? {}]).map((m) => ({
+          headers: { [FLOW_CHAIN_HEADER]: '0' },
           key: m.key != null ? String(m.key) : undefined,
           value: typeof m.value === 'string' ? m.value : JSON.stringify(m.value ?? m)
         }))

@@ -253,7 +253,7 @@ export async function publishAuthorizedTopic(ctx, t) {
   const value = publishValueFromBody(body);
   if (value == null) return err(400, 'VALIDATION_ERROR', 'payload (or value) must be present and non-null');
   try {
-    const headers = {};
+    const headers = { 'x-falcone-flow-chain-length': String(ctx.flowChainLength ?? 0) };
     if (body.eventType) headers.eventType = String(body.eventType);
     if (body.contentType) headers.contentType = String(body.contentType);
     const res = await withStaleMetadataRecovery(

@@ -182,7 +182,7 @@ keep their pinned version.
 | --- | --- | --- |
 | **cron** | Native: executor metadata schedule with skip overlap, timezone and catch-up window. Temporal: **Schedule**, id `{tenantId}:{workspaceId}:{flowId}`, with engine overlap policies. Defaults: `skip` / `1m`. | tenant+workspace scope in metadata and schedule id |
 | **webhook** | per-trigger HMAC secret (`generateSigningSecret` + AES-256-GCM `encryptSecret`) stored in `flow_trigger_secrets`; returned **once** at publish | secret keyed by `(trigger_id, tenant_id, workspace_id)`; verified before any Temporal call |
-| **platform-event** | a `flow_trigger_registrations` row keyed by the structural topic ref; a Kafka consumer group starts the bound flow on each match | physical topic names embed `tenantId`/`workspaceId` — cross-tenant fan-out is impossible |
+| **platform-event** | a `flow_trigger_registrations` row keyed by the structural topic ref; a Kafka consumer group starts the bound flow on each match | publication resolves the topic in `workspace_topics` for the same tenant and workspace; internal `pg-changes` and `mongo-changes` topics are refused |
 
 Inbound webhooks are signed with `X-Platform-Webhook-Signature: sha256=<hex>` over the raw body
 and an idempotency key `X-Platform-Webhook-Id`. An invalid/missing signature is `401` with **no

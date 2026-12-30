@@ -101,7 +101,6 @@ evaluator failures return `429 QUOTA_EXCEEDED` with the affected dimension.
 | `TEMPORAL_ADDRESS` | — | Temporal frontend `host:port`; **enables Flows** when set |
 | `TEMPORAL_NAMESPACE` | `falcone-flows` | Shared Temporal namespace |
 | `TEMPORAL_TASK_QUEUE` | `flows-main` | Worker task queue |
-| `FLOW_EVENT_TRIGGER_MAX_DEFER_MS` | `86400000` (24 h) | Maximum age in milliseconds, measured from the Kafka message timestamp, for holding a quota-denied platform event for redelivery. Once the bound is reached, log a structured error and commit the event without another deferral. |
 | `FLOW_AUDIT_TOPIC` | `falcone.audit.flow-lifecycle` | Kafka topic for flow lifecycle audit (best-effort) |
 | `FLOW_TRIGGER_SECRET_KEY` | — | Master key for per-trigger webhook signing secrets |
 | `FLOWS_ENABLED` | — | Set to `false` to keep the Flows API but suppress the monitoring SSE endpoint |

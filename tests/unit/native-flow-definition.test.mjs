@@ -141,6 +141,14 @@ test('Wait next must reference an existing reachable node', () => {
     { code: 'NATIVE_DEFINITION_REJECTED', message: 'Unsupported node: missing' });
 });
 
+test('Platform-event literal functions use graph form while manual literal flows retain sequence form', () => {
+  const d = definition();
+  const event = translateNativeDefinition(body({ ...d, triggers: [{ kind: 'platform-event', topic: 'orders' }] }));
+  assert.deepEqual(event.definition, { apiVersion: 'v1.0', graph: { nodes: d.nodes } });
+  assert.ok(translateNativeDefinition(body(d)).definition.sequence);
+  assert.throws(() => translateNativeDefinition(body({ ...d, apiVersion: 'v2', triggers: [{ kind: 'platform-event', topic: 'orders' }] })), { code: 'NATIVE_DEFINITION_REJECTED' });
+});
+
 const pinnedChild = (extra = {}) => ({ id: 'child', type: 'sub-flow', flowId: 'invoice', flowVersion: '3', compiledPlanHash: `sha256:${'b'.repeat(64)}`, input: { order: '${input.order}' }, ...extra });
 const loop = (extra = {}) => ({ id: 'orders', type: 'map', collection: 'input.orders', maxItems: 200, maxConcurrency: 10, failurePolicy: { mode: 'continue' }, body: graphTask('send', { input: { actionId: 'send', params: { order: '${item}', position: '${index}' } } }), ...extra });
 
@@ -247,4 +255,16 @@ test('RC1 rejects body IDs shared with top-level steps or the failure task', () 
     { apiVersion: 'v1.1', nodes: [loop({ next: 'send' }), graphTask('send')] },
     { apiVersion: 'v1.1', nodes: [loop()], onFailure: graphTask('send') },
   ]) assert.throws(() => translateNativeDefinition(body(definition)), { code: 'NATIVE_DEFINITION_REJECTED', message: 'Unsupported node: send' });
+});
+
+for (const apiVersion of ['v1.0', 'v1.1']) test(`Platform events accept graph settings and pinned children in ${apiVersion}`, () => {
+  const d = { apiVersion, nodes: [pinnedChild()], timeout: 'PT1H', onFailure: graphTask('report'), triggers: [{ kind: 'platform-event', topic: 'orders' }] };
+  const graph = translateNativeDefinition(body(d)).definition.graph;
+  assert.equal(graph.timeout, d.timeout);
+  assert.deepEqual(graph.onFailure, d.onFailure);
+  assert.equal(graph.nodes[0].flowRef, 'invoice');
+});
+test('Platform events accept v1.1 loops', () => {
+  const d = { apiVersion: 'v1.1', nodes: [loop()], triggers: [{ kind: 'platform-event', topic: 'orders' }] };
+  assert.deepEqual(translateNativeDefinition(body(d)).definition.graph.nodes, d.nodes);
 });

@@ -1,186 +1,129 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFlowTriggerRegistry } from '../../apps/control-plane-executor/src/runtime/flow-trigger-registry.mjs';
+import { createFlowTriggerRegistry, createTriggerStore } from '../../apps/control-plane-executor/src/runtime/flow-trigger-registry.mjs';
 
 const identity = { tenantId: 'tenant', workspaceId: 'workspace' };
-const trigger = { kind: 'platform-event', eventType: 'orders' };
-const quotaError = () => Object.assign(new Error('quota'), { code: 'QUOTA_EXCEEDED', dimension: 'flow_starts_per_minute', quota: { reason: 'metering_unavailable' } });
+const trigger = { kind: 'platform-event', topic: 'orders' };
+const quotaError = () => Object.assign(new Error('quota'), { code: 'QUOTA_EXCEEDED', statusCode: 429 });
 
-async function setup({ priorCommit, maxDeferMs = 86_400_000, timestamp = 1_000_000 } = {}) {
-  let clock = 1_000_000;
-  let eachMessage;
-  let deny = true;
-  let failure;
-  let committed = priorCommit;
-  let restarted = false;
-  let commitFailure = false;
-  const events = [];
-  const logs = [];
-  const delivered = new Set();
-  const starts = [];
-  const timers = new Map();
-  const message = { offset: '7', timestamp: String(timestamp), value: Buffer.from('{"order":1}') };
-  const topic = 'evt.workspace.orders';
+async function setup({ store = createTriggerStore() } = {}) {
+  let clock = Date.now() + 1000, handler, failure = quotaError(), commitFailure = false;
+  const events = [], starts = [], timers = new Map(), logs = [];
+  const message = { offset: '7', timestamp: String(clock), value: Buffer.from('{"order":1}') };
   const consumer = {
-    async subscribe({ topics }) { events.push(['subscribe', topics]); },
-    async run(options) { eachMessage = options.eachMessage; events.push(['run']); },
-    async stop() { restarted = true; events.push(['stop']); },
-    async disconnect() {},
-    async commitOffsets(offsets) {
-      events.push(['commit', offsets[0].offset]);
-      if (commitFailure) throw new Error('commit unavailable');
-      committed = offsets[0].offset;
-    },
+    async subscribe() {}, async run(options) { handler = options.eachMessage; }, async stop() {}, async disconnect() {},
+    async commitOffsets([position]) { events.push(['commit', position.offset]); if (commitFailure) throw new Error('commit unavailable'); },
     seek(position) { events.push(['seek', position.offset]); },
   };
-  const registry = createFlowTriggerRegistry({
-    kafkaConsumerFactory: async () => consumer,
-    now: () => clock, maxDeferMs,
-    timers: {
-      setTimeout(callback, delay) { const id = {}; timers.set(id, { callback, delay }); return id; },
-      clearTimeout(id) { timers.delete(id); },
-    },
-    logger: { error(...args) { logs.push(args); } },
-    async startTriggeredExecution({ flowId, workflowIdOverride }) {
-      if (flowId === 'denied') { if (failure) throw failure; if (deny) throw quotaError(); }
-      if (delivered.has(workflowIdOverride)) { events.push(['deduplicated', flowId]); return { deduplicated: true }; }
-      delivered.add(workflowIdOverride);
-      starts.push(flowId);
-    },
+  const registry = createFlowTriggerRegistry({ store, kafkaConsumerFactory: async () => consumer, now: () => clock,
+    timers: { setTimeout(callback, delay) { const id = {}; timers.set(id, { callback, delay }); return id; }, clearTimeout(id) { timers.delete(id); } },
+    logger: { error(...args) { logs.push(args); }, info(...args) { logs.push(args); } },
+    async startTriggeredExecution(args) { if (args.flowId === 'denied' && failure) throw failure; starts.push(args); },
   });
   await registry.registerTriggers('denied', 1, [trigger], identity);
   await registry.registerTriggers('allowed', 1, [trigger], identity);
-  async function deliver() {
-    // A restarted, uncommitted fromBeginning:false partition resets to latest (8).
-    const position = restarted ? (committed ?? '8') : '7';
-    restarted = false;
-    if (BigInt(position) > 7n) return false;
-    await eachMessage({ topic, partition: 0, message, pause() { events.push(['pause']); return () => events.push(['resume']); } });
-    return true;
-  }
-  return {
-    registry, events, logs, starts, timers, deliver,
-    allow() { deny = false; }, fail(error) { failure = error; },
+  return { registry, events, starts, logs, timers, store,
+    deliver: () => handler({ topic: 'evt.workspace.orders', partition: 0, message, pause() { events.push(['pause']); return () => events.push(['resume']); } }),
+    allow() { failure = null; }, fail(error) { failure = error; },
     set commitFailure(value) { commitFailure = value; },
     advance(ms) { clock += ms; },
     fireTimer() { const [id, timer] = timers.entries().next().value; timers.delete(id); clock += timer.delay; timer.callback(); return timer.delay; },
-    async resubscribe() { await registry.registerTriggers('new-topic', 1, [{ ...trigger, eventType: 'new-orders' }], identity); },
   };
 }
 
-test('quota deferral retains the denied offset, visits every registration and backs off to 15 minutes', async () => {
+test('transient and quota failures checkpoint the current offset and back off for at most ten minutes', async () => {
   const h = await setup();
   try {
-    assert.equal(await h.deliver(), true);
-    assert.deepEqual(h.starts, ['allowed'], 'denied registration cannot skip the next');
-    assert.deepEqual(h.events.filter(e => ['commit', 'seek', 'pause'].includes(e[0])), [['commit', '7'], ['seek', '7'], ['pause']]);
-    for (const delay of [60_000, 120_000, 240_000, 480_000, 900_000, 900_000]) {
-      assert.equal(h.fireTimer(), delay);
-      await h.deliver();
-    }
-    assert.equal(h.events.filter(e => e[0] === 'commit' && e[1] === '8').length, 0);
-    h.allow();
-    h.fireTimer();
     await h.deliver();
-    assert.deepEqual(h.starts, ['allowed', 'denied']);
-    assert.ok(h.events.some(e => e[0] === 'deduplicated' && e[1] === 'allowed'));
-    assert.deepEqual(h.events.filter(e => e[0] === 'commit').at(-1), ['commit', '8']);
+    assert.deepEqual(h.starts.map(args => args.flowId), ['allowed']);
+    assert.deepEqual(h.events, [['commit', '7'], ['seek', '7'], ['pause']]);
+    const delays = [];
+    while (h.timers.size) { delays.push(h.fireTimer()); await h.deliver(); }
+    assert.deepEqual(delays.slice(0, 7), [1000, 2000, 4000, 8000, 16000, 32000, 60000]);
+    assert.equal(delays.reduce((sum, delay) => sum + delay, 0), 600000);
+    assert.deepEqual(h.events.at(-1), ['commit', '8']);
+    assert.equal(h.logs.filter(args => args[1]?.result === 'missed').length, 1);
+    assert.equal(h.starts.length, 1, 'successful registrations are not started again on retry');
   } finally { await h.registry.close(); }
 });
 
-test('past the age bound, log one structured abandonment and acknowledge without holding', async () => {
-  const h = await setup({ timestamp: 900_000, maxDeferMs: 99_999 });
+test('a passing non-quota failure holds its offset and does not skip another registration', async () => {
+  const h = await setup();
   try {
-    h.commitFailure = true;
+    h.fail(new Error('Engine unavailable'));
     await h.deliver();
-    h.commitFailure = false;
-    await h.deliver();
-    const abandoned = h.logs.filter(args => String(args[0]).includes('flow_event_trigger_quota_abandoned'));
-    assert.equal(abandoned.length, 1);
-    const row = JSON.parse(abandoned[0][0]);
-    assert.deepEqual({ topic: row.topic, partition: row.partition, offset: row.offset, dimension: row.dimension, reason: row.reason }, { topic: 'evt.workspace.orders', partition: 0, offset: '7', dimension: 'flow_starts_per_minute', reason: 'metering_unavailable' });
-    assert.deepEqual(row.registrationIds, ['denied:platform-event:orders']);
-    assert.deepEqual(h.events.filter(e => e[0] === 'commit'), [['commit', '8'], ['commit', '8']]);
-    assert.equal(h.events.some(e => ['seek', 'pause'].includes(e[0])), false);
+    assert.deepEqual(h.starts.map(args => args.flowId), ['allowed']);
+    assert.equal(h.timers.size, 1);
+    h.allow(); h.fireTimer(); await h.deliver();
+    assert.deepEqual(h.starts.map(args => args.flowId), ['allowed', 'denied']);
+    assert.deepEqual(h.events.at(-1), ['commit', '8']);
+  } finally { await h.registry.close(); }
+});
+
+test('permanent refusal is acknowledged and replay does not repeat either start', async () => {
+  const h = await setup();
+  try {
+    h.fail(Object.assign(new Error('Forbidden'), { statusCode: 403, code: 'FORBIDDEN' }));
+    await h.deliver(); await h.deliver();
+    assert.deepEqual(h.starts.map(args => args.flowId), ['allowed']);
     assert.equal(h.timers.size, 0);
-    assert.deepEqual(h.starts, ['allowed']);
+    assert.equal(h.logs.filter(args => args[1]?.result === 'FORBIDDEN').length, 1);
+    assert.deepEqual(h.events.at(-1), ['commit', '8']);
   } finally { await h.registry.close(); }
 });
 
-for (const priorCommit of [undefined, '6']) {
-  test(`stop/re-subscription retains denied delivery with prior commit ${priorCommit ?? 'absent'}`, async () => {
-    const h = await setup({ priorCommit });
-    try {
-      await h.deliver();
-      assert.equal(h.timers.size, 1);
-      await h.resubscribe();
-      assert.equal(h.timers.size, 0, 'stop clears old resume timers');
-      h.allow();
-      assert.equal(await h.deliver(), true, 'restart reads denied offset, including a new partition');
-      assert.deepEqual(h.starts, ['allowed', 'denied']);
-      assert.ok(h.events.some(e => e[0] === 'deduplicated' && e[1] === 'allowed'));
-      assert.deepEqual(h.events.filter(e => e[0] === 'commit'), [['commit', '7'], ['commit', '8']]);
-    } finally { await h.registry.close(); }
-  });
-}
-
-test('close clears pending resume timers', async () => {
+test('failed acknowledgements replay durable results and close clears partition timers', async () => {
   const h = await setup();
+  h.commitFailure = true;
   await h.deliver();
+  assert.equal(h.timers.size, 1);
+  h.commitFailure = false; h.allow(); h.fireTimer(); await h.deliver();
+  await h.deliver();
+  assert.equal(h.starts.length, 2);
   await h.registry.close();
   assert.equal(h.timers.size, 0);
 });
 
-test('non-quota failure does not hold an event or skip the next registration', async () => {
-  const h = await setup();
-  try {
-    h.fail(new Error('Temporal unavailable'));
-    await h.deliver();
-    assert.deepEqual(h.starts, ['allowed']);
-    assert.deepEqual(h.events.filter(e => ['commit', 'seek', 'pause'].includes(e[0])), [['commit', '8']]);
-    assert.equal(h.logs.length, 1);
-  } finally { await h.registry.close(); }
-});
-
-test('a failed denied-offset commit stays held and retries the checkpoint on redelivery', async () => {
-  const h = await setup();
-  try {
-    h.commitFailure = true;
-    await h.deliver();
-    assert.deepEqual(h.events.filter(e => ['seek', 'pause'].includes(e[0])), [['seek', '7'], ['pause']]);
-    h.commitFailure = false;
-    h.fireTimer();
-    await h.deliver();
-    assert.deepEqual(h.events.filter(e => e[0] === 'commit'), [['commit', '7'], ['commit', '7']]);
-    await h.resubscribe();
-    h.allow();
-    assert.equal(await h.deliver(), true);
-    assert.deepEqual(h.starts, ['allowed', 'denied']);
-  } finally { await h.registry.close(); }
-});
-
-test('production consumer disables implicit commits and exposes offset controls', async () => {
+test('production consumer disables implicit commits and processes independent partitions concurrently', async () => {
   const { readFile } = await import('node:fs/promises');
   const main = await readFile(new URL('../../apps/control-plane-executor/src/runtime/main.mjs', import.meta.url), 'utf8');
-  assert.match(main, /consumer\.run\(\{\s*autoCommit:\s*false,\s*eachMessage\s*\}\)/);
+  const runner = await readFile(new URL('../../apps/control-plane-executor/src/runtime/flow-event-consumer.mjs', import.meta.url), 'utf8');
+  assert.match(runner, /autoCommit: false/);
+  assert.match(runner, /partitionsConsumedConcurrently: 2/);
+  assert.match(main, /runEventConsumer\(/);
+  assert.match(main, /fromBeginning: true/);
   assert.match(main, /seek:\s*\([^)]*\)\s*=>\s*consumer\.seek\(/);
-  assert.match(main, /commitOffsets:\s*\([^)]*\)\s*=>\s*consumer\.commitOffsets\(/);
 });
 
-test('a failed handled-message commit logs and a restart deduplicates delivery', async () => {
-  const h = await setup({ priorCommit: '7' });
+test('an unavailable topic cannot poison healthy subscriptions and removal heals without restart', async () => {
+  const store = createTriggerStore(), consumers = [];
+  let unavailable = true, failRun = false;
+  const registry = createFlowTriggerRegistry({ store, logger: { error() {} }, kafkaConsumerFactory: async () => {
+    const consumer = { topics: [], running: false,
+      async subscribe({ topics }) { this.topics.push(...topics); if (topics.includes('evt.workspace.missing') && unavailable) throw new Error('UNKNOWN_TOPIC_OR_PARTITION'); },
+      async run() { if (failRun) throw new Error('run failed'); this.running = true; },
+      async stop() { this.running = false; }, async disconnect() { this.running = false; },
+    }; consumers.push(consumer); return consumer;
+  } });
   try {
-    h.allow();
-    h.commitFailure = true;
-    await h.deliver();
-    assert.deepEqual(h.starts, ['denied', 'allowed']);
-    await h.resubscribe();
-    h.commitFailure = false;
-    assert.equal(await h.deliver(), true);
-    assert.deepEqual(h.starts, ['denied', 'allowed']);
-    assert.equal(h.events.filter(e => e[0] === 'deduplicated').length, 2);
-    assert.deepEqual(h.events.filter(e => e[0] === 'commit'), [['commit', '8'], ['commit', '8']]);
-    assert.equal(h.events.some(e => ['seek', 'pause'].includes(e[0])), false);
-    assert.equal(h.logs.length, 1);
-  } finally { await h.registry.close(); }
+    await registry.registerTriggers('healthy', 1, [trigger], identity);
+    await registry.registerTriggers('bad', 1, [{ kind: 'platform-event', topic: 'missing' }], identity);
+    const healthy = consumers.find(c => c.running);
+    assert.deepEqual(healthy.topics, ['evt.workspace.orders']);
+    await registry.refreshConsumerSubscriptions();
+    assert.equal(healthy.running, true, 'retrying a missing topic leaves the healthy consumer running');
+    await registry.deregisterTriggers('bad', identity);
+    assert.equal(healthy.running, true, 'removing the failed registration leaves a live consumer');
+    await registry.registerTriggers('bad', 1, [{ kind: 'platform-event', topic: 'missing' }], identity);
+    unavailable = false;
+    await registry.refreshConsumerSubscriptions();
+    assert.deepEqual(consumers.at(-1).topics, ['evt.workspace.orders', 'evt.workspace.missing']);
+    failRun = true;
+    await assert.rejects(registry.deregisterTriggers('bad', identity), /run failed/);
+    failRun = false;
+    await registry.refreshConsumerSubscriptions();
+    assert.deepEqual(consumers.at(-1).topics, ['evt.workspace.orders']);
+    assert.equal(consumers.at(-1).running, true);
+    assert.equal(consumers.filter(c => c.running).length, 1);
+  } finally { await registry.close(); }
 });

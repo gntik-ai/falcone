@@ -567,16 +567,18 @@ test('Hourly bounded retention preserves the latest shown run and removes settle
   assert.equal((await f.pools[0].query('SELECT * FROM flow_schedule_state')).rowCount, 0);
 });
 
-test('Native trigger wiring delegates durable rows to publication and disables legacy webhook ingestion', async () => {
+test('Native trigger wiring consumes events and leaves legacy webhook ingestion disabled', async () => {
   const executor = createFlowExecutor({ logger: { error() {} } });
-  const scheduleGateway = { native: true };
-  const registry = await wireFlowTriggers({ flowExecutor: executor, nativeScheduleGateway: scheduleGateway,
-    store: new Proxy({}, { get() { throw new Error('Native wiring must not access trigger storage'); } }),
-    kafkaConsumerFactory() { throw new Error('Native wiring must not subscribe'); },
+  let handler;
+  const registry = await wireFlowTriggers({ flowExecutor: executor, nativeScheduleGateway: { native: true },
+    kafkaConsumerFactory: async () => ({ async subscribe() {}, async run(options) { handler = options.eachMessage; }, async stop() {} }),
   });
-  assert.equal(registry.scheduleGateway, scheduleGateway);
-  assert.deepEqual(await registry.registerTriggers('flow', 1, [{ kind: 'webhook' }, { kind: 'platform-event' }], {}), { cron: [], webhooks: [], events: [] });
-  await assert.rejects(executor.executeFlows({ operation: 'webhook_trigger', identity: { tenantId: 'tenant', workspaceId: 'workspace' } }), { statusCode: 501, code: 'TRIGGERS_DISABLED' });
+  try {
+    const registered = await registry.registerTriggers('flow', 1, [{ kind: 'webhook' }, { kind: 'platform-event', topic: 'orders' }], { tenantId: 'tenant', workspaceId: 'workspace' });
+    assert.equal(registered.events.length, 1);
+    assert.equal(typeof handler, 'function');
+    await assert.rejects(executor.executeFlows({ operation: 'webhook_trigger', identity: { tenantId: 'tenant', workspaceId: 'workspace' } }), { statusCode: 501, code: 'TRIGGERS_DISABLED' });
+  } finally { await registry.close(); }
 });
 
 

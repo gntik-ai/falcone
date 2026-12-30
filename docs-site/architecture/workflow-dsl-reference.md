@@ -315,14 +315,18 @@ triggers:
   - kind: webhook
     path: orders-created        # POST .../triggers/webhooks/{triggerId}, HMAC-signed
   - kind: platform-event
-    eventType: order.created    # subscribes to your workspace-scoped event stream
+    topic: orders              # existing topic in this workspace
+    filter: { kind: created }  # optional exact match on up to five top-level JSON fields
 ```
 
 - **Webhook**: publishing returns a per-trigger signing secret **once**; deliveries must carry
   `X-Platform-Webhook-Signature: sha256=<hex>` and `X-Platform-Webhook-Id: <delivery-id>` (an
   idempotency key). A missing/invalid signature is `401` with no run started.
 - **Cron**: a durable workspace-scoped schedule; default overlap policy is **skip**.
-- **Platform event**: topic names embed your tenant/workspace, so cross-tenant fan-out is impossible.
+- **Platform event**: `topic` must name an existing topic in the same workspace; publication
+  refuses missing, foreign and internal topics. `eventType` is a legacy alias for `topic`.
+  `filter` optionally matches up to five top-level JSON fields exactly. The former
+  `pg-changes` and `mongo-changes` event types are refused at publication.
 
 ## Publish and run
 

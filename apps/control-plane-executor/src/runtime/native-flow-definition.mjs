@@ -105,10 +105,17 @@ function translateGraph(d) {
 
 // Translate only semantics the alpha interpreter can preserve exactly.
 export function translateNativeDefinition(body) {
+  // Event starts carry input even when every function parameter is literal.
+  const eventGraph = body.definition?.triggers?.some(trigger => trigger.kind === 'platform-event');
   // Triggers are executor metadata, outside the engine's immutable graph contract.
   if (body.definition && Object.hasOwn(body.definition, 'triggers')) {
     const { triggers: _triggers, ...definition } = body.definition;
     body = { ...body, definition };
+  }
+  if (eventGraph) {
+    const { flowId, version, definition } = body;
+    if (!['v1.0', 'v1.1'].includes(definition.apiVersion) || !only(definition, ['apiVersion', 'name', 'description', 'canvasMetadata', 'inputs', 'nodes', 'timeout', 'onFailure'])) refuse('definition');
+    return { flowRef: flowId, definitionVersion: String(version), definition: translateGraph(definition) };
   }
   try { return translateLegacy(body); } catch (error) {
     if (error?.code !== 'NATIVE_DEFINITION_REJECTED') throw error;

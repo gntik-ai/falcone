@@ -109,7 +109,7 @@ for (const [handler, params] of routes) {
   ]) {
     test(`fix-1009-03: ${handler} preserves caller-supplied ${name}`, async () => {
       const { response, calls } = await publish(handler, params, {
-        ...body, key: 'probe-1', eventType: 'probe', contentType: 'application/json'
+        ...body, key: 'probe-1', eventType: 'probe', contentType: 'application/json', headers: { 'x-falcone-flow-chain-length': '99' }
       });
       assert.equal(response.statusCode, 202);
       assert.equal(response.body.status, 'accepted');
@@ -119,7 +119,7 @@ for (const [handler, params] of routes) {
         allocated: 1, connected: 1,
         sent: [{ topic: topic.physical_topic_name, messages: [{
           key: 'probe-1', value: expectedValue,
-          headers: { eventType: 'probe', contentType: 'application/json' }
+          headers: { 'x-falcone-flow-chain-length': '0', eventType: 'probe', contentType: 'application/json' }
         }] }]
       });
     });

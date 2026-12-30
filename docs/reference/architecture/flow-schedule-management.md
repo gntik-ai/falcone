@@ -8,8 +8,15 @@ installation (`FLOWS_NATIVE_ALPHA=true`, `FLOWS_NATIVE_URL` configured, no `TEMP
 rows in that transaction. A delayed registry callback cannot restore an older schedule.
 On initial upgrade, boot reconciles existing published cron versions under the same flow lock.
 Hourly reconciliation runs after due work and ignores flows without cron triggers.
-Native-only wiring enables schedules; webhook and platform-event listeners retain their existing
-Temporal requirement.
+Native-only wiring enables schedules and platform-event listeners without Temporal. Public signed
+webhooks also work natively; legacy webhook listeners retain their Temporal requirement.
+Platform-event registrations are written in the publication transaction; native registry callbacks
+only refresh consumer subscriptions. On upgrade, republish existing event-triggered flows with
+missing registrations; boot does not backfill them. Publication starts at current topic offsets.
+
+The schedule endpoints also pause and resume event-only flows. `flow_trigger_pause_state` preserves
+the flow pause state across trigger replacements. Paused messages are skipped; resume captures
+current topic offsets so messages accumulated during the pause never start a run.
 
 Every executor pod runs the scheduler. Short transactions lock the flow and take due rows with
 `FOR UPDATE SKIP LOCKED`; engine requests hold no database connection. An open start belongs to

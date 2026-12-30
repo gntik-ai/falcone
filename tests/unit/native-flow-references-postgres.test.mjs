@@ -39,10 +39,14 @@ for (const winner of ['publish', 'delete']) test(`PostgreSQL serializes sub-flow
       for (const flowId of ['child', 'parent']) {
         await assert.rejects(pool.query('SELECT flow_id FROM flow_definitions WHERE flow_id=$1 FOR UPDATE NOWAIT', [flowId]), { code: '55P03' });
       }
+      await pool.query(`INSERT INTO flow_trigger_pause_state (tenant_id, workspace_id, flow_id, paused) VALUES ('tenant', 'workspace', 'child', true)`);
+      await pool.query(`INSERT INTO flow_trigger_registrations (flow_id, version, trigger_id, trigger_type, tenant_id, workspace_id) VALUES ('child', 1, 'child-event', 'platform-event', 'tenant', 'workspace')`);
       const deleting = assert.rejects(execute('delete_definition', 'child'), { code: 'FLOW_IN_USE' });
       release();
       await publishing;
       await deleting;
+      assert.equal((await pool.query("SELECT paused FROM flow_trigger_pause_state WHERE flow_id='child'")).rows[0].paused, true);
+      assert.equal((await pool.query("SELECT trigger_id FROM flow_trigger_registrations WHERE flow_id='child'")).rows[0].trigger_id, 'child-event');
       pause = false;
       await execute('publish_version', 'parent');
       assert.deepEqual(await store.publishedFlowUsers({ ...identity, flowId: 'child' }), [{ flowId: 'parent', name: 'Parent', version: 2 }]);

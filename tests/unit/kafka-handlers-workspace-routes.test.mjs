@@ -223,7 +223,7 @@ test('fix-777-02: workspace logical-topic publish resolves the topic row and sen
   assert.equal(producer.calls.send.length, 1);
   assert.deepEqual(producer.calls.send[0], {
     topic: 'evt.ws_1.orders',
-    messages: [{ key: 'order-1', value: '{"amount":10}', headers: {} }]
+    messages: [{ key: 'order-1', value: '{"amount":10}', headers: { 'x-falcone-flow-chain-length': '0' } }]
   });
 });
 

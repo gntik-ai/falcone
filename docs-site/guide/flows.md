@@ -330,11 +330,59 @@ from logs and audit events.
 ```yaml
 triggers:
   - kind: platform-event
-    eventType: order.created
+    topic: beta-events
+    filter:
+      kind: order.created
+      paid: true
 ```
 
-The platform subscribes to your workspace-scoped event stream and starts the flow on each
-matching event. Topic names embed your tenant/workspace, so cross-tenant fan-out is impossible.
+`topic` names an existing Events topic in the same workspace; `eventType` is its legacy alias.
+Publication refuses foreign, physical and internal topics. An optional `filter` matches at most
+five top-level JSON fields exactly, including their types. Omit it to match every message.
+Native and Temporal executors use one Kafka consumer group per installation
+(`FLOW_TRIGGER_CONSUMER_GROUP`, default `flows-trigger-consumer`). Native triggers remain in
+Falcone; no trigger is registered in the workflow engine. Registration changes are discovered
+every ten seconds without restarting. Keep the group name identical across executor replicas.
+
+Publication records each partition's next offset. Older messages never start the flow, even if
+another trigger already consumes that topic. Each matching message starts at most one run per
+trigger, using the trigger, topic, partition and offset as its idempotency identity. The input is:
+
+```json
+{
+  "event": {
+    "topic": "evt.Beta.beta-events",
+    "key": "order-1",
+    "headers": {},
+    "value": { "kind": "order.created", "paid": true },
+    "timestamp": "1798588800000"
+  }
+}
+```
+
+`value` is parsed JSON, or text when it is not JSON. Missing keys and timestamps are `null`;
+Kafka headers become strings (repeated headers become arrays). Both the raw value and the complete
+serialized JSON input must fit within 256 KiB, including the envelope, headers and JSON escaping.
+Larger inputs are refused and recorded as `EVENT_TOO_LARGE`.
+
+Starts use the manual admission path: quotas, an execution credential and audit with
+`triggerType: platform_event`. Transient failures retry with growing pauses for up to ten minutes,
+then record `missed`. A partition is acknowledged only after each matching trigger has a durable
+accepted or permanent refusal result. Other workspace partitions continue during retries.
+At most sixty starts per minute are admitted per trigger across all replicas; excess messages
+wait in Kafka and are retried, rather than discarded.
+
+Pause and resume use the existing flow schedule endpoints, including for event-only flows.
+Messages arriving during a pause are skipped, including those still in Kafka when resumed.
+A platform-published message carries `x-falcone-flow-chain-length`: user publications overwrite
+it with `0`; flow-step publications use the originating run's platform-recorded chain length.
+Each event-triggered start adds one. Above five, the start is refused and recorded as
+`FLOW_CHAIN_LIMIT`, stopping a flow that publishes back to its own topic.
+
+On upgrade from a native installation that did not register platform-event triggers, republish
+existing event-triggered flows once, including before starting them manually: older published
+versions may use a sequence form that cannot accept event input. Boot does not backfill missing event registrations.
+Publication captures current topic offsets, so earlier messages never start runs.
 
 ## Running and monitoring
 

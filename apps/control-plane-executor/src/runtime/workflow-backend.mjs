@@ -1,3 +1,4 @@
+import { ensureFlowEventChainSchema } from './flow-event-delivery.mjs';
 import { nativeLoopProgress } from './native-loop-progress.mjs';
 import { nativeNodes, nativeRunStatus, nativeOperationNodeId } from './native-run-observability.mjs';
 import { translateNativeDefinition } from './native-flow-definition.mjs';
@@ -311,7 +312,7 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
         const body = { idempotencyKey: randomUUID(), flowRef: plan.flowRef ?? flowId, definitionVersion: String(prepared.version), compiledPlanHash: plan.compiledPlanHash, ...(input === undefined ? {} : { input }) };
         validate('StartRunRequest', body);
         // Definition outages must not leave a new unbound credential on every preparation attempt.
-        if (['cron', 'webhook'].includes(params.triggerType) && !prepared.credential && services.prepareNativeCredential) prepared.credential = await services.prepareNativeCredential(prepared);
+        if (['cron', 'webhook', 'platform_event'].includes(params.triggerType) && !prepared.credential && services.prepareNativeCredential) prepared.credential = await services.prepareNativeCredential(prepared);
         return { ...prepared, identity, flowId, definition: undefined, credential: prepared.credential ? { row: { ref_hash: prepared.credential.row.ref_hash } } : undefined, triggerType: params.triggerType ?? 'manual', body };
     },
     async sendStart(prepared) {
@@ -322,7 +323,7 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
       const row = { tenantId: prepared.identity.tenantId, workspaceId: prepared.identity.workspaceId,
         flowId: prepared.flowId, version: prepared.version, runId: receipt.runId,
         flowRef: prepared.body.flowRef, input: prepared.body.input ?? null };
-      await runs.set(prepared.workflowId, row, { replay: prepared.triggerType === 'webhook' || Boolean(prepared.body.startBefore) });
+      await runs.set(prepared.workflowId, row, { replay: ['webhook', 'platform_event'].includes(prepared.triggerType) || Boolean(prepared.body.startBefore) });
     },
     async scheduledStatus(prepared, receipt) {
       let view;
@@ -359,6 +360,7 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
       if (operation === 'retry_execution') {
         const prepared = await services.prepareNativeStart({ ...params, version: row.version, nativeUsage: () => backend.usage(identity) });
         const receipt = await request('POST', `/runs/${encodeURIComponent(row.runId)}/rerun`, identity, { idempotencyKey: randomUUID() }, false, 'rerun');
+        await runs.copyEventChain?.(row, receipt.runId);
         await runs.set(prepared.workflowId, { tenantId: row.tenantId, workspaceId: row.workspaceId, flowId: row.flowId, version: row.version, input: row.input, flowRef: row.flowRef, runId: receipt.runId });
         await services.acceptNativeStart(prepared, receipt.runId);
         return { executionId: prepared.workflowId, workflowId: prepared.workflowId, runId: receipt.runId, version: row.version, status: 'Running', retriedFrom: params.executionId };
@@ -515,6 +517,21 @@ export function createWorkflowBackend({ nativeAlpha = false, temporalAvailable =
     : native.sendStart(prepared);
   backend.acceptWebhookStart = (prepared, receipt, services) => prepared.backend === 'temporal'
     ? undefined : backend.acceptScheduledStart(prepared, receipt, services);
+  backend.prepareEventStart = async (params, services) => {
+    const membership = await cohort(params.identity, params.flowId);
+    if (nativeAlpha && (!temporalAvailable || membership)) {
+      if (!native) throw unavailable();
+      return native.prepareStart(params, { ...services, nativePlan: membership || undefined, admitPublishedVersion: !temporalAvailable });
+    }
+    if (!temporalAvailable) throw unavailable();
+    return { ...params, backend: 'temporal', body: { input: params.input } };
+  };
+  backend.sendEventStart = (prepared, temporalStart) => prepared.backend === 'temporal'
+    ? temporalStart({ identity: prepared.identity, flowId: prepared.flowId, version: prepared.version,
+      input: prepared.body.input, triggerType: 'platform_event', workflowIdOverride: prepared.workflowIdOverride })
+    : native.sendStart(prepared);
+  backend.acceptEventStart = (prepared, receipt, services) => prepared.backend === 'temporal'
+    ? undefined : backend.acceptScheduledStart(prepared, receipt, services);
   backend.prepareScheduledStart = async (params, services) => {
     if (!nativeAlpha || !native) throw unavailable();
     const membership = await cohort(params.identity, params.flowId);
@@ -577,6 +594,7 @@ export function createNativeRunStore(pool) {
       await pool.query(readFileSync(new URL('../migrations/005-flow-native-reconciliation.sql', import.meta.url), 'utf8'));
       await pool.query(readFileSync(new URL('../migrations/006-flow-native-run-input.sql', import.meta.url), 'utf8'));
       await pool.query(readFileSync(new URL('../migrations/007-flow-native-run-flow-ref.sql', import.meta.url), 'utf8'));
+      await ensureFlowEventChainSchema(pool);
       await pool.query(readFileSync(new URL('../migrations/008-flow-native-run-parent.sql', import.meta.url), 'utf8'));
       await pool.query('REVOKE ALL ON TABLE flow_native_runs FROM PUBLIC');
       await pool.query(`DO $$ DECLARE data_role text; BEGIN
@@ -620,6 +638,12 @@ export function createNativeRunStore(pool) {
       const { rows } = await pool.query('SELECT * FROM flow_native_runs WHERE execution_id = $1', [executionId]);
       const row = rows[0];
       return row && { tenantId: row.tenant_id, workspaceId: row.workspace_id, flowId: row.flow_id, version: row.version, runId: row.run_id, ...(row.flow_ref ? { flowRef: row.flow_ref } : {}), ...(row.parent_execution_id ? { parentExecutionId: row.parent_execution_id } : {}), ...(row.input == null ? {} : { input: row.input }), ...(row.finished_at ? { finishedAt: row.finished_at } : {}) };
+    },
+    async copyEventChain(row, runId) {
+      await pool.query(`INSERT INTO flow_event_run_chains (tenant_id, workspace_id, run_id, chain_length)
+        SELECT tenant_id, workspace_id, $4, chain_length FROM flow_event_run_chains
+        WHERE tenant_id=$1 AND workspace_id=$2 AND run_id=$3 ON CONFLICT DO NOTHING`,
+      [row.tenantId, row.workspaceId, row.runId, runId]);
     },
     async set(executionId, row, { replay = false } = {}) {
       await pool.query('INSERT INTO flow_native_runs (execution_id, tenant_id, workspace_id, flow_id, version, run_id, input, flow_ref, parent_execution_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)' + (replay ? ' ON CONFLICT (execution_id) DO NOTHING' : ''), [executionId, row.tenantId, row.workspaceId, row.flowId, row.version, row.runId, row.input === undefined ? null : JSON.stringify(row.input), row.flowRef ?? null, row.parentExecutionId ?? null]);
