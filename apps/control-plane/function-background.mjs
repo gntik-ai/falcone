@@ -1,6 +1,7 @@
 // Function calls with responseMode "accepted" (issue #2435). The call is written to the database before
 // it is answered; any control plane then claims it, sends it at most once and records how it ended.
-import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes, randomUUID } from 'node:crypto';
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes, randomUUID, scrypt } from 'node:crypto';
+import { promisify } from 'node:util';
 import { createActivationAcceptanceStore } from './src/adapters/postgres/activation-acceptance-store.mjs';
 import { dispatchPinnedNative, functionsPoolFor } from './synchronous-native-invoke.mjs';
 import { invokeKnative, waitKnativeRevisionReady, ksvcHost } from './function-executor.mjs';
@@ -34,8 +35,8 @@ const SECRET_UNAVAILABLE = { kind: 'platform', type: 'SECRET_UNAVAILABLE',
 function inputKeys(env) {
   const material = env.WEBHOOK_SIGNING_KEY;
   if (typeof material !== 'string' || !material) return null;
-  const derive = purpose => Buffer.from(hkdfSync('sha256', material, 'falcone', `function-background-${purpose}-v1`, 32));
-  return { id: env.WEBHOOK_SIGNING_KEY_ID ?? 'default', seal: derive('input'), digest: derive('digest') };
+  return { id: env.WEBHOOK_SIGNING_KEY_ID ?? 'default',
+    seal: Buffer.from(hkdfSync('sha256', material, 'falcone', 'function-background-input-v1', 32)) };
 }
 
 function sealInput(keys, activationId, input) {
@@ -57,6 +58,11 @@ const canonical = value => Array.isArray(value) ? `[${value.map(canonical).join(
     ? `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonical(value[key])}`).join(',')}}`
     : JSON.stringify(value ?? null);
 
+// Tells whether a repeated key came with the same input. It depends on no platform key, so that a key
+// rotation within the idempotency window changes nothing. The salt is per call and the hash is slow,
+// which makes guessing an input from the stored value costly.
+const inputDigest = async (text, salt) => (await promisify(scrypt)(text, salt, 32)).toString('hex');
+
 /**
  * Writes an accepted call, or finds the one already accepted under this key. Resolves only after the
  * commit. admit() runs the checks of a waiting call and returns { refusal } or { invocation, revisionId };
@@ -68,9 +74,12 @@ export async function acceptBackgroundCall({ pool, env = process.env, fn, input,
   const keys = inputKeys(env);
   if (!keys) throw Object.assign(new Error('No key protects waiting inputs'), { code: 'INPUT_KEY_UNAVAILABLE' });
   const scope = { tenant_id: fn.tenant_id, workspace_id: fn.workspace_id };
-  const inputDigest = createHmac('sha256', keys.digest).update(canonical(input)).digest('hex');
   // A key counts per workspace and Function.
   const dedupKey = idempotencyKey ? `${fn.resource_id}:${idempotencyKey}` : null;
+  // Only a call with a key can be repeated, so only that one keeps a digest of its input.
+  const text = dedupKey ? canonical(input) : null;
+  const salt = dedupKey ? randomBytes(16).toString('hex') : null;
+  const background = dedupKey ? { inputSalt: salt, inputDigest: await inputDigest(text, salt) } : {};
 
   const existing = async client => {
     if (!dedupKey) return null;
@@ -82,7 +91,8 @@ export async function acceptBackgroundCall({ pool, env = process.env, fn, input,
       WHERE d.tenant_id=$1 AND d.workspace_id=$2 AND d.idempotency_key=$3`,
     [scope.tenant_id, scope.workspace_id, dedupKey])).rows[0];
     if (!row) return null;
-    return row.payload?.background?.inputDigest === inputDigest
+    const first = row.payload?.background;
+    return first?.inputSalt && first.inputDigest === await inputDigest(text, first.inputSalt)
       ? { replayed: { activationId: row.activation_id, acceptedAt: row.started_at.toISOString() } }
       : { conflict: true };
   };
@@ -100,7 +110,7 @@ export async function acceptBackgroundCall({ pool, env = process.env, fn, input,
   const acceptedAt = new Date().toISOString();
   const early = await createActivationAcceptanceStore(pool).accept({
     ...scope, activation_id: activationId, idempotency_key: dedupKey,
-    payload: { background: { inputDigest } },
+    payload: { background },
     row: { resource_id: fn.resource_id, backend: admitted.invocation.backend, started_at: acceptedAt,
       call_metadata: JSON.stringify({ caller, ...(admitted.revisionId ? { revisionId: admitted.revisionId } : {}) }) },
   }, {
@@ -228,7 +238,7 @@ export function createBackgroundRunner({ pool, context = {}, log = () => {}, max
     if (state === 'gone') return { end: VERSION_REPLACED };
     if (state !== 'ready') return { wait: 'starting' };
     return { send: () => (context.invokeKnative ?? invokeKnative)(ksvcHost(invocation.revision), input, {
-      timeoutMs: (fn.timeout_ms || 60000) + 30000, caller: invocation.caller,
+      timeoutMs: (invocation.timeoutMs || 60000) + 30000, caller: invocation.caller,
       audience: fn.ksvc_name, tenantId: fn.tenant_id, workspaceId: fn.workspace_id }) };
   }
 

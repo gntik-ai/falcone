@@ -212,7 +212,7 @@ test('native adapter transports mapped credentials and pinned projection unchang
   assert.equal(workerCalls, 1);
 });
 
-for (const code of ['HTTP_DENIED', 'HTTP_TIMEOUT', 'HTTP_LIMIT', 'HTTP_FAILED', null, 'ValueError']) test(`${code ?? 'unrelated exception'} preserves guest diagnostics`, async () => {
+for (const code of [null, 'ValueError']) test(`${code ?? 'unrelated exception'} preserves guest diagnostics`, async () => {
   const { snapshot, context } = nativeFixture();
   const message = code === 'ValueError' ? 'ValueError: HTTP_FAILED' : code ? `RuntimeError: ${code}` : 'ValueError: order 17 rejected: bank said HTTP_FAILED';
   const logs = ['Function print line', `Traceback (most recent call last):\n  File "handler.py", line 7, in main\n    raise error\n${message}`];
@@ -232,4 +232,45 @@ for (const code of ['HTTP_DENIED', 'HTTP_TIMEOUT', 'HTTP_LIMIT', 'HTTP_FAILED', 
   assert.equal(result.error.line, 7);
   assert.deepEqual(result.error.worker, failure);
   assert.equal(result.error.message, message.slice(message.indexOf(': ') + 2));
+});
+
+// The worker answers with a fixed message; the handler's own message is only in its log line.
+for (const [code, thrown] of [['HTTP_DENIED', 'Error: HTTP_DENIED'], ['HTTP_TIMEOUT', 'RuntimeError: HTTP_TIMEOUT'],
+  ['HTTP_LIMIT', 'HTTP_LIMIT'], ['HTTP_FAILED', 'Error: HTTP_FAILED: private detail']]) test(`${code} is read from the worker's handler error line`, async () => {
+  const { snapshot, context } = nativeFixture();
+  // A line the Function printed itself comes before the worker's own and does not win.
+  const logs = ['handler error: Error: HTTP_OTHER', `handler error: ${thrown}`];
+  const failure = { status: 500, code: 'execution_failed', message: 'The execution failed.', detail: { reason: 'handler_failed' }, retryable: false };
+  const invoke = createNativeDispatcher({ workerUrl: 'http://worker.invalid/execute', identity,
+    fetchImpl: async (url, options) => {
+      if (url === identity.tokenUrl) return tokenResponse();
+      const result = workerResult(JSON.parse(options.body), failure);
+      Object.assign(result, { status: 'failure', class: 'non_retryable', logs });
+      return Response.json(result);
+    } });
+  const result = await invoke(snapshot, {}, context);
+  assert.equal(result.error.type, code);
+  assert.equal(result.error.message, failure.message);
+  assert.deepEqual(result.result, { error: failure.message });
+  assert.deepEqual(result.logs, logs);
+  assert.deepEqual(result.error.worker, failure);
+});
+
+// A printed line is not the failure when the handler did not fail that way.
+for (const [name, reason, logs] of [
+  ['another failure reason', 'guest_trapped', ['handler error: Error: HTTP_DENIED']],
+  ['a later handler error line', 'handler_failed', ['handler error: Error: HTTP_DENIED', 'handler error: Error: order rejected']],
+  ['a line without the worker prefix', 'handler_failed', ['Error: HTTP_DENIED']],
+]) test(`${name} gives no HTTP code`, async () => {
+  const { snapshot, context } = nativeFixture();
+  const failure = { status: 500, code: 'execution_failed', message: 'The execution failed.', detail: { reason }, retryable: false };
+  const invoke = createNativeDispatcher({ workerUrl: 'http://worker.invalid/execute', identity,
+    fetchImpl: async (url, options) => {
+      if (url === identity.tokenUrl) return tokenResponse();
+      const result = workerResult(JSON.parse(options.body), failure);
+      Object.assign(result, { status: 'failure', class: 'non_retryable', logs });
+      return Response.json(result);
+    } });
+  const result = await invoke(snapshot, {}, context);
+  assert.equal(result.error.type, 'execution_failed');
 });

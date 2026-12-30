@@ -1082,7 +1082,8 @@ async function acceptInvocation(ctx, st, r, caller) {
           functionResourceId: r.resource_id, source: r.source_code, request: ctx.functionKubernetesRequest });
         if (!revision) return { refusal: err(503, 'FUNCTION_VERSION_UNRESOLVED',
           'The deployed version of the Function could not be determined, so the call was not accepted. Try again.') };
-        return { invocation: { backend: 'knative', revision, caller } };
+        // The time limit belongs to the version: a later redeployment does not change it for this call.
+        return { invocation: { backend: 'knative', revision, timeoutMs: r.timeout_ms, caller } };
       } });
   } catch (error) {
     console.warn('Unable to record a background call', { code: error.code ?? 'ACCEPTANCE_FAILED' });

@@ -492,6 +492,31 @@ scenario('a waiting call runs the version it was accepted with, and the workers 
   assert.deepEqual(await listed(), [second, third].sort(), 'no longer kept once the call ended');
 });
 
+scenario('the workers keep an accepted version after the Function moves to another runtime', async h => {
+  const id = await h.accept('fn_a');
+  await select(h.pool, 'fn_a', 't1', 'w1', 'knative');
+  await h.pool.query("UPDATE fn_actions SET runtime='nodejs:20' WHERE resource_id='fn_a'");
+  const listed = async () => (await selectComponents(h.pool, { tenantId: 't1', workspaceId: 'w1' },
+    { env: ENV, objects: { get: async () => EVIDENCE } })).components
+    .filter(component => component.action_id === 'fn_a').map(component => component.revision_id);
+  assert.deepEqual(await listed(), [h.revisions.fn_a]);
+  await h.controlPlane().runner.drain();
+  assert.equal((await h.state('fn_a', id)).status, 'completed');
+  assert.deepEqual(await listed(), [], 'no longer kept once the call ended');
+});
+
+scenario('a repeated key is recognized after the signing key was rotated', async h => {
+  const key = 'key-0000-0002';
+  const done = await h.accept('fn_a', { a: 1 }, { key });
+  await h.controlPlane().runner.drain();
+  const waiting = await h.accept('fn_b', { a: 1 }, { key });
+  const env = { ...ENV, WEBHOOK_SIGNING_KEY: randomUUID(), WEBHOOK_SIGNING_KEY_ID: 'rotated' };
+  for (const [actionId, id] of [['fn_a', done], ['fn_b', waiting]]) {
+    assert.equal(await h.accept(actionId, { a: 1 }, { key, env }), id);
+    assert.equal((await h.invoke(actionId, { a: 2 }, { key, env })).statusCode, 409);
+  }
+});
+
 scenario('a Function deleted while its call waits: never sent, not started, still found by its id', async h => {
   const id = await h.accept('fn_a');
   const fn = await store.getFnAction(h.pool, 'fn_a');
@@ -573,7 +598,8 @@ async function knativeFunction(h, { readsRevisions = true } = {}) {
   };
   cluster.controlPlane = (options = {}) => h.controlPlane({ ...options, context: { functionKubernetesRequest: cluster.request,
     probeKnativeRevision: cluster.probe, invokeKnative: async (host, params, sendOptions) => {
-      cluster.sent.push({ revision: host.split('.')[0], params, caller: sendOptions.caller, audience: sendOptions.audience });
+      cluster.sent.push({ revision: host.split('.')[0], params, caller: sendOptions.caller, audience: sendOptions.audience,
+        timeoutMs: sendOptions.timeoutMs });
       return { status: 'success', result: { ok: true }, logs: ['line'], durationMs: 2, statusCode: 200 };
     } } });
   return cluster;
@@ -603,6 +629,19 @@ scenario('a Knative call waits until its Revision is ready and is sent to that R
   assert.equal(cluster.sent[0].audience, 'fn-a-service');
   assert.equal(cluster.sent[0].caller.tenantId, 't1');
   assert.deepEqual((await h.get('fnActivationLogs', 'fn_a', next)).body.lines, ['line']);
+});
+
+scenario('a Knative call keeps the time limit of the version it was accepted with', async h => {
+  const cluster = await knativeFunction(h);
+  const limit = ms => h.pool.query("UPDATE fn_actions SET timeout_ms=$1 WHERE resource_id='fn_a'", [ms]);
+  await cluster.deploy('one');
+  await limit(60000);
+  const id = await cluster.accept();
+  await cluster.deploy('two');
+  await limit(1000);
+  await cluster.controlPlane().runner.drain();
+  assert.equal((await h.state('fn_a', id)).status, 'completed');
+  assert.equal(cluster.sent[0].timeoutMs, 90000);
 });
 
 for (const readsRevisions of [true, false]) {

@@ -23,9 +23,9 @@ export function Status({ value }: { value?: string }) {
   const { formatEnumLabel, statusTone } = useFormat()
   return <StatusTag status={value ?? ''} label={formatEnumLabel(value)} statuses={{ [value ?? '']: { label: formatEnumLabel(value), tone: statusTone(value) } }} uppercase={false} variant="soft" size="sm" shape="rounded" className="" />
 }
-export function Values({ title, items, raw = false }: { title: string; items: Array<{ label: string; value: unknown }>; raw?: boolean }) {
+export function Values({ title, items, raw = false }: { title: string; items: Array<{ label: string; value: unknown; raw?: boolean }>; raw?: boolean }) {
   const { t } = useCopy(), { formatValue } = useFormat()
-  return <DescriptionListCard title={title} description="" items={items.map((item, index) => ({ id: String(index), label: item.label, value: raw ? String(item.value ?? t('missingValueLabel')) : formatValue(item.value), render: undefined, status: undefined, mono: false, copyable: false, copyValue: undefined }))} wrap={true} columns={2} onEdit={undefined} editLabel="" onCopy={undefined} titleAs="h3" className="min-w-0"
+  return <DescriptionListCard title={title} description="" items={items.map((item, index) => ({ id: String(index), label: item.label, value: (item.raw ?? raw) ? (item.value === '' || item.value == null ? t('missingValueLabel') : String(item.value)) : formatValue(item.value), render: undefined, status: undefined, mono: false, copyable: false, copyValue: undefined }))} wrap={true} columns={2} onEdit={undefined} editLabel="" onCopy={undefined} titleAs="h3" className="min-w-0"
     labels={{ title, description: '', edit: '', copy: () => t('copy'), copied: () => t('copied'), copiedToClipboard: t('copied'), copyFailed: t('couldNotCopy') }} />
 }
 export function Grid<T extends object>({ rows, columns, id, label }: { rows: T[]; columns: DataTableColumn<T>[]; id: (row: T) => string; label: string }) {

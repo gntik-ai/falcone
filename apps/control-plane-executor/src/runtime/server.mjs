@@ -81,7 +81,11 @@ function proxyRequest(req, res, upstream, logger) {
       headers,
     },
     (upstreamRes) => {
-      res.writeHead(upstreamRes.statusCode ?? 502, upstreamRes.headers);
+      // Connection lifetime belongs to this server, not the upstream connection.
+      const headers = { ...upstreamRes.headers };
+      delete headers.connection;
+      delete headers['keep-alive'];
+      res.writeHead(upstreamRes.statusCode ?? 502, headers);
       upstreamRes.pipe(res);
     },
   );
@@ -1509,7 +1513,11 @@ export function createControlPlaneServer({ publicFlowHooks, registry, apiKeyStor
     }
   }
   setHttpRouteTemplates([...routes.map(([, , template]) => template), ...(publicFlowHooks ? ['/v1/flow-hooks/{hookId}'] : [])]);
-  return http.createServer(async (req, res) => {
+  return http.createServer({
+    // Outlive the proxies' 60-second idle timeout to avoid connection reuse races and POST 502s.
+    keepAliveTimeout: 75_000,
+    headersTimeout: 80_000,
+  }, async (req, res) => {
     const method = (req.method ?? 'GET').toUpperCase();
     // Prometheus scrape endpoint (no auth) — exposes this process's HTTP metrics (#499).
     if (method === 'GET' && (req.url === '/metrics' || req.url === '/metrics/')) {

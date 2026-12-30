@@ -6,7 +6,7 @@ import { Empty, Grid, Heading, Muted, Notice, Status, Values } from './parts'
 export function Detail({ data }: { data: KafkaTopicDetail }) {
  const { t } = useCopy(), { formatCleanupPolicy, formatDeliverySemantics, formatEnumLabel } = useFormat()
  return <div className="min-w-0 space-y-5">
-<Values title={t('identification')} items={[
+<Values raw={true} title={t('identification')} items={[
                           { label: t('topicName'), value: data.topicName },
                           { label: t('physicalTopicName'), value: data.physicalTopicName },
                           { label: t('channelPrefix'), value: data.channelPrefix },
@@ -40,8 +40,8 @@ export function Detail({ data }: { data: KafkaTopicDetail }) {
 {typeof data.quotaStatus?.limit === 'number' && data.quotaStatus.limit > 0 && typeof data.quotaStatus.used === 'number' ? <Meter value={data.quotaStatus.used} min={0} max={data.quotaStatus.limit} size="md" label={t('quotas')} valueLabel={`${data.quotaStatus.used} / ${data.quotaStatus.limit}`} hideValue={false} thresholds={{ warning: 80, destructive: 100 }} higherIsBetter={false} note={null} className="min-w-0" /> : null}
 <Values title={t('organizationIsolation')} items={[
                           { label: t('mode'), value: data.tenantIsolation?.mode },
-                          { label: t('topicPrefix'), value: data.tenantIsolation?.topicPrefix },
-                          { label: t('consumerGroupPrefix'), value: data.tenantIsolation?.consumerGroupPrefix },
+                          { label: t('topicPrefix'), value: data.tenantIsolation?.topicPrefix, raw: true },
+                          { label: t('consumerGroupPrefix'), value: data.tenantIsolation?.consumerGroupPrefix, raw: true },
                           { label: t('crossOrganizationAccessPrevented'), value: data.tenantIsolation?.crossTenantAccessPrevented }
                         ]} />
 <Values title={t('timestamps')} items={[
@@ -69,7 +69,7 @@ export function Metadata({ data }: { data: KafkaMetadata }) {
 <Values title={t('lag')} items={[
                           { label: t('totalLag'), value: data.lag?.totalLag },
                           { label: t('maximumPartitionLag'), value: data.lag?.maxPartitionLag },
-                          { label: t('consumerGroup'), value: data.lag?.consumerGroupId },
+                          { label: t('consumerGroup'), value: data.lag?.consumerGroupId, raw: true },
                           { label: t('activeLabel'), value: data.lag?.isActive ?? data.lag?.available }
                         ]} />
 <Values title={t('effectiveRetention')} items={[

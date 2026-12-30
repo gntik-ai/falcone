@@ -38,9 +38,11 @@ export async function selectComponents(db, { tenantId, workspaceId }, { env = pr
     SELECT w.function_id,w.revision_id,w.revision_id,false,w.prepare_started_at,1 FROM function_builds w
     WHERE w.tenant_id=$1 AND w.workspace_id=$2 AND w.status='preparing'` : ''}
     ${env.FUNCTIONS_NATIVE_ALPHA === 'true' ? `UNION ALL
-    -- A waiting background call runs the version it was accepted with, so the workers keep it.
-    SELECT w.function_id,w.invocation::jsonb->'pinned'->'snapshot'->'revision'->>'revision_id',h.targets->0->>'revision_id',false,w.accepted_at,3
-    FROM function_background_calls w JOIN heads h ON h.function_id=w.function_id
+    -- A waiting background call runs the version it was accepted with, so the workers keep that version
+    -- whatever the Function's route or runtime is by now.
+    SELECT w.function_id,v.revision_id,v.revision_id,false,w.accepted_at,3
+    FROM function_background_calls w
+    CROSS JOIN LATERAL (SELECT w.invocation::jsonb->'pinned'->'snapshot'->'revision'->>'revision_id' AS revision_id) v
     WHERE w.tenant_id=$1 AND w.workspace_id=$2 AND w.closed_at IS NULL AND w.invocation::jsonb->>'backend'='native'` : ''}
     UNION ALL
     SELECT h.function_id,p.targets->0->>'revision_id',h.targets->0->>'revision_id',false,p.created_at,2 FROM heads h
@@ -54,7 +56,7 @@ export async function selectComponents(db, { tenantId, workspaceId }, { env = pr
     JOIN function_revisions r ON r.tenant_id=$1 AND r.workspace_id=$2
       AND r.function_id=c.function_id AND r.revision_id=c.revision_id
     JOIN fn_actions f ON f.tenant_id=r.tenant_id AND f.workspace_id=r.workspace_id AND f.resource_id=r.function_id
-    WHERE ${eligible} AND (f.runtime ~ '^python([:-]|$)'${sourceBuildEnabled(env) ? ` OR f.runtime = ANY(ARRAY[${FUNCTION_LANGUAGES.filter(item => item.matrixProfile !== 'python').flatMap(item => item.runtimeIds).map(id => `'${id}'`).join(',')}]::text[])` : ''})
+    WHERE ${eligible} AND (c.priority=3 OR f.runtime ~ '^python([:-]|$)'${sourceBuildEnabled(env) ? ` OR f.runtime = ANY(ARRAY[${FUNCTION_LANGUAGES.filter(item => item.matrixProfile !== 'python').flatMap(item => item.runtimeIds).map(id => `'${id}'`).join(',')}]::text[])` : ''})
     ORDER BY c.published_at DESC,c.active DESC,c.function_id,c.revision_id`,
   [tenantId, workspaceId, allowed]);
   // Allocation follows the priority; the list keeps the publication order.
