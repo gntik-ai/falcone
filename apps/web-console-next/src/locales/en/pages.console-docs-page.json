@@ -102,7 +102,7 @@
     "function-curl": "Add your real token/API key according to the HTTP policy exposed by the function.",
     "function-node-fetch": "Add your real token/API key according to the HTTP policy exposed by the function.",
     "function-python-requests": "Add your real token/API key according to the HTTP policy exposed by the function.",
-    "function-list": "Configure your OpenWhisk context with the workspace credentials before listing actions.",
+    "function-list": "Use your workspace credentials to list functions in the Knative runtime.",
     "realtime-js-browser-basic": "Obtain your access token from Keycloak before opening the subscription.",
     "realtime-receive-events": "Authenticate first and reuse the active realtime connection.",
     "realtime-unsubscribe": "Use the same authenticated workspace connection to cancel the subscription.",

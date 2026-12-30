@@ -1,3 +1,5 @@
+import { RouteDocumentTitle } from '../src/shell/RouteDocumentTitle'
+import { appRoutes as titleRoutes } from '../src/router'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
@@ -31,7 +33,7 @@ function install(policyResponse: () => Response | Promise<Response> = () => Resp
 }
 function open(entry = '/signup', basename = '/') {
   const router = createMemoryRouter([{ element: <SignupFeedbackLayout />, children: [
-    { path: '/signup', element: <SignupPage /> }, { path: '/signup/pending-activation', element: <h1>Pending destination</h1> },
+    { path: '/signup', element: <><RouteDocumentTitle routes={titleRoutes} /><SignupPage /></> }, { path: '/signup/pending-activation', element: <h1>Pending destination</h1> },
     { path: '/login', element: <h1>Login destination</h1> }, { path: '/', element: <h1>Home destination</h1> },
   ] }], { initialEntries: [entry], basename })
   return { ...render(<StrictMode><I18nProvider locale={i18n.language}><RouterProvider router={router} /></I18nProvider></StrictMode>), router }

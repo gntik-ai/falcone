@@ -184,5 +184,11 @@
   "removeWorkspaceAccessConfirm": "Remove workspace access from {user}?",
   "confirmRemoval": "Confirm removal",
   "saveWorkspaceAccess": "Save workspace access",
-  "selectWorkspace": "Select workspace"
+  "selectWorkspace": "Select workspace",
+  "roleDescriptions": {
+    "uma_authorization": "Authorization services",
+    "offline_access": "Offline access",
+    "workspace_service_account": "Workspace service account",
+    "defaultRoles": "Default organization roles"
+  }
 }

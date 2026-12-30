@@ -1,8 +1,8 @@
 {
   "title": "Runtime de funciones",
   "description": "Consulta el estado del runtime sin iniciar cambios ni despliegues.",
-  "documentTitle": "Runtime de funciones · Consola In Falcone",
-  "consoleTitle": "Consola In Falcone",
+  "documentTitle": "Entorno de ejecución | Falcone",
+  "consoleTitle": "Resumen | Falcone",
   "denialTitle": "Estado de plataforma restringido",
   "denialDescription": "Esta vista está disponible para operadores de plataforma. Solicita acceso a un administrador para consultar el runtime global.",
   "overview": "Resumen",

@@ -145,3 +145,48 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) test.de
     for (const source of sources) expect(readFileSync(source, 'utf8')).not.toMatch(/#[0-9a-f]{3,8}\b|(?:bg|text|border)-(?:white|black|yellow-500|emerald-\d+)|(?:bg|text)-\[/i);
   });
 });
+
+test.describe('console polish at 375 pixels', () => {
+  test.use({ role: 'superadmin', locale: 'en', viewport: { width: 375, height: 900 }, pageEndpoints: {} });
+  test('navigation close and organization picker do not overlap; long bucket names do not overlap their identifiers', async ({ parity }, info) => {
+    const harness = await installStorageHarness(parity);
+    const longName = 'a-very-long-bucket-name-that-must-wrap-without-overlapping-its-label';
+    const { bucketsPath, mockBuckets } = await import('./console-storage-page.manifest.ts');
+    await parity.page.route((url) => url.pathname === new URL(bucketsPath, 'https://local.invalid').pathname, (route) => {
+      const json = mockBuckets({ items: [{ ...bucket, bucketName: longName }] });
+      parity.network.supplied.push(JSON.stringify(json));
+      return route.fulfill({ json });
+    });
+    await harness.open();
+    const name = parity.page.getByRole('button', { name: longName, exact: true });
+    await expect(name).toBeVisible();
+    const cell = name.locator('xpath=ancestor::td');
+    const geometry = await cell.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const button = element.querySelector('button').getBoundingClientRect();
+      const label = element.querySelector('.storage-bucket-name > div').getBoundingClientRect();
+      return { buttonWidth: button.width, buttonBottom: button.bottom, labelTop: label.top, buttonRight: button.right, right: box.right, scrollWidth: element.scrollWidth, width: element.clientWidth };
+    });
+    expect(geometry.buttonWidth).toBeGreaterThan(100);
+    expect(geometry.buttonBottom).toBeLessThanOrEqual(geometry.labelTop);
+    expect(geometry.buttonRight).toBeLessThanOrEqual(geometry.right);
+    expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.width);
+    await info.attach('storage-long-name-375', { body: await parity.page.screenshot({ fullPage: true, animations: 'disabled' }), contentType: 'image/png' });
+    await parity.page.locator('header button.lg\\:hidden').click();
+    const drawer = parity.page.getByRole('dialog');
+    await expect(drawer).toBeVisible();
+    await expect.poll(async () => (await drawer.boundingBox())?.x).toBe(0);
+    const close = drawer.locator(':scope > button').last();
+    const closeBox = await close.boundingBox();
+    expect(closeBox).toBeTruthy();
+    const controls = drawer.getByRole('region', { name: 'Active context' }).locator('button');
+    expect(await controls.count()).toBeGreaterThan(0);
+    for (const control of await controls.all()) {
+      const box = await control.boundingBox();
+      expect(box).toBeTruthy();
+      expect(closeBox.y + closeBox.height <= box.y || box.x + box.width <= closeBox.x || closeBox.x + closeBox.width <= box.x).toBe(true);
+    }
+    await info.attach('navigation-picker-375', { body: await parity.page.screenshot({ fullPage: true, animations: 'disabled' }), contentType: 'image/png' });
+    await close.click();
+  });
+});

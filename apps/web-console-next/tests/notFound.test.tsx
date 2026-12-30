@@ -93,7 +93,7 @@ for (const locale of ['es', 'en'] as const) {
     await changeLocale(locale)
     document.title = 'Previous document'
     const catchAll = appRoutes[0].children!.find((route) => route.path === '*')!
-    expect(catchAll.handle).toEqual({ ownLayout: true })
+    expect(catchAll.handle).toEqual({ ownLayout: true, titleKey: 'not_found' })
     const view = render(<MemoryRouter initialEntries={['/missing']}><App /></MemoryRouter>)
     await screen.findByRole('heading', { name: copy.title })
     expect(document.title).toBe(copy.documentTitle)

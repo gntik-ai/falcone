@@ -69,11 +69,6 @@ function PendingActivation() {
     return () => { request.abort(); controller.current?.abort() }
   }, [])
   useEffect(() => {
-    const previousTitle = document.title
-    document.title = t('documentTitle')
-    return () => { document.title = previousTitle }
-  }, [t])
-  useEffect(() => {
     if (busy || !retryFocus.current) return
     retryFocus.current = false
     if (error) Array.from(errorPanel.current?.querySelectorAll('button') ?? []).find((button) => button.textContent === t('retry'))?.focus()

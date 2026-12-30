@@ -36,7 +36,7 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
       await expect(surface(parity).getByText('Synthetic Workspace', { exact: true })).toBeVisible();
       for (const fn of functionRows.items) {
         const row = surface(parity).getByRole('row').filter({ hasText: fn.name });
-        for (const value of [fn.runtime, fn.handler ?? 'main', fn.status, fn.runtime_status]) await expect(row).toContainText(value);
+        for (const value of [fn.runtime, fn.handler ?? 'main', ...[fn.status, fn.runtime_status].map((status) => copy(parity).statusLabels[status] ?? status.replace(/_/g, ' '))]) await expect(row).toContainText(value);
       }
       expect(calls(parity)).toEqual([{ method: 'GET', path: functionsPath, body: undefined }]);
       await check.assertLocale(parity);

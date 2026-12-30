@@ -211,3 +211,10 @@ inputDialogCases(async (inputs, failure) => {
   })
   open(); await ready()
 }, () => calls().find(({ method }) => method === 'POST')?.body)
+
+test('the flows description uses the workspace display name', async () => {
+  context.value.workspaces = [{ workspaceId: 'synthetic-workspace', displayName: 'Readable workspace' }]
+  setup(); open(); await ready()
+  expect(screen.getByText(es.description.replace('{workspaceId}', 'Readable workspace'))).toBeVisible()
+  expect(screen.queryByText(es.description.replace('{workspaceId}', 'synthetic-workspace'))).toBeNull()
+})

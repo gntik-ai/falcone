@@ -17,7 +17,7 @@ function Chip({ children }: { children: string }) {
   return <Badge tone="neutral" variant="outline" size="sm" shape="rounded" dot={false} onRemove={undefined} removeLabel="">{children}</Badge>
 }
 function Directory({ tenantId, realmId, tenantLabel }: { tenantId: string; realmId: string; tenantLabel: string }) {
-  const { t } = useCopy(), permissions = usePermissions(), context = useConsoleContext()
+  const { t, i18n: language } = useCopy(), permissions = usePermissions(), context = useConsoleContext()
   const manage = permissions.can('tenant.members.manage')
   const manageWorkspaceAccess = permissions.roles.some(role => ['superadmin', 'platform_admin', 'platform_operator', 'tenant_owner', 'tenant_admin'].includes(role))
   const [usersRevision, setUsersRevision] = useState(0), [rolesRevision, setRolesRevision] = useState(0), [invitationRevision, setInvitationRevision] = useState(0)
@@ -40,7 +40,12 @@ function Directory({ tenantId, realmId, tenantLabel }: { tenantId: string; realm
   ]
   const roleColumns: DataTableColumn<IamRole>[] = [
     { id: 'name', header: t('roleName'), sortable: false, cell: (role) => role.roleName },
-    { id: 'description', header: t('description'), sortable: false, cell: (role) => role.description?.trim() || t('noDescription') },
+    { id: 'description', header: t('description'), sortable: false, cell: (role) => {
+      const key = `roleDescriptions.${role.roleName.startsWith('default-roles') ? 'defaultRoles' : role.roleName}`
+      if (language.exists(key, { ns: 'pages.console-members-page' })) return t(key)
+      const description = role.description?.trim()
+      return description && !description.includes('${') ? description : t('noDescription')
+    } },
     { id: 'type', header: t('type'), sortable: false, cell: (role) => <Chip>{t(role.composite ? 'composite' : 'simple')}</Chip> },
     { id: 'children', header: t('childRoles'), sortable: false, cell: (role) => role.composite && role.compositeRoles.length ? <div className="flex flex-wrap gap-2">{role.compositeRoles.map((child) => <Chip key={child}>{child}</Chip>)}</div> : t('noChildRoles') },
   ]

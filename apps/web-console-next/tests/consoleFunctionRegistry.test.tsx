@@ -43,13 +43,13 @@ beforeEach(() => {
 })
 afterEach(() => requests?.verify())
 
-test.each(['es', 'en'] as const)('renders every raw data value and kit fields in %s', async (locale) => {
+test.each(['es', 'en'] as const)('renders translated statuses and kit fields in %s', async (locale) => {
   await i18n.changeLanguage(locale); setup(); open(); await ready(); const copy = locale === 'es' ? es : en
   expect(screen.getByRole('heading', { name: copy.title })).toBeVisible()
   expect(screen.getByText('Synthetic Workspace')).toBeVisible()
   for (const fn of functionRows.items) {
     const row = screen.getByText(fn.name).closest('tr')!
-    for (const value of [fn.runtime, fn.handler ?? 'main', fn.status, fn.runtime_status]) expect(row).toHaveTextContent(value)
+    for (const value of [fn.runtime, fn.handler ?? 'main', ...[fn.status, fn.runtime_status].map((status) => copy.statusLabels[status as keyof typeof copy.statusLabels] ?? status.replace(/_/g, ' '))]) expect(row).toHaveTextContent(value)
   }
   for (const label of [copy.name, copy.runtime, copy.handler]) expect(field(label).parentElement).toHaveClass('border-border', 'rounded-md')
   expect(screen.queryByText('Deployments')).toBeNull()
@@ -202,7 +202,7 @@ test('encodes workspace identifiers and registers for any authenticated role', a
 test('Spanish interface copy has no English labels, untranslated keys or kit samples', async () => {
   setup(); open(); await ready()
   const page = screen.getByTestId('console-function-registry-page')
-  const forbidden = Object.entries(en).filter(([key, value]) => value !== es[key as keyof typeof es] && !value.includes('{')).map(([, value]) => value)
+  const forbidden = Object.entries(en).filter(([key, value]) => value !== es[key as keyof typeof es] && typeof value === 'string' && !value.includes('{')).map(([, value]) => value)
   const values = [...page.querySelectorAll('*')].flatMap((element) => [
     ...['aria-label', 'title', 'placeholder'].map((attribute) => element.getAttribute(attribute) ?? ''),
     ...[...element.childNodes].filter((child) => child.nodeType === Node.TEXT_NODE).map((child) => child.textContent?.trim() ?? ''),

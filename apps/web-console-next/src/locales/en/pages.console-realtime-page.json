@@ -48,8 +48,8 @@
   "details": "Details",
   "support": "Contact support",
   "edit": "Edit",
-  "documentTitle": "Realtime | In Falcone",
-  "consoleTitle": "In Falcone Console",
+  "documentTitle": "Workspace realtime | Falcone",
+  "consoleTitle": "Overview | Falcone",
   "entries": {
     "realtime-js-browser-basic": {
       "label": "JavaScript (browser) — WebSocket subscription",

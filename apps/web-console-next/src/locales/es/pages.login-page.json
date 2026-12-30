@@ -1,5 +1,5 @@
 {
-  "documentTitle": "Acceso · Consola In Falcone",
+  "documentTitle": "Iniciar sesión | Falcone",
   "title": "Accede a In Falcone Console",
   "subtitle": "Autenticación respaldada por Keycloak, la misma capa de identidad que protege el resto de la plataforma.",
   "logo": "In Falcone",
@@ -61,7 +61,7 @@
   "statuses": {
     "login": {
       "title": "Inicia sesión en Falcone",
-      "message": "Usa tus credenciales de consola para acceder a tus tenants y workspaces."
+      "message": "Usa tus credenciales de consola para acceder a tus organizaciones y áreas de trabajo."
     },
     "active": {
       "title": "Cuenta activa",
@@ -69,7 +69,7 @@
     },
     "signup": {
       "title": "Crea tu cuenta de consola",
-      "message": "Completa el registro para solicitar acceso a Falcone o activar el alta configurada para tu tenant."
+      "message": "Completa el registro para solicitar acceso a Falcone o activar el alta configurada para tu organización."
     },
     "pending_activation": {
       "title": "Tu registro está pendiente de activación",

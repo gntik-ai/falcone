@@ -48,10 +48,6 @@ function Runtime() {
   }
   useEffect(() => { mounted.current = true; void load(); return () => { mounted.current = false } }, [])
   useEffect(() => {
-    document.title = t('documentTitle')
-    return () => { document.title = t('consoleTitle') }
-  }, [t])
-  useEffect(() => {
     if (!busy && focusRecovery.current) {
       focusRecovery.current = false
       if (error) Array.from(panel.current?.querySelectorAll('button') ?? []).find((button) => button.textContent === t('retry'))?.focus()

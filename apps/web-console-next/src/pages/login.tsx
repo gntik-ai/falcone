@@ -137,11 +137,6 @@ function Login() {
     })
     return () => { mounted.current = false; request.abort(); statusRequest.current?.abort() }
   }, [navigate])
-  useEffect(() => {
-    const previousTitle = document.title
-    document.title = t('documentTitle')
-    return () => { document.title = previousTitle }
-  }, [t])
   useLayoutEffect(() => {
     const target = retryFocus.current
     if (!target || (target === 'policy' ? policyBusy : target === 'status' ? statusBusy : submitting)) return

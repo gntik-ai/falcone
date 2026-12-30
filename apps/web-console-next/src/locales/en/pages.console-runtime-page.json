@@ -1,8 +1,8 @@
 {
   "title": "Functions runtime",
   "description": "Check runtime status without starting changes or deployments.",
-  "documentTitle": "Functions runtime · In Falcone Console",
-  "consoleTitle": "In Falcone Console",
+  "documentTitle": "Runtime | Falcone",
+  "consoleTitle": "Overview | Falcone",
   "denialTitle": "Platform status restricted",
   "denialDescription": "This view is available to platform operators. Ask an administrator for access to inspect the global runtime.",
   "overview": "Overview",

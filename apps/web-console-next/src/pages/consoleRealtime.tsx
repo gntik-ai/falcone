@@ -62,10 +62,6 @@ function Realtime() {
     return () => { cancelled = true }
   }, [workspaceId, reload])
   useEffect(() => {
-    document.title = t('documentTitle')
-    return () => { document.title = t('consoleTitle') }
-  }, [t])
-  useEffect(() => {
     if (!busy && !gate.loading && recovery.current) {
       recovery.current = false
       if (error) Array.from(container.current?.querySelectorAll('button') ?? []).find((button) => button.textContent === t('retry'))?.focus()

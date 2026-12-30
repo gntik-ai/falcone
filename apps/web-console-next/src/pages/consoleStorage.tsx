@@ -42,7 +42,7 @@ function Surface({ workspace }: { workspace: string }) {
           </form>}
           {section('buckets')}
           {!s.buckets.busy && !s.buckets.failure && s.buckets.data && (rows.length ? <Table rows={rows} id={(row) => row.resourceId} label={t('buckets')} columns={[
-            { id: 'name', header: t('name'), sortable: false, cell: (row) => <div className="min-w-0"><Action variant="ghost" aria-pressed={s.bucket?.resourceId === row.resourceId} onClick={() => s.selectBucket(row)}>{row.bucketName}</Action><div className="text-xs text-muted-foreground">{row.resourceId}</div></div> },
+            { id: 'name', header: t('name'), sortable: false, cell: (row) => <div className="storage-bucket-name min-w-0"><Action variant="ghost" aria-pressed={s.bucket?.resourceId === row.resourceId} onClick={() => s.selectBucket(row)}>{row.bucketName}</Action><div className="text-xs text-muted-foreground">{row.resourceId}</div></div> },
             { id: 'region', header: t('region'), sortable: false, cell: (row) => row.region ?? t('none') },
             { id: 'status', header: t('status'), sortable: false, cell: (row) => status(row.status) },
             { id: 'provisioning', header: t('provisioning'), sortable: false, cell: (row) => status(row.provisioning?.state) },

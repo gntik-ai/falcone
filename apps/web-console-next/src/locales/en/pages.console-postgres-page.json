@@ -204,10 +204,10 @@
   },
   "enums": {
     "active": "Active",
-    "schema_per_tenant": "Schema Per Tenant",
-    "database_per_tenant": "Database Per Tenant",
+    "schema_per_tenant": "Schema Per Organization",
+    "database_per_tenant": "Database Per Organization",
     "shared": "Shared",
-    "tenant_scoped": "Tenant Scoped",
+    "tenant_scoped": "Organization Scoped",
     "review_required": "Review Required",
     "permissive": "Permissive",
     "restrictive": "Restrictive",

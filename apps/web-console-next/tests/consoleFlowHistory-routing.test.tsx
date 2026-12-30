@@ -21,6 +21,7 @@ function setup(variant = 'success', roles = ['superadmin']) {
   requests = strictFetch({
     [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), 'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0],
     [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(),
+    [`GET ${historyPath.replace('/executions', '')}`]: { flowId: 'f1', name: 'Synthetic readable flow' },
     [`GET ${historyPath}`]: () => ++count === 1 && variant !== 'success' || variant === 'repeat' || variant === 'rejected'
       ? Response.json({ code: 'UNAUTHORIZED' }, { status: 401 }) : Response.json(firstPage),
     'POST /v1/auth/login-sessions/synthetic-session/refresh': () => variant === 'rejected' ? Response.json({ code: 'REFRESH_REJECTED' }, { status: 401 }) : Response.json(fresh),
@@ -91,6 +92,7 @@ test('workspace retry recovers the shell bootstrap and waits for a picker before
     [`GET ${workspaceUrl('synthetic-tenant')}`]: () => ++loads === 1
       ? Response.json({}, { status: 500 })
       : Response.json({ items: [workspace, { ...workspace, workspaceId: 'synthetic-other', displayName: 'Other workspace' }], page: { after: null } }),
+    [`GET ${historyPath.replace('/executions', '')}`]: { flowId: 'f1', name: 'Synthetic readable flow' },
     [`GET ${historyPath}`]: firstPage,
   })
   open()

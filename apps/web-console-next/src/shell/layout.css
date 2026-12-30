@@ -1,0 +1,4 @@
+/* The navigation drawer places its close control above the context pickers. */
+[role="dialog"]:has(.console-context-status) > div > div:first-child {
+  padding-block-start: 3.5rem;
+}

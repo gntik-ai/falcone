@@ -1,3 +1,5 @@
+import { RouteDocumentTitle } from '../src/shell/RouteDocumentTitle'
+import { appRoutes as titleRoutes } from '../src/router'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Profiler, StrictMode, type ProfilerProps } from 'react'
 import { MemoryRouter, RouterProvider, createMemoryRouter } from 'react-router-dom'
@@ -21,7 +23,7 @@ function mock(status = 200, body: unknown = serverView) {
 }
 function open(state?: unknown, basename = '/', app = false, onRender: ProfilerProps['onRender'] = () => {}) {
   return render(<StrictMode><MemoryRouter basename={basename} initialEntries={[{ pathname: `${basename === '/' ? '' : basename}/signup/pending-activation`, state }]}>
-    <Profiler id="pending-activation" onRender={onRender}>{app ? <App /> : <PendingActivationPage />}</Profiler>
+    <Profiler id="pending-activation" onRender={onRender}>{app ? <App /> : <><RouteDocumentTitle routes={titleRoutes} /><PendingActivationPage /></>}</Profiler>
   </MemoryRouter></StrictMode>)
 }
 async function settled() { await waitFor(() => expect(screen.queryByText(es.loading)).not.toBeInTheDocument()) }
@@ -95,7 +97,7 @@ test.each(['/', '/next'])('uses router links only for public targets with basena
   mock(200, { ...actionView, allowedActions: [...actionView.allowedActions,
     { actionId: 'return_to_login', target: '/invitations/tenant/invite?x=1#step', label: 'RAW_SERVER_LABEL' },
     { actionId: 'unknown', target: 'https://example.test/support?x=1#help', label: 'RAW_SERVER_LABEL' }] })
-  const router = createMemoryRouter([{ path: '*', element: <PendingActivationPage /> }], {
+  const router = createMemoryRouter([{ path: '*', element: <><RouteDocumentTitle routes={titleRoutes} /><PendingActivationPage /></> }], {
     basename, initialEntries: [`${basename === '/' ? '' : basename}/signup/pending-activation`],
   })
   render(<RouterProvider router={router} />); await settled()
@@ -192,7 +194,7 @@ test('shows one loading announcement and usable recovery links, and aborts on un
 test('preserves history state on reload and restores the previous document title on unmount', async () => {
   document.title = 'Previous title'
   mock(500, { status: 500 })
-  const router = createMemoryRouter([{ path: '*', element: <PendingActivationPage /> }], { initialEntries: [{ pathname: '/signup/pending-activation', state: registration }] })
+  const router = createMemoryRouter([{ path: '*', element: <><RouteDocumentTitle routes={titleRoutes} /><PendingActivationPage /></> }], { initialEntries: [{ pathname: '/signup/pending-activation', state: registration }] })
   const page = render(<RouterProvider router={router} />)
   await screen.findByText(es.approvalPending)
   expect(router.state.location.state).toEqual(registration)

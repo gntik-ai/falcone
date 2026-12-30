@@ -1,6 +1,6 @@
 {
   "title": "Funciones: registro",
-  "description": "Registra funciones serverless para el área de trabajo activa. La ejecución se activa cuando el plano de datos OpenWhisk esté desplegado (estado pending_data_plane).",
+  "description": "Registra funciones para desplegarlas en el entorno de ejecución Knative.",
   "activeWorkspace": "Área de trabajo activa",
   "noWorkspace": "Sin área de trabajo seleccionada",
   "register": "Registrar función",
@@ -58,5 +58,19 @@
   "deleteForbidden": "No tienes permiso para eliminar la función.",
   "deleteMissing": "La función ya no existe.",
   "deleteError": "No se pudo eliminar la función. Inténtalo de nuevo.",
-  "registrationScope": "El registro añade una entrada al catálogo. Desplegar una Function requiere además workspace_owner, workspace_admin o workspace_developer vinculado al área de trabajo. Pide a un propietario o administrador de la organización que te asigne ese rol del área de trabajo."
+  "registrationScope": "El registro añade una entrada al catálogo. Desplegar una Function requiere además workspace_owner, workspace_admin o workspace_developer vinculado al área de trabajo. Pide a un propietario o administrador de la organización que te asigne ese rol del área de trabajo.",
+  "statusLabels": {
+    "registered": "Registrada",
+    "accepted": "Aceptada",
+    "pending_data_plane": "En espera de despliegue",
+    "provisioning": "Aprovisionando",
+    "ready": "Lista",
+    "active": "Activa",
+    "failed": "Fallida",
+    "error": "Error",
+    "deployed": "Desplegada",
+    "pending": "Pendiente",
+    "disabled": "Deshabilitada",
+    "deleting": "Eliminando"
+  }
 }
