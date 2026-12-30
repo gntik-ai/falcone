@@ -119,7 +119,8 @@ async function database(run) {
     }
     await pool.query(`CREATE TABLE fn_actions (resource_id text PRIMARY KEY, tenant_id text, workspace_id text, action_name text, source_code text,
       runtime text, entrypoint text, lifecycle_status text DEFAULT 'active', ksvc_name text, version int DEFAULT 1)`);
-    for (const name of ['003-function-backend-selection', '004-function-builds', '005-function-builds-cleanup', '007-function-build-quota-wait']) {
+    for (const name of ['003-function-backend-selection', '004-function-builds', '005-function-builds-cleanup', '007-function-build-quota-wait',
+      '011-function-background-calls']) {
       await pool.query(readFileSync(new URL(`../../migrations/${name}.sql`, import.meta.url), 'utf8'));
     }
     await pool.query('CREATE TABLE fn_activations (activation_id TEXT)');

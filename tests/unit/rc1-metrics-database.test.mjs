@@ -34,6 +34,7 @@ test('metrics counts have usable partial indexes and separate time-limited conne
     CREATE TABLE activation_outbox (activation_id text, workspace_id text);
     CREATE TABLE fn_action_versions (resource_id text, tenant_id text);`);
   await pool.query(readFileSync(new URL('../../apps/control-plane/migrations/006-native-function-settings.sql', import.meta.url), 'utf8'));
+  await pool.query(readFileSync(new URL('../../apps/control-plane/migrations/011-function-background-calls.sql', import.meta.url), 'utf8'));
   const build = async (id, status = 'queued') => pool.query(`INSERT INTO function_builds
     (build_id,tenant_id,workspace_id,function_id,source_digest,entrypoint,status,finished_at)
     VALUES ($1,'tenant-private','workspace-private','function-private','digest','main',$2,

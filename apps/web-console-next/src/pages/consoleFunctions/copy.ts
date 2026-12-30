@@ -28,6 +28,7 @@ export function describeFailure(t: TFunction, failure: Failure, section: Section
   if (failure.code && SECRET_REFUSALS.has(failure.code)) return t(`errors.secret.${failure.code}`, { name: failure.message?.match(/"([^"]+)"/)?.[1] ?? '' })
   if (status === 403) return failure.reason || failure.message || t('errors.403')
   if (failure.code === 'NO_FUNCTIONS_POOL') return t('errors.noFunctionsPool')
+  if (failure.code === 'FUNCTION_QUEUE_FULL') return t('errors.queueFull')
   if (status === 401 || status === 403 || status === 404 || status === 409 || status === 429) return t(`errors.${status}`)
   if (typeof status === 'number' && status >= 500) return t('errors.5xx')
   return t(`errors.${section}`)

@@ -238,6 +238,8 @@ export function createDispatcherTokenSource(identity, fetchImpl = fetch, now = D
 
 // Non-enumerable, so the recorded and public result shapes do not change.
 const notDispatched = result => Object.defineProperty(result, 'notDispatched', { value: true });
+// Sent, or possibly sent, and no answer came back.
+const unanswered = result => Object.defineProperty(result, 'unanswered', { value: true });
 
 export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetimeMs = 300000, metricPool = 'default', fetchImpl = fetch, now = Date.now,
   sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), random = Math.random }) {
@@ -246,9 +248,12 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) fail('INVALID_WORKER_ADDRESS');
   const dispatcherToken = createDispatcherTokenSource(identity, fetchImpl, now);
   // The adapter has no cancel call; if one is added it must send this same bearer token.
-  const invokeNative = async function (snapshot, input, context) {
+  // startWithinMs: how long after this call an attempt may still be sent to the worker.
+  // mayStart: asked before every attempt, once its token is there; false ends the call as not dispatched.
+  const invokeNative = async function (snapshot, input, context, { startWithinMs = Infinity, mayStart } = {}) {
     const started = now();
-    const retryUntil = Math.min(started + 30000, Date.parse(context.deadline));
+    const startBy = started + startWithinMs;
+    const retryUntil = Math.min(started + 30000, Date.parse(context.deadline), startBy);
     let delay = 100;
     let busy = { status: 503, code: 'busy', message: 'The worker has no free execution capacity.',
       detail: { reason: 'at_capacity' }, retryable: true };
@@ -274,7 +279,7 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
         token = undefined;
         token = await dispatcherToken();
         tokens.add(token);
-        if (delay > 100 && now() >= retryUntil) return exhausted();
+        if (now() >= startBy || (delay > 100 && now() >= retryUntil) || (mayStart && !await mayStart())) return exhausted();
         // Allow the worker one second to report a deadline result, within the configured lifetime bound.
         let response;
         try {
@@ -359,17 +364,19 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
         logs: [], durationMs: now() - started, statusCode: error.name === 'TimeoutError' ? 504 : 502 };
       // A timeout or transport failure while acquiring the token: the worker was never called.
       // A refused configuration or issued token is not transient and is not marked.
+      // With a token in hand the envelope may have reached the worker, and an answer that cannot be trusted is none.
       return token === undefined && !['INVALID_DISPATCHER_CONFIGURATION', 'INVALID_DISPATCHER_TOKEN'].includes(error.code)
-        ? notDispatched(failure) : failure;
+        ? notDispatched(failure) : ['NATIVE_DISPATCH_FAILED', 'INVALID_WORKER_RESULT', 'WORKER_IDENTITY_MISMATCH'].includes(code)
+          ? unanswered(failure) : failure;
     }
   };
-  return async (snapshot, input, context) => {
+  return async (snapshot, input, context, options) => {
     const started = now();
     let result;
     try {
-      result = await invokeNative(snapshot, input, context);
+      result = await invokeNative(snapshot, input, context, options);
       return result;
-    } finally { recordFunctionCall(result, (now() - started) / 1000); }
+    } finally { if (options?.recordCall !== false) recordFunctionCall(result, (now() - started) / 1000); }
   };
 }
 

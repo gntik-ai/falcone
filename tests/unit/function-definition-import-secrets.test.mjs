@@ -54,7 +54,7 @@ function database() {
       return { rows: [] };
     }
     // Version history/activations are outside this fixture's lifecycle assertions.
-    if (sql.includes('fn_action_versions') || sql.includes('fn_activations')) return { rows: [] };
+    if (sql.includes('fn_action_versions') || sql.includes('fn_activations') || sql.includes('function_background_calls')) return { rows: [] };
     assert.fail(`Unexpected database statement: ${sql}`);
   } };
 }

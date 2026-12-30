@@ -92,3 +92,14 @@ and oversized bodies rejected before authentication are excluded. Backend refusa
 retain their existing reason and are not counted again by webhook admission.
 Manually triggered schedules count preparation and overlap refusals before an
 occurrence exists; later refusals count through the persisted occurrence.
+
+For native calls with `responseMode: "accepted"`, the accepting request does not
+count as an ended call. The background runner counts once after committing the
+end while it still owns the call. Waiting rounds (including busy and version
+starting responses) do not count. Duration includes time waiting since acceptance.
+An unsent `not_started` call counts as `refused`; `result_unknown` counts as
+`platform_error`. A `POOL_FULL_TIMEOUT` also increments pool-full once.
+Calls closed by Function deletion in `closeCallsOfDeletedFunction` are excluded
+from these process counters. Acceptance failures `FUNCTION_QUEUE_FULL` and
+`INVOCATION_NOT_RECORDED` are excluded as no background call was accepted;
+native admission refusals are counted as `refused`.

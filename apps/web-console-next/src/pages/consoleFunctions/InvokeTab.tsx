@@ -18,6 +18,8 @@ export function InvokeTab({ s }: { s: Fn }) {
   const latestBuild = s.builds.data?.items[0] ?? s.effective?.latestBuild
   const invalid = invokeOp.validation !== null
   const activationId = invokeOp.data ? s.activationIdFor(invokeOp.data) : null
+  // The answer to an accepted call says "accepted"; the list knows how far the call has come since.
+  const callStatus = s.activations.data?.items.find((item) => item.activationId === invokeOp.data?.invocationId)?.status ?? invokeOp.data?.status
   return <div className="min-w-0 space-y-4" data-testid="functions-invoke">
     <SectionHeader title={t('invoke.title')} description={null} count={undefined} actions={[]} as="h3" bordered={false} headingId={undefined} className="min-w-0" />
     <Field invalid={invalid} disabled={false} className="min-w-0">
@@ -43,7 +45,7 @@ export function InvokeTab({ s }: { s: Fn }) {
     </div>}
     {invokeOp.data && <div role="status" data-testid="functions-invoke-result" className="min-w-0 space-y-3">
       <Alert tone="success" title={t('invoke.resultTitle')} actions={undefined} icon={undefined} onDismiss={undefined} dismissLabel=""
-        description={<span className="flex flex-wrap items-center gap-2"><FunctionStatus value={invokeOp.data.status} /></span>} />
+        description={<span className="flex flex-wrap items-center gap-2"><FunctionStatus value={callStatus} /></span>} />
       <dl className="grid min-w-0 gap-2 text-sm sm:grid-cols-2">
         <div className="min-w-0 break-words"><dt className="inline font-semibold">{t('invoke.invocationId')}</dt> <dd className="inline font-mono text-xs">{invokeOp.data.invocationId}</dd></div>
         {activationId && <div className="min-w-0 break-words"><dt className="inline font-semibold">{t('invoke.activation')}</dt> <dd className="inline font-mono text-xs">{activationId}</dd></div>}
