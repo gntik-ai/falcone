@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import pg from 'pg';
 import { createServer, request as httpRequest } from 'node:http';
 import { once } from 'node:events';
+import { FN_HANDLERS } from '../../fn-handlers.mjs';
 import { fnFlowInvoke, invocationAnswer } from '../../flow-function-invoke.mjs';
 import * as tenantStore from '../../tenant-store.mjs';
 import { applyGovernanceSchema } from '../../governance-schema.mjs';
@@ -504,7 +505,6 @@ database('AI completions authorize the run and resolve workspace secrets only in
   const complete = async ({ params = { model: 'model-a', prompt: INPUT }, claims = {}, token } = {}) => {
     const body = JSON.stringify({ operationId: 'step-a', attemptId: 'attempt-a', params });
     return flowAiCompletion({ pool, env: settings, params: { runId: 'run-a' }, rawBody: Buffer.from(body), llmExecutor,
-      resolveInvocationRun: async (_identity, _root, child) => child === 'child-a' ? { runId: child, flowId: 'child-flow' } : null,
       req: { headers: { authorization: `Bearer ${token ?? assertion({ body, claims })}` } } });
   };
   const answer = await complete();
@@ -716,7 +716,6 @@ database('an AI step over the monthly limit or without a price never reaches the
   const step = async (params = {}) => {
     const body = JSON.stringify({ operationId: 'step-a', attemptId: 'attempt-a', params: { model: 'model-a', prompt: INPUT, maxTokens: 100, ...params } });
     const answer = await flowAiCompletion({ pool, env: settings, params: { runId: 'run-a' }, rawBody: Buffer.from(body), llmExecutor,
-      resolveInvocationRun: async (_identity, _root, child) => child === 'child-a' ? { runId: child, flowId: 'child-flow' } : null,
       req: { headers: { authorization: `Bearer ${assertion({ body })}` } } });
     return [answer.statusCode, answer.body.code, answer.body.retryable];
   };
@@ -741,17 +740,33 @@ database('an AI step over the monthly limit or without a price never reaches the
   } finally { console.error = original; }
 });
 
+database('child function activation without a local run row preserves root metadata and actual caller run', async ({ pool }) => {
+  const body = payload();
+  const child = await call(pool, { body, token: assertion({ body, claims: { taskRunId: 'child-run' } }) });
+  assert.equal(child.statusCode, 200);
+  const flow = { runId: 'child-run', rootRunId: 'run-a', rootFlowId: 'flow-run-a',
+    operationId: 'op-1', attemptId: 'attempt-1' };
+  const activation = (await pool.query('SELECT payload FROM fn_activations WHERE activation_id=$1', [child.body.activationId])).rows[0];
+  assert.deepEqual(activation.payload.flow, flow);
+  assert.deepEqual(child.flowAudit, { ...flow, resourceId: 'fn-a', activationId: child.body.activationId });
+  await recordRouteAudit(pool, route, child.ctx, child, 'unmapped-child');
+  const audit = (await pool.query("SELECT new_state FROM plan_audit_events WHERE correlation_id='unmapped-child'")).rows[0];
+  for (const [key, value] of Object.entries(flow)) assert.equal(audit.new_state[key], value);
+  assert.equal(Object.hasOwn(audit.new_state, 'flowId'), false);
+  const detail = await FN_HANDLERS.fnActivation({ pool,
+    identity: { tenantId: 'tenant-a', workspaceId: 'ws-a', roles: ['tenant_owner'] },
+    params: { actionId: 'fn-a', activationId: child.body.activationId } });
+  assert.equal(detail.statusCode, 200);
+  assert.deepEqual(detail.body.caller, { kind: 'flow_run', id: null, ...flow });
+});
+
 database('child function activations and audits use the actual run while authority stays with the root', async ({ pool }) => {
   const body = payload();
   const parent = await call(pool, { body });
   const token = assertion({ body, claims: { taskRunId: 'child-run' } });
-  const resolveInvocationRun = async (identity, root, child) => {
-    assert.deepEqual(identity, { tenantId: 'tenant-a', workspaceId: 'ws-a', actorId: 'flow:flow-run-a' });
-    assert.equal(root, 'run-a');
-    assert.equal(child, 'child-run');
-    return { runId: child, flowId: 'child-flow' };
-  };
-  const child = await call(pool, { body, token, resolveInvocationRun });
+  const runs = createNativeRunStore(pool);
+  await runs.set('exec-child', { tenantId: 'tenant-a', workspaceId: 'ws-a', flowId: 'child-flow', version: 1, runId: 'child-run' });
+  const child = await call(pool, { body, token });
   assert.equal(child.statusCode, 200);
   assert.equal(child.invocations[0].options.caller.principal, 'flow:flow-run-a');
   assert.deepEqual(child.flowAudit, { flowId: 'child-flow', runId: 'child-run', rootRunId: 'run-a',
@@ -760,30 +775,41 @@ database('child function activations and audits use the actual run while authori
   const audit = (await pool.query("SELECT new_state FROM plan_audit_events WHERE correlation_id='child-correlation'")).rows[0];
   assert.equal(audit.new_state.runId, 'child-run');
   assert.equal(audit.new_state.flowId, 'child-flow');
-  const runs = createNativeRunStore(pool);
   const scope = { tenantId: 'tenant-a', workspaceId: 'ws-a' };
   assert.deepEqual((await runs.functionCalls(scope, 'run-a')).map(row => row.activationId), [parent.body.activationId]);
   assert.deepEqual((await runs.functionCalls(scope, 'child-run')).map(row => row.activationId), [child.body.activationId]);
-  const denied = await call(pool, { body, token, resolveInvocationRun: async () => null });
+  await pool.query("UPDATE flow_native_runs SET workspace_id = 'ws-a2' WHERE run_id = 'child-run'");
+  const denied = await call(pool, { body, token });
   assert.equal(denied.statusCode, 403);
   assert.equal(denied.invocations.length, 0);
 });
 
-database('child resource and AI audits use verified ancestry and refuse unrelated runs', async ({ pool }) => {
+database('child resource and AI audits use local metadata and refuse scope mismatches', async ({ pool }) => {
   const { flowStoragePut } = await import('../../flow-resource-steps.mjs');
   const { flowAiCompletion } = await import('../../flow-ai-completions.mjs');
+  const runs = createNativeRunStore(pool);
   for (const handler of [flowStoragePut, flowAiCompletion]) {
+    await pool.query("DELETE FROM flow_native_runs WHERE run_id = 'child-run'");
     const body = JSON.stringify({ operationId: 'op-1', attemptId: 'attempt-1', params: {} });
     const ctx = { pool, env: settings, params: { runId: 'run-a' }, rawBody: Buffer.from(body),
       req: { headers: { authorization: `Bearer ${assertion({ body, claims: { taskRunId: 'child-run' } })}` } },
-      resolveInvocationRun: async () => ({ runId: 'child-run', flowId: 'child-flow' }),
       llmExecutor: { complete: async () => ({ content: 'ok', usage: {} }) } };
+    const unknown = await handler(ctx);
+    assert.equal(unknown.flowAudit.runId, 'child-run');
+    assert.equal(unknown.flowAudit.rootFlowId, 'flow-run-a');
+    assert.equal(Object.hasOwn(unknown.flowAudit, 'flowId'), false);
+    await runs.set('exec-child', { tenantId: 'tenant-a', workspaceId: 'ws-a', flowId: 'child-flow', version: 1, runId: 'child-run' });
     const answer = await handler(ctx);
     assert.equal(answer.auditActor, 'flow:flow-run-a');
     assert.equal(answer.flowAudit.runId, 'child-run');
     assert.equal(answer.flowAudit.flowId, 'child-flow');
     assert.equal(answer.flowAudit.rootRunId, 'run-a');
-    const denied = await handler({ ...ctx, resolveInvocationRun: async () => null });
-    assert.equal(denied.statusCode, 403);
+    for (const scope of ["workspace_id = 'ws-a2'", "tenant_id = 'tenant-b'"]) {
+      await pool.query(`UPDATE flow_native_runs SET ${scope} WHERE run_id = 'child-run'`);
+      const denied = await handler(ctx);
+      assert.equal(denied.statusCode, 403);
+      assert.equal(denied.body.code, 'FLOW_RUN_SCOPE_MISMATCH');
+      await pool.query("UPDATE flow_native_runs SET tenant_id = 'tenant-a', workspace_id = 'ws-a' WHERE run_id = 'child-run'");
+    }
   }
 });

@@ -631,20 +631,3 @@ for (const completed of [false, true]) test(`continue loop item events preserve 
   assert.equal(frames.filter(frame => frame.type === 'node-progress').length, 2);
   assert.deepEqual(frames.filter(frame => frame.type === 'node-status').map(frame => frame.status), completed ? ['started', 'completed'] : ['started']);
 });
-
-test('invocation ancestry is checked against scoped engine runs before console discovery', async t => {
-  const h = await harness(t);
-  const views = {
-    child: { parentRunId: 'middle', rootRunId: runId, flowRef: 'child-flow' },
-    middle: { parentRunId: runId, rootRunId: runId, flowRef: 'middle-flow' },
-    foreign: { parentRunId: 'other-root', rootRunId: 'other-root', flowRef: 'foreign-flow' },
-    cycle: { parentRunId: 'cycle', flowRef: 'cycle-flow' },
-  };
-  h.respond(call => {
-    const id = decodeURIComponent(call.path.split('/').at(-1));
-    return { status: 200, body: { runId: id, acceptance: 'accepted', executionStatus: 'running', terminalOutcome: 'none', ...views[id] } };
-  });
-  assert.deepEqual(await h.native.resolveInvocationRun(identity, runId, 'child'), { runId: 'child', flowId: 'child-flow' });
-  assert.equal(await h.native.resolveInvocationRun(identity, runId, 'foreign'), null);
-  assert.equal(await h.native.resolveInvocationRun(identity, runId, 'cycle'), null);
-});

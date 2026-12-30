@@ -32,7 +32,7 @@ export async function fnFlowInvoke(ctx) {
   if (authority.statusCode) return authority;
   const { claims: { tenantId, workspaceId, runId }, request: { operationId, attemptId, actionId, params }, flowId } = authority;
   const unavailable = () => refuse(503, 'GW_ADMISSION_UNAVAILABLE', 'Activation admission is unavailable.', true);
-  const flow = { flowId, runId: authority.actualRunId, ...(authority.actualRunId !== runId ? { rootRunId: runId } : {}), operationId, attemptId };
+  const flow = { ...(flowId ? { flowId } : { rootFlowId: authority.rootFlowId }), runId: authority.actualRunId, ...(authority.actualRunId !== runId ? { rootRunId: runId } : {}), operationId, attemptId };
   let fn;
   try { fn = await (ctx.store ?? store).getFnAction(ctx.pool, actionId, tenantId); }
   catch (error) {

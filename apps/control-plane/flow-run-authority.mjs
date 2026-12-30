@@ -1,18 +1,5 @@
 import { createHash, createPublicKey, verify } from 'node:crypto';
-import { readFileSync, existsSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
-
-const invocationBackends = new WeakMap();
-async function resolveInvocationRun(ctx, identity, rootRunId, runId) {
-  if (ctx.resolveInvocationRun) return ctx.resolveInvocationRun(identity, rootRunId, runId);
-  if (!invocationBackends.has(ctx.pool)) {
-    const runtime = '/repo/apps/control-plane-executor/src/runtime/workflow-backend.mjs';
-    const { workflowBackendFromEnv } = await import(existsSync(runtime) ? pathToFileURL(runtime).href
-      : '../control-plane-executor/src/runtime/workflow-backend.mjs');
-    invocationBackends.set(ctx.pool, workflowBackendFromEnv(ctx.env ?? process.env, { pool: ctx.pool }));
-  }
-  return invocationBackends.get(ctx.pool).resolveInvocationRun(identity, rootRunId, runId);
-}
+import { readFileSync } from 'node:fs';
 
 const MAX_LIFETIME_SECONDS = 60;
 // Tolerated clock difference for "not yet valid" only; expiry has no tolerance.
@@ -133,12 +120,18 @@ export async function authorizeFlowRun(ctx, parse, invalidMessage = 'The body mu
     const run = await awaitActiveRun(ctx.pool, { runId, tenantId, workspaceId }, ctx.flowStartWaitMs ?? START_WAIT_MS);
     if (!run) return refuse(403, 'FLOW_RUN_NOT_ACTIVE', 'The flow run is not active.');
     const actualRunId = claims.taskRunId ?? runId;
-    let actual = { runId, flowId: run.flow_id };
+    let flowId = run.flow_id;
     if (actualRunId !== runId) {
-      actual = await resolveInvocationRun(ctx, { tenantId, workspaceId, actorId: `flow:${run.flow_id}` }, runId, actualRunId);
-      if (!actual || actual.runId !== actualRunId) return refuse(403, 'FLOW_RUN_SCOPE_MISMATCH', 'The task run does not belong to this root run.');
+      // Both ids are signed from the worker's task lease. Local child rows supply metadata,
+      // but are optional: the engine can start a child before a routing row exists here.
+      const { rows } = await ctx.pool.query(
+        'SELECT flow_id, tenant_id, workspace_id FROM flow_native_runs WHERE run_id = $1', [actualRunId]);
+      if (rows.some(row => row.tenant_id !== tenantId || row.workspace_id !== workspaceId)) {
+        return refuse(403, 'FLOW_RUN_SCOPE_MISMATCH', 'The task run is outside the claimed tenant or workspace.');
+      }
+      flowId = rows[0]?.flow_id;
     }
-    return { claims, request, flowId: actual.flowId, actualRunId, rootFlowId: run.flow_id };
+    return { claims, request, flowId, actualRunId, rootFlowId: run.flow_id };
   } catch (error) {
     console.error('[control-plane] flow function invocation: lookup failed', { runId, operationId: request.operationId, attemptId: request.attemptId, code: error?.code });
     return unavailable();

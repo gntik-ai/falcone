@@ -32,7 +32,7 @@ export async function flowAiCompletion(ctx) {
   if (authority.statusCode) return authority;
   const { claims: { tenantId, workspaceId, runId }, flowId, request: { params, operationId, attemptId } } = authority;
   const audited = answer => ({ ...answer, auditActor: `flow:${authority.rootFlowId}`, auditScope: { tenantId, workspaceId },
-    flowAudit: { flowId, runId: authority.actualRunId, ...(authority.actualRunId !== runId ? { rootRunId: runId } : {}), operationId, attemptId, stepType: 'llm.complete' } });
+    flowAudit: { ...(flowId ? { flowId } : { rootFlowId: authority.rootFlowId }), runId: authority.actualRunId, ...(authority.actualRunId !== runId ? { rootRunId: runId } : {}), operationId, attemptId, stepType: 'llm.complete' } });
   if ((params.workspaceId !== undefined && params.workspaceId !== workspaceId)
     || (params.tenantId !== undefined && params.tenantId !== tenantId)) return audited(refusal(403, 'FORBIDDEN'));
   const supplied = params.invocation;

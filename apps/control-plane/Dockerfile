@@ -125,8 +125,6 @@ COPY packages/webhook-engine            /repo/packages/webhook-engine
 # exits (server.mjs) -> CrashLoopBackOff on any build after v0.6.3.
 COPY packages/workspace-docs-service    /repo/packages/workspace-docs-service
 COPY apps/control-plane-executor                 /repo/apps/control-plane-executor
-# Child invocation ancestry uses the scoped native backend client and its pinned schemas.
-COPY docs/contracts/workflow/upstream-additive/packages/engine-api/contracts/ /repo/docs/contracts/workflow/upstream-additive/packages/engine-api/contracts/
 # Pure task descriptors used by the flow definition store; no Temporal worker runtime.
 COPY apps/workflow-worker/src/activities/catalog-names.mjs /repo/apps/workflow-worker/src/activities/catalog-names.mjs
 COPY apps/workflow-worker/src/activities/llm-batch-schema.mjs /repo/apps/workflow-worker/src/activities/llm-batch-schema.mjs
