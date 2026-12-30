@@ -184,7 +184,11 @@ export function SubFlowPanel({ node, onChange }: { node: SubFlowNode; onChange: 
       </Field>
       <p className="text-xs">{t('subFlowInputHint')}</p>
       {Object.entries(node.input ?? {}).map(([key, value]) => <div key={key} className="space-y-1">
-        <ExpressionField label={t('subFlowInputKey', { key })} value={typeof value === 'string' ? value : JSON.stringify(value)} onChange={value => onChange({ ...node, input: { ...node.input, [key]: value } })} />
+        {typeof value === 'string' ? (
+          <ExpressionField template label={t('subFlowInputKey', { key })} value={value} onChange={value => onChange({ ...node, input: { ...node.input, [key]: value } })} />
+        ) : (
+          <label className="block">{t('subFlowInputKey', { key })}<Input value={JSON.stringify(value)} readOnly className="font-mono" /></label>
+        )}
         <Button variant="ghost" onClick={() => { const input = { ...node.input }; delete input[key]; onChange({ ...node, input }) }}>{t('removeInput')}</Button>
       </div>)}
       <label className="block">{t('inputName')}<Input value={inputName} onChange={event => setInputName(event.target.value)} /></label>

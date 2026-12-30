@@ -438,7 +438,7 @@ test('FLW-E004: unresolved latest published sub-flow omits the absent version', 
 });
 
 test('native loop limits report each field and leave Temporal validation unchanged', () => {
-  const loop = { id: 'loop', type: 'map', collection: '${inputs.items}', maxItems: 200, maxConcurrency: 10, failurePolicy: { mode: 'continue' }, body: { id: 'body', type: 'task', taskType: 'http.request' } };
+  const loop = { id: 'loop', type: 'map', collection: '${input.items}', maxItems: 200, maxConcurrency: 10, failurePolicy: { mode: 'continue' }, body: { id: 'body', type: 'task', taskType: 'http.request' } };
   for (const [field, value] of [['maxItems', 201], ['maxConcurrency', 11], ['failurePolicy', { mode: 'min-success-count', minSuccessCount: 1 }]]) {
     const definition = { apiVersion: 'v1.1', nodes: [{ ...loop, [field]: value }] };
     const result = validateFlowDefinition(definition, { nativeFlow: true });
@@ -450,3 +450,17 @@ test('native loop limits report each field and leave Temporal validation unchang
     assert.ok(validateFlowDefinition({ apiVersion: 'v1.1', nodes: [loop], timeout }, { nativeFlow: true }).errors.some(error => error.path === '/timeout'));
   }
 });
+
+for (const [label, node] of [
+  ['map collection', { id: 'loop', type: 'map', collection: '${input.items', body: { id: 'body', type: 'task', taskType: 'http.request' } }],
+  ['sub-flow input', { id: 'child', type: 'sub-flow', flowId: 'published-child', input: { value: '${input.' } }],
+  ['loop body sub-flow input', { id: 'loop', type: 'map', collection: '${input.items}', body: { id: 'child', type: 'sub-flow', flowId: 'published-child', input: { value: '${input.' } } }],
+]) {
+  test(`native ${label} rejects unclosed templates`, () => {
+    const definition = { apiVersion: 'v1.1', nodes: [node] };
+    const result = validateFlowDefinition(definition, { nativeFlow: true });
+    const expectedId = label === 'map collection' ? 'loop' : 'child';
+    assert.ok(result.errors.some(error => error.code === 'FLW-E005' && error.nodeId === expectedId && error.params.reason === 'unclosedTemplate'));
+    assert.equal(validateFlowDefinition(definition).errors.some(error => error.code === 'FLW-E005'), false);
+  });
+}

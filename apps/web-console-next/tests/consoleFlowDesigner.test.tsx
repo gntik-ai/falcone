@@ -681,7 +681,7 @@ test.each(['en', 'es'] as const)('native RC 1 settings survive editing from YAML
   const definition: import('../src/pages/consoleFlowDesigner/flows').FlowDefinition = {
     apiVersion: 'v1.1', name: flowRecord.name, timeout: 'PT2H',
     onFailure: { id: 'handler', type: 'task', taskType: 'synthetic-task', input: {} },
-    nodes: [{ id: 'loop', type: 'map', collection: '${inputs.items}', maxItems: 200, maxConcurrency: 10, failurePolicy: { mode: 'continue' },
+    nodes: [{ id: 'loop', type: 'map', collection: '${input.items}', maxItems: 200, maxConcurrency: 10, failurePolicy: { mode: 'continue' },
       body: { id: 'child', type: 'sub-flow', flowId: 'published-child', input: { item: '${item}', index: '${index}' } } }],
   }
   fireEvent.click(screen.getByRole('tab', { name: copy.yaml }))
@@ -701,4 +701,15 @@ test.each(['en', 'es'] as const)('incomplete YAML loop renders editable invalid 
     expect(field).toHaveAttribute('aria-invalid', 'true')
     expect(field).toHaveValue(null)
   }
+})
+
+test.each(['en', 'es'] as const)('a loop inserted from the palette uses the native input namespace in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'en' ? en : es
+  setup({ [`GET ${flowPath}`]: { ...flowRecord, nativeFlow: true } })
+  open(); await ready()
+  fireEvent.click(within(screen.getByTestId('flow-palette')).getByRole('button', { name: copy.nodeTypes.map }))
+  fireEvent.click(screen.getByRole('tab', { name: copy.yaml }))
+  const definition = parseYamlToFlow((await screen.findByRole('textbox', { name: copy.yamlLabel }) as HTMLTextAreaElement).value)
+  expect(definition.nodes.find(node => node.type === 'map')).toMatchObject({ collection: '${input.items}' })
 })

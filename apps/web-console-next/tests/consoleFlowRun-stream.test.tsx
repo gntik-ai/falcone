@@ -168,7 +168,7 @@ test.each(['en', 'es'] as const)('item progress refreshes loop details without c
   const stream = openStream()
   let reads = 0
   setup('running', {
-    [`GET ${flowPath}`]: { ...flowRecord, definition: { apiVersion: 'v1.1', nodes: [{ id: 'loop', type: 'map', collection: '${inputs.items}', maxItems: 2, maxConcurrency: 1, failurePolicy: { mode: 'continue' }, body: { id: 'body', type: 'task', taskType: 'http.request' } }] } },
+    [`GET ${flowPath}`]: { ...flowRecord, definition: { apiVersion: 'v1.1', nodes: [{ id: 'loop', type: 'map', collection: '${input.items}', maxItems: 2, maxConcurrency: 1, failurePolicy: { mode: 'continue' }, body: { id: 'body', type: 'task', taskType: 'http.request' } }] } },
     [`GET ${eventsPath}`]: () => stream.response,
     [`GET ${executionPath}`]: () => {
       reads++

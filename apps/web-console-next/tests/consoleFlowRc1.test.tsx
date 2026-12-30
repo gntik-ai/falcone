@@ -4,10 +4,14 @@ import { afterEach, expect, test, vi } from 'vitest'
 import i18n from '../src/i18n'
 import { Inspector } from '../src/pages/consoleFlowRun/Inspector'
 import { FlowSettings } from '../src/pages/consoleFlowDesigner/panels/FlowSettings'
+import { NodePropertyPanel, SubFlowPanel } from '../src/pages/consoleFlowDesigner/panels/NodePropertyPanel'
+import { ExpressionField } from '../src/pages/consoleFlowDesigner/panels/ExpressionField'
 import { MapPanel } from '../src/pages/consoleFlowDesigner/panels/MapPanel'
 import { definitionToEdges, definitionToNodes, nodesToDefinition } from '../src/pages/consoleFlowDesigner/flowGraphModel'
 import { parseYamlToFlow, serializeFlowToYaml } from '../src/pages/consoleFlowDesigner/yaml-serialiser'
-import type { FlowDefinition } from '../src/pages/consoleFlowDesigner/flows'
+// @ts-expect-error The runtime catalog has no adjacent TypeScript declaration.
+import { buildTaskTypeCatalog } from '../../../apps/control-plane-executor/src/runtime/flow-task-types.mjs'
+import type { FlowDefinition, TaskNode, TaskTypeDescriptor } from '../src/pages/consoleFlowDesigner/flows'
 import designerEn from '../src/locales/en/pages.console-flow-designer-page.json'
 import designerEs from '../src/locales/es/pages.console-flow-designer-page.json'
 import runEn from '../src/locales/en/pages.console-flow-run-page.json'
@@ -21,7 +25,7 @@ afterEach(cleanup)
 const definition: FlowDefinition = {
   apiVersion: 'v1.1', name: 'RC 1', timeout: 'PT1H',
   onFailure: { id: 'handler', type: 'task', taskType: 'http.request', input: { url: '${error.message}' } },
-  nodes: [{ id: 'loop', type: 'map', collection: '${inputs.items}', maxItems: 200, maxConcurrency: 10, failurePolicy: { mode: 'continue' },
+  nodes: [{ id: 'loop', type: 'map', collection: '${input.items}', maxItems: 200, maxConcurrency: 10, failurePolicy: { mode: 'continue' },
     body: { id: 'child', type: 'sub-flow', flowId: 'published-child', input: { item: '${item}', index: '${index}' } } }],
 }
 
@@ -65,6 +69,7 @@ for (const locale of ['en', 'es'] as const) {
     expect(screen.getByText(copy.maxItemsHint)).toBeVisible()
     expect(screen.getByText(copy.maxConcurrencyHint)).toBeVisible()
     expect(screen.getByText(copy.loopExpressions)).toBeVisible()
+    expect(screen.queryByTestId('expression-field-error')).not.toBeInTheDocument()
     const item = screen.getByDisplayValue('${item}')
     const suggestions = document.getElementById(item.getAttribute('list')!)!
     expect([...suggestions.querySelectorAll('option')].map(option => option.value)).toEqual(['${item}', '${index}'])
@@ -77,3 +82,97 @@ test.each(['en', 'es'] as const)('sub-flow detail offers the child run link in %
   render(<MemoryRouter><Inspector nodeId="child" detail={{ nodeId: 'child', childRun: { flowId: 'child-flow', executionId: 'child-run' } }} liveStatus={null} onClose={vi.fn()} /></MemoryRouter>)
   expect(screen.getByRole('link', { name: copy.childRun })).toHaveAttribute('href', '/console/flows/child-flow/runs/child-run')
 })
+
+test.each(['en', 'es'] as const)('sub-flow structured inputs remain read-only while strings can be edited in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  const node = { id: 'child', type: 'sub-flow' as const, flowId: 'published-child', input: {
+    count: 5, enabled: true, options: { a: 1 }, items: [1, 2], empty: null, text: 'hello',
+  } }
+  const onChange = vi.fn()
+  render(<SubFlowPanel node={node} onChange={onChange} />)
+  for (const value of ['5', 'true', '{"a":1}', '[1,2]', 'null']) {
+    expect(screen.getByDisplayValue(value)).toHaveAttribute('readonly')
+  }
+  expect(onChange).not.toHaveBeenCalled()
+  expect(screen.getByDisplayValue('hello')).not.toHaveAttribute('readonly')
+  fireEvent.change(screen.getByDisplayValue('hello'), { target: { value: 'updated' } })
+  expect(onChange).toHaveBeenLastCalledWith({ ...node, input: { ...node.input, text: 'updated' } })
+})
+
+test.each(['en', 'es'] as const)('template fields accept literals and validate template syntax in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  const node = definition.nodes[0]
+  if (node.type !== 'map' || node.body.type !== 'sub-flow') throw new Error('Expected sub-flow loop')
+  const { rerender } = render(<MapPanel node={node} taskTypes={[]} onChange={vi.fn()} />)
+  expect(screen.queryByTestId('expression-field-error')).not.toBeInTheDocument()
+  for (const value of templateValues) {
+    rerender(<MapPanel node={{ ...node, collection: value }} taskTypes={[]} onChange={vi.fn()} />)
+    expect(screen.queryByTestId('expression-field-error')).not.toBeInTheDocument()
+    rerender(<SubFlowPanel node={{ ...node.body, input: { value } }} onChange={vi.fn()} />)
+    expect(screen.queryByTestId('expression-field-error')).not.toBeInTheDocument()
+  }
+  for (const value of ['${input.', '${input.}']) {
+    rerender(<SubFlowPanel node={{ ...node.body, input: { value } }} onChange={vi.fn()} />)
+    expect(screen.getByTestId('expression-field-error')).toHaveTextContent('FLW-E005')
+    rerender(<MapPanel node={{ ...node, collection: value }} taskTypes={[]} onChange={vi.fn()} />)
+    expect(screen.getByTestId('expression-field-error')).toHaveTextContent('FLW-E005')
+  }
+})
+
+test.each(['en', 'es'] as const)('branch fields keep bare CEL validation in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  const { rerender } = render(<ExpressionField label="Condition" value="input.enabled == true" onChange={vi.fn()} />)
+  expect(screen.queryByTestId('expression-field-error')).not.toBeInTheDocument()
+  rerender(<ExpressionField label="Condition" value="${input.enabled}" onChange={vi.fn()} />)
+  expect(screen.getByTestId('expression-field-error')).toHaveTextContent('FLW-E005')
+})
+
+const taskTypes: TaskTypeDescriptor[] = buildTaskTypeCatalog()
+const templateValues = ['${input.a}', '${nodes.x.output.y}', '${item}', '${index}', '${error}', '${error.message}', 'https://example.com/${item}', 'https://example.com', 'plain text']
+
+for (const locale of ['en', 'es'] as const) {
+  for (const [taskType, fields] of [['http.request', ['url', 'body']], ['storage.get', ['objectKey']], ['llm.complete', ['prompt']]] as const) {
+    for (const placement of ['ordinary', 'loop', 'failure'] as const) {
+      test(`${taskType} template fields validate in the ${placement} task in ${locale}`, async () => {
+        await i18n.changeLanguage(locale)
+        const descriptor = taskTypes.find(task => task.id === taskType)!
+        const task: TaskNode = { id: 'task', type: 'task', taskType, input: {} }
+        const panel = (field: string, value: string) => {
+          const next = { ...task, input: { [field]: value } }
+          if (placement === 'failure') return <FlowSettings definition={{ ...definition, onFailure: next }} taskTypes={taskTypes} onChange={vi.fn()} />
+          if (placement === 'loop') {
+            const loop = definition.nodes[0]
+            if (loop.type !== 'map') throw new Error('Expected map')
+            return <MapPanel node={{ ...loop, body: next }} taskTypes={taskTypes} onChange={vi.fn()} />
+          }
+          return <NodePropertyPanel node={definitionToNodes({ ...definition, nodes: [next] })[0]} taskTypes={taskTypes} stepIds={['task']} onChangeDsl={vi.fn()} />
+        }
+        const { rerender } = render(panel(fields[0], ''))
+        for (const field of fields) {
+          expect(descriptor.inputSchema.properties?.[field]['x-falcone-expression']).toBe(true)
+          for (const value of templateValues) {
+            rerender(panel(field, value))
+            expect(screen.getByDisplayValue(value)).toHaveAttribute('aria-invalid', 'false')
+            expect(screen.queryByTestId('expression-field-error')).not.toBeInTheDocument()
+          }
+          if (placement !== 'ordinary') {
+            const input = screen.getByDisplayValue('plain text')
+            const suggestions = document.getElementById(input.getAttribute('list')!)!
+            expect([...suggestions.querySelectorAll('option')].map(option => option.value)).toEqual(placement === 'loop' ? ['${item}', '${index}'] : ['${error}'])
+          }
+          for (const value of ['${input.', '${input.}']) {
+            rerender(panel(field, value))
+            expect(screen.getByTestId('expression-field-error')).toHaveTextContent('FLW-E005')
+          }
+        }
+      })
+    }
+  }
+  test(`branch panel accepts bare CEL in ${locale}`, async () => {
+    await i18n.changeLanguage(locale)
+    const nodes = definitionToNodes({ ...definition, nodes: [{ id: 'branch', type: 'branch', arms: [{ when: 'input.a > 2', next: 'end' }] }] })
+    render(<NodePropertyPanel node={nodes[0]} taskTypes={taskTypes} stepIds={['branch']} onChangeDsl={vi.fn()} />)
+    expect(screen.getByDisplayValue('input.a > 2')).toHaveAttribute('aria-invalid', 'false')
+    expect(screen.queryByTestId('expression-field-error')).not.toBeInTheDocument()
+  })
+}

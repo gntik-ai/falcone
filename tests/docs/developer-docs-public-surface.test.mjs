@@ -101,8 +101,10 @@ function transportViolations(markdown) {
   return errors;
 }
 
-function codeBlocks(markdown) {
-  return [...markdown.matchAll(/^```[^\n]*\n([\s\S]*?)^```\s*$/gm)].map(match => match[1]);
+function codeBlocks(markdown, languages) {
+  return [...markdown.matchAll(/^```([^\n]*)\n([\s\S]*?)^```\s*$/gm)]
+    .filter(match => !languages || languages.includes(match[1].trim()))
+    .map(match => match[2]);
 }
 
 // Explicit non-shell exclusions: jq --arg bindings used inside single-quoted jq programs.
@@ -112,7 +114,7 @@ const nonShellVariables = new Set(['tenant', 'workspace', 'action']);
 function variableViolations(markdown) {
   const assigned = new Set();
   const errors = [];
-  for (const [index, block] of codeBlocks(markdown).entries()) {
+  for (const [index, block] of codeBlocks(markdown, ['', 'bash', 'sh', 'shell']).entries()) {
     for (const match of block.matchAll(/\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))/g)) {
       const variable = match[1] ?? match[2];
       const jqBinding = nonShellVariables.has(variable) && block.includes(`--arg ${variable} `);
@@ -153,6 +155,15 @@ test('variable checker rejects unassigned variables, including braced and same-b
   assert.deepEqual(variableViolations(fixture), []);
   for (const use of ['$UNASSIGNED', '${UNASSIGNED}', 'UNASSIGNED=x\necho $UNASSIGNED']) {
     assert.ok(variableViolations(`${fixture}\n\n\x60\x60\x60bash\n${use}\n\x60\x60\x60`).some(error => error.includes('$UNASSIGNED')));
+  }
+});
+
+test('variable checker distinguishes YAML expressions from shell variables', () => {
+  const yaml = '```yaml\ncollection: ${input.items}\nitem: ${item}\nindex: ${index}\nerror: ${error}\n```';
+  assert.deepEqual(variableViolations(yaml), []);
+  for (const language of ['', 'bash', 'sh', 'shell']) {
+    assert.ok(variableViolations(`${yaml}\n\n\x60\x60\x60${language}\necho $item\n\x60\x60\x60`)
+      .some(error => error.includes('$item')));
   }
 });
 

@@ -182,7 +182,8 @@ function collectExpressions(node, nativeFlow) {
       for (const child of Object.values(value)) visit(child);
     }
   };
-  if (node?.type === 'task') visit(node.input);
+  if (node?.type === 'task' || node?.type === 'sub-flow') visit(node.input);
+  if (node?.type === 'map') visit(node.collection);
   if (node?.type === 'wait' && typeof node.duration === 'string' && node.duration.startsWith('${')) visit(node.duration);
   return expressions;
 }
@@ -196,7 +197,7 @@ function error(code, nodeId, message, params) {
  *
  * @param {object} definition Parsed flow document (already structurally valid, ideally).
  * @param {object} [options]
- * @param {boolean} [options.nativeFlow=false] Check native task and wait templates.
+ * @param {boolean} [options.nativeFlow=false] Check native task, wait, map and sub-flow templates.
  * @param {{ parse(expression: string): { ok: boolean } }} [options.expressionEngine]
  *        Expression engine for FLW-E005. Defaults to CEL (cel-js).
  * @param {(ref: { flowId: string, flowVersion: string }) => boolean} [options.resolveSubFlow]

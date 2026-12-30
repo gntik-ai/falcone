@@ -526,7 +526,7 @@ for (const status of [404, 403, 503]) test(`unreadable child (${status}) does no
 });
 
 for (const [source, terminal] of [['nodes', true], ['events', true], ['nodes', false], ['events', false]]) test(`${terminal ? 'completed' : 'running'} loop sub-flow children from ${source} link each item and register child routes`, async t => {
-  const h = await harness(t, { definition: { apiVersion: 'v1.1', name: 'Parent', nodes: [{ id: 'loop', type: 'map', collection: '${inputs.items}', maxItems: 200, maxConcurrency: 3, failurePolicy: { mode: 'continue' }, body: { id: 'body', type: 'sub-flow', flowId: 'child-flow', flowVersion: '1' } }] } });
+  const h = await harness(t, { definition: { apiVersion: 'v1.1', name: 'Parent', nodes: [{ id: 'loop', type: 'map', collection: '${input.items}', maxItems: 200, maxConcurrency: 3, failurePolicy: { mode: 'continue' }, body: { id: 'body', type: 'sub-flow', flowId: 'child-flow', flowVersion: '1' } }] } });
   await h.store.insertVersion({ ...identity, flowId: 'child-flow', definition: { apiVersion: 'v1.0', name: 'Child', nodes: [] } });
   const started = await h.request();
   const children = [0, 1, 2].map(itemIndex => ({ nodeId: `body-${itemIndex}`, parentNodeId: 'loop', itemIndex, childRunId: `item-${itemIndex}`, status: 'done', kind: 'node.ended' }));
@@ -552,7 +552,7 @@ for (const [source, terminal] of [['nodes', true], ['events', true], ['nodes', f
 });
 
 test('loop child discovery bounds concurrent requests and reuses parent mappings', async t => {
-  const h = await harness(t, { definition: { apiVersion: 'v1.1', nodes: [{ id: 'loop', type: 'map', collection: '${inputs.items}', maxItems: 200, maxConcurrency: 10, failurePolicy: { mode: 'continue' }, body: { id: 'body', type: 'sub-flow', flowId: 'child-flow', flowVersion: '1' } }] } });
+  const h = await harness(t, { definition: { apiVersion: 'v1.1', nodes: [{ id: 'loop', type: 'map', collection: '${input.items}', maxItems: 200, maxConcurrency: 10, failurePolicy: { mode: 'continue' }, body: { id: 'body', type: 'sub-flow', flowId: 'child-flow', flowVersion: '1' } }] } });
   const started = await h.request();
   let active = 0, peak = 0, fetches = 0;
   h.respond(async call => {
@@ -577,7 +577,7 @@ test('loop child discovery bounds concurrent requests and reuses parent mappings
 });
 
 test('failed task loop exposes indexed results and errors without terminal output', async t => {
-  const h = await harness(t, { definition: { apiVersion: 'v1.1', nodes: [{ id: 'loop', type: 'map', collection: '${inputs.items}', maxItems: 200, maxConcurrency: 1, failurePolicy: { mode: 'fail-fast' }, body: { id: 'body', type: 'task', taskType: 'http.request', input: {} } }] } });
+  const h = await harness(t, { definition: { apiVersion: 'v1.1', nodes: [{ id: 'loop', type: 'map', collection: '${input.items}', maxItems: 200, maxConcurrency: 1, failurePolicy: { mode: 'fail-fast' }, body: { id: 'body', type: 'task', taskType: 'http.request', input: {} } }] } });
   const started = await h.request();
   h.respond(call => {
     if (call.path.endsWith('/nodes')) return { status: 200, body: { runId, nodes: [{ nodeId: 'loop', status: 'failed' }] } };
@@ -598,7 +598,7 @@ test('failed task loop exposes indexed results and errors without terminal outpu
 });
 
 for (const completed of [false, true]) test(`continue loop item events preserve ${completed ? 'completed' : 'running'} node details and stream status`, async t => {
-  const definition = { apiVersion: 'v1.1', nodes: [{ id: 'loop', type: 'map', collection: '${inputs.items}', maxItems: 2, maxConcurrency: 1, failurePolicy: { mode: 'continue' }, body: { id: 'body', type: 'task', taskType: 'http.request' } }] };
+  const definition = { apiVersion: 'v1.1', nodes: [{ id: 'loop', type: 'map', collection: '${input.items}', maxItems: 2, maxConcurrency: 1, failurePolicy: { mode: 'continue' }, body: { id: 'body', type: 'task', taskType: 'http.request' } }] };
   const h = await harness(t, { definition });
   const started = await h.request();
   const output = { items: ['Success', { error: { message: 'Item failed' } }] };

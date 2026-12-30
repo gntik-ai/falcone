@@ -46,6 +46,7 @@ function SchemaField({
   if (schema['x-falcone-expression'] === true) {
     return (
       <ExpressionField
+        template
         label={label}
         value={typeof value === 'string' ? value : ''}
         onChange={onChange}

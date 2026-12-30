@@ -33,7 +33,7 @@ test('nested task semantics check loop bodies and failure tasks against the task
   const { validateFlowDefinition } = await import('../../packages/internal-contracts/src/flow-definition-validator.mjs');
   const task = { id: 'handler', type: 'task', taskType: 'unknown.task' };
   for (const definition of [
-    { apiVersion: 'v1.1', nodes: [{ id: 'loop', type: 'map', collection: '${inputs.items}', maxItems: 2, maxConcurrency: 1, failurePolicy: { mode: 'continue' }, body: task }] },
+    { apiVersion: 'v1.1', nodes: [{ id: 'loop', type: 'map', collection: '${input.items}', maxItems: 2, maxConcurrency: 1, failurePolicy: { mode: 'continue' }, body: task }] },
     { apiVersion: 'v1.1', nodes: [{ id: 'first', type: 'task', taskType: 'http.request' }], onFailure: task },
   ]) {
     assert.ok(validateFlowDefinition(definition, { taskTypeCatalog: ['http.request'], nativeFlow: true }).errors.some(error => error.nodeId === 'handler' && error.code === 'FLW-E006'));

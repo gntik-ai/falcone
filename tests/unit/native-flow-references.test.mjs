@@ -27,7 +27,7 @@ test('publication pins the latest child version and hash without changing the dr
   assert.equal(f.calls[0].version, 2);
 });
 test('publication honors an explicit child version inside a map', async () => {
-  const draft = definition([{ id: 'loop', type: 'map', collection: '${inputs.items}', maxItems: 200, maxConcurrency: 10, failurePolicy: { mode: 'continue' }, body: reference({ flowVersion: '1' }) }]);
+  const draft = definition([{ id: 'loop', type: 'map', collection: '${input.items}', maxItems: 200, maxConcurrency: 10, failurePolicy: { mode: 'continue' }, body: reference({ flowVersion: '1' }) }]);
   const f = fixture();
   const pinned = await pinNativeSubFlows({ ...f, definition: draft });
   assert.equal(pinned.nodes[0].body.flowVersion, '1');
@@ -89,10 +89,10 @@ test('native publication preserves schema and step validation errors before tran
     [definition([{ ...task, taskType: 'unknown.task' }]), 'FLW-E006', 'task'],
     [definition([task, task]), 'FLW-E001', 'task'],
     [definition([reference({ flowVersion: '1' })]), 'FLW-E004', 'child'],
-    [definition([{ id: 'loop', type: 'map', collection: '${inputs.items}', maxItems: 201, maxConcurrency: 11, failurePolicy: { mode: 'min-success-count', minSuccessCount: 1 }, body: task }]), 'NATIVE_LIMIT_UNSUPPORTED', 'loop'],
-    [definition([{ id: 'loop', type: 'map', next: 'task', collection: '${inputs.items}', maxItems: 2, maxConcurrency: 1, failurePolicy: { mode: 'continue' }, body: task }, task]), 'FLW-E001', 'task'],
+    [definition([{ id: 'loop', type: 'map', collection: '${input.items}', maxItems: 201, maxConcurrency: 11, failurePolicy: { mode: 'min-success-count', minSuccessCount: 1 }, body: task }]), 'NATIVE_LIMIT_UNSUPPORTED', 'loop'],
+    [definition([{ id: 'loop', type: 'map', next: 'task', collection: '${input.items}', maxItems: 2, maxConcurrency: 1, failurePolicy: { mode: 'continue' }, body: task }, task]), 'FLW-E001', 'task'],
     [{ ...definition([task]), timeout: 'P31D' }, 'NATIVE_LIMIT_UNSUPPORTED', null, '/timeout'],
-    [{ ...definition([{ id: 'loop', type: 'map', collection: '${inputs.items}', maxItems: 2, maxConcurrency: 1, failurePolicy: { mode: 'continue' }, body: task }]), onFailure: task }, 'FLW-E001', 'task'],
+    [{ ...definition([{ id: 'loop', type: 'map', collection: '${input.items}', maxItems: 2, maxConcurrency: 1, failurePolicy: { mode: 'continue' }, body: task }]), onFailure: task }, 'FLW-E001', 'task'],
   ];
   try {
     for (const [index, [draft, code, nodeId, path]] of cases.entries()) {

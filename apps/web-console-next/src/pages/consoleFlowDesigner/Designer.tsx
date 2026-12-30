@@ -327,7 +327,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
     const ids = new Set(nodes.map(node => node.id))
     while (ids.has(id)) { counter += 1; id = `${base}-${counter}` }
     const dsl: FlowNode = descriptor.id === 'map'
-      ? { id, type: 'map', collection: '${inputs.items}', maxItems: 200, maxConcurrency: 10, failurePolicy: { mode: 'fail-fast' }, body: { id: `${id}-body`, type: 'task', taskType: 'http.request', input: {} } }
+      ? { id, type: 'map', collection: '${input.items}', maxItems: 200, maxConcurrency: 10, failurePolicy: { mode: 'fail-fast' }, body: { id: `${id}-body`, type: 'task', taskType: 'http.request', input: {} } }
       : descriptor.id === 'sub-flow' ? { id, type: 'sub-flow', flowId: '' }
       : { id, type: 'task', taskType: descriptor.id, input: {} }
     if (keyboard) pendingFocus.current = id

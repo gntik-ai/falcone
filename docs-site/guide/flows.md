@@ -507,7 +507,7 @@ inputs:
 nodes:
   - id: process
     type: map
-    collection: ${inputs.items}
+    collection: ${input.items}
     maxItems: 200
     maxConcurrency: 10
     failurePolicy:

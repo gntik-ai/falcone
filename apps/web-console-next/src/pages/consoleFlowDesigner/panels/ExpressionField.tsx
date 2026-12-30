@@ -5,7 +5,7 @@ import { useCopy } from '../copy'
 // feedback agrees with the Problems panel and the server's validate endpoint.
 import { createContext, useContext, useId } from 'react'
 
-import { isExpressionParseable, unusableStepName } from '../semanticValidation'
+import { isExpressionParseable, isTemplateParseable, unusableStepName } from '../semanticValidation'
 import { Input } from '@gntik-ai/ui'
 import { Field, FieldLabel as Label } from '@gntik-ai/ui'
 
@@ -15,6 +15,7 @@ interface ExpressionFieldProps {
   onChange: (value: string) => void
   placeholder?: string
   description?: string
+  template?: boolean
 }
 
 // The flow's step ids, to explain a failure caused by a step name.
@@ -22,10 +23,10 @@ export const ExpressionNamesContext = createContext<string[]>([])
 
 export const StepIdsContext = createContext<string[]>([])
 
-export function ExpressionField({ label, value, onChange, placeholder, description }: ExpressionFieldProps) {
+export function ExpressionField({ label, value, onChange, placeholder, description, template = false }: ExpressionFieldProps) {
   const { t, i18n } = useCopy()
   const id = useId()
-  const invalid = value.length > 0 && !isExpressionParseable(value)
+  const invalid = value.length > 0 && !(template ? isTemplateParseable(value) : isExpressionParseable(value))
   const stepIds = useContext(StepIdsContext)
   const names = useContext(ExpressionNamesContext)
   const stepName = invalid ? unusableStepName(value, stepIds) : undefined
