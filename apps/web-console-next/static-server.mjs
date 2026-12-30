@@ -194,7 +194,14 @@ const server = http.createServer(async (req, res) => {
   if (req.url === '/v1' || req.url?.startsWith('/v1/')) {
     const upstream = http.request(
       { host: GW_HOST, port: Number(GW_PORT) || 9080, method: req.method, path: req.url, headers: { ...req.headers, host: `${GW_HOST}:${GW_PORT}` } },
-      (up) => { res.writeHead(up.statusCode ?? 502, up.headers); up.pipe(res); }
+      (up) => {
+        // Connection lifetime belongs to this server, not the upstream connection.
+        const headers = { ...up.headers };
+        delete headers.connection;
+        delete headers['keep-alive'];
+        res.writeHead(up.statusCode ?? 502, headers);
+        up.pipe(res);
+      }
     );
     upstream.on('error', (e) => {
       res.writeHead(502, { 'content-type': 'application/json' });
@@ -234,6 +241,10 @@ const server = http.createServer(async (req, res) => {
     }
   }
 });
+
+// Outlive the proxies' 60-second idle timeout to avoid connection reuse races and POST 502s.
+server.keepAliveTimeout = 75_000;
+server.headersTimeout = 80_000;
 
 server.listen(PORT, () => {
   const address = server.address();
