@@ -140,3 +140,11 @@ test('Wait next must reference an existing reachable node', () => {
   assert.throws(() => translateNativeDefinition(body({ apiVersion: 'v1.0', nodes: [wait('pause', { next: 'missing' })] })),
     { code: 'NATIVE_DEFINITION_REJECTED', message: 'Unsupported node: missing' });
 });
+
+test('Platform-event literal functions use graph form while manual literal flows retain sequence form', () => {
+  const d = definition();
+  const event = translateNativeDefinition(body({ ...d, triggers: [{ kind: 'platform-event', topic: 'orders' }] }));
+  assert.deepEqual(event.definition, { apiVersion: 'v1.0', graph: { nodes: d.nodes } });
+  assert.ok(translateNativeDefinition(body(d)).definition.sequence);
+  assert.throws(() => translateNativeDefinition(body({ ...d, apiVersion: 'v2', triggers: [{ kind: 'platform-event', topic: 'orders' }] })), { code: 'NATIVE_DEFINITION_REJECTED' });
+});

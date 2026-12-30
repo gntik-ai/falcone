@@ -5,6 +5,7 @@
 // non-superuser application role (per-workspace DSNs from the data-plane provisioner are the
 // tracked follow-up in add-workspace-db-connection-registry). Connection details come from
 // the environment so no secrets are baked into the image.
+import { runEventConsumer } from './flow-event-consumer.mjs';
 import { createPublicFlowHooks, reconcilePublicHooks } from './public-flow-hooks.mjs';
 import pg from 'pg';
 import { workflowBackendFromEnv } from './workflow-backend.mjs';
@@ -334,6 +335,9 @@ async function bootFlowTriggers() {
     flowExecutor,
     store: triggerStore,
     nativeScheduleGateway,
+    prepareEventStart: params => flowExecutor.prepareEventStart(params, workflowBackend),
+    sendEventStart: prepared => workflowBackend.sendEventStart(prepared, params => flowExecutor.startTriggeredExecution(params)),
+    acceptEventStart: (prepared, receipt) => flowExecutor.acceptEventStart(prepared, receipt, workflowBackend),
     temporalTaskQueue: process.env.TEMPORAL_TASK_QUEUE ?? 'flows-main',
     secretMasterKey: process.env.FLOW_TRIGGER_SECRET_KEY,
     // Dedicated Temporal connection factory (its client's `.schedule` is the ScheduleClient).
@@ -343,17 +347,36 @@ async function bootFlowTriggers() {
       const connection = await Connection.connect({ address: process.env.TEMPORAL_ADDRESS });
       return new Client({ connection, namespace: process.env.TEMPORAL_NAMESPACE ?? 'falcone-flows' });
     },
+    getTopicOffsets: process.env.KAFKA_BROKERS ? async topic => {
+      const { Kafka, logLevel } = await import('kafkajs');
+      const kafka = new Kafka({ clientId: 'flows-trigger-publication', brokers: process.env.KAFKA_BROKERS.split(',').map(value => value.trim()).filter(Boolean), logLevel: logLevel.NOTHING, ...resolveKafkaSecurity() });
+      const admin = kafka.admin();
+      try {
+        await admin.connect();
+        return Object.fromEntries((await admin.fetchTopicOffsets(topic)).map(row => [row.partition, row.offset]));
+      } finally { await admin.disconnect(); }
+    } : undefined,
     // Platform-event consumer: a single KafkaJS consumer group subscribing to the union of
     // registered tenant-scoped physical topics. Enabled only when a broker is configured.
     kafkaConsumerFactory: process.env.KAFKA_BROKERS
       ? async () => {
           const { Kafka, logLevel } = await import('kafkajs');
           const kafka = new Kafka({ clientId: 'flows-trigger-consumer', brokers: process.env.KAFKA_BROKERS.split(',').map((b) => b.trim()).filter(Boolean), logLevel: logLevel.NOTHING, ...resolveKafkaSecurity() });
-          const consumer = kafka.consumer({ groupId: process.env.FLOW_TRIGGER_CONSUMER_GROUP ?? 'flows-trigger-consumer' });
+          const groupId = process.env.FLOW_TRIGGER_CONSUMER_GROUP ?? 'flows-trigger-consumer';
+          const consumer = kafka.consumer({ groupId });
+          const topics = new Set();
           await consumer.connect();
           return {
-            subscribe: ({ topics }) => Promise.all(topics.map((topic) => consumer.subscribe({ topic, fromBeginning: false }))),
-            run: ({ eachMessage }) => consumer.run({ autoCommit: false, eachMessage }),
+            subscribe: ({ topics: added }) => Promise.all(added.map((topic) => { topics.add(topic); return consumer.subscribe({ topic, fromBeginning: true }); })),
+            run: async ({ eachMessage, startOffsets }) => {
+              const admin = kafka.admin();
+              let committedOffsets;
+              try {
+                await admin.connect();
+                committedOffsets = Object.fromEntries((await admin.fetchOffsets({ groupId, topics: [...topics] })).map(row => [row.topic, Object.fromEntries(row.partitions.map(p => [p.partition, p.offset]))]));
+              } finally { await admin.disconnect(); }
+              return runEventConsumer({ consumer, committedOffsets, startOffsets, eachMessage });
+            },
             seek: (position) => consumer.seek(position),
             commitOffsets: (offsets) => consumer.commitOffsets(offsets),
             stop: () => consumer.stop().catch(() => {}),

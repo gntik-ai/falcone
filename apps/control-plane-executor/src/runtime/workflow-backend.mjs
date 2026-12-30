@@ -1,3 +1,4 @@
+import { ensureFlowEventChainSchema } from './flow-event-delivery.mjs';
 import { nativeNodes, nativeRunStatus, nativeOperationNodeId } from './native-run-observability.mjs';
 import { translateNativeDefinition } from './native-flow-definition.mjs';
 import { httpIdempotencyContext } from '../../../../packages/internal-contracts/src/http-idempotency.mjs';
@@ -288,7 +289,7 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
         const body = { idempotencyKey: randomUUID(), flowRef: plan.flowRef ?? flowId, definitionVersion: String(prepared.version), compiledPlanHash: plan.compiledPlanHash, ...(input === undefined ? {} : { input }) };
         validate('StartRunRequest', body);
         // Definition outages must not leave a new unbound credential on every preparation attempt.
-        if (['cron', 'webhook'].includes(params.triggerType) && !prepared.credential && services.prepareNativeCredential) prepared.credential = await services.prepareNativeCredential(prepared);
+        if (['cron', 'webhook', 'platform_event'].includes(params.triggerType) && !prepared.credential && services.prepareNativeCredential) prepared.credential = await services.prepareNativeCredential(prepared);
         return { ...prepared, identity, flowId, definition: undefined, credential: prepared.credential ? { row: { ref_hash: prepared.credential.row.ref_hash } } : undefined, triggerType: params.triggerType ?? 'manual', body };
     },
     async sendStart(prepared) {
@@ -299,7 +300,7 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
       const row = { tenantId: prepared.identity.tenantId, workspaceId: prepared.identity.workspaceId,
         flowId: prepared.flowId, version: prepared.version, runId: receipt.runId,
         flowRef: prepared.body.flowRef, input: prepared.body.input ?? null };
-      await runs.set(prepared.workflowId, row, { replay: prepared.triggerType === 'webhook' || Boolean(prepared.body.startBefore) });
+      await runs.set(prepared.workflowId, row, { replay: ['webhook', 'platform_event'].includes(prepared.triggerType) || Boolean(prepared.body.startBefore) });
     },
     async scheduledStatus(prepared, receipt) {
       let view;
@@ -441,6 +442,21 @@ export function createWorkflowBackend({ nativeAlpha = false, temporalAvailable =
     : native.sendStart(prepared);
   backend.acceptWebhookStart = (prepared, receipt, services) => prepared.backend === 'temporal'
     ? undefined : backend.acceptScheduledStart(prepared, receipt, services);
+  backend.prepareEventStart = async (params, services) => {
+    const membership = await cohort(params.identity, params.flowId);
+    if (nativeAlpha && (!temporalAvailable || membership)) {
+      if (!native) throw unavailable();
+      return native.prepareStart(params, { ...services, nativePlan: membership || undefined, admitPublishedVersion: !temporalAvailable });
+    }
+    if (!temporalAvailable) throw unavailable();
+    return { ...params, backend: 'temporal', body: { input: params.input } };
+  };
+  backend.sendEventStart = (prepared, temporalStart) => prepared.backend === 'temporal'
+    ? temporalStart({ identity: prepared.identity, flowId: prepared.flowId, version: prepared.version,
+      input: prepared.body.input, triggerType: 'platform_event', workflowIdOverride: prepared.workflowIdOverride })
+    : native.sendStart(prepared);
+  backend.acceptEventStart = (prepared, receipt, services) => prepared.backend === 'temporal'
+    ? undefined : backend.acceptScheduledStart(prepared, receipt, services);
   backend.prepareScheduledStart = async (params, services) => {
     if (!nativeAlpha || !native) throw unavailable();
     const membership = await cohort(params.identity, params.flowId);
@@ -502,6 +518,7 @@ export function createNativeRunStore(pool) {
       await pool.query(readFileSync(new URL('../migrations/005-flow-native-reconciliation.sql', import.meta.url), 'utf8'));
       await pool.query(readFileSync(new URL('../migrations/006-flow-native-run-input.sql', import.meta.url), 'utf8'));
       await pool.query(readFileSync(new URL('../migrations/007-flow-native-run-flow-ref.sql', import.meta.url), 'utf8'));
+      await ensureFlowEventChainSchema(pool);
       await pool.query('REVOKE ALL ON TABLE flow_native_runs FROM PUBLIC');
       await pool.query(`DO $$ DECLARE data_role text; BEGIN
         FOREACH data_role IN ARRAY ARRAY['falcone_service', 'falcone_anon'] LOOP

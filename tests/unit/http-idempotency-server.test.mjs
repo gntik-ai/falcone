@@ -162,13 +162,14 @@ test('real Kafka executor retries publish only one message', async t => {
   const messages = [];
   const kafkaClient = { producer: () => ({ async connect() {}, async send(input) { messages.push(...input.messages); return [{ baseOffset: String(messages.length - 1) }]; } }) };
   const server = createControlPlaneServer({ registry: {}, eventsExecutor: createEventsExecutor({ brokers: 'fixture:9092', kafkaClient }), idempotencyPool: idempotencyDatabase() });
-  const input = { path: '/v1/events/workspaces/fixture-workspace/topics/topic/publish', headers, body: '{"value":"message"}' };
+  const input = { path: '/v1/events/workspaces/fixture-workspace/topics/topic/publish', headers, body: '{"value":"message","headers":{"x-falcone-flow-chain-length":"5"}}' };
   const first = await request(server, input);
   const second = await request(server, input);
   assert.equal(first.status, 202);
   assert.deepEqual(second.body, first.body);
   assert.equal(second.headers['x-idempotency-replayed'], 'true');
   assert.equal(messages.length, 1);
+  assert.deepEqual(messages[0].headers, { 'x-falcone-flow-chain-length': '0' });
 });
 
 test('executor fall-through forwards every retry untouched for the upstream plane to deduplicate', async t => {

@@ -413,12 +413,14 @@ database('resource steps use real PostgreSQL ownership and real storage and Even
     const get = await invoke(flowStorageGet, { bucketId: params.bucketId, objectKey: params.objectKey });
     assert.equal(get.statusCode, 200);
     assert.equal(get.body.body, params.body);
+    await pool.query("INSERT INTO flow_event_run_chains (tenant_id,workspace_id,run_id,chain_length) VALUES ('tenant-a','ws-a','run-a',3)");
     for (const topic of ['orders-ws-a', 'topic-ws-a']) {
-      assert.equal((await invoke(flowEventsPublish, { topic, messages: [{ key: 'key', value: { hello: 'world' } }] })).statusCode, 200);
+      assert.equal((await invoke(flowEventsPublish, { topic, messages: [{ key: 'key', value: { hello: 'world' }, headers: { 'x-falcone-flow-chain-length': '0' } }] })).statusCode, 200);
     }
     assert.equal(sent.length, 2);
     assert.equal(sent[0].topic, 'evt.ws-a.orders');
     assert.equal(sent[0].messages[0].value, '{"hello":"world"}');
+    assert.equal(sent[0].messages[0].headers['x-falcone-flow-chain-length'], '3');
     for (const foreign of ['ws-a2', 'ws-b', 'missing']) {
       for (const handler of [flowStoragePut, flowStorageGet]) assert.equal((await invoke(handler, { ...params, bucketId: `bucket-${foreign}` })).statusCode, 404);
       assert.equal((await invoke(flowEventsPublish, { topic: `topic-${foreign}`, messages: [{ value: 'secret' }] })).statusCode, 404);
@@ -634,4 +636,53 @@ database('unexpected AI failures log only safe identifiers and code', async ({ p
     }]]);
     assert.ok(!JSON.stringify([result, logged]).includes(INPUT));
   } finally { console.error = original; }
+});
+
+database('a flow publishing to its own topic stops after five starts through the signed resource route', async ({ pool }) => {
+  const { flowEventsPublish } = await import('../../flow-resource-steps.mjs');
+  const { publishAuthorizedTopic, __setKafkaHandlersTestHooks, __resetKafkaHandlersTestHooks } = await import('../../kafka-handlers.mjs');
+  const { createTriggerStore, createFlowTriggerRegistry, triggerIdFor } = await import('../../../control-plane-executor/src/runtime/flow-trigger-registry.mjs');
+  const store = createTriggerStore({ pool }); await store.ensureSchema();
+  const topic = await tenantStore.insertTopic(pool, { id: 'loop', workspaceId: 'ws-a', tenantId: 'tenant-a', topicName: 'loop', physicalTopicName: 'evt.ws-a.loop', partitions: 1 });
+  const queue = [], publishedLengths = [], started = [];
+  let handler, offset = 0;
+  const runs = createNativeRunStore(pool), credentials = createExecutionCredentialStore({ pool });
+  const registry = createFlowTriggerRegistry({ store, nativeScheduleGateway: { native: true }, logger: { info() {}, error() {} },
+    kafkaConsumerFactory: async () => ({ async subscribe() {}, async run(options) { handler = options.eachMessage; }, async stop() {}, async disconnect() {}, async commitOffsets() {} }),
+    async startTriggeredExecution(args) {
+      const runId = randomUUID(), executionId = `exec-${runId}`;
+      await runs.set(executionId, { tenantId: 'tenant-a', workspaceId: 'ws-a', flowId: 'self-publishing', version: 1, runId, input: args.input });
+      const token = `${encode({ expiresAt: new Date(Date.now() + 600000).toISOString() })}.signature`;
+      await credentials.insert(newExecutionCredential({ tenantId: 'tenant-a', workspaceId: 'ws-a', workflowId: executionId, runId, token }).row);
+      started.push(runId);
+      return { runId };
+    },
+  });
+  await __setKafkaHandlersTestHooks({ kafka: { producer: () => ({ async connect() {}, async disconnect() {}, async send(request) {
+    for (const message of request.messages) {
+      publishedLengths.push(message.headers['x-falcone-flow-chain-length']);
+      queue.push({ topic: request.topic, partition: 0, message: { ...message, value: Buffer.from(message.value), offset: String(offset++), timestamp: String(Date.now()) } });
+    }
+    return [{ partition: 0, baseOffset: String(offset - 1) }];
+  } }) } });
+  try {
+    const event = { kind: 'platform-event', topic: 'loop' };
+    // Native publication commits registrations before refreshing the consumer.
+    await store.upsertRegistration({ tenantId: 'tenant-a', workspaceId: 'ws-a', flowId: 'self-publishing', version: 1, triggerId: triggerIdFor('self-publishing', event), triggerType: 'platform_event', triggerDef: event, topicRef: 'evt.ws-a.loop', topicIdentity: 'loop' });
+    await registry.registerTriggers('self-publishing', 1, [event], { tenantId: 'tenant-a', workspaceId: 'ws-a' });
+    assert.equal((await publishAuthorizedTopic({ body: { value: { loop: true }, headers: { 'x-falcone-flow-chain-length': '99' } } }, topic)).statusCode, 202);
+    while (queue.length) {
+      const before = started.length;
+      await handler({ ...queue.shift(), pause: () => () => {} });
+      if (started.length === before) continue;
+      const runId = started.at(-1);
+      const body = JSON.stringify({ operationId: 'publish', attemptId: '1', params: { topic: 'loop', messages: [{ value: { loop: true }, headers: { 'x-falcone-flow-chain-length': '0' } }] } });
+      const answer = await flowEventsPublish({ pool, env: settings, params: { runId }, rawBody: Buffer.from(body), req: { headers: { authorization: `Bearer ${assertion({ body, runId })}` } } });
+      assert.equal(answer.statusCode, 200, JSON.stringify(answer.body));
+      assert.ok(started.length <= 5, 'The flow must stop its publication chain');
+    }
+    assert.equal(started.length, 5);
+    assert.deepEqual(publishedLengths, ['0', '1', '2', '3', '4', '5']);
+    assert.equal((await pool.query("SELECT * FROM flow_event_deliveries WHERE state->>'result'='FLOW_CHAIN_LIMIT'")).rowCount, 1);
+  } finally { await registry.close(); await __resetKafkaHandlersTestHooks(); }
 });

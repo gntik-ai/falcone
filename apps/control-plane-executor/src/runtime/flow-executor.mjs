@@ -26,6 +26,7 @@
 
 import { ensurePublicHookSchema, syncPublicHooks, assertHookSecretKey } from './public-flow-hooks.mjs';
 import { randomUUID } from 'node:crypto';
+import { validateEventTrigger } from './flow-event-delivery.mjs';
 import { createExecutionCredentialStore, newExecutionCredential, originalCredentialRun, matchesCredentialAttempt } from '../../../../packages/internal-contracts/src/flow-execution-credentials.mjs';
 import { parse as parseYaml } from 'yaml';
 import {
@@ -56,7 +57,7 @@ import { withFlowAuditTransaction } from './flow-audit-relay.mjs';
 // single source of the `{tenantId}:{workspaceId}:{flowId}` schedule-id convention. The registry
 // does NOT statically import this executor (its consumer callback is injected at runtime), so this
 // import introduces no cycle.
-import { ensureNativeScheduleSchema, syncNativeSchedules, scheduleIdFor } from './flow-trigger-registry.mjs';
+import { ensureNativeScheduleSchema, syncNativeSchedules, scheduleIdFor, createTriggerStore, triggerIdFor } from './flow-trigger-registry.mjs';
 
 // Temporal workflow type + signal name registered by the interpreter worker
 // (apps/workflow-worker). The worker's approval signal is `flowApproval` (one channel; the
@@ -247,10 +248,12 @@ function assertOwnedWorkflowId(workflowId, identity, { workspaceId, flowId, forb
 export function createFlowStore({ pool } = {}) {
   const store = pool ? createPostgresFlowStore(pool) : createInMemoryFlowStore();
   store.executionCredentials = createExecutionCredentialStore({ pool });
+  store.eventTriggers = createTriggerStore({ pool });
   const ensureSchema = store.ensureSchema.bind(store);
   store.ensureSchema = async () => {
     await ensureSchema();
     await store.executionCredentials.ensureSchema();
+    await store.eventTriggers.ensureSchema();
   };
   return store;
 }
@@ -516,6 +519,8 @@ function createPostgresFlowStore(pool) {
     async deleteDefinition({ tenantId, workspaceId, flowId }) {
       await pool.query('SELECT flow_id FROM flow_definitions WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3 FOR UPDATE', [tenantId, workspaceId, flowId]);
       await pool.query('DELETE FROM flow_schedules WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3', [tenantId, workspaceId, flowId]);
+      await pool.query('DELETE FROM flow_trigger_pause_state WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3', [tenantId, workspaceId, flowId]);
+      await pool.query('DELETE FROM flow_trigger_registrations WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3', [tenantId, workspaceId, flowId]);
       const res = await pool.query(
         `DELETE FROM flow_definitions WHERE tenant_id = $1 AND workspace_id = $2 AND flow_id = $3 RETURNING flow_id`,
         [tenantId, workspaceId, flowId],
@@ -523,7 +528,7 @@ function createPostgresFlowStore(pool) {
       return { removed: res.rowCount > 0 };
     },
 
-    async insertVersion({ tenantId, workspaceId, flowId, definitionYaml, definition, dslApiVersion, createdBy, nativeScheduling = false, scheduleNow }) {
+    async insertVersion({ tenantId, workspaceId, flowId, definitionYaml, definition, dslApiVersion, createdBy, nativeScheduling = false, scheduleNow, eventStartOffsets = {} }) {
       const locked = await pool.query('SELECT flow_id FROM flow_definitions WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3 FOR UPDATE', [tenantId, workspaceId, flowId]);
       if (nativeScheduling && locked.rowCount === 0) throw clientError('Flow not found', 404, 'FLOW_NOT_FOUND');
       // Monotonic server-assigned version number, scoped to the flow.
@@ -538,6 +543,18 @@ function createPostgresFlowStore(pool) {
       );
       await pool.query('UPDATE flow_definitions SET published_version=$4 WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3', [tenantId, workspaceId, flowId, res.rows[0].version]);
       await syncNativeSchedules(pool, { tenantId, workspaceId, flowId }, res.rows[0].version, nativeScheduling ? definition?.triggers : [], scheduleNow);
+      const eventStore = createTriggerStore({ pool });
+      const eventIds = [];
+      for (const trigger of definition?.triggers ?? []) {
+        if (trigger.kind !== 'platform-event') continue;
+        const topic = validateEventTrigger(trigger);
+        const topicRef = await eventStore.resolveEventTopic({ tenantId, workspaceId, topic });
+        if (!topicRef || topicRef.startsWith('__')) throw clientError('Workspace topic not found', 422, 'INVALID_EVENT_TOPIC');
+        const triggerId = triggerIdFor(flowId, trigger);
+        eventIds.push(triggerId);
+        await eventStore.upsertRegistration({ tenantId, workspaceId, flowId, version: res.rows[0].version, triggerId, triggerType: 'platform_event', triggerDef: trigger, topicRef, topicIdentity: await eventStore.resolveEventTopicIdentity({ tenantId, workspaceId, topic }), startOffsets: eventStartOffsets[triggerId] });
+      }
+      await eventStore.removeObsoleteEvents({ tenantId, workspaceId, flowId, triggerIds: eventIds });
       const webhooks = await syncPublicHooks(pool, { tenantId, workspaceId, flowId }, res.rows[0].version, definition?.triggers);
       return { ...versionRowToResource(res.rows[0]), webhooks };
     },
@@ -1337,6 +1354,10 @@ export function createFlowExecutor({
     const parsed = resolveParsedDefinition(def);
     const result = await runValidation(parsed, { taskTypeCatalog, resolveSubFlow, store, identity, nativeFlow });
     if (!result.ok) throw validationError(result);
+    for (const trigger of parsed.triggers ?? []) if (trigger.kind === 'platform-event') {
+      const topic = validateEventTrigger(trigger);
+      if (store.eventTriggers?.resolveEventTopic && !await store.eventTriggers.resolveEventTopic({ ...identity, topic })) throw clientError('Workspace topic not found', 422, 'INVALID_EVENT_TOPIC');
+    }
     if (nativeFlow) assertNativeStepsAvailable(parsed);
     return { valid: true };
   }
@@ -1346,6 +1367,10 @@ export function createFlowExecutor({
     const parsed = resolveParsedDefinition(def);
     const result = await runValidation(parsed, { taskTypeCatalog, resolveSubFlow, store, identity, nativeFlow });
     if (!result.ok) throw validationError(result);
+    for (const trigger of parsed.triggers ?? []) if (trigger.kind === 'platform-event') {
+      const topic = validateEventTrigger(trigger);
+      if (store.eventTriggers?.resolveEventTopic && !await store.eventTriggers.resolveEventTopic({ ...identity, topic })) throw clientError('Workspace topic not found', 422, 'INVALID_EVENT_TOPIC');
+    }
     if (nativeFlow) assertNativeStepsAvailable(parsed);
     if (nativeFlow || process.env.NODE_ENV === 'production') assertHookSecretKey(parsed.triggers);
     // Published-version quota gate (per flow). Usage = current published versions of this flow.
@@ -1355,10 +1380,11 @@ export function createFlowExecutor({
       currentUsage = existing.length;
     }
     await enforceQuota('max_flow_versions', { identity, currentUsage, attemptedAction: 'flow.publish' });
+    const eventStartOffsets = await flowTriggerRegistry?.captureEventTriggers?.(flowId, parsed.triggers, identity) ?? {};
     const created = await mutateWithAudit(FLOW_AUDIT_EVENT_TYPES.VERSION_PUBLISHED, identity, flowId, correlationId, (tx) => tx.insertVersion({
       tenantId: identity.tenantId, workspaceId: identity.workspaceId, flowId,
       definitionYaml: def.definitionYaml, definition: parsed,
-      dslApiVersion: parsed.apiVersion ?? def.dslApiVersion ?? 'v1.0', createdBy: identity.actorId, nativeScheduling: nativeFlow, scheduleNow: now(),
+      dslApiVersion: parsed.apiVersion ?? def.dslApiVersion ?? 'v1.0', createdBy: identity.actorId, nativeScheduling: nativeFlow, scheduleNow: now(), eventStartOffsets,
     }), (row) => row.version);
 
     // Public hook addresses and secrets were synchronized in the publication transaction.
@@ -1539,7 +1565,7 @@ export function createFlowExecutor({
         const pinned = await resolvePinnedVersion({ identity, flowId, requestedVersion: version });
         await enforceStartQuotas(identity, 'flow.execution.start', quotaGate && nativeUsage ? await nativeUsage() : {});
         const workflowId = buildWorkflowId(identity.tenantId, identity.workspaceId, flowId, `native-${randomUUID()}`);
-        const credential = ['cron', 'webhook'].includes(triggerType) ? undefined : await prepareCredential(identity, workflowId, null);
+        const credential = ['cron', 'webhook', 'platform_event'].includes(triggerType) ? undefined : await prepareCredential(identity, workflowId, null);
         return { identity, flowId, version: pinned.version, definition: pinned.definition, workflowId, credential };
       },
       async acceptNativeCancel({ identity, flowId, executionId }) {
@@ -1572,11 +1598,11 @@ export function createFlowExecutor({
         // Expired credentials may have been swept during an outage; retain the accepted run
         // so recovery can settle it and cancel it if its flow has since been deleted.
         const bound = await store.executionCredentials.claim(prepared.credential.row.ref_hash, runId);
-        if (['cron', 'webhook'].includes(prepared.triggerType) && bound && bound.run_id !== runId) throw clientError('Scheduled run credential binding is unavailable', 503, 'WORKFLOW_BACKEND_UNAVAILABLE');
+        if (['cron', 'webhook', 'platform_event'].includes(prepared.triggerType) && bound && bound.run_id !== runId) throw clientError('Scheduled run credential binding is unavailable', 503, 'WORKFLOW_BACKEND_UNAVAILABLE');
         await emitAudit(FLOW_AUDIT_EVENT_TYPES.EXECUTION_STARTED, {
           identity: prepared.identity, flowId: prepared.flowId, flowVersion: prepared.version,
           executionId: prepared.workflowId, triggerType: prepared.triggerType ?? 'manual',
-          eventId: ['cron', 'webhook'].includes(prepared.triggerType) ? `${prepared.triggerType}-start:${runId}` : undefined,
+          eventId: ['cron', 'webhook', 'platform_event'].includes(prepared.triggerType) ? `${prepared.triggerType}-start:${runId}` : undefined,
         });
       },
   };
@@ -1720,6 +1746,8 @@ export function createFlowExecutor({
     executeFlows,
     prepareWebhookStart: (params, backend) => backend.prepareWebhookStart(params, nativeStartServices),
     acceptWebhookStart: (prepared, receipt, backend) => backend.acceptWebhookStart(prepared, receipt, nativeStartServices),
+    prepareEventStart: (params, backend) => backend.prepareEventStart(params, nativeStartServices),
+    acceptEventStart: (prepared, receipt, backend) => backend.acceptEventStart(prepared, receipt, nativeStartServices),
     prepareScheduledStart: (params, backend) => backend.prepareScheduledStart(params, nativeStartServices),
     acceptScheduledStart: (prepared, receipt, backend) => backend.acceptScheduledStart(prepared, receipt, nativeStartServices),
     ensureSchema,

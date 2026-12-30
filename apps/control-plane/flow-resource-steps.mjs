@@ -37,8 +37,10 @@ async function resourceStep(ctx, type) {
       if (!topic) return audited(refusal(404, 'TOPIC_NOT_FOUND'));
       resourceId = topic.id;
       if (!Array.isArray(params.messages) || !params.messages.length || params.messages.some(m => !m || m.value == null)) return audited(refusal(400, 'EMPTY_PUBLISH'));
+      const chain = (await ctx.pool.query('SELECT chain_length FROM flow_event_run_chains WHERE tenant_id=$1 AND workspace_id=$2 AND run_id=$3', [tenantId, workspaceId, runId])).rows[0];
+      const flowChainLength = chain?.chain_length ?? 0;
       for (const message of params.messages) {
-        answer = await publishAuthorizedTopic({ ...base, body: { key: message.key, value: message.value } }, topic);
+        answer = await publishAuthorizedTopic({ ...base, flowChainLength, body: { key: message.key, value: message.value } }, topic);
         if (answer.statusCode >= 400) return audited({ ...answer, body: { ...answer.body, retryable: answer.body.retryable ?? false } });
       }
       answer = { statusCode: 200, body: { status: 'success', topic: topic.topic_name, published: params.messages.length } };

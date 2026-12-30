@@ -95,8 +95,19 @@
           "description": "Webhook path suffix (webhook trigger only).",
           "type": "string"
         },
+        "topic": {
+          "description": "Event topic name in the same workspace; physical, foreign and internal topics are refused at publication.",
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,200}$"
+        },
+        "filter": {
+          "description": "Exact matches on at most five top-level JSON fields.",
+          "type": "object",
+          "maxProperties": 5,
+          "additionalProperties": true
+        },
         "eventType": {
-          "description": "Platform event type to subscribe to (platform-event trigger only).",
+          "description": "Legacy alias for the workspace topic name (platform-event trigger only).",
           "type": "string"
         },
         "options": {

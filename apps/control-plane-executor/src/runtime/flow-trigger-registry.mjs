@@ -29,7 +29,8 @@
 // falcone_app); with no pool it is an in-memory Map fallback (no-DB black-box mode). Temporal is a
 // lazy gateway and may be injected directly (tests) to bypass a real connection.
 
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
+import { createEventDeliveryStore, createEventDeliveryHandler, validateEventTrigger, eventDeliveryKey } from './flow-event-delivery.mjs';
 import { nextFlowCron, parseFlowCron, flowCatchupMs } from '../../../../packages/internal-contracts/src/flow-cron.mjs';
 import {
   generateSigningSecret,
@@ -92,7 +93,10 @@ export function triggerIdFor(flowId, trigger) {
   const kind = trigger?.kind;
   if (kind === 'cron') return `${flowId}:cron:${trigger.schedule ?? 'default'}`;
   if (kind === 'webhook') return `${flowId}:webhook:${trigger.path ?? 'default'}`;
-  if (kind === 'platform-event') return `${flowId}:platform-event:${trigger.eventType ?? 'default'}`;
+  if (kind === 'platform-event') {
+    const filter = trigger.filter ? `:${createHash('sha256').update(JSON.stringify(Object.entries(trigger.filter).sort(([a], [b]) => a.localeCompare(b)))).digest('hex').slice(0, 16)}` : '';
+    return `${flowId}:platform-event:${trigger.topic ?? trigger.eventType ?? 'default'}${filter}`;
+  }
   return `${flowId}:${kind ?? 'unknown'}`;
 }
 
@@ -113,7 +117,7 @@ export function scheduleIdFor(tenantId, workspaceId, flowId) {
 // the producers emit (events-executor::physicalTopic / CDC bridge deriveTopic) so the consumer
 // only ever subscribes to the tenant's own topics — the SOLE cross-tenant isolation mechanism.
 export function physicalTopicForTrigger(tenantId, workspaceId, trigger) {
-  const eventType = trigger?.eventType ?? '';
+  const eventType = trigger?.topic ?? trigger?.eventType ?? '';
   if (eventType === 'pg-changes') return `${tenantId}.${workspaceId}.pg-changes`;
   if (eventType === 'mongo-changes') return `${tenantId}.${workspaceId}.mongo-changes`;
   // Default: a workspace events topic (evt.{workspaceId}.{eventType}).
@@ -126,7 +130,24 @@ export function physicalTopicForTrigger(tenantId, workspaceId, trigger) {
 // ---------------------------------------------------------------------------------------------
 
 export function createTriggerStore({ pool } = {}) {
-  return pool ? createPostgresTriggerStore(pool) : createInMemoryTriggerStore();
+  const store = pool ? createPostgresTriggerStore(pool) : createInMemoryTriggerStore();
+  const deliveries = createEventDeliveryStore(pool);
+  const ensure = store.ensureSchema;
+  store.ensureSchema = async () => {
+    if (!pool?.connect) { await ensure(); await deliveries.ensureSchema(); return; }
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':flow-event-schema',0))");
+      await createPostgresTriggerStore(client).ensureSchema();
+      await createEventDeliveryStore(client).ensureSchema();
+      await client.query('COMMIT');
+    } catch (error) { await client.query('ROLLBACK'); throw error; }
+    finally { client.release(); }
+  };
+  store.deliveries = deliveries;
+  store.publicationOwnsEvents = Boolean(pool);
+  return store;
 }
 
 function createInMemoryTriggerStore() {
@@ -134,6 +155,7 @@ function createInMemoryTriggerStore() {
   const secrets = new Map();
   // registrations key: same shape -> { row }
   const regs = new Map();
+  const pauseStates = new Map();
   const key = (t, w, id) => `${t} ${w} ${id}`;
 
   return {
@@ -168,14 +190,19 @@ function createInMemoryTriggerStore() {
       return { revoked };
     },
 
-    async upsertRegistration({ tenantId, workspaceId, flowId, version, triggerId, triggerType, triggerDef, topicRef }) {
+    async upsertRegistration({ tenantId, workspaceId, flowId, version, triggerId, triggerType, triggerDef, topicRef, startOffsets, topicIdentity }) {
       const k = key(tenantId, workspaceId, triggerId);
+      const siblings = [...regs.values()].filter(row => row.tenant_id === tenantId && row.workspace_id === workspaceId && row.flow_id === flowId);
       const row = {
         id: regs.get(k)?.id ?? randomUUID(),
         flow_id: flowId, version, trigger_id: triggerId, trigger_type: triggerType,
-        trigger_def: triggerDef, topic_ref: topicRef ?? null,
+        trigger_def: triggerDef, topic_ref: topicRef ?? null, topic_identity: topicIdentity ?? null,
+        delivery_identity: regs.get(k)?.topic_identity === (topicIdentity ?? null) ? regs.get(k)?.delivery_identity ?? null : topicIdentity ?? null,
         tenant_id: tenantId, workspace_id: workspaceId,
         created_at: regs.get(k)?.created_at ?? new Date().toISOString(),
+        start_offsets: regs.get(k)?.topic_identity === (topicIdentity ?? null) ? regs.get(k)?.start_offsets ?? startOffsets ?? null : startOffsets ?? null,
+        paused: pauseStates.get(key(tenantId, workspaceId, flowId)) ?? regs.get(k)?.paused ?? (siblings.length > 0 && siblings.every(row => row.paused)),
+        resume_after: regs.get(k)?.topic_identity === (topicIdentity ?? null) ? regs.get(k)?.resume_after ?? null : null,
         updated_at: new Date().toISOString(),
       };
       regs.set(k, row);
@@ -183,6 +210,7 @@ function createInMemoryTriggerStore() {
     },
 
     async deleteRegistrationsForFlow({ tenantId, workspaceId, flowId }) {
+      pauseStates.delete(key(tenantId, workspaceId, flowId));
       let removed = 0;
       for (const [k, row] of regs.entries()) {
         if (row.tenant_id === tenantId && row.workspace_id === workspaceId && row.flow_id === flowId) {
@@ -203,6 +231,16 @@ function createInMemoryTriggerStore() {
       return out;
     },
 
+    async listEventRegistrations({ tenantId, workspaceId, flowId } = {}) {
+      return [...regs.values()].filter(row => row.trigger_type === TRIGGER_TYPES.PLATFORM_EVENT && (!tenantId || row.tenant_id === tenantId) && (!workspaceId || row.workspace_id === workspaceId) && (!flowId || row.flow_id === flowId));
+    },
+    async pauseEvents({ tenantId, workspaceId, flowId, paused, offsets }) {
+      pauseStates.set(key(tenantId, workspaceId, flowId), paused);
+      for (const row of regs.values()) if (row.tenant_id === tenantId && row.workspace_id === workspaceId && row.flow_id === flowId && row.paused !== paused) { row.paused = paused; if (!paused) { row.resume_after = offsets ? null : new Date().toISOString(); row.start_offsets = offsets?.[row.trigger_id] ?? row.start_offsets; } }
+    },
+    async removeObsoleteEvents({ tenantId, workspaceId, flowId, triggerIds }) {
+      for (const [k, row] of regs) if (row.tenant_id === tenantId && row.workspace_id === workspaceId && row.flow_id === flowId && row.trigger_type === TRIGGER_TYPES.PLATFORM_EVENT && !triggerIds.includes(row.trigger_id)) regs.delete(k);
+    },
     async listEventTopics() {
       const topics = new Set();
       for (const row of regs.values()) {
@@ -212,6 +250,7 @@ function createInMemoryTriggerStore() {
     },
 
     async deleteAllForTenant({ tenantId }) {
+      for (const k of pauseStates.keys()) if (k.startsWith(`${tenantId} `)) pauseStates.delete(k);
       let removed = 0;
       for (const [k, row] of secrets.entries()) if (row.tenant_id === tenantId) { secrets.delete(k); removed += 1; }
       for (const [k, row] of regs.entries()) if (row.tenant_id === tenantId) { regs.delete(k); removed += 1; }
@@ -254,6 +293,20 @@ function createPostgresTriggerStore(pool) {
         PRIMARY KEY (id),
         UNIQUE (trigger_id, tenant_id, workspace_id)
       )`);
+      await pool.query('ALTER TABLE flow_trigger_registrations ADD COLUMN IF NOT EXISTS paused boolean NOT NULL DEFAULT false');
+      await pool.query('ALTER TABLE flow_trigger_registrations ADD COLUMN IF NOT EXISTS resume_after timestamptz');
+      await pool.query('ALTER TABLE flow_trigger_registrations ADD COLUMN IF NOT EXISTS start_offsets jsonb');
+      await pool.query('ALTER TABLE flow_trigger_registrations ADD COLUMN IF NOT EXISTS topic_identity text');
+      await pool.query('ALTER TABLE flow_trigger_registrations ADD COLUMN IF NOT EXISTS delivery_identity text');
+      // Adopt existing topics without changing legacy delivery keys or publication offsets.
+      await pool.query(`DO $$ BEGIN
+        IF to_regclass('workspace_topics') IS NOT NULL THEN
+          UPDATE flow_trigger_registrations r SET topic_identity=t.id::text FROM workspace_topics t
+            WHERE r.topic_identity IS NULL AND r.tenant_id=t.tenant_id AND r.workspace_id=t.workspace_id AND r.topic_ref=t.physical_topic_name;
+        END IF;
+      END $$`);
+      await ensureFlowPauseSchema(pool);
+      await pool.query(`INSERT INTO flow_trigger_pause_state SELECT tenant_id,workspace_id,flow_id,bool_and(paused) FROM flow_trigger_registrations GROUP BY tenant_id,workspace_id,flow_id ON CONFLICT DO NOTHING`);
     },
 
     async upsertSecret({ tenantId, workspaceId, flowId, triggerId, cipher, iv }) {
@@ -286,22 +339,27 @@ function createPostgresTriggerStore(pool) {
       return { revoked: res.rowCount ?? 0 };
     },
 
-    async upsertRegistration({ tenantId, workspaceId, flowId, version, triggerId, triggerType, triggerDef, topicRef }) {
+    async upsertRegistration({ tenantId, workspaceId, flowId, version, triggerId, triggerType, triggerDef, topicRef, startOffsets, topicIdentity }) {
       const res = await pool.query(
         `INSERT INTO flow_trigger_registrations
-           (flow_id, version, trigger_id, trigger_type, trigger_def, topic_ref, tenant_id, workspace_id)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+           (flow_id, version, trigger_id, trigger_type, trigger_def, topic_ref, tenant_id, workspace_id, start_offsets, topic_identity, delivery_identity, paused)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10,COALESCE((SELECT paused FROM flow_trigger_pause_state WHERE flow_id=$1 AND tenant_id=$7 AND workspace_id=$8),(SELECT bool_and(paused) FROM flow_trigger_registrations WHERE flow_id=$1 AND tenant_id=$7 AND workspace_id=$8),false))
          ON CONFLICT (trigger_id, tenant_id, workspace_id)
            DO UPDATE SET version = EXCLUDED.version, trigger_type = EXCLUDED.trigger_type,
                          trigger_def = EXCLUDED.trigger_def, topic_ref = EXCLUDED.topic_ref,
+                         start_offsets = CASE WHEN flow_trigger_registrations.topic_identity IS NOT DISTINCT FROM EXCLUDED.topic_identity THEN COALESCE(flow_trigger_registrations.start_offsets,EXCLUDED.start_offsets) ELSE EXCLUDED.start_offsets END,
+                         resume_after = CASE WHEN flow_trigger_registrations.topic_identity IS NOT DISTINCT FROM EXCLUDED.topic_identity THEN flow_trigger_registrations.resume_after ELSE NULL END,
+                         delivery_identity = CASE WHEN flow_trigger_registrations.topic_identity IS NOT DISTINCT FROM EXCLUDED.topic_identity THEN flow_trigger_registrations.delivery_identity ELSE EXCLUDED.delivery_identity END,
+                         topic_identity = EXCLUDED.topic_identity, paused = EXCLUDED.paused,
                          updated_at = now()
          RETURNING *`,
-        [flowId, version, triggerId, triggerType, triggerDef ?? {}, topicRef ?? null, tenantId, workspaceId],
+        [flowId, version, triggerId, triggerType, triggerDef ?? {}, topicRef ?? null, tenantId, workspaceId, startOffsets ?? null, topicIdentity ?? null],
       );
       return res.rows[0];
     },
 
     async deleteRegistrationsForFlow({ tenantId, workspaceId, flowId }) {
+      await pool.query('DELETE FROM flow_trigger_pause_state WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3', [tenantId, workspaceId, flowId]);
       const res = await pool.query(
         `DELETE FROM flow_trigger_registrations WHERE tenant_id = $1 AND workspace_id = $2 AND flow_id = $3`,
         [tenantId, workspaceId, flowId],
@@ -311,22 +369,41 @@ function createPostgresTriggerStore(pool) {
 
     async findRegistrationsByTopic({ topicRef }) {
       const res = await pool.query(
-        `SELECT * FROM flow_trigger_registrations
-           WHERE trigger_type = 'platform_event' AND topic_ref = $1`,
+        `SELECT r.* FROM flow_trigger_registrations r
+           JOIN workspace_topics t ON t.tenant_id=r.tenant_id AND t.workspace_id=r.workspace_id AND t.physical_topic_name=r.topic_ref AND (r.topic_identity IS NULL OR t.id::text=r.topic_identity)
+           WHERE r.trigger_type = 'platform_event' AND r.topic_ref = $1`,
         [topicRef],
       );
       return res.rows;
     },
 
+    async resolveEventTopicIdentity({ tenantId, workspaceId, topic }) {
+      return (await pool.query('SELECT id::text FROM workspace_topics WHERE tenant_id=$1 AND workspace_id=$2 AND topic_name=$3', [tenantId, workspaceId, topic])).rows[0]?.id;
+    },
+    async resolveEventTopic({ tenantId, workspaceId, topic }) {
+      return (await pool.query('SELECT physical_topic_name FROM workspace_topics WHERE tenant_id=$1 AND workspace_id=$2 AND topic_name=$3', [tenantId, workspaceId, topic])).rows[0]?.physical_topic_name;
+    },
+    async listEventRegistrations({ tenantId = null, workspaceId = null, flowId = null } = {}) {
+      return (await pool.query("SELECT * FROM flow_trigger_registrations WHERE trigger_type='platform_event' AND ($1::text IS NULL OR tenant_id=$1) AND ($2::text IS NULL OR workspace_id=$2) AND ($3::text IS NULL OR flow_id=$3)", [tenantId, workspaceId, flowId])).rows;
+    },
+    async pauseEvents({ tenantId, workspaceId, flowId, paused, offsets }) {
+      await pool.query('INSERT INTO flow_trigger_pause_state (tenant_id,workspace_id,flow_id,paused) VALUES ($1,$2,$3,$4) ON CONFLICT (tenant_id,workspace_id,flow_id) DO UPDATE SET paused=EXCLUDED.paused', [tenantId, workspaceId, flowId, paused]);
+      await pool.query('UPDATE flow_trigger_registrations SET paused=$4,resume_after=CASE WHEN $4 THEN resume_after WHEN $5::jsonb IS NULL THEN now() ELSE NULL END,start_offsets=COALESCE($5::jsonb->trigger_id,start_offsets) WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3 AND paused IS DISTINCT FROM $4', [tenantId, workspaceId, flowId, paused, offsets ?? null]);
+    },
+    async removeObsoleteEvents({ tenantId, workspaceId, flowId, triggerIds }) {
+      await pool.query("DELETE FROM flow_trigger_registrations WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3 AND trigger_type='platform_event' AND NOT (trigger_id=ANY($4::text[]))", [tenantId, workspaceId, flowId, triggerIds]);
+    },
     async listEventTopics() {
       const res = await pool.query(
-        `SELECT DISTINCT topic_ref FROM flow_trigger_registrations
-           WHERE trigger_type = 'platform_event' AND topic_ref IS NOT NULL`,
+        `SELECT DISTINCT r.topic_ref FROM flow_trigger_registrations r
+           JOIN workspace_topics t ON t.tenant_id=r.tenant_id AND t.workspace_id=r.workspace_id AND t.physical_topic_name=r.topic_ref AND (r.topic_identity IS NULL OR t.id::text=r.topic_identity)
+           WHERE r.trigger_type = 'platform_event' AND r.topic_ref IS NOT NULL`,
       );
       return res.rows.map((r) => r.topic_ref);
     },
 
     async deleteAllForTenant({ tenantId }) {
+      await pool.query('DELETE FROM flow_trigger_pause_state WHERE tenant_id=$1', [tenantId]);
       const s = await pool.query(`DELETE FROM flow_trigger_secrets WHERE tenant_id = $1`, [tenantId]);
       const r = await pool.query(`DELETE FROM flow_trigger_registrations WHERE tenant_id = $1`, [tenantId]);
       return { removed: (s.rowCount ?? 0) + (r.rowCount ?? 0) };
@@ -547,10 +624,12 @@ export function createFlowTriggerRegistry({
   // Kafka consumer factory: () => consumer with subscribe/run/stop. Injected so the registry can be
   // exercised without a live broker (tests) and so production threads the real KafkaJS consumer.
   kafkaConsumerFactory,
+  getTopicOffsets,
   // Starts a flow execution for a matched platform event. Supplied by flow-executor so all
   // StartWorkflowExecution calls (and triggerType stamping) stay in one place.
   startTriggeredExecution,
-  maxDeferMs = Number(process.env.FLOW_EVENT_TRIGGER_MAX_DEFER_MS ?? 86_400_000),
+  prepareEventStart, sendEventStart, acceptEventStart,
+  maxDeferMs = 600000,
   now = Date.now,
   timers = { setTimeout, clearTimeout },
   logger = console,
@@ -559,7 +638,10 @@ export function createFlowTriggerRegistry({
   let consumer = null;
   let consumerSubscriptions = new Set();
   const deferred = new Map();
-  const deferBound = Number.isFinite(maxDeferMs) && maxDeferMs >= 0 ? maxDeferMs : 86_400_000;
+  const deliveries = store.deliveries ?? createEventDeliveryStore();
+  const deliverEvent = createEventDeliveryHandler({ store: deliveries,
+    prepare: prepareEventStart, send: sendEventStart, accept: acceptEventStart, start: startTriggeredExecution,
+    now, maxDeferMs: Math.min(maxDeferMs, 600000), logger });
 
   function clearResumeTimers() {
     for (const state of deferred.values()) {
@@ -639,12 +721,30 @@ export function createFlowTriggerRegistry({
 
   // -- Platform event -------------------------------------------------------------------------
 
+  async function captureEventTriggers(flowId, triggers, identity) {
+    const offsets = {};
+    for (const trigger of triggers ?? []) {
+      if (trigger.kind !== 'platform-event') continue;
+      const topic = validateEventTrigger(trigger);
+      const topicRef = store.resolveEventTopic ? await store.resolveEventTopic({ ...identity, topic }) : physicalTopicForTrigger(identity.tenantId, identity.workspaceId, trigger);
+      if (!topicRef || topicRef.startsWith('__')) throw clientError('Workspace topic not found', 422, 'INVALID_EVENT_TOPIC');
+      if (getTopicOffsets) offsets[triggerIdFor(flowId, trigger)] = await getTopicOffsets(topicRef);
+    }
+    return offsets;
+  }
+
   async function registerEventTrigger({ identity, flowId, version, trigger }) {
+    const topic = validateEventTrigger(trigger);
     const triggerId = triggerIdFor(flowId, trigger);
-    const topicRef = physicalTopicForTrigger(identity.tenantId, identity.workspaceId, trigger);
+    const topicRef = store.resolveEventTopic
+      ? await store.resolveEventTopic({ ...identity, topic })
+      : physicalTopicForTrigger(identity.tenantId, identity.workspaceId, trigger);
+    if (!topicRef || topicRef.startsWith('__')) throw clientError('Workspace topic not found', 422, 'INVALID_EVENT_TOPIC');
     await store.upsertRegistration({
       tenantId: identity.tenantId, workspaceId: identity.workspaceId, flowId, version, triggerId,
       triggerType: TRIGGER_TYPES.PLATFORM_EVENT, triggerDef: trigger, topicRef,
+      topicIdentity: await store.resolveEventTopicIdentity?.({ ...identity, topic }),
+      startOffsets: getTopicOffsets ? await getTopicOffsets(topicRef) : undefined,
     });
     await refreshConsumerSubscriptions();
     return { triggerId, topicRef };
@@ -653,7 +753,15 @@ export function createFlowTriggerRegistry({
   // (Re)subscribe the consumer to the current union of registered platform-event topics. Called on
   // every register/deregister so newly added topics are picked up (design.md risk: subscription
   // drift). A no-op when no consumer factory is wired (no-broker test/dev mode).
-  async function refreshConsumerSubscriptions() {
+  let refreshing = Promise.resolve();
+  function refreshConsumerSubscriptions() {
+    const next = refreshing.then(refreshSubscriptions);
+    refreshing = next.catch(() => {});
+    return next;
+  }
+  async function refreshSubscriptions() {
+    try { await deliveries.cleanup?.(now()); }
+    catch (error) { logger.error?.('[flow-trigger-registry] delivery cleanup failed:', error.message); }
     if (!kafkaConsumerFactory) return;
     const topics = await store.listEventTopics();
     const wanted = new Set(topics);
@@ -662,28 +770,76 @@ export function createFlowTriggerRegistry({
       return;
     }
     if (wanted.size === 0) {
-      if (consumer) await consumer.stop?.();
+      const previous = consumer;
+      consumer = null;
+      consumerSubscriptions = new Set();
       clearResumeTimers();
-      consumerSubscriptions = wanted;
+      await previous?.stop?.();
+      await previous?.disconnect?.();
       return;
     }
-    // KafkaJS requires subscribe() BEFORE run() and FORBIDS subscribe() while the consumer is
-    // running ("Cannot subscribe to topic while consumer is running"). On the FIRST registration we
-    // subscribe to the full wanted set then start the run loop. To add/remove a topic on an
-    // ALREADY-RUNNING consumer we must stop the run loop, re-subscribe to the full wanted set, then
-    // restart it — otherwise a publish after boot-time wiring (bootFlowTriggers already started the
-    // consumer) 502s with TRIGGER_REGISTRATION_FAILED. (live campaign 2026-06-18, #564.)
-    if (!consumer) {
-      consumer = await kafkaConsumerFactory();
-      await consumer.subscribe({ topics: [...wanted] });
-      await consumer.run({ eachMessage: onConsumerMessage });
-    } else {
-      if (typeof consumer.stop === 'function') await consumer.stop();
-      clearResumeTimers();
-      await consumer.subscribe({ topics: [...wanted] });
-      await consumer.run({ eachMessage: onConsumerMessage });
+    // Probe before teardown: retrying an unavailable topic must leave healthy listeners live.
+    const available = new Set(wanted);
+    while (available.size) {
+      const candidate = await kafkaConsumerFactory();
+      let failedTopic;
+      try {
+        // KafkaJS remembers a topic even when subscribe rejects. Discard that consumer
+        // and rebuild without the failed topic rather than running a contaminated set.
+        for (const topic of available) {
+          try { await candidate.subscribe({ topics: [topic] }); }
+          catch (error) {
+            logger.error?.('[flow-trigger-registry] topic subscription failed:', topic, error.message);
+            failedTopic = topic;
+            break;
+          }
+        }
+        if (failedTopic) {
+          await candidate.disconnect?.();
+          available.delete(failedTopic);
+          continue;
+        }
+        if (available.size === consumerSubscriptions.size && [...available].every(topic => consumerSubscriptions.has(topic))) {
+          await candidate.disconnect?.();
+          return;
+        }
+        // Clear recorded state before teardown so a failed replacement is rebuilt next time.
+        const previous = consumer;
+        consumer = null;
+        consumerSubscriptions = new Set();
+        clearResumeTimers();
+        await previous?.stop?.();
+        await previous?.disconnect?.();
+        consumer = candidate;
+        const startOffsets = {};
+        for (const topic of available) {
+          const offsets = startOffsets[topic] = {};
+          const rows = await store.findRegistrationsByTopic({ topicRef: topic });
+          const partitions = new Set(rows.flatMap(row => Object.keys(row.start_offsets ?? {})));
+          for (const partition of partitions) {
+            // Legacy registrations without a watermark must retain their timestamp boundary.
+            offsets[partition] = rows.reduce((lowest, reg) => {
+              const offset = reg.start_offsets?.[partition] ?? '0';
+              return lowest == null || BigInt(offset) < BigInt(lowest) ? offset : lowest;
+            }, null);
+          }
+        }
+        await candidate.run({ eachMessage: onConsumerMessage, startOffsets });
+        consumerSubscriptions = available;
+        return;
+      } catch (error) {
+        if (consumer === candidate) { consumer = null; consumerSubscriptions = new Set(); }
+        await candidate.disconnect?.();
+        throw error;
+      }
     }
-    consumerSubscriptions = wanted;
+    // Every wanted topic is unavailable; stop subscriptions that are no longer wanted.
+    const previous = consumer;
+    consumer = null;
+    consumerSubscriptions = new Set();
+    clearResumeTimers();
+    await previous?.stop?.();
+    await previous?.disconnect?.();
   }
 
   // Each consumed Kafka message: look up the registered platform-event trigger(s) for the message's
@@ -702,57 +858,28 @@ export function createFlowTriggerRegistry({
 
   async function onConsumerMessage({ topic, partition, message, pause }) {
     const key = JSON.stringify([topic, partition, message.offset]);
-    const denials = [];
+    const delays = [];
+    const deliveredKeys = [];
     try {
       const matches = await store.findRegistrationsByTopic({ topicRef: topic });
-      let payload;
-      try {
-        payload = message.value ? JSON.parse(message.value.toString()) : {};
-      } catch {
-        payload = { raw: message.value ? message.value.toString() : null };
-      }
       for (const reg of matches) {
         try {
-          await startTriggeredExecution?.({
-            identity: { tenantId: reg.tenant_id, workspaceId: reg.workspace_id },
-            flowId: reg.flow_id,
-            version: reg.version,
-            input: payload,
-            triggerType: TRIGGER_TYPES.PLATFORM_EVENT,
-            workflowIdOverride: `pe:${reg.trigger_id}:${topic}:${partition}:${message.offset}`,
-          });
-        } catch (err) {
-          if (err?.code === 'QUOTA_EXCEEDED') denials.push({ reg, err });
-          else logger?.error?.('[flow-trigger-registry] consumer message failed:', err?.message ?? err);
+          const delay = await deliverEvent(reg, { topic, partition, message });
+          if (delay) delays.push(delay);
+          else deliveredKeys.push(eventDeliveryKey(reg, topic, partition, message.offset));
+        } catch (error) {
+          logger?.error?.('[flow-trigger-registry] delivery checkpoint failed:', error?.message);
+          delays.push(1000);
         }
       }
-    } catch (err) {
-      logger?.error?.('[flow-trigger-registry] consumer message failed:', err?.message ?? err);
+    } catch (error) {
+      logger?.error?.('[flow-trigger-registry] registration lookup failed:', error?.message);
+      delays.push(1000);
     }
     const state = deferred.get(key);
-    if (denials.length) {
-      const messageTime = Number(message.timestamp);
-      const pending = state ?? { firstSeen: Number.isFinite(messageTime) ? messageTime : now() };
-      if (now() - pending.firstSeen >= deferBound) {
-        if (pending.timer != null) timers.clearTimeout(pending.timer);
-        pending.resume?.();
-        pending.timer = null;
-        pending.resume = null;
-        if (!pending.abandoned) {
-          const { err } = denials[0];
-          logger?.error?.(JSON.stringify({
-            event: 'flow_event_trigger_quota_abandoned', topic, partition, offset: message.offset,
-            registrationIds: denials.map(({ reg }) => reg.trigger_id),
-            dimension: err.dimension, reason: err.quota?.reason ?? err.quota?.decision ?? err.code,
-          }));
-          pending.abandoned = true;
-        }
-        deferred.set(key, pending);
-        if (await commitMessage(topic, partition, (BigInt(message.offset) + 1n).toString())) deferred.delete(key);
-        return;
-      }
-      const delay = pending.nextDelay ?? 60_000;
-      pending.nextDelay = Math.min(delay * 2, 15 * 60_000);
+    if (delays.length) {
+      const pending = state ?? {};
+      const delay = Math.min(...delays);
       deferred.set(key, pending);
       // Persist the denied offset as the NEXT read position, even on a partition with no prior
       // commit. Never acknowledge offset+1 while any registration is quota-denied.
@@ -780,7 +907,7 @@ export function createFlowTriggerRegistry({
     }
     if (state?.timer != null) timers.clearTimeout(state.timer);
     deferred.delete(key);
-    await commitMessage(topic, partition, (BigInt(message.offset) + 1n).toString());
+    if (await commitMessage(topic, partition, (BigInt(message.offset) + 1n).toString())) await deliveries.acknowledge?.(deliveredKeys, now());
   }
 
   // -- Public lifecycle -----------------------------------------------------------------------
@@ -789,17 +916,27 @@ export function createFlowTriggerRegistry({
   // webhook -> secret (returned once); platform-event -> registration row + consumer refresh.
   async function registerTriggers(flowId, version, triggerDefs, identity) {
     const result = { cron: [], webhooks: [], events: [] };
+    const publicationOwnsEvents = store.publicationOwnsEvents;
+    if (publicationOwnsEvents) {
+      // Publication owns these rows under the flow lock in its transaction. A delayed
+      // callback only refreshes subscriptions; it cannot restore an old or deleted flow.
+      const rows = await store.listEventRegistrations({ ...identity, flowId });
+      result.events = rows.filter(row => String(row.version) === String(version))
+        .map(row => ({ triggerId: row.trigger_id, topicRef: row.topic_ref }));
+    }
     for (const trigger of triggerDefs ?? []) {
       const kind = trigger?.kind;
-      if (kind === 'cron') {
+      if (kind === 'cron' && !nativeScheduleGateway) {
         await registerCronTrigger({ identity, flowId, version, trigger });
         result.cron.push(scheduleIdFor(identity.tenantId, identity.workspaceId, flowId));
-      } else if (kind === 'webhook') {
+      } else if (kind === 'webhook' && !nativeScheduleGateway) {
         result.webhooks.push(await registerWebhookTrigger({ identity, flowId, trigger }));
-      } else if (kind === 'platform-event') {
+      } else if (kind === 'platform-event' && !publicationOwnsEvents) {
         result.events.push(await registerEventTrigger({ identity, flowId, version, trigger }));
       }
     }
+    if (!publicationOwnsEvents) await store.removeObsoleteEvents?.({ ...identity, flowId, triggerIds: result.events.map(event => event.triggerId) });
+    await refreshConsumerSubscriptions();
     return result;
   }
 
@@ -842,24 +979,60 @@ export function createFlowTriggerRegistry({
     clearResumeTimers();
     deferred.clear();
     try { await consumer?.disconnect?.(); } catch { /* best-effort */ }
+    await deliveries.close?.();
     consumer = null;
     consumerSubscriptions = new Set();
   }
 
   return {
     registerTriggers,
+    captureEventTriggers,
     deregisterTriggers,
     swapTriggers,
-    verifyWebhook,
+    verifyWebhook: nativeScheduleGateway ? undefined : verifyWebhook,
     removeTriggerArtifacts,
     // Schedule-management gateway (change: add-flow-schedule-management-api / #680). The executor
     // reaches Temporal Schedule describe/pause/unpause/trigger/list through this; the registry owns
     // the (lazy) Temporal client so all schedule I/O stays in one place.
-    scheduleGateway: schedules,
+    scheduleGateway: nativeScheduleGateway ? eventScheduleGateway(schedules, store, getTopicOffsets) : schedules,
     // Exposed for the consumer-refresh-on-boot path and tests.
     refreshConsumerSubscriptions,
     store,
     close,
+  };
+}
+
+// Event-only flows use the same schedule management surface as cron flows.
+function eventScheduleGateway(gateway, store, getTopicOffsets) {
+  const scope = id => { const [tenantId, workspaceId, ...flow] = id.split(':'); return { tenantId, workspaceId, flowId: flow.join(':') }; };
+  const describe = (id, rows) => rows.length ? { scheduleId: id, state: { paused: rows.every(row => row.paused) }, spec: { cronExpressions: [] }, info: { nextActionTimes: [] } } : null;
+  return { ...gateway,
+    async describeSchedule(args) {
+      return await gateway.describeSchedule(args) ?? describe(args.scheduleId, await store.listEventRegistrations(scope(args.scheduleId)));
+    },
+    async listSchedulesByPrefix(args) {
+      const schedules = await gateway.listSchedulesByPrefix(args);
+      const [tenantId, workspaceId] = args.prefix.split(':');
+      const grouped = new Map();
+      for (const row of await store.listEventRegistrations({ tenantId, workspaceId })) {
+        const id = scheduleIdFor(tenantId, workspaceId, row.flow_id);
+        grouped.set(id, [...(grouped.get(id) ?? []), row]);
+      }
+      for (const [id, rows] of grouped) if (!schedules.some(row => row.scheduleId === id)) schedules.push(describe(id, rows));
+      return schedules;
+    },
+    async pauseSchedule(args) {
+      const current = await gateway.pauseSchedule(args);
+      await store.pauseEvents({ ...scope(args.scheduleId), paused: true });
+      return current ?? describe(args.scheduleId, await store.listEventRegistrations(scope(args.scheduleId)));
+    },
+    async unpauseSchedule(args) {
+      const current = await gateway.unpauseSchedule(args);
+      const offsets = getTopicOffsets ? {} : undefined;
+      if (offsets) for (const row of (await store.listEventRegistrations(scope(args.scheduleId))).filter(row => row.paused)) offsets[row.trigger_id] = await getTopicOffsets(row.topic_ref);
+      await store.pauseEvents({ ...scope(args.scheduleId), paused: false, offsets });
+      return current ?? describe(args.scheduleId, await store.listEventRegistrations(scope(args.scheduleId)));
+    },
   };
 }
 
@@ -889,19 +1062,10 @@ export async function wireFlowTriggers({
   temporalTaskQueue = 'flows-main',
   nativeScheduleGateway,
   secretMasterKey,
-  kafkaConsumerFactory,
+  kafkaConsumerFactory, getTopicOffsets,
+  prepareEventStart, sendEventStart, acceptEventStart,
   logger = console,
 } = {}) {
-  if (nativeScheduleGateway) {
-    // Native publication writes cron and public webhook rows atomically. Platform events still require Temporal.
-    const registry = { scheduleGateway: nativeScheduleGateway,
-      async registerTriggers() { return { cron: [], webhooks: [], events: [] }; },
-      async swapTriggers() { return { cron: [], webhooks: [], events: [] }; },
-      async deregisterTriggers() {},
-    };
-    flowExecutor.setTriggerRegistry(registry);
-    return registry;
-  }
   const registry = createFlowTriggerRegistry({
     store,
     temporalClient,
@@ -909,7 +1073,8 @@ export async function wireFlowTriggers({
     temporalTaskQueue,
     nativeScheduleGateway,
     secretMasterKey,
-    kafkaConsumerFactory,
+    kafkaConsumerFactory, getTopicOffsets,
+    prepareEventStart, sendEventStart, acceptEventStart,
     // The platform-event consumer starts the bound flow through the executor's single start path.
     startTriggeredExecution: (args) => flowExecutor.startTriggeredExecution(args),
     logger,
@@ -922,10 +1087,34 @@ export async function wireFlowTriggers({
   } catch (err) {
     logger?.error?.('[flow-trigger-registry] boot consumer subscription failed (will retry on next publish):', err?.message ?? err);
   }
+  const refreshTimer = setInterval(() => registry.refreshConsumerSubscriptions().catch(error => logger.error?.('[flow-triggers] refresh failed', error.code)), 10000);
+  refreshTimer.unref();
+  const close = registry.close;
+  registry.close = async () => { clearInterval(refreshTimer); await close(); };
   return registry;
 }
 
 export { WORKFLOW_TYPE };
+
+// Pause state survives publication changes between cron and event triggers.
+async function ensureFlowPauseSchema(client) {
+  await client.query("SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':flow-trigger-pause-schema',0))");
+  await client.query(`CREATE TABLE IF NOT EXISTS flow_trigger_pause_state (
+    tenant_id text NOT NULL, workspace_id text NOT NULL, flow_id text NOT NULL, paused boolean NOT NULL,
+    PRIMARY KEY (tenant_id,workspace_id,flow_id))`);
+  await client.query(`ALTER TABLE flow_trigger_pause_state ENABLE ROW LEVEL SECURITY;
+    DO $$ BEGIN
+      IF NOT EXISTS (SELECT FROM pg_policies WHERE schemaname=current_schema() AND tablename='flow_trigger_pause_state' AND policyname='flow_trigger_pause_scope') THEN
+        CREATE POLICY flow_trigger_pause_scope ON flow_trigger_pause_state USING
+          (tenant_id=current_setting('app.tenant_id', true) AND workspace_id=current_setting('app.workspace_id', true))
+          WITH CHECK (tenant_id=current_setting('app.tenant_id', true) AND workspace_id=current_setting('app.workspace_id', true));
+      END IF;
+      IF EXISTS (SELECT FROM pg_roles WHERE rolname='falcone_app') THEN
+        GRANT SELECT, INSERT, UPDATE, DELETE ON flow_trigger_pause_state TO falcone_app;
+      END IF;
+    END $$;
+    REVOKE ALL ON flow_trigger_pause_state FROM PUBLIC`);
+}
 
 // Native schedules use the metadata database. Network calls never hold a pool connection.
 export async function ensureNativeScheduleSchema(pool) {
@@ -952,6 +1141,8 @@ export async function ensureNativeScheduleSchema(pool) {
       CREATE INDEX IF NOT EXISTS flow_schedule_occurrences_age ON flow_schedule_occurrences(planned_at);
       CREATE INDEX IF NOT EXISTS flow_schedule_occurrences_run ON flow_schedule_occurrences
         (tenant_id,workspace_id,flow_id,planned_at DESC) WHERE run_id IS NOT NULL;`);
+    await ensureFlowPauseSchema(client);
+    await client.query(`INSERT INTO flow_trigger_pause_state SELECT tenant_id,workspace_id,flow_id,bool_and(paused) FROM flow_schedules GROUP BY tenant_id,workspace_id,flow_id ON CONFLICT DO NOTHING`);
     for (const table of ['flow_schedules', 'flow_schedule_state', 'flow_schedule_occurrences']) {
       await client.query(`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`);
       await client.query(`DO $$ BEGIN
@@ -985,7 +1176,7 @@ export async function syncNativeSchedules(client, scope, version, triggers, now 
     } catch (error) { throw clientError(error.message, 422, 'FLOW_VALIDATION_FAILED'); }
   }
   const ids = [], counts = new Map();
-  const paused = (await client.query('SELECT bool_and(paused) AS paused FROM flow_schedules WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3', [tenantId, workspaceId, flowId])).rows[0]?.paused === true;
+  const paused = (await client.query('SELECT paused FROM flow_trigger_pause_state WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3', [tenantId, workspaceId, flowId])).rows[0]?.paused === true;
   for (const trigger of triggers ?? []) {
     if (trigger.kind !== 'cron') continue;
     const baseId = triggerIdFor(flowId, trigger), ordinal = counts.get(baseId) ?? 0;
@@ -996,7 +1187,7 @@ export async function syncNativeSchedules(client, scope, version, triggers, now 
       (tenant_id,workspace_id,flow_id,trigger_id,version,cron,timezone,catchup_ms,next_run_at,paused)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
       ON CONFLICT (tenant_id,workspace_id,flow_id,trigger_id) DO UPDATE SET
-        version=EXCLUDED.version, cron=EXCLUDED.cron, timezone=EXCLUDED.timezone, catchup_ms=EXCLUDED.catchup_ms,
+        version=EXCLUDED.version, cron=EXCLUDED.cron, timezone=EXCLUDED.timezone, catchup_ms=EXCLUDED.catchup_ms, paused=EXCLUDED.paused,
         next_run_at=CASE WHEN flow_schedules.timezone=EXCLUDED.timezone THEN flow_schedules.next_run_at ELSE EXCLUDED.next_run_at END`,
     [tenantId, workspaceId, flowId, id, version, trigger.schedule, timezone,
       flowCatchupMs(trigger.options?.catchupWindow), nextFlowCron(trigger.schedule, timezone, now), paused]);
@@ -1241,6 +1432,7 @@ export function createNativeScheduleGateway({ pool, runner, now = Date.now }) {
     const scope = scopeFor(scheduleId), rows = await rowsFor(scope);
     if (!rows.length) return null;
     await runner.transaction(rows[0], async (client) => {
+      await client.query('INSERT INTO flow_trigger_pause_state (tenant_id,workspace_id,flow_id,paused) VALUES ($1,$2,$3,$4) ON CONFLICT (tenant_id,workspace_id,flow_id) DO UPDATE SET paused=EXCLUDED.paused', [...values(scope), paused]);
       const current = (await client.query('SELECT * FROM flow_schedules WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3', values(scope))).rows;
       if (paused && current.some(row => !row.paused)) await client.query("UPDATE flow_schedule_state SET pending=jsonb_set(pending,'{suspended}','true'::jsonb) WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3 AND pending IS NOT NULL", values(scope));
       for (const row of current) {
