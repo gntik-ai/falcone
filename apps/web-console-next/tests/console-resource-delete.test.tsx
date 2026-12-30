@@ -193,7 +193,25 @@ test.each(['tenant_viewer', 'tenant_developer'])('%s is offered no delete action
   await screen.findByTitle(flow.name)
   expect(screen.queryByRole('button', { name: fill(flowsEn.deleteNamed, flow.name) })).toBeNull()
   list.unmount()
+  requests.mock.mockClear()
   openDesigner()
   await screen.findByRole('heading', { name: flowRecord.name })
   expect(screen.queryByRole('button', { name: fill(designerEn.deleteNamed, flowRecord.name) })).toBeNull()
+})
+
+test.each(['en', 'es'] as const)('both flow deletion actions name published users in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  const message = 'Parent (parent)'
+  const refusal = () => Response.json({ code: 'FLOW_IN_USE', message: 'Flow is used by Parent (parent@1)', detail: { users: [{ flowId: 'parent', name: 'Parent', version: 1 }] } }, { status: 409 })
+  requests = strictFetch({ [`GET ${flowsPath}`]: flowRows, [`DELETE ${listDeletePath}`]: refusal, ...designerRoutes, [`DELETE ${flowPath}`]: refusal })
+  const listCopy = locale === 'en' ? flowsEn : flowsEs
+  const designerCopy = locale === 'en' ? designerEn : designerEs
+  const list = open(<ConsoleFlowsPage />)
+  const listDialog = await confirmDelete(await screen.findByRole('button', { name: fill(listCopy.deleteNamed, flow.name) }), flow.name, listCopy)
+  expect(await within(listDialog).findByRole('alert')).toHaveTextContent(listCopy.deleteInUse.replace('{users}', message))
+  list.unmount()
+  requests.mock.mockClear()
+  openDesigner()
+  const designerDialog = await confirmDelete(await screen.findByRole('button', { name: fill(designerCopy.deleteNamed, flowRecord.name) }), flowRecord.name, designerCopy)
+  expect(await within(designerDialog).findByRole('alert')).toHaveTextContent(designerCopy.deleteInUse.replace('{users}', message))
 })

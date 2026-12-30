@@ -1,5 +1,7 @@
+import { validNativeRunTimeout as validRunTimeout } from '../../../../packages/internal-contracts/src/flow-native-limits.mjs';
 import { validateApprovers } from './approval-policy.mjs';
 const refuse = node => { throw Object.assign(new Error(`Unsupported node: ${node ?? 'definition'}`), { statusCode: 422, code: 'NATIVE_DEFINITION_REJECTED' }); };
+const refuseStep = node => refuse(node.name ? `${node.id} (${node.name})` : node.id);
 const only = (value, fields) => value && Object.keys(value).every(key => fields.includes(key));
 const literal = value => {
   if (typeof value === 'string') return !value.includes('${');
@@ -11,7 +13,7 @@ const literal = value => {
 
 // One Falcone list of task types. A newer engine feature needs only a new entry here.
 export const NATIVE_TASK_TYPES = Object.freeze(['functions.invoke', 'http.request', 'db.query', 'storage.put', 'storage.get', 'events.publish', 'email.send', 'llm.complete']);
-export const NATIVE_NODE_KINDS = Object.freeze(['task', 'sequence', 'branch', 'parallel', 'wait', 'approval']);
+export const NATIVE_NODE_KINDS = Object.freeze(['task', 'sequence', 'branch', 'parallel', 'wait', 'approval', 'map', 'sub-flow']);
 // The native worker has no MongoDB executor. Checked when a native flow is saved or published.
 export function assertNativeStepsAvailable(definition) {
   for (const trigger of definition?.triggers ?? []) {
@@ -20,36 +22,58 @@ export function assertNativeStepsAvailable(definition) {
         errors: [{ code: 'NATIVE_SCHEDULE_OVERLAP_UNSUPPORTED', message: 'Native cron schedules support only options.overlap "skip"' }] });
     }
   }
-  const nodes = Array.isArray(definition?.nodes) ? definition.nodes : [];
-  const errors = nodes.flatMap((node, index) => node?.type === 'task' && node.taskType === 'db.query' && node.input?.engine === 'mongo'
-    ? [{ code: 'NATIVE_MONGO_UNAVAILABLE', nodeId: node.id, path: `/nodes/${index}/input/engine`, message: 'MongoDB steps are not available yet', params: { nodeId: node.id } }]
+  const nodes = (Array.isArray(definition?.nodes) ? definition.nodes : []).flatMap((node, index) => [
+    { node, path: `/nodes/${index}` }, ...(node?.type === 'map' ? [{ node: node.body, path: `/nodes/${index}/body` }] : []),
+  ]);
+  if (definition?.onFailure) nodes.push({ node: definition.onFailure, path: '/onFailure' });
+  const errors = nodes.flatMap(({ node, path }) => node?.type === 'task' && node.taskType === 'db.query' && node.input?.engine === 'mongo'
+    ? [{ code: 'NATIVE_MONGO_UNAVAILABLE', nodeId: node.id, path: `${path}/input/engine`, message: 'MongoDB steps are not available yet', params: { nodeId: node.id } }]
     : []);
   if (errors.length) throw Object.assign(new Error('MongoDB steps are not available yet'), { statusCode: 422, code: 'FLOW_VALIDATION_FAILED', errors });
 }
 const SHARED = ['id', 'type', 'name', 'description'];
 const FIELDS = { approval: [...SHARED, 'approvers', 'timeout', 'onTimeout', 'next'], wait: [...SHARED, 'duration', 'next'], task: [...SHARED, 'taskType', 'input', 'retryPolicy', 'next'], sequence: [...SHARED, 'steps', 'next'], parallel: [...SHARED, 'branches', 'next'], branch: [...SHARED, 'arms', 'default'] };
+FIELDS.map = [...SHARED, 'collection', 'maxItems', 'maxConcurrency', 'failurePolicy', 'body', 'next'];
+FIELDS['sub-flow'] = [...SHARED, 'flowId', 'flowVersion', 'compiledPlanHash', 'input', 'next'];
 const text = v => typeof v === 'string' && v.length > 0;
 
-// The executor enforces approvers against the pinned definition; the engine does not accept this field.
+
+// Approval policy stays with the executor; pinned child references use the engine's field names.
 const engineNode = node => {
+  if (node.type === 'map') return { ...node, body: engineNode(node.body) };
+  if (node.type === 'sub-flow') {
+    const { flowId, flowVersion, ...rest } = node;
+    return { ...rest, flowRef: flowId, definitionVersion: flowVersion };
+  }
   if (node.type !== 'approval') return node;
   const { approvers, ...rest } = node;
   return rest;
 };
 
-// Graph form: nodes pass through unchanged (except an approval node's `approvers`, below); only shape, kind, task type and field names are checked here.
+// Graph form preserves node payloads except executor-owned approval policy and child reference names.
 // Expression and reachability rules stay with the engine, whose refusal is passed on with node id and reason.
 function translateGraph(d) {
+  if (d.timeout !== undefined && !validRunTimeout(d.timeout)) refuse('timeout');
   const inputsOk = d.inputs === undefined || (d.inputs && typeof d.inputs === 'object' && !Array.isArray(d.inputs));
   if (!Array.isArray(d.nodes) || !d.nodes.length) refuse('definition');
   if (!inputsOk) refuse('inputs');
   const ids = new Set();
+  for (const node of [...d.nodes, ...d.nodes.filter(node => node?.type === 'map').map(node => node.body), ...(d.onFailure ? [d.onFailure] : [])]) {
+    if (ids.has(node?.id)) refuse(node?.id);
+    ids.add(node?.id);
+  }
+  ids.clear();
   for (const node of d.nodes) {
     if (!node || typeof node !== 'object' || !text(node.id) || ids.has(node.id)) refuse(node?.id);
     ids.add(node.id);
     if (node.type === 'approval') validateApprovers(node);
     if (!NATIVE_NODE_KINDS.includes(node.type) || !only(node, FIELDS[node.type])) refuse(node.id);
     if (node.type === 'task' && !NATIVE_TASK_TYPES.includes(node.taskType)) refuse(node.id);
+    if (node.type === 'sub-flow' && (!text(node.flowId) || !text(node.flowVersion) || !/^sha256:[a-f0-9]{64}$/.test(node.compiledPlanHash ?? '') || (node.input !== undefined && (!node.input || typeof node.input !== 'object' || Array.isArray(node.input) || Buffer.byteLength(JSON.stringify(node.input)) > 256 * 1024)))) refuseStep(node);
+    if (node.type === 'map') {
+      if (d.apiVersion !== 'v1.1' || !text(node.collection) || !Number.isInteger(node.maxItems) || node.maxItems < 1 || node.maxItems > 200 || !Number.isInteger(node.maxConcurrency) || node.maxConcurrency < 1 || node.maxConcurrency > 10 || !node.failurePolicy || !only(node.failurePolicy, ['mode']) || !['continue', 'fail-fast'].includes(node.failurePolicy.mode) || !node.body || !['task', 'sub-flow'].includes(node.body.type) || node.body.next !== undefined) refuseStep(node);
+      try { translateGraph({ apiVersion: d.apiVersion, nodes: [node.body] }); } catch { refuseStep(node); }
+    }
     const refs = node.type === 'sequence' ? node.steps : node.type === 'parallel' ? node.branches : null;
     if (refs && (!Array.isArray(refs) || !refs.length || !refs.every(text))) refuse(node.id);
     if (node.next !== undefined && !text(node.next)) refuse(node.id);
@@ -70,7 +94,12 @@ function translateGraph(d) {
   };
   walk(d.nodes[0].id);
   for (const node of d.nodes) if (!reached.has(node.id)) refuse(node.id);
-  const graph = { ...(d.inputs === undefined ? {} : { inputs: d.inputs }), nodes: d.nodes.map(engineNode) };
+  if (d.onFailure !== undefined) {
+    if (!d.onFailure || d.onFailure.type !== 'task' || d.onFailure.next !== undefined || ids.has(d.onFailure.id)) refuse(d.onFailure?.id ?? 'onFailure');
+    translateGraph({ apiVersion: d.apiVersion, nodes: [d.onFailure] });
+  }
+  const graph = { ...(d.inputs === undefined ? {} : { inputs: d.inputs }), nodes: d.nodes.map(engineNode),
+    ...(d.timeout === undefined ? {} : { timeout: d.timeout }), ...(d.onFailure === undefined ? {} : { onFailure: engineNode(d.onFailure) }) };
   return { apiVersion: 'v1.0', graph };
 }
 
@@ -85,13 +114,13 @@ export function translateNativeDefinition(body) {
   }
   if (eventGraph) {
     const { flowId, version, definition } = body;
-    if (definition.apiVersion !== 'v1.0' || !only(definition, ['apiVersion', 'name', 'description', 'canvasMetadata', 'inputs', 'nodes'])) refuse('definition');
+    if (!['v1.0', 'v1.1'].includes(definition.apiVersion) || !only(definition, ['apiVersion', 'name', 'description', 'canvasMetadata', 'inputs', 'nodes', 'timeout', 'onFailure'])) refuse('definition');
     return { flowRef: flowId, definitionVersion: String(version), definition: translateGraph(definition) };
   }
   try { return translateLegacy(body); } catch (error) {
     if (error?.code !== 'NATIVE_DEFINITION_REJECTED') throw error;
     const { flowId, version, definition: d } = body;
-    if (!d || d.apiVersion !== 'v1.0' || !only(d, ['apiVersion', 'name', 'description', 'canvasMetadata', 'inputs', 'nodes'])) throw error;
+    if (!d || !['v1.0', 'v1.1'].includes(d.apiVersion) || !only(d, ['apiVersion', 'name', 'description', 'canvasMetadata', 'inputs', 'nodes', 'timeout', 'onFailure'])) throw error;
     return { flowRef: flowId, definitionVersion: String(version), definition: translateGraph(d) };
   }
 }

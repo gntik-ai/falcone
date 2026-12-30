@@ -32,6 +32,13 @@ To enable the native cohort on a non-production installation, set:
 | `FLOWS_NATIVE_PRIVATE_KEY_FILE` | Existing mounted Ed25519 PEM key file |
 | `FLOWS_NATIVE_PLANS` | JSON array of administrator-owned published plan bindings |
 
+For child task invocations, the control-plane service also needs the existing
+`FLOWS_NATIVE_URL`, issuer, audience, caller, key ID and private-key-file settings
+above. It uses the scoped native client to verify the child's parent chain before
+recording the child's flow and run in activations and audit events. The root run
+still supplies authority and the execution credential. Missing engine identity or
+an unavailable ancestry lookup refuses the invocation as temporarily unavailable.
+
 Each plan binding supplies `tenantId`, `workspaceId`, `flowId`, numeric `version`
 and `compiledPlanHash` (`sha256:` followed by 64 lowercase hexadecimal digits).
 Optional `flowRef` supplies the engine's identifier when it differs from `flowId`.
@@ -92,3 +99,21 @@ internal-route isolation, legacy gateway arguments, native status and unsupporte
 operations. The discovery regression forces each new suite to fail and asserts
 the root command exits non-zero. PostgreSQL routing storage is tested in an
 isolated disposable schema when `DATABASE_URL` is available.
+
+### RC 1 run time limit
+
+The staging engine emits `RUN_TIMEOUT` for the whole-run deadline, with an empty
+`nodeId`. This is separate from task and approval deadlines. Falcone displays the
+translated run-time-limit sentence for this code and preserves the original error
+beside the failure handler result.
+
+Verified against supplied staging engine commit
+`ca990cbb0c292e2b5a636cf50f456ad0b17d2638`, in its
+`packages/engine/src/graph/index.ts` deadline transition and
+`packages/engine/src/graph/lifecycle.test.ts` (the #469/#470 RC 1 behavior).
+
+Sub-flow publication acquires the workspace reference advisory lock and locks the
+parent and directly referenced flow rows in flow-id order before resolving and
+pinning immutable versions and plan hashes. Deletion takes the same workspace lock
+and queries published versions once, grouping users by flow. PostgreSQL regression
+tests cover both publication and deletion winning the race.

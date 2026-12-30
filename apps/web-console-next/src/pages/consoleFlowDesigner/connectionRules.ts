@@ -26,7 +26,7 @@ export interface ConnectionVerdict {
   message?: string
 }
 
-const SINGLE_NEXT_TYPES = new Set(['task', 'wait', 'approval', 'sub-flow'])
+const SINGLE_NEXT_TYPES = new Set(['task', 'wait', 'approval', 'sub-flow', 'map'])
 
 // BFS over the current edges: is `goal` reachable from `start`?
 function isReachable(start: string, goal: string, edges: FlowCanvasEdge[]): boolean {

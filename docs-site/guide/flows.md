@@ -380,7 +380,8 @@ Each event-triggered start adds one. Above five, the start is refused and record
 `FLOW_CHAIN_LIMIT`, stopping a flow that publishes back to its own topic.
 
 On upgrade from a native installation that did not register platform-event triggers, republish
-existing event-triggered flows once. Boot does not backfill missing event registrations.
+existing event-triggered flows once, including before starting them manually: older published
+versions may use a sequence form that cannot accept event input. Boot does not backfill missing event registrations.
 Publication captures current topic offsets, so earlier messages never start runs.
 
 ## Running and monitoring
@@ -576,3 +577,67 @@ Native cron schedules accept `options.timezone` (IANA name, default `UTC`) and
 `options.catchupWindow` (default `1m`, maximum `1h`). Native overlap supports only
 `skip`. A missing civil time runs at the next valid minute; a repeated time runs
 once. Temporal flows reject the native-only timezone option.
+
+### Native loops, child flows and failure handling
+
+The native engine supports the following combined definition. Publish the child
+flow in the same workspace first; publication selects and pins its latest
+published version when `flowVersion` is omitted.
+
+```yaml
+apiVersion: v1.1
+name: Process items
+timeout: PT1H
+inputs:
+  items:
+    type: array
+    required: true
+nodes:
+  - id: process
+    type: map
+    collection: ${input.items}
+    maxItems: 200
+    maxConcurrency: 10
+    failurePolicy:
+      mode: continue
+    body:
+      id: child
+      type: sub-flow
+      flowId: child-flow-id
+      input:
+        item: ${item}
+        index: ${index}
+onFailure:
+  id: report
+  type: task
+  taskType: http.request
+  input:
+    url: https://example.invalid/failure
+    method: POST
+    body: ${error}
+```
+
+A loop accepts at most 200 items and runs at most 10 concurrently. Choose
+`continue` to collect item errors or `fail-fast` to stop on the first failure.
+The time limit is an ISO 8601 duration of at most 30 days. The failure step is
+one task and receives the original `error` expression context.
+
+The run inspector keeps item results folded, with at most 200 rows. While a
+loop runs, it shows observed counts or “Running”; the final output supplies the
+total. Child runs have links back to their parent, and the parent step links to
+the child. Child runs count toward workspace run quotas. A published version
+that uses another flow prevents that flow's deletion and identifies its users.
+See the [DSL reference](../architecture/workflow-dsl-reference.md#native-rc-1-flow-controls)
+for the publication and compatibility rules.
+
+### RC 1 child history and reference retention
+
+Child runs are reachable through their parent run. Open the parent first to discover
+child links, including children waiting for approval; child runs do not appear in
+their flow's run history in RC 1.
+
+Deletion checks retain references from every published version, including older
+versions after a newer version removes the reference. Published versions cannot be
+removed. Publishing A using B, then A without B, then B using A can therefore make
+both flows undeletable. Keep this limitation in mind before publishing reciprocal
+references; removing a reference in a later version does not release deletion.

@@ -24,7 +24,12 @@ export interface FlowStreamEndEvent {
   id?: string
   status?: string
 }
-export type FlowExecutionEvent = FlowNodeStatusEvent | FlowLogLineEvent | FlowStreamEndEvent
+export interface FlowNodeProgressEvent {
+  type: 'node-progress'
+  id?: string
+  nodeId: string
+}
+export type FlowExecutionEvent = FlowNodeProgressEvent | FlowNodeStatusEvent | FlowLogLineEvent | FlowStreamEndEvent
 export interface FlowEventsError { status: number; code: string }
 export interface FlowExecutionEventsOptions {
   workspaceId: string
@@ -146,7 +151,7 @@ async function* parseFrames(reader: ReadableStreamDefaultReader<Uint8Array>): As
       const line = buffer.slice(0, match.index)
       buffer = buffer.slice(match.index + match[0].length)
       if (!line) {
-        if (data.length && ['node-status', 'log-line', 'stream-end'].includes(event)) {
+        if (data.length && ['node-status', 'node-progress', 'log-line', 'stream-end'].includes(event)) {
           let payload
           try { payload = JSON.parse(data.join('\n')) } catch { /* Ignore malformed frames. */ }
           if (payload && typeof payload === 'object') {

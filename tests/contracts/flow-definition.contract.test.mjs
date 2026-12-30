@@ -150,12 +150,8 @@ test('flow-definition: input with unsupported type fails with an enum violation'
   );
 });
 
-test('flow-definition: sub-flow node missing flowVersion fails with a required violation', () => {
-  const errors = errorsFor(validDoc({ nodes: [{ id: 'n1', type: 'sub-flow', flowId: 'child' }] }));
-  assert.ok(
-    errors.some((e) => e.keyword === 'required' && e.params.missingProperty === 'flowVersion'),
-    JSON.stringify(errors)
-  );
+test('flow-definition: sub-flow can select the latest published version at publication', () => {
+  assert.deepEqual(errorsFor(validDoc({ nodes: [{ id: 'n1', type: 'sub-flow', flowId: 'child' }] })), []);
 });
 
 test('flow-definition: valid cron trigger and parallel/branches node validate', () => {
@@ -276,4 +272,14 @@ test('flow-definition-mapping: expression engine records CEL/cel-js per ADR-11',
   assert.equal(mapping.expressionEngine.language, 'CEL');
   assert.equal(mapping.expressionEngine.implementation, 'cel-js');
   assert.equal(mapping.expressionEngine.adr, 'ADR-11');
+});
+
+test('v1.1 event triggers retain topic and filter alongside loops and sub-flows', () => {
+  const validate = new Ajv({ strict: false }).compile(JSON.parse(readFileSync(SCHEMA_PATH, 'utf8')));
+  const definition = { apiVersion: 'v1.1', name: 'Events with children',
+    triggers: [{ kind: 'platform-event', topic: 'orders', filter: { status: 'ready' } }],
+    nodes: [{ id: 'orders', type: 'map', collection: '${input.orders}', maxItems: 10, maxConcurrency: 2,
+      failurePolicy: { mode: 'continue' }, body: { id: 'child', type: 'sub-flow', flowId: 'invoice', flowVersion: '1' } }],
+  };
+  assert.equal(validate(definition), true, JSON.stringify(validate.errors));
 });

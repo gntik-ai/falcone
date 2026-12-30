@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@gntik-ai/ui'
+import { publishedFlowNames } from '../consoleFlows/deleteFailure'
 import { DeleteDialog } from '../deleteResource/DeleteDialog'
 import { deleteFlow, type FlowSummary } from './api'
 
@@ -18,7 +19,7 @@ export function DeleteFlow({ workspaceId, flow, onDeleted, onStale, fallbackFocu
     {open && <DeleteDialog name={name}
       copy={{ title: t('deleteTitle', { name }), impact: t('deleteImpact'), typedName: t('deleteTypedName', { name }), cancel: t('cancel'), confirm: t('delete'), pending: t('deleting') }}
       onDelete={() => deleteFlow(workspaceId, flow.flowId)}
-      errorMessage={(failure) => t(failure.code === 'FLOW_HAS_ACTIVE_EXECUTIONS' ? 'deleteActive' : failure.status === 403 ? 'deleteForbidden' : failure.status === 404 ? 'deleteMissing' : 'deleteError')}
+      errorMessage={(failure) => failure.code === 'FLOW_IN_USE' ? t('deleteInUse', { users: publishedFlowNames(failure) }) : t(failure.code === 'FLOW_HAS_ACTIVE_EXECUTIONS' ? 'deleteActive' : failure.status === 403 ? 'deleteForbidden' : failure.status === 404 ? 'deleteMissing' : 'deleteError')}
       onDeleted={() => { setOpen(false); onDeleted() }}
       onClose={(stale) => { setOpen(false); if (stale) onStale() }}
       finalFocus={() => trigger.current?.isConnected ? trigger.current : fallbackFocus()} />}

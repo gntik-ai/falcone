@@ -10,6 +10,7 @@ import { useCopy } from './copy'
 import { evaluateConnection } from './connectionRules'
 import { definitionToEdges, definitionToNodes, nodesToDefinition, type FlowCanvasEdge, type FlowCanvasNode, type FlowCanvasNodeData, type FlowEdgeKind } from './flowGraphModel'
 import { flowNodeTypes } from './nodes/nodeTypes'
+import { FlowSettings } from './panels/FlowSettings'
 import { NodePropertyPanel } from './panels/NodePropertyPanel'
 import { groupErrorsByNode, validateFlowSemantics } from './semanticValidation'
 import { parseYamlToFlow, serializeFlowToYaml } from './yaml-serialiser'
@@ -35,7 +36,7 @@ function normalizeDefinition(
   return {
     ...emptyDefinition(name),
     ...definition,
-    apiVersion: definition.apiVersion === 'v1.0' ? definition.apiVersion : 'v1.0',
+    apiVersion: definition.apiVersion === 'v1.1' ? 'v1.1' : 'v1.0',
     name: typeof definition.name === 'string' && definition.name.trim() ? definition.name : name,
     nodes: Array.isArray(definition.nodes) ? definition.nodes : []
   }
@@ -44,7 +45,7 @@ function normalizeDefinition(
 function nodeDisplayLabel(dsl: FlowNode): string {
   if (dsl.name && dsl.name.trim()) return dsl.name
   if (dsl.type === 'task') return dsl.taskType
-  if (dsl.type === 'sub-flow') return `${dsl.flowId}@${dsl.flowVersion}`
+  if (dsl.type === 'sub-flow') return dsl.flowVersion ? `${dsl.flowId}@${dsl.flowVersion}` : dsl.flowId
   return dsl.type
 }
 
@@ -152,7 +153,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
   const currentDefinition = useMemo(
     () =>
       nodesToDefinition(
-        baseDefinition,
+        nodes.some(node => node.type === 'map') ? { ...baseDefinition, apiVersion: 'v1.1' } : baseDefinition,
         nodes as unknown as FlowCanvasNode[],
         edges as unknown as FlowCanvasEdge[]
       ),
@@ -178,6 +179,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
   const flushYamlToCanvas = useCallback((): boolean => {
     try {
       const definition = parseYamlToFlow(yamlText)
+      setRecord(current => current ? { ...current, definition } : current)
       setNodes(definitionToNodes(definition) as DesignerNode[])
       setEdges(definitionToEdges(definition) as Edge[])
       setServerErrors([])
@@ -320,18 +322,25 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
   }, [])
 
   const insertTask = useCallback((descriptor: TaskTypeDescriptor, position: { x: number; y: number }, keyboard: boolean) => {
-    setNodes((current) => {
-      const base = descriptor.id.replace(/[^a-zA-Z0-9_-]/g, '-')
-      let counter = 1, id = `${base}-${counter}`
-      const ids = new Set(current.map((node) => node.id))
-      while (ids.has(id)) { counter += 1; id = `${base}-${counter}` }
-      const dsl: FlowNode = { id, type: 'task', taskType: descriptor.id, input: {} }
-      if (keyboard) pendingFocus.current = id
-      return [...current, { id, type: 'task', position, data: { dsl, label: nodeDisplayLabel(dsl), validationErrors: [] } }]
+    const base = descriptor.id.replace(/[^a-zA-Z0-9_-]/g, '-')
+    let counter = 1, id = `${base}-${counter}`
+    const ids = new Set(nodes.map(node => node.id))
+    while (ids.has(id)) { counter += 1; id = `${base}-${counter}` }
+    const dsl: FlowNode = descriptor.id === 'map'
+      ? { id, type: 'map', collection: '${input.items}', maxItems: 200, maxConcurrency: 10, failurePolicy: { mode: 'fail-fast' }, body: { id: `${id}-body`, type: 'task', taskType: 'http.request', input: {} } }
+      : descriptor.id === 'sub-flow' ? { id, type: 'sub-flow', flowId: '' }
+      : { id, type: 'task', taskType: descriptor.id, input: {} }
+    if (keyboard) pendingFocus.current = id
+    setNodes(current => [...current, { id, type: dsl.type, position, data: { dsl, label: nodeDisplayLabel(dsl), validationErrors: [] } }])
+    if (viewMode !== 'canvas') setYamlText(text => {
+      try {
+        const definition = parseYamlToFlow(text)
+        return serializeFlowToYaml({ ...definition, ...(dsl.type === 'map' ? { apiVersion: 'v1.1' } : {}), nodes: [...definition.nodes, dsl] })
+      } catch { return text }
     })
     setServerErrors([])
     setDirty(true)
-  }, [])
+  }, [nodes, viewMode])
   const onInsert = useCallback((descriptor: TaskTypeDescriptor) => {
     const bounds = canvasRef.current?.getBoundingClientRect()
     insertTask(descriptor, screenToFlowPosition({ x: bounds ? bounds.left + bounds.width / 2 : 0, y: bounds ? bounds.top + bounds.height / 2 : 0 }), true)
@@ -357,6 +366,9 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
 
   // Property-panel edits flow straight into the in-memory DSL model (no save).
   const onChangeDsl = useCallback((nodeId: string, nextDsl: FlowNode) => {
+    // The canvas snapshot can lag behind YAML edits and keeps connections in edges.
+    const previousDsl = nodes.find(node => node.id === nodeId)?.data.dsl as FlowNode | undefined
+    const changedKeys = (Array.from(new Set([...Object.keys(previousDsl ?? {}), ...Object.keys(nextDsl)])) as (keyof FlowNode)[]).filter(key => key !== 'next' && JSON.stringify(previousDsl?.[key]) !== JSON.stringify(nextDsl[key]))
     setNodes((current) =>
       current.map((node) =>
         node.id === nodeId
@@ -364,9 +376,23 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
           : node
       )
     )
+    if (viewMode === 'side-by-side') setYamlText(text => {
+      try {
+        const definition = parseYamlToFlow(text)
+        return serializeFlowToYaml({ ...definition, nodes: definition.nodes.map(node => {
+          if (node.id !== nodeId) return node
+          const updated = { ...node }
+          for (const key of changedKeys) {
+            if (Object.prototype.hasOwnProperty.call(nextDsl, key)) Object.assign(updated, { [key]: nextDsl[key] })
+            else delete updated[key]
+          }
+          return updated
+        }) })
+      } catch { return text }
+    })
     setServerErrors([])
     setDirty(true)
-  }, [])
+  }, [viewMode, nodes])
 
   const selectNode = useCallback((nodeId: string) => {
     setNodes((current) => current.map((node) => ({ ...node, selected: node.id === nodeId })))
@@ -539,6 +565,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
   </div>
   if (loadFailure && record === null) return <section><h1 className="text-lg font-semibold">{t('title')}</h1><LoadFailure error={loadFailure} retry={() => void load()} /></section>
   if (loading && record === null) return <Loading />
+  const settingsDefinition = resolveDefinitionToSave()
   const status = record?.status?.trim() || 'draft'
   const statusLabel = ['draft', 'published', 'archived', 'failed'].includes(status) ? t(`status.${status}`) : status
   return <CanvasLayout embedded={true} fullScreen={false} mainId="flow-designer-canvas" mainLabel={t('view')} skipLinkLabel={t('canvas')} className="console-flow-designer min-w-0" data-testid="console-flow-designer-page"
@@ -546,7 +573,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
     paletteOpen={paletteOpen} defaultPaletteOpen={true} onPaletteOpenChange={setPaletteOpen} paletteLabel={t('palette')}
     palette={<FlowPalette workspaceId={workspaceId} onCatalogLoaded={setTaskTypes} onInsert={onInsert} />}
     inspectorOpen={inspectorOpen} defaultInspectorOpen={true} onInspectorOpenChange={setInspectorOpen} inspectorLabel={t('inspector')}
-    inspector={selectedNode && viewMode !== 'yaml' ? <div onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); const id = selectedNode.id; setNodes((current) => current.map((node) => ({ ...node, selected: false }))); requestAnimationFrame(() => focusNode(id)) } }}><NodePropertyPanel key={selectedNode.id} workspaceId={workspaceId} node={selectedNode} taskTypes={taskTypes} stepIds={nodes.map((node) => node.id)} onChangeDsl={onChangeDsl} /></div> : <Text variant="body" tone="muted">{t('inspectorEmpty')}</Text>}
+    inspector={selectedNode && viewMode !== 'yaml' ? <div onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); const id = selectedNode.id; setNodes((current) => current.map((node) => ({ ...node, selected: false }))); requestAnimationFrame(() => focusNode(id)) } }}><NodePropertyPanel workspaceId={workspaceId} key={selectedNode.id} node={selectedNode} taskTypes={taskTypes} stepIds={nodes.map((node) => node.id)} onChangeDsl={onChangeDsl} /></div> : settingsDefinition ? <FlowSettings workspaceId={workspaceId} definition={settingsDefinition} taskTypes={taskTypes} onChange={(definition) => { if (viewMode !== 'canvas') setYamlText(serializeFlowToYaml(definition)); else setRecord(current => current ? { ...current, definition } : current); setDirty(true) }} /> : <Text variant="body" tone="muted">{t('inspectorEmpty')}</Text>}
     console={allProblems.length ? <FlowProblemsPanel problems={allProblems} onSelectNode={selectNode} /> : null} consoleLabel={t('problems', { count: allProblems.length })} consoleActions={null}
     consoleOpen={consoleOpen} defaultConsoleOpen={true} onConsoleOpenChange={setConsoleOpen}
     header={<div className="min-w-0 w-full space-y-3">

@@ -4,6 +4,19 @@ import { isDeepStrictEqual } from 'node:util';
 import { clientError } from './errors.mjs';
 
 export const FLOW_CHAIN_HEADER = 'x-falcone-flow-chain-length';
+
+function isStorableEventInput(input) {
+  const pending = [input];
+  while (pending.length) {
+    const value = pending.pop();
+    // Unicode mode matches lone surrogates while allowing valid surrogate pairs.
+    if (typeof value === 'string' && /[\u0000\uD800-\uDFFF]/u.test(value)) return false;
+    if (value && typeof value === 'object') {
+      for (const [key, child] of Object.entries(value)) pending.push(key, child);
+    }
+  }
+  return true;
+}
 // Workspace topic identity prevents offset reuse after deletion and recreation.
 // Legacy registrations retain an empty delivery identity until their topic changes.
 export const eventDeliveryKey = (reg, topic, partition, offset) => `pe:${createHash('sha256').update(JSON.stringify([reg.tenant_id, reg.workspace_id, reg.trigger_id, topic, partition, offset, ...(reg.delivery_identity ? [reg.delivery_identity] : [])])).digest('hex')}`;
@@ -144,6 +157,7 @@ export function createEventDeliveryHandler({ store, prepare, send, accept, start
       let value = message.value?.toString() ?? null;
       try { value = JSON.parse(value); } catch { /* Non-JSON messages remain text. */ }
       const input = { event: { topic, key: message.key?.toString() ?? null, headers, value, timestamp: message.timestamp ?? null } };
+      if (!isStorableEventInput(input)) return finish('INVALID_EVENT_INPUT');
       if (Buffer.byteLength(JSON.stringify(input)) > 256 * 1024) return finish('EVENT_TOO_LARGE');
       if (reg.trigger_def?.filter && !Object.entries(reg.trigger_def.filter).every(([field, expected]) => value && typeof value === 'object' && Object.hasOwn(value, field) && isDeepStrictEqual(value[field], expected))) return finish('filtered');
       if (!state.receipt && (!state.admittedAt || state.admittedAt <= now() - 60000) && await recentCount(now() - 60000) >= 60) return 1000;

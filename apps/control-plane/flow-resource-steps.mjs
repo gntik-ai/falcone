@@ -21,11 +21,11 @@ async function resourceStep(ctx, type) {
   const authority = await authorizeFlowRun(ctx, parse, 'The body must be {operationId, attemptId, params}.');
   if (authority.statusCode) return authority;
   const { claims: { tenantId, workspaceId, runId }, flowId, request } = authority;
-  const principal = `flow:${flowId}`;
+  const principal = `flow:${authority.rootFlowId}`;
   const { params, operationId, attemptId } = request;
   let resourceId;
   const audited = answer => ({ ...answer, auditActor: principal, auditScope: { tenantId, workspaceId, ...(resourceId ? { resourceId } : {}) },
-    flowAudit: { flowId, runId, operationId, attemptId, stepType: type, ...(resourceId ? { resourceId } : {}) } });
+    flowAudit: { flowId, runId: authority.actualRunId, ...(authority.actualRunId !== runId ? { rootRunId: runId } : {}), operationId, attemptId, stepType: type, ...(resourceId ? { resourceId } : {}) } });
   try {
     assertPayloadSize({ params }, 'input');
     const identity = { tenantId, workspaceId, workspaceIds: [workspaceId], sub: principal, actorType: 'service_account', roles: ['workspace_service_account'] };

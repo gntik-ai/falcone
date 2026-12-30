@@ -68,3 +68,11 @@ export function isExpressionParseable(expression: string): boolean {
   if (typeof expression !== 'string' || expression.trim().length === 0) return false
   return defaultExpressionEngine.parse(expression).ok
 }
+
+// Delegate template scanning and syntax rules to the shared native validator.
+export function isTemplateParseable(value: string): boolean {
+  const { errors } = validateFlowDefinition({ nodes: [
+    { id: 'template', type: 'task', taskType: 'http.request', input: { value } }
+  ] }, { nativeFlow: true })
+  return !errors.some((error: ValidationError) => error.code === 'FLW-E005')
+}

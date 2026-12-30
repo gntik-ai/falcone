@@ -56,7 +56,7 @@ function RunView({ workspaceId, flowId, executionId }: { workspaceId: string; fl
       })])
       const [flow, execution] = await (first ? (firstRequest.current ??= request()) : request())
       if (!mounted.current || ticket !== latestLoad.current) return
-      setRecord(flow); setDetail(execution)
+      setRecord(execution.definition ? { ...flow, definition: execution.definition } : flow); setDetail(execution)
     } catch (cause) {
       if (mounted.current && ticket === latestLoad.current) setFailure(failureFrom(cause))
     } finally {
@@ -71,6 +71,13 @@ function RunView({ workspaceId, flowId, executionId }: { workspaceId: string; fl
     // One polite announcement per live status change.
     onStatusChange: (nodeId, status) => announce(t('nodeStatusChanged', { node: nodeId, status: t(`nodeStatus.${status}`, { defaultValue: status }) }), 'polite'),
   })
+  // Refresh aggregate loop data after live item changes; keep bursts to one read.
+  const hasLoop = record?.definition?.nodes?.some(node => node.type === 'map') === true
+  useEffect(() => {
+    if (!hasLoop || terminal || (stream.nodeStatuses.size === 0 && stream.progressRevision === 0)) return
+    const timer = setTimeout(() => { void load() }, 300)
+    return () => clearTimeout(timer)
+  }, [hasLoop, terminal, stream.nodeStatuses, stream.progressRevision, load])
   // When the stream ends the run is terminal: reload the detail for the final static render.
   useEffect(() => { if (stream.ended) void load() }, [stream.ended, load])
   const nodeStatuses = useMemo(() => terminal && detail?.nodes !== undefined ? staticStatusesFromDetail(detail) : mergeStatuses(staticStatusesFromDetail(detail), stream.nodeStatuses), [detail, stream.nodeStatuses, terminal])
@@ -131,6 +138,7 @@ function RunView({ workspaceId, flowId, executionId }: { workspaceId: string; fl
           : connection === 'live' ? <StatusDot tone="success" pulse={true} label={t('live')} data-testid="run-streaming-indicator" />
             : <StatusDot tone="neutral" pulse={false} label={t('notLive')} data-testid="run-not-live-indicator" />}
       </div>
+      {detail?.parentRun && <a href={`${runsHref(detail.parentRun.flowId)}/${encodeURIComponent(detail.parentRun.executionId)}`}>{t('parentRun')}</a>}
       {definition && <Actions workspaceId={workspaceId} flowId={flowId} executionId={executionId} status={detail?.status} waitingApproval={canDecide ? waitingApproval : null} replay={detail?.input != null && detail.version != null ? { input: detail.input, version: detail.version } : undefined}
         onCancelled={() => void load()} onSignalSent={() => void load()} onRetried={(id) => navigate(`${runsHref(flowId)}/${encodeURIComponent(id)}`)} />}
       {waitingApprovals.map(waiting => {
@@ -143,6 +151,8 @@ function RunView({ workspaceId, flowId, executionId }: { workspaceId: string; fl
       })}
       <Decisions waitingNodeId={waitingApproval?.nodeId ?? null} nodes={detail?.nodes ?? []} />
       {detail && <div className="grid min-w-0 gap-3 sm:grid-cols-2">{(['input', 'result'] as const).map((key) => <section key={key} aria-label={t(`runData.${key}`)}><h2>{t(`runData.${key}`)}</h2><pre className="max-h-64 overflow-auto whitespace-pre-wrap wrap-anywhere" data-testid={`run-${key}`}>{JSON.stringify(detail[key] ?? null, null, 2)}</pre></section>)}</div>}
+      {detail?.error && <section role="status"><h2>{t('error')}</h2><p>{detail.error.code === 'RUN_TIMEOUT' ? t('runTimeLimitPassed') : detail.error.message ?? detail.error.code}</p></section>}
+      {detail?.onFailure !== undefined && <section><h2>{t('failureResult')}</h2><pre>{JSON.stringify(detail.onFailure, null, 2)}</pre></section>}
       {failure && <div role="status" data-testid="run-reload-error"><InlineCallout tone="destructive" title={t('loadFailed')} description="" actions={[]} labels={{ title: t('loadFailed'), description: '', upgrade: '', viewUsage: '' }} icon={null} dismissible={false} open={true} onDismiss={undefined} className="min-w-0" /></div>}
       {(connection === 'reconnecting' || connection === 'unavailable') && <div role="status" data-testid="run-stream-notice">
         <InlineCallout tone="warning" title={t(connection === 'reconnecting' ? 'reconnectingTitle' : 'unavailableTitle')} description={t(connection === 'reconnecting' ? 'reconnectingDescription' : 'unavailableDescription')} actions={[]}

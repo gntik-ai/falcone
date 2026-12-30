@@ -462,3 +462,65 @@ test.each(['en', 'es'] as const)('parallel approvals show every policy and selec
   fireEvent.click(await screen.findByTestId('confirm-action-confirm'))
   await waitFor(() => expect(calls().some(call => call.path === secondSignal)).toBe(true))
 })
+
+test.each(['en', 'es'] as const)('native run controls retain the original failure beside the failure result in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'en' ? en : es
+  setup('failed', { [`GET ${executionPath}`]: { ...executionVariants.failed,
+    error: { code: 'TASK_FAILED', message: 'Original step failed' }, onFailure: { notificationSent: true },
+    parentRun: { flowId: 'parent', executionId: 'parent-run' },
+  } })
+  open(); await ready()
+  expect(screen.getByText('Original step failed')).toBeVisible()
+  expect(screen.getByRole('heading', { name: copy.failureResult })).toBeVisible()
+  expect(screen.getByText(/"notificationSent": true/)).toBeVisible()
+  expect(screen.getByRole('link', { name: copy.parentRun })).toHaveAttribute('href', '/console/flows/parent/runs/parent-run')
+})
+
+test.each(['en', 'es'] as const)('native run explains that its time limit passed in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'en' ? en : es
+  setup('failed', { [`GET ${executionPath}`]: { ...executionVariants.failed, error: { code: 'RUN_TIMEOUT' } } })
+  open(); await ready()
+  expect(screen.getByText(copy.runTimeLimitPassed)).toBeVisible()
+})
+
+test.each(['en', 'es'] as const)('loop item status and child links appear in the folded inspector list in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'en' ? en : es
+  const { Inspector } = await import('../src/pages/consoleFlowRun/Inspector')
+  render(<MemoryRouter><Inspector nodeId="loop" liveStatus={null} onClose={vi.fn()} detail={{ nodeId: 'loop', status: 'completed', input: null, output: null, error: null, attempts: [],
+    loop: { done: 1, failed: 0, total: 1, items: [{ index: 0, status: 'completed', result: 'ok', error: null, childRun: { flowId: 'child', executionId: 'child-run' } }] },
+  }} /></MemoryRouter>)
+  const summary = screen.getByText(copy.loopItems)
+  expect(summary.closest('details')).not.toHaveAttribute('open')
+  fireEvent.click(summary)
+  expect(screen.getByText(copy.loopItemStatus.replace('{index}', '0').replace('{status}', copy.nodeStatus.completed))).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: copy.childRun })).toHaveAttribute('href', '/console/flows/child/runs/child-run')
+})
+
+test.each(['en', 'es'] as const)('fail-fast loop shows finished counts and item errors in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'en' ? en : es
+  const { Inspector } = await import('../src/pages/consoleFlowRun/Inspector')
+  render(<MemoryRouter><Inspector nodeId="loop" liveStatus={null} onClose={vi.fn()} detail={{ nodeId: 'loop', status: 'failed', input: null, output: null, error: null, attempts: [],
+    loop: { ended: true, done: 3, failed: 1, items: [{ index: 3, status: 'failed', result: null, error: { message: 'Item failed' } }] },
+  }} /></MemoryRouter>)
+  expect(screen.getByText(locale === 'en' ? '3 done, 1 failed' : '3 completados, 1 fallido')).toBeVisible()
+  expect(screen.queryByText(copy.loopStarted)).not.toBeInTheDocument()
+  const summary = screen.getByText(copy.loopItems)
+  expect(summary.closest('details')).not.toHaveAttribute('open')
+  expect(screen.getByText(/Item failed/)).toBeInTheDocument()
+})
+
+test.each(['en', 'es'] as const)('terminal loop without observed items never says running in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'en' ? en : es
+  const { Inspector } = await import('../src/pages/consoleFlowRun/Inspector')
+  for (const status of ['completed', 'failed', 'skipped'] as const) {
+    const view = render(<MemoryRouter><Inspector nodeId="loop" liveStatus={null} onClose={vi.fn()} detail={{ nodeId: 'loop', status, input: null, output: null, error: null, attempts: [], loop: { done: 0, failed: 0, items: [] } }} /></MemoryRouter>)
+    expect(screen.getByText(locale === 'en' ? '0 done, 0 failed' : '0 completados, 0 fallidos')).toBeVisible()
+    expect(screen.queryByText(copy.loopStarted)).not.toBeInTheDocument()
+    view.unmount()
+  }
+})

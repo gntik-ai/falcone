@@ -21,7 +21,7 @@ async function fixture(t) {
   const pools = [0, 1].map(() => new pg.Pool({ connectionString: databaseUrl, max: 1, options: `-c search_path=${schema},public` }));
   const identity = { tenantId: schema, workspaceId: 'Beta', actorId: 'operator', roles: ['workspace_admin'] };
   let clock = Date.now() + 10000, failSend = false, loseResponse = false, failAccept = false, failQuota = false, watermark = 0;
-  const runs = new Map(), audits = [], commits = [], timers = [], registries = [], executors = [], stores = [], backends = [], handlers = [];
+  const runs = new Map(), audits = [], commits = [], timers = [], registries = [], executors = [], stores = [], backends = [], handlers = [], definitionRequests = [];
   const keys = generateKeyPairSync('ed25519');
   t.after(async () => {
     await Promise.all(registries.map(registry => registry.close()));
@@ -39,7 +39,11 @@ async function fixture(t) {
         const body = request.body ? JSON.parse(request.body) : null, path = new URL(url).pathname;
         const response = (data, status = 200) => new Response(JSON.stringify(data), { status });
         if (request.method === 'GET') return response({ runs: [] });
-        if (path === '/definitions') return response({ flowRef: body.flowRef ?? body.flowId, compiledPlanHash: `sha256:${'a'.repeat(64)}` });
+        if (path === '/definitions') {
+          definitionRequests.push(body);
+          return response({ flowRef: body.flowRef ?? body.flowId, compiledPlanHash: `sha256:${'a'.repeat(64)}` });
+        }
+        if (path.endsWith('/rerun')) return response({ runId: randomUUID(), acceptance: 'accepted', rerunOf: path.split('/')[2] }, 201);
         assert.equal(path, '/runs');
         if (failSend) throw new Error('Temporary engine outage');
         let row = runs.get(body.idempotencyKey);
@@ -78,11 +82,11 @@ async function fixture(t) {
     await registries[1].refreshConsumerSubscriptions();
     return result;
   }
-  async function deliver(offset = '0', value = { order: 1 }, headers = {}, index = 0, timestamp = clock, topic = 'evt.Beta.beta-events') {
-    await handlers[index]({ topic, partition: 0, message: { offset, value: Buffer.isBuffer(value) ? value : Buffer.from(JSON.stringify(value)), key: Buffer.from('order-1'), timestamp: String(timestamp), headers }, pause: () => () => {} });
+  async function deliver(offset = '0', value = { order: 1 }, headers = {}, index = 0, timestamp = clock, topic = 'evt.Beta.beta-events', key = Buffer.from('order-1')) {
+    await handlers[index]({ topic, partition: 0, message: { offset, value: Buffer.isBuffer(value) ? value : Buffer.from(JSON.stringify(value)), key, timestamp: String(timestamp), headers }, pause: () => () => {} });
   }
   const outcomes = async () => (await pools[0].query('SELECT * FROM flow_event_deliveries ORDER BY delivery_key')).rows;
-  return { pools, stores, registries, executors, backends, identity, publish, deliver, runs, audits, commits, timers, outcomes,
+  return { pools, stores, registries, executors, backends, identity, publish, deliver, runs, audits, commits, timers, outcomes, definitionRequests,
     watermark(value) { watermark = value; },
     advance(ms) { clock += ms; }, now: () => clock,
     failSend(value) { failSend = value; }, loseResponse(value) { loseResponse = value; }, failAccept(value) { failAccept = value; }, failQuota(value) { failQuota = value; } };
@@ -120,6 +124,44 @@ test('publication boundary, exact filters, text and 256 KiB refusal are durable'
   assert.ok((await f.outcomes()).some(row => row.state.result === 'EVENT_TOO_LARGE'));
   await f.publish('plain', []);
   assert.equal((await f.pools[0].query("SELECT * FROM flow_trigger_registrations WHERE flow_id='plain'")).rowCount, 0);
+});
+
+test('unstorable event text is permanently refused before preparation and releases the partition', { skip: !databaseUrl }, async t => {
+  const f = await fixture(t); await f.publish();
+  const requestsBefore = f.definitionRequests.length;
+  const invalid = [
+    { value: Buffer.from([65, 0, 66]) },
+    { value: { a: 'x\u0000y' } },
+    { value: { a: '\ud800' } },
+    { value: { nested: [{ '\udfff': 'value' }] } },
+    { value: { nested: { 'x\u0000y': true } } },
+    { key: Buffer.from([65, 0, 66]) },
+    { key: '\ud800' },
+    { headers: { 'x\u0000y': Buffer.from('value') } },
+    { headers: { '\udfff': Buffer.from('value') } },
+    { headers: { name: Buffer.from([65, 0, 66]) } },
+    { headers: { name: ['valid', '\ud800'] } },
+  ];
+  for (const [index, item] of invalid.entries()) {
+    const offset = String(index);
+    for (const pod of [0, 1]) await f.deliver(offset, item.value ?? {}, item.headers ?? {}, pod, f.now(), 'evt.Beta.beta-events', item.key);
+    assert.equal(f.commits.at(-1).offset, String(index + 1));
+  }
+  assert.equal(f.runs.size, 0);
+  assert.equal(f.definitionRequests.length, requestsBefore);
+  assert.equal((await f.pools[0].query('SELECT * FROM public.flow_execution_credentials WHERE tenant_id=$1', [f.identity.tenantId])).rowCount, 0);
+  const rows = await f.outcomes();
+  assert.equal(rows.length, invalid.length);
+  for (const { state } of rows) {
+    assert.equal(state.result, 'INVALID_EVENT_INPUT');
+    assert.equal(state.attempts, 0);
+    assert.equal(state.prepared, undefined);
+    assert.equal(state.retryAt, undefined);
+    assert.equal(typeof state.acknowledgedAt, 'number');
+  }
+  await f.deliver(String(invalid.length), { text: 'Valid supplementary Unicode: 😀' });
+  assert.equal(f.runs.size, 1);
+  assert.equal([...f.runs.values()][0].body.input.event.value.text, 'Valid supplementary Unicode: 😀');
 });
 
 test('accepted response loss and receipt persistence recover across pods with one immutable request', { skip: !databaseUrl }, async t => {
@@ -348,4 +390,26 @@ test('serialized event input boundaries include envelope and JSON escaping', { s
   await f.deliver('3', Buffer.from('"'.repeat(140 * 1024)));
   assert.equal(f.runs.size, 1);
   assert.equal((await f.outcomes()).filter(row => row.state.result === 'EVENT_TOO_LARGE').length, 2);
+});
+
+test('native run schema retains child routing and event chain storage together', { skip: !databaseUrl }, async t => {
+  const f = await fixture(t);
+  const columns = (await f.pools[0].query("SELECT column_name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='flow_native_runs'")).rows.map(row => row.column_name);
+  for (const column of ['flow_ref', 'parent_execution_id', 'input']) assert.ok(columns.includes(column), column);
+  assert.ok((await f.pools[0].query("SELECT to_regclass('flow_event_run_chains') AS name")).rows[0].name);
+});
+
+test('Native retries preserve event chain length across pods and repeated retries', { skip: !databaseUrl }, async t => {
+  const h = await fixture(t);
+  await h.publish();
+  await h.deliver('0', { order: 1 }, { [FLOW_CHAIN_HEADER]: '4' });
+  let row = (await h.pools[0].query('SELECT execution_id FROM flow_native_runs')).rows[0];
+  for (const index of [1, 0]) {
+    const result = await h.executors[index].executeFlows({ operation: 'retry_execution', identity: h.identity,
+      flowId: 'flow', executionId: row.execution_id }, { workflowBackend: h.backends[index] });
+    const chain = await h.pools[0].query('SELECT chain_length FROM flow_event_run_chains WHERE tenant_id=$1 AND workspace_id=$2 AND run_id=$3',
+      [h.identity.tenantId, h.identity.workspaceId, result.runId]);
+    assert.equal(chain.rows[0].chain_length, 5);
+    row = { execution_id: result.executionId };
+  }
 });

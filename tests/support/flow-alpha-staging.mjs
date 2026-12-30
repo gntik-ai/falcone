@@ -244,7 +244,8 @@ export async function runFlowStaging(config, env = process.env, options = {}) {
       const executionRows = async () => (await pool.query(`SELECT execution_id FROM flow_backend_locators WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3
         UNION SELECT execution_id FROM flow_native_runs WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3 ORDER BY execution_id`, [config.tenantId, config.workspaceId, config.refusedFlowId])).rows;
       const control = await store.getLatestVersion({ ...config, flowId: config.refusedFlowId, includeDefinition: true });
-      const unsupported = control?.definition?.nodes?.filter(node => !NATIVE_NODE_KINDS.includes(node.type)) ?? [];
+      const unsupported = control?.definition?.nodes?.filter(node => !NATIVE_NODE_KINDS.includes(node.type)
+        || (node.type === 'sub-flow' && !/^sha256:[a-f0-9]{64}$/.test(node.compiledPlanHash ?? ''))) ?? [];
       assert.ok(unsupported.length, 'CONTROL_UNSUPPORTED_NODE_REQUIRED');
       const before = await executionRows();
       const response = await (dependencies.fetch ?? fetch)(new URL(path, origin), { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30000), headers: { authorization: `Bearer ${env.FLOW_ALPHA_API_TOKEN}`, 'content-type': 'application/json' }, body: '{}' });

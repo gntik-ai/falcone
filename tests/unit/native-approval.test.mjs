@@ -41,7 +41,7 @@ function fakeEngine({ timedOut } = {}) {
       ...(state.decision ? [{ sequence: 3, kind: 'node.decided', nodeId: 'review', output: state.decision }] : [])];
     if (path.endsWith('/events')) return { status: 200, body: { events, nextAfter: events.at(-1).sequence, terminal: false } };
     const { comment, ...decision } = state.decision ?? {};
-    if (path.endsWith('/nodes')) return { status: 200, body: { runId, nodes: [{ nodeId: 'review', status: state.waiting ? 'waiting' : state.cancelled ? 'cancelled' : 'done', ...(state.decision ? { decision } : {}) }] } };
+    if (new URL(path, 'http://engine').pathname.endsWith('/nodes')) return { status: 200, body: { runId, nodes: [{ nodeId: 'review', status: state.waiting ? 'waiting' : state.cancelled ? 'cancelled' : 'done', ...(state.decision ? { decision } : {}) }] } };
     return { status: 200, body: { runId, acceptance: 'accepted', executionStatus: state.waiting ? 'waiting' : 'running', terminalOutcome: 'none' } };
   };
   return { state, handler };

@@ -9,6 +9,7 @@ export interface FlowRunStream {
   nodeStatuses: Map<string, NodeStatusSnapshot>
   connection: StreamConnection
   ended: boolean
+  progressRevision: number
 }
 
 // The console-api stream client reconnects on its own and exposes no signal for a drop, so the
@@ -54,6 +55,7 @@ export function useFlowRunStream({ workspaceId, executionId, enabled, onStatusCh
 }): FlowRunStream {
   const [nodeStatuses, setNodeStatuses] = useState<Map<string, NodeStatusSnapshot>>(new Map())
   const [connection, setConnection] = useState<StreamConnection>('idle')
+  const [progressRevision, setProgressRevision] = useState(0)
   const [ended, setEnded] = useState(false)
   const latest = useRef(new Map<string, NodeStatusSnapshot>())
   const notify = useRef(onStatusChange)
@@ -99,6 +101,8 @@ export function useFlowRunStream({ workspaceId, executionId, enabled, onStatusCh
           latest.current = new Map(latest.current).set(frame.nodeId, snapshot)
           setNodeStatuses(latest.current)
           if (previous?.status !== frame.status) notify.current(frame.nodeId, frame.status)
+        } else if (frame.type === 'node-progress') {
+          setProgressRevision(value => value + 1)
         } else if (frame.type === 'stream-end') {
           finished = true; setConnection('idle'); setEnded(true); stream.close()
         }
@@ -110,5 +114,5 @@ export function useFlowRunStream({ workspaceId, executionId, enabled, onStatusCh
     return () => { active = false; stopObserving(); stream.close() }
   }, [workspaceId, executionId, enabled])
 
-  return { nodeStatuses, connection: enabled ? connection : 'idle', ended }
+  return { nodeStatuses, connection: enabled ? connection : 'idle', ended, progressRevision }
 }

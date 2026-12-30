@@ -20,7 +20,7 @@ export function SubFlowNode({ data, selected }: NodeProps) {
         icon={Workflow}
         selected={selected}
         validationErrors={nodeData.validationErrors}
-        badges={[`${dsl.flowId}@${dsl.flowVersion}`]}
+        badges={[dsl.flowVersion ? `${dsl.flowId}@${dsl.flowVersion}` : dsl.flowId]}
       />
       <Handle type="source" position={Position.Bottom} id="next" />
     </>

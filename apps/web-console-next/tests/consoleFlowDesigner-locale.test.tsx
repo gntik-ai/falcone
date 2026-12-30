@@ -32,3 +32,11 @@ test('the whole-page locale scan keeps toast names and English chrome in YAML', 
   expect(collectDesignerLocaleValues('v1.0')).toContain('Notifications')
   expect(collectDesignerLocaleValues('v1.0')).toContain('Search...')
 })
+
+test.each(['en', 'es'] as const)('native engine field limits use the designer catalog in %s', async locale => {
+  const { describeFlowValidationError } = await import('../src/pages/consoleFlowDesigner/validation-errors')
+  const { default: catalog } = await import(`../src/locales/${locale}/pages.console-flow-designer-page.json`)
+  for (const [field, key] of Object.entries({ maxItems: 'maxItemsHint', maxConcurrency: 'maxConcurrencyHint', failurePolicy: 'failurePolicyHint', timeout: 'runTimeoutHint' })) {
+    expect(describeFlowValidationError({ code: 'NATIVE_LIMIT_UNSUPPORTED', nodeId: null, params: { field } }, locale)).toBe(catalog[key])
+  }
+})

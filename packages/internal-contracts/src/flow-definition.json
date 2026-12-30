@@ -30,6 +30,14 @@
       "minItems": 1,
       "items": { "$ref": "#/definitions/node" }
     },
+    "timeout": {
+      "type": "string",
+      "description": "Native run time limit as an ISO 8601 duration, at most 30 days. Publication checks the engine limit."
+    },
+    "onFailure": {
+      "description": "One native task, run after a failure with error in its expression context.",
+      "allOf": [{ "$ref": "#/definitions/taskNode" }, { "not": { "required": ["next"] } }]
+    },
     "canvasMetadata": {
       "$ref": "#/definitions/canvasMetadata"
     }
@@ -381,7 +389,7 @@
     },
     "subFlowNode": {
       "type": "object",
-      "required": ["id", "type", "flowId", "flowVersion"],
+      "required": ["id", "type", "flowId"],
       "additionalProperties": false,
       "properties": {
         "id": { "$ref": "#/definitions/nodeId" },
@@ -390,6 +398,11 @@
         "flowId": {
           "type": "string",
           "minLength": 1
+        },
+        "compiledPlanHash": {
+          "type": "string",
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "description": "Executor-owned child plan hash resolved at publication."
         },
         "flowVersion": {
           "type": "string",

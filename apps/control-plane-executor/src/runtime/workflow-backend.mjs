@@ -1,4 +1,5 @@
 import { ensureFlowEventChainSchema } from './flow-event-delivery.mjs';
+import { nativeLoopProgress } from './native-loop-progress.mjs';
 import { nativeNodes, nativeRunStatus, nativeOperationNodeId } from './native-run-observability.mjs';
 import { translateNativeDefinition } from './native-flow-definition.mjs';
 import { httpIdempotencyContext } from '../../../../packages/internal-contracts/src/http-idempotency.mjs';
@@ -6,7 +7,7 @@ import { sign, randomUUID, createHash, createPrivateKey } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import Ajv from 'ajv';
 import { createNativeCohort } from './flow-native-cohort.mjs';
-import { createFlowStore } from './flow-executor.mjs';
+import { createFlowStore, buildWorkflowId } from './flow-executor.mjs';
 
 // Additive beta copy (run input, invalid_input) of the pinned alpha2 schema; see docs/contracts/workflow/upstream-additive/PROVENANCE.json.
 const schema = JSON.parse(readFileSync(new URL('../../../../docs/contracts/workflow/upstream-additive/packages/engine-api/contracts/engine-run-v1-alpha2/schema.json', import.meta.url)));
@@ -18,6 +19,14 @@ ajv.addFormat('date-time', value => !Number.isNaN(Date.parse(value)));
 ajv.addSchema(schema);
 ajv.addSchema(deadlineSchema);
 const validate = (name, value) => {
+  if (name === 'RunView' && value && typeof value === 'object') {
+    // RC 1 adds run ancestry and timing without changing the alpha receipt contract.
+    const { parentRunId, rootRunId, parentNodeId, flowRef, definitionVersion, startedAt, finishedAt, closedAt, onFailure, ...base } = value;
+    if ([parentRunId, rootRunId, parentNodeId, flowRef, definitionVersion, startedAt, finishedAt, closedAt].some(field => field != null && typeof field !== 'string')) {
+      throw failure(502, 'WORKFLOW_BACKEND_INVALID_RESPONSE', 'Invalid workflow backend RunView');
+    }
+    value = base;
+  }
   if (!ajv.getSchema(`${name.startsWith('Deadline') ? deadlineSchema.$id : schema.$id}#/definitions/${name}`)(value)) {
     throw failure(502, 'WORKFLOW_BACKEND_INVALID_RESPONSE', `Invalid workflow backend ${name}`);
   }
@@ -167,6 +176,20 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
     return { executionId, workflowId: executionId, signal: signalName, delivered: true };
   }
   const backend = {
+    async resolveInvocationRun(identity, rootRunId, runId) {
+      const visited = new Set();
+      let current = runId, actual;
+      // Verify every parent against the scoped engine, without relying on lazy console mappings.
+      while (current !== rootRunId && visited.size < 32 && !visited.has(current)) {
+        visited.add(current);
+        const view = await request('GET', `/runs/${encodeURIComponent(current)}`, identity);
+        if (view.runId !== current || !view.parentRunId || (view.rootRunId && view.rootRunId !== rootRunId)) return null;
+        actual ??= view;
+        current = view.parentRunId;
+      }
+      return current === rootRunId && typeof actual?.flowRef === 'string'
+        ? { runId, flowId: actual.flowRef } : null;
+    },
     async reconcile() {
       for (const row of await runs.unfinished?.() ?? []) {
         try {
@@ -186,9 +209,9 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
     },
     async usage(identity) {
       const mappings = runs instanceof Map ? [...runs.values()] : await runs.list(identity);
-      const owned = new Set(mappings.filter(row => row.tenantId === identity.tenantId && row.workspaceId === identity.workspaceId).map(row => row.runId));
       const usage = { starts: 0, running: 0 };
-      if (!owned.size) return usage;
+      if (!mappings.some(row => row.tenantId === identity.tenantId && row.workspaceId === identity.workspaceId)) return usage;
+      // The authenticated engine listing is workspace-scoped and includes engine-created children.
       async function scan(status, visit) {
         let cursor;
         do {
@@ -202,12 +225,12 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
       await scan(null, views => {
         for (const view of views) {
           if (Date.parse(view.startedAt) <= now() - 60_000) return false;
-          if (owned.has(view.runId) && Date.parse(view.startedAt) > now() - 60_000) usage.starts++;
+          if (Date.parse(view.startedAt) > now() - 60_000) usage.starts++;
         }
       });
       const running = new Set();
       for (const status of ['pending', 'running', 'waiting']) await scan(status, views => {
-        for (const view of views) if (owned.has(view.runId) && nativeRunStatus(view) === 'Running') running.add(view.runId);
+        for (const view of views) if (nativeRunStatus(view) === 'Running') running.add(view.runId);
       });
       usage.running = running.size;
       return usage;
@@ -337,6 +360,7 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
       if (operation === 'retry_execution') {
         const prepared = await services.prepareNativeStart({ ...params, version: row.version, nativeUsage: () => backend.usage(identity) });
         const receipt = await request('POST', `/runs/${encodeURIComponent(row.runId)}/rerun`, identity, { idempotencyKey: randomUUID() }, false, 'rerun');
+        await runs.copyEventChain?.(row, receipt.runId);
         await runs.set(prepared.workflowId, { tenantId: row.tenantId, workspaceId: row.workspaceId, flowId: row.flowId, version: row.version, input: row.input, flowRef: row.flowRef, runId: receipt.runId });
         await services.acceptNativeStart(prepared, receipt.runId);
         return { executionId: prepared.workflowId, workflowId: prepared.workflowId, runId: receipt.runId, version: row.version, status: 'Running', retriedFrom: params.executionId };
@@ -348,7 +372,7 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
         try { await runs.finish?.(params.executionId, row); } catch { /* Routing cleanup must not fail a status read. */ }
       }
       const status = nativeRunStatus(view);
-      const nodePage = await request('GET', `/runs/${encodeURIComponent(row.runId)}/nodes`, identity, undefined, false, 'nodes');
+      const nodePage = await request('GET', `/runs/${encodeURIComponent(row.runId)}/nodes?include=data`, identity, undefined, false, 'nodes');
       if (nodePage.runId !== row.runId) throw failure(502, 'WORKFLOW_BACKEND_INVALID_RESPONSE', 'Workflow backend returned another run');
       const events = [];
       let after = 0;
@@ -360,6 +384,53 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
         after = page.nextAfter;
       }
       const nodes = nativeNodes(nodePage.nodes, events, view.error);
+      const definition = await services?.nativeDefinition?.({ identity, flowId, version: row.version });
+      for (const node of nodes) {
+        const step = definition?.nodes?.find(step => step.id === node.nodeId);
+        if (step?.type === 'map') node.loop = nativeLoopProgress(node, events, nodePage.nodes);
+        const reference = step?.type === 'sub-flow' ? step : step?.body?.type === 'sub-flow' ? step.body : null;
+        if (!reference) continue;
+        const candidates = [...nodePage.nodes, ...events].filter(item => typeof item.childRunId === 'string'
+          && (step.type === 'map' ? (item.parentNodeId ?? item.nodeId) === node.nodeId && Number.isInteger(item.itemIndex) && item.itemIndex >= 0 && item.itemIndex < 200 : item.nodeId === node.nodeId));
+        const children = new Map(candidates.map(item => [step.type === 'map' ? item.itemIndex : null, item]));
+        const pending = [...children];
+        const loadChild = async ([itemIndex, candidate]) => {
+          const childRunId = candidate.childRunId;
+          const executionId = buildWorkflowId(identity.tenantId, identity.workspaceId, reference.flowId, `native-child-${childRunId}`);
+          const mapped = await runs.get(executionId);
+          const belongsToParent = mapped?.parentExecutionId === params.executionId && mapped.tenantId === row.tenantId && mapped.workspaceId === row.workspaceId && mapped.runId === childRunId && mapped.flowId === reference.flowId && Number(mapped.version) === Number(reference.flowVersion);
+          let child = candidate;
+          // Child visibility and availability must never prevent reading the parent.
+          if (!belongsToParent) {
+            try { child = await request('GET', `/runs/${encodeURIComponent(childRunId)}`, identity); }
+            catch { return; }
+          }
+          if (!belongsToParent && (child.runId !== childRunId || (child.parentRunId != null && child.parentRunId !== row.runId) || (child.flowRef != null && child.flowRef !== reference.flowId) || (child.definitionVersion != null && String(child.definitionVersion) !== String(reference.flowVersion)))) {
+            throw failure(502, 'WORKFLOW_BACKEND_INVALID_RESPONSE', 'Invalid child run relationship');
+          }
+          if (!mapped) await runs.set(executionId, { tenantId: row.tenantId, workspaceId: row.workspaceId,
+            flowId: reference.flowId, flowRef: reference.flowId, version: Number(reference.flowVersion), runId: childRunId, parentExecutionId: params.executionId }, { replay: true });
+          const link = { flowId: reference.flowId, executionId };
+          if (itemIndex === null) node.childRun = link;
+          else {
+            let item = node.loop.items.find(item => item.index === itemIndex);
+            if (!item) {
+              item = { index: itemIndex, status: child.executionStatus === 'terminal' ? child.terminalOutcome === 'succeeded' ? 'completed' : 'failed' : child.executionStatus === 'pending' ? 'scheduled' : 'started', result: child.output ?? null, error: child.error ?? null };
+              node.loop.items.push(item);
+              node.loop.items.sort((a, b) => a.index - b.index);
+            }
+            item.childRun = link;
+          }
+        };
+        await Promise.all(Array.from({ length: Math.min(5, pending.length) }, async () => {
+          while (pending.length) await loadChild(pending.shift());
+        }));
+      }
+      let parentRun;
+      if (row.parentExecutionId) {
+        const parent = await runs.get(row.parentExecutionId);
+        if (parent && parent.tenantId === identity.tenantId && parent.workspaceId === identity.workspaceId) parentRun = { flowId: parent.flowId, executionId: row.parentExecutionId };
+      }
       for (const node of nodes) if (node.status === 'waiting-approval' && services?.describeNativeApproval) {
         node.approvalPolicy = await services.describeNativeApproval({ identity, flowId, flowVersion: row.version, nodeId: node.nodeId, authorization: params.authorization });
       }
@@ -374,11 +445,15 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
           : (nodeIds.has(call.operationId) ? call.operationId : nativeOperationNodeId(call.operationId)) === node.nodeId);
         if (call) node.functionCall = { resourceId: call.resourceId, activationId: call.activationId };
       }
+      const handler = definition?.onFailure ? nodes.find(node => node.nodeId === definition.onFailure.id) : null;
+      const onFailure = view.onFailure ?? (handler && ['completed', 'failed'].includes(handler.status)
+        ? { status: handler.status, result: handler.output, error: handler.error ?? null } : undefined);
+      const hasControls = Boolean(row.parentExecutionId || (definition && (definition.timeout || definition.onFailure || definition.nodes?.some(step => ['map', 'sub-flow'].includes(step.type)))));
       const error = view.error && typeof view.error === 'object' && typeof view.error.code === 'string'
-        ? { code: view.error.code, nodeId: typeof view.error.nodeId === 'string' ? view.error.nodeId : null } : null;
+        ? { ...(hasControls ? view.error : {}), code: view.error.code, nodeId: typeof view.error.nodeId === 'string' ? view.error.nodeId : null } : null;
       const time = value => typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? value : null;
       return { executionId: params.executionId, workflowId: params.executionId, status, version: String(row.version), startedAt: time(view.startedAt) ?? time(events.find(event => event.kind === 'run.started')?.at), closedAt: time(view.closedAt) ?? (view.executionStatus === 'terminal' ? time(events.at(-1)?.at) : null),
-        input: row.input ?? null, result: view.terminalOutcome === 'succeeded' ? view.output ?? null : null, ...(error ? { error } : {}), events: [], nodes };
+        input: row.input ?? null, result: view.terminalOutcome === 'succeeded' ? view.output ?? null : null, ...(error ? { error } : {}), ...(onFailure !== undefined ? { onFailure } : {}), ...(parentRun ? { parentRun } : {}), ...(hasControls ? { definition } : {}), events: [], nodes };
     }
   };
   backend.start = backend.execute;
@@ -393,7 +468,7 @@ export function createWorkflowBackend({ nativeAlpha = false, temporalAvailable =
       // Definition reads and writes learn whether the flow would run natively for editor and server validation.
       if (nativeAlpha && nativeChecked.has(params.operation)) {
         const flowId = params.flowId ?? params.body?.flow_id ?? params.body?.flowId;
-        if (!temporalAvailable || await cohort(params.identity, flowId)) return dispatch(params, { nativeFlow: true });
+        if (!temporalAvailable || await cohort(params.identity, flowId)) return dispatch(params, { nativeFlow: true, acceptNativeDefinition: native?.acceptDefinition });
       }
       if (!lifecycle.has(params.operation)) return temporal.execute(params, dispatch);
       const starting = params.operation === 'start_execution';
@@ -499,6 +574,7 @@ export function workflowBackendFromEnv(env = process.env, { pool } = {}) {
   });
   const cohort = createNativeCohort({ pool, definitions: createFlowStore({ pool }), acceptDefinition: native.acceptDefinition });
   const backend = createWorkflowBackend({ locator, nativeAlpha: env.FLOWS_NATIVE_ALPHA === 'true', temporalAvailable: Boolean(env.TEMPORAL_ADDRESS), native, cohort: (identity, flowId) => cohort.resolve(identity, flowId) });
+  backend.resolveInvocationRun = native.resolveInvocationRun;
   backend.cohort = cohort;
   backend.reconcile = native.reconcile;
   backend.ensureSchema = async () => { await locator.ensureSchema(); await runStore.ensureSchema?.(); await cohort.ensureSchema(); };
@@ -519,6 +595,7 @@ export function createNativeRunStore(pool) {
       await pool.query(readFileSync(new URL('../migrations/006-flow-native-run-input.sql', import.meta.url), 'utf8'));
       await pool.query(readFileSync(new URL('../migrations/007-flow-native-run-flow-ref.sql', import.meta.url), 'utf8'));
       await ensureFlowEventChainSchema(pool);
+      await pool.query(readFileSync(new URL('../migrations/008-flow-native-run-parent.sql', import.meta.url), 'utf8'));
       await pool.query('REVOKE ALL ON TABLE flow_native_runs FROM PUBLIC');
       await pool.query(`DO $$ DECLARE data_role text; BEGIN
         FOREACH data_role IN ARRAY ARRAY['falcone_service', 'falcone_anon'] LOOP
@@ -560,10 +637,16 @@ export function createNativeRunStore(pool) {
     async get(executionId) {
       const { rows } = await pool.query('SELECT * FROM flow_native_runs WHERE execution_id = $1', [executionId]);
       const row = rows[0];
-      return row && { tenantId: row.tenant_id, workspaceId: row.workspace_id, flowId: row.flow_id, version: row.version, runId: row.run_id, ...(row.flow_ref ? { flowRef: row.flow_ref } : {}), ...(row.input == null ? {} : { input: row.input }), ...(row.finished_at ? { finishedAt: row.finished_at } : {}) };
+      return row && { tenantId: row.tenant_id, workspaceId: row.workspace_id, flowId: row.flow_id, version: row.version, runId: row.run_id, ...(row.flow_ref ? { flowRef: row.flow_ref } : {}), ...(row.parent_execution_id ? { parentExecutionId: row.parent_execution_id } : {}), ...(row.input == null ? {} : { input: row.input }), ...(row.finished_at ? { finishedAt: row.finished_at } : {}) };
+    },
+    async copyEventChain(row, runId) {
+      await pool.query(`INSERT INTO flow_event_run_chains (tenant_id, workspace_id, run_id, chain_length)
+        SELECT tenant_id, workspace_id, $4, chain_length FROM flow_event_run_chains
+        WHERE tenant_id=$1 AND workspace_id=$2 AND run_id=$3 ON CONFLICT DO NOTHING`,
+      [row.tenantId, row.workspaceId, row.runId, runId]);
     },
     async set(executionId, row, { replay = false } = {}) {
-      await pool.query('INSERT INTO flow_native_runs (execution_id, tenant_id, workspace_id, flow_id, version, run_id, input, flow_ref) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)' + (replay ? ' ON CONFLICT (execution_id) DO NOTHING' : ''), [executionId, row.tenantId, row.workspaceId, row.flowId, row.version, row.runId, row.input === undefined ? null : JSON.stringify(row.input), row.flowRef ?? null]);
+      await pool.query('INSERT INTO flow_native_runs (execution_id, tenant_id, workspace_id, flow_id, version, run_id, input, flow_ref, parent_execution_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)' + (replay ? ' ON CONFLICT (execution_id) DO NOTHING' : ''), [executionId, row.tenantId, row.workspaceId, row.flowId, row.version, row.runId, row.input === undefined ? null : JSON.stringify(row.input), row.flowRef ?? null, row.parentExecutionId ?? null]);
     },
   };
 }
