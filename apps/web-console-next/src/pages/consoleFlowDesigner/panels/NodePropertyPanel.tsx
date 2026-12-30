@@ -30,6 +30,7 @@ interface NodePropertyPanelProps {
   taskTypes: TaskTypeDescriptor[]
   stepIds: string[]
   onChangeDsl: (nodeId: string, next: FlowNode) => void
+  workspaceId?: string
 }
 
 function BranchPanel({ node, onChange }: { node: BranchNode; onChange: (next: BranchNode) => void }) {
@@ -197,7 +198,7 @@ export function SubFlowPanel({ node, onChange }: { node: SubFlowNode; onChange: 
   )
 }
 
-export function NodePropertyPanel({ node, taskTypes, stepIds, onChangeDsl }: NodePropertyPanelProps) {
+export function NodePropertyPanel({ node, taskTypes, stepIds, onChangeDsl, workspaceId }: NodePropertyPanelProps) {
   const { t, i18n } = useCopy()
   const nameId = useId()
   const dsl = node.data.dsl
@@ -232,9 +233,10 @@ export function NodePropertyPanel({ node, taskTypes, stepIds, onChangeDsl }: Nod
           node={dsl as TaskNode}
           descriptor={taskTypes.find((descriptor) => descriptor.id === (dsl as TaskNode).taskType)}
           onChange={apply}
+          workspaceId={workspaceId}
         />
       ) : null}
-      {dsl.type === 'map' ? <MapPanel node={dsl} taskTypes={taskTypes} onChange={apply} /> : null}
+      {dsl.type === 'map' ? <MapPanel workspaceId={workspaceId} node={dsl} taskTypes={taskTypes} onChange={apply} /> : null}
       {dsl.type === 'branch' ? <BranchPanel node={dsl as BranchNode} onChange={apply} /> : null}
       {dsl.type === 'wait' ? <WaitPanel node={dsl as WaitNode} onChange={apply} /> : null}
       {dsl.type === 'approval' ? <ApprovalPanel node={dsl as ApprovalNode} onChange={apply} /> : null}

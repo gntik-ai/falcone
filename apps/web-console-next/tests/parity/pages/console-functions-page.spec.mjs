@@ -1,3 +1,4 @@
+import { overviewEndpoints } from './overview.manifest.ts';
 import manifest, { activationPath, counts, createPath, functions3, inventoryPath } from './console-functions-page.manifest.ts';
 import { runEndpoints, runRoute, executionPath, executionVariants } from './console-flow-run-page.manifest.ts';
 import { test, expect } from '../harness.mjs';
@@ -14,7 +15,7 @@ const alertWith = (parity, text) => surface(parity).getByRole('alert').filter({ 
 
 for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
   test.describe(`console-functions-page | workspace_admin | ${locale} | ${width}`, () => {
-    test.use({ role: 'workspace_admin', locale, viewport: { width, height: 900 }, pageEndpoints: manifest.endpoints });
+    test.use({ role: 'workspace_admin', locale, viewport: { width, height: 900 }, pageEndpoints: { ...overviewEndpoints, ...manifest.endpoints } });
 
     test('unavailable runtime retry supports Tab, Enter and Space', async ({ parity }) => {
       const c = copy(parity);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { executeNativeTask } from '../../apps/workflow-worker/src/native-worker-runtime.mjs';
+import { executeNativeTask, createFunctionInvoker, createResourceStepClient, createAiCompletionInvoker } from '../../apps/workflow-worker/src/native-worker-runtime.mjs';
 
 const scope = { tenantId: 'tenant', workspaceId: 'workspace' };
 for (const nodeId of ['loop-body', 'failure-handler']) {
@@ -35,3 +35,29 @@ for (const nodeId of ['loop-body', 'failure-handler']) {
     assert.equal(reports.at(-1).report.error.code, 'RUN_SCOPE_MISMATCH');
   });
 }
+
+
+test('all internal task routes sign the actual child run alongside the root authority', async () => {
+  const task = { rootRunId: 'root', runId: 'child', operationId: 'same-node', attemptId: 'attempt' };
+  const config = { invokeOrigin: 'https://control.example', invokeAudience: 'internal' };
+  const assertion = (identity, audience, claims) => {
+    assert.deepEqual(identity, scope);
+    assert.equal(audience, 'internal');
+    assert.equal(claims.runId, 'root');
+    assert.equal(claims.taskRunId, 'child');
+    return 'synthetic-assertion';
+  };
+  let requests = 0;
+  const fetchImpl = async url => {
+    requests++;
+    assert.ok(url.startsWith('https://control.example/v1/internal/flow-runs/root/'));
+    return { status: 200, json: async () => url.endsWith('/function-invocations')
+      ? { status: 'success', activationId: 'activation', result: {}, error: null }
+      : url.endsWith('/ai-completions') ? { content: 'ok', usage: {} }
+        : { status: 'success', objectKey: 'key' } };
+  };
+  await createFunctionInvoker(config, assertion, scope, task, undefined, fetchImpl)({ name: 'fn', payload: {} });
+  await createResourceStepClient(config, assertion, scope, task, undefined, fetchImpl)('storage.put', {});
+  await createAiCompletionInvoker(config, assertion, scope, task, undefined, fetchImpl)({ ...scope, prompt: 'hello' });
+  assert.equal(requests, 3);
+});

@@ -1,7 +1,7 @@
 import { createHash, createPrivateKey, randomUUID, sign } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { setTimeout as delay } from 'node:timers/promises';
+import timers from 'node:timers/promises';
 import pg from 'pg';
 import { runTask } from './activities/run-task.mjs';
 import { TaskError } from './activities/task-context.mjs';
@@ -129,7 +129,7 @@ export function createFunctionInvoker(config, assertion, scope, task, signal, fe
       response = await fetchImpl(`${config.invokeOrigin}/v1/internal/flow-runs/${encodeURIComponent(task.rootRunId)}/function-invocations`, {
         method: 'POST', redirect: 'error', signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
         headers: { 'content-type': 'application/json', authorization: `Bearer ${assertion(scope, config.invokeAudience, {
-          runId: task.rootRunId, jti: randomUUID(), bodySha256: createHash('sha256').update(body).digest('hex'),
+          runId: task.rootRunId, taskRunId: task.runId, jti: randomUUID(), bodySha256: createHash('sha256').update(body).digest('hex'),
         })}` }, body,
       });
     } catch { throw fail('FUNCTION_INVOKE_OUTCOME_UNKNOWN'); }
@@ -156,7 +156,7 @@ export function createAiCompletionInvoker(config, assertion, scope, task, signal
       response = await fetchImpl(`${config.invokeOrigin}/v1/internal/flow-runs/${encodeURIComponent(task.rootRunId)}/ai-completions`, {
         method: 'POST', redirect: 'error', signal,
         headers: { 'content-type': 'application/json', authorization: `Bearer ${assertion(scope, config.invokeAudience, {
-          runId: task.rootRunId, jti: randomUUID(), bodySha256: createHash('sha256').update(body).digest('hex'),
+          runId: task.rootRunId, taskRunId: task.runId, jti: randomUUID(), bodySha256: createHash('sha256').update(body).digest('hex'),
         })}` }, body,
       });
       result = await response.json();
@@ -180,7 +180,7 @@ export function createResourceStepClient(config, assertion, scope, task, signal,
       response = await fetchImpl(`${config.invokeOrigin}/v1/internal/flow-runs/${encodeURIComponent(task.rootRunId)}/${type.replace('.', '-')}`, {
         method: 'POST', redirect: 'error', signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
         headers: { 'content-type': 'application/json', authorization: `Bearer ${assertion(scope, config.invokeAudience, {
-          runId: task.rootRunId, jti: randomUUID(), bodySha256: createHash('sha256').update(body).digest('hex'),
+          runId: task.rootRunId, taskRunId: task.runId, jti: randomUUID(), bodySha256: createHash('sha256').update(body).digest('hex'),
         })}` }, body,
       });
       result = await response.json();
@@ -238,7 +238,7 @@ export async function executeNativeTask({ scope, task, engine, store, deps = {},
         return;
       } catch (error) {
         if (error?.code !== 'ENGINE_UNAVAILABLE' || error.retryable !== true) return;
-        await delay(Math.min(until - Date.now(), pause * (0.5 + Math.random() * 0.5)), undefined, { signal: controller.signal });
+        await timers.setTimeout(Math.min(until - Date.now(), pause * (0.5 + Math.random() * 0.5)), undefined, { signal: controller.signal });
         pause = Math.min(2000, pause * 2);
       }
     }
@@ -275,7 +275,7 @@ export async function executeNativeTask({ scope, task, engine, store, deps = {},
             break;
           } catch (error) {
             if (!['RUN_SCOPE_MISMATCH', 'EXECUTION_CREDENTIAL_MISSING_OR_MISMATCHED'].includes(error?.code) || Date.now() >= deadline) throw error;
-            await delay(Math.min(pause, Math.max(1, deadline - Date.now())), undefined, { signal: controller.signal });
+            await timers.setTimeout(Math.min(pause, Math.max(1, deadline - Date.now())), undefined, { signal: controller.signal });
             pause = Math.min(500, pause * 2);
           }
         }
@@ -389,7 +389,7 @@ export function createNativeWorker({ config, store, engine, deps, assertion, fet
         if (stopping.signal.aborted) finish();
       });
       // Even immediately completed tasks must yield to timers and process signals.
-      await delay(0);
+      await timers.setTimeout(0);
     }
   })();
   const done = (async () => {
@@ -465,6 +465,6 @@ export async function main(env = process.env) {
     await host.done;
   } finally {
     // Bound cleanup as well as draining when an adapter ignores cancellation.
-    await Promise.race([Promise.allSettled([wired.close(), pool.end()]), delay(1000)]);
+    await Promise.race([Promise.allSettled([wired.close(), pool.end()]), timers.setTimeout(1000)]);
   }
 }

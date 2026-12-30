@@ -1,3 +1,4 @@
+import { overviewEndpoints } from './overview.manifest.ts';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import manifest, { actionsPath, activationsPath, deployPath, invokePath } from './console-functions-data-page.manifest.ts';
@@ -28,7 +29,7 @@ const defaultBody = {
 };
 for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
   test.describe(`console-functions-data-page | workspace_admin | ${locale} | ${width}`, () => {
-    test.use({ role: 'workspace_admin', locale, viewport: { width, height: 900 }, pageEndpoints: manifest.endpoints });
+    test.use({ role: 'workspace_admin', locale, viewport: { width, height: 900 }, pageEndpoints: { ...overviewEndpoints, ...manifest.endpoints } });
     test.beforeEach(async ({ parity }) => {
       const injected = [];
       const scoped = (url) => new URL(url).pathname.startsWith('/v1/functions') || new URL(url).pathname === '/v1/workspaces';

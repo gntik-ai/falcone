@@ -32,6 +32,13 @@ To enable the native cohort on a non-production installation, set:
 | `FLOWS_NATIVE_PRIVATE_KEY_FILE` | Existing mounted Ed25519 PEM key file |
 | `FLOWS_NATIVE_PLANS` | JSON array of administrator-owned published plan bindings |
 
+For child task invocations, the control-plane service also needs the existing
+`FLOWS_NATIVE_URL`, issuer, audience, caller, key ID and private-key-file settings
+above. It uses the scoped native client to verify the child's parent chain before
+recording the child's flow and run in activations and audit events. The root run
+still supplies authority and the execution credential. Missing engine identity or
+an unavailable ancestry lookup refuses the invocation as temporarily unavailable.
+
 Each plan binding supplies `tenantId`, `workspaceId`, `flowId`, numeric `version`
 and `compiledPlanHash` (`sha256:` followed by 64 lowercase hexadecimal digits).
 Optional `flowRef` supplies the engine's identifier when it differs from `flowId`.

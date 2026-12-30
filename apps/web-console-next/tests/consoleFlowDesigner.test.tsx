@@ -19,7 +19,7 @@ import i18n from '../src/i18n'
 import es from '../src/locales/es/pages.console-flow-designer-page.json'
 import en from '../src/locales/en/pages.console-flow-designer-page.json'
 const context = vi.hoisted(() => ({ value: {} as Record<string, unknown> }))
-const canvas = vi.hoisted(() => ({ ariaLabelConfig: {} as Partial<import('@xyflow/react').AriaLabelConfig>, nodes: [] as import('@xyflow/react').Node[], nodeKeyDown: vi.fn() }))
+const canvas = vi.hoisted(() => ({ ariaLabelConfig: {} as Partial<import('@xyflow/react').AriaLabelConfig>, nodes: [] as import('@xyflow/react').Node[], nodeKeyDown: vi.fn(), connect: (_connection: import('@xyflow/react').Connection) => {} }))
 vi.mock('../src/shell/context', () => ({ useConsoleContext: () => context.value }))
 vi.mock('../src/shell/permissions', () => ({ usePermissions: () => ({ can: () => false }) }))
 vi.mock('../src/pages/consoleFlowDesigner/MonacoYamlSurface', () => ({ default: ({ value, onChange }: { value: string; onChange: (text: string) => void }) => {
@@ -41,9 +41,9 @@ const flowStore = { getState: () => flowStoreState, setState: vi.fn() }
 vi.mock('@xyflow/react', async (original) => {
   const real = await original<typeof import('@xyflow/react')>()
   return { ...real, ReactFlowProvider: ({ children }: { children: ReactNode }) => children, Handle: () => null,
-    ReactFlow: ({ children, nodes, edges, nodeTypes, ariaLabelConfig }: { children: ReactNode; nodes: import('@xyflow/react').Node[]; edges: import('@xyflow/react').Edge[]; nodeTypes: Record<string, React.ComponentType<any>>; ariaLabelConfig: import('@xyflow/react').AriaLabelConfig }) => {
-      canvas.ariaLabelConfig = ariaLabelConfig; canvas.nodes = nodes; flowStoreState.ariaLabelConfig = ariaLabelConfig
-      return <div data-testid="react-flow-stub">{nodes.map((node) => { const Component = nodeTypes[node.type!]; return <div key={node.id} role="button" tabIndex={0} className="react-flow__node" data-id={node.id} aria-label={node.ariaLabel} onKeyDown={canvas.nodeKeyDown} {...node.domAttributes}><Component data={node.data} selected={node.selected} /></div> })}<output data-testid="edges">{edges.length}</output>{children}</div>
+    ReactFlow: ({ children, nodes, edges, nodeTypes, ariaLabelConfig, onConnect, onNodeClick }: { children: ReactNode; nodes: import('@xyflow/react').Node[]; edges: import('@xyflow/react').Edge[]; nodeTypes: Record<string, React.ComponentType<any>>; ariaLabelConfig: import('@xyflow/react').AriaLabelConfig; onConnect: (connection: import('@xyflow/react').Connection) => void; onNodeClick: (event: React.MouseEvent, node: import('@xyflow/react').Node) => void }) => {
+      canvas.connect = onConnect; canvas.ariaLabelConfig = ariaLabelConfig; canvas.nodes = nodes; flowStoreState.ariaLabelConfig = ariaLabelConfig
+      return <div data-testid="react-flow-stub">{nodes.map((node) => { const Component = nodeTypes[node.type!]; return <div key={node.id} role="button" tabIndex={0} className="react-flow__node" data-id={node.id} aria-label={node.ariaLabel} onKeyDown={canvas.nodeKeyDown} onClick={(event) => onNodeClick(event, node)} {...node.domAttributes}><Component data={node.data} selected={node.selected} /></div> })}<output data-testid="edges">{edges.length}</output>{children}</div>
     },
     Background: () => null, Controls: () => null, useReactFlow: () => ({ screenToFlowPosition: (point: { x: number; y: number }) => point }), useStoreApi: () => flowStore }
 })
@@ -393,6 +393,8 @@ test('post-blueprint formatter keeps interaction details and safely localizes un
   expect(describeFlowValidationError(serverErrors[0], 'es')).toContain('"synthetic-task"')
   expect(describeFlowValidationError({ code: 'FLW-E006', nodeId: null }, 'en')).toBe(en.validation['FLW-E006'])
   expect(describeFlowValidationError({ code: 'UNKNOWN', nodeId: null }, 'en')).toBe(en.validationUnknown)
+  expect(describeFlowValidationError({ code: 'WEBHOOK_PATH_DUPLICATE', nodeId: null }, 'en')).toBe(en.validation.WEBHOOK_PATH_DUPLICATE)
+  expect(describeFlowValidationError({ code: 'WEBHOOK_PATH_DUPLICATE', nodeId: null }, 'es')).toBe(es.validation.WEBHOOK_PATH_DUPLICATE)
 })
 
 
@@ -712,4 +714,43 @@ test.each(['en', 'es'] as const)('a loop inserted from the palette uses the nati
   fireEvent.click(screen.getByRole('tab', { name: copy.yaml }))
   const definition = parseYamlToFlow((await screen.findByRole('textbox', { name: copy.yamlLabel }) as HTMLTextAreaElement).value)
   expect(definition.nodes.find(node => node.type === 'map')).toMatchObject({ collection: '${input.items}' })
+})
+
+test.each(['drawn connection', 'YAML edit'] as const)('side-by-side panel edits preserve a %s in the saved draft', async source => {
+  await i18n.changeLanguage('en')
+  const definition = { apiVersion: 'v1.1' as const, name: 'Panel edits', nodes: [
+    { id: 'a', type: 'sub-flow' as const, flowId: 'child' },
+    { id: 'b', type: 'sub-flow' as const, flowId: 'other' },
+  ] }
+  setup({ [`GET ${flowPath}`]: { ...flowRecord, nativeFlow: true, definition } })
+  open(); await ready()
+  if (source === 'drawn connection') act(() => canvas.connect({ source: 'a', target: 'b', sourceHandle: 'next', targetHandle: null }))
+  fireEvent.click(screen.getByRole('tab', { name: en['side-by-side'] }))
+  const editor = await screen.findByRole('textbox', { name: en.yamlLabel }) as HTMLTextAreaElement
+  if (source === 'YAML edit') fireEvent.change(editor, { target: { value: serializeFlowToYaml({ ...definition, nodes: [{ ...definition.nodes[0], name: 'Typed name', next: 'b' }, definition.nodes[1]] }) } })
+  fireEvent.click(document.querySelector<HTMLElement>('.react-flow__node[data-id="a"]')!)
+  fireEvent.change(screen.getByDisplayValue('child'), { target: { value: 'updated-child' } })
+  const expected = { id: 'a', next: 'b', flowId: 'updated-child', ...(source === 'YAML edit' ? { name: 'Typed name' } : {}) }
+  expect(parseYamlToFlow(editor.value).nodes[0]).toMatchObject(expected)
+  fireEvent.click(screen.getByTestId('save-draft-button'))
+  await waitFor(() => expect(calls().find(call => call.method === 'PATCH')?.body).toMatchObject({ definition: { nodes: [expect.objectContaining(expected), expect.anything()] } }))
+})
+
+test('side-by-side clearing a sub-flow version removes it from YAML and the saved draft', async () => {
+  await i18n.changeLanguage('en')
+  const definition = { apiVersion: 'v1.1' as const, name: 'Clear version', nodes: [
+    { id: 'a', type: 'sub-flow' as const, flowId: 'child', flowVersion: '7' },
+    { id: 'b', type: 'sub-flow' as const, flowId: 'other' },
+  ] }
+  setup({ [`GET ${flowPath}`]: { ...flowRecord, nativeFlow: true, definition } })
+  open(); await ready()
+  fireEvent.click(screen.getByRole('tab', { name: en['side-by-side'] }))
+  const editor = await screen.findByRole('textbox', { name: en.yamlLabel }) as HTMLTextAreaElement
+  fireEvent.change(editor, { target: { value: serializeFlowToYaml({ ...definition, nodes: [{ ...definition.nodes[0], name: 'Typed name', next: 'b' }, definition.nodes[1]] }) } })
+  fireEvent.click(document.querySelector<HTMLElement>('.react-flow__node[data-id="a"]')!)
+  fireEvent.change(screen.getByDisplayValue('7'), { target: { value: '' } })
+  const expected = { id: 'a', type: 'sub-flow', flowId: 'child', name: 'Typed name', next: 'b' }
+  expect(parseYamlToFlow(editor.value).nodes[0]).toEqual(expected)
+  fireEvent.click(screen.getByTestId('save-draft-button'))
+  await waitFor(() => expect(calls().find(call => call.method === 'PATCH')?.body.definition.nodes[0]).toEqual(expected))
 })

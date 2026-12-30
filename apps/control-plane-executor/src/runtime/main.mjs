@@ -5,6 +5,7 @@
 // non-superuser application role (per-workspace DSNs from the data-plane provisioner are the
 // tracked follow-up in add-workspace-db-connection-registry). Connection details come from
 // the environment so no secrets are baked into the image.
+import { createPublicFlowHooks, reconcilePublicHooks } from './public-flow-hooks.mjs';
 import pg from 'pg';
 import { workflowBackendFromEnv } from './workflow-backend.mjs';
 import { createConnectionRegistry } from './connection-registry.mjs';
@@ -314,6 +315,7 @@ const triggerStore = createTriggerStore({ pool: keyPool });
 let nativeScheduleTimer;
 async function bootFlowTriggers() {
   if (!flowExecutor) return;
+  await reconcilePublicHooks(keyPool).catch(error => console.error('[flow-hooks] boot discovery failed', error.code));
   let nativeScheduleGateway;
   if (!process.env.TEMPORAL_ADDRESS && process.env.FLOWS_NATIVE_URL) {
     const runner = createNativeScheduleRunner({ pool: keyPool,
@@ -420,7 +422,18 @@ const mcpEngine = process.env.MCP_ENABLED === 'true'
 // set this secret; the gateway injects the matching x-gateway-auth on every forwarded
 // request so that legitimate gateway-authenticated traffic continues to work while
 // unauthenticated client-supplied identity headers are rejected with 401.
+const publicFlowHooks = flowExecutor && keyPool ? createPublicFlowHooks({
+  pool: keyPool,
+  prepare: params => flowExecutor.prepareWebhookStart(params, workflowBackend),
+  send: prepared => workflowBackend.sendWebhookStart(prepared, params => flowExecutor.startTriggeredExecution(params)),
+  accept: (prepared, receipt) => flowExecutor.acceptWebhookStart(prepared, receipt, workflowBackend),
+}) : undefined;
+const publicHookPruneTimer = publicFlowHooks ? setInterval(() => {
+  publicFlowHooks.prune().catch(error => console.error('[flow-hooks] retention cleanup failed', error.code));
+}, 3600000) : undefined;
+publicHookPruneTimer?.unref();
 const server = createControlPlaneServer({
+  publicFlowHooks,
   registry, apiKeyStore, mongoExecutor, eventsExecutor, functionsExecutor, realtimeExecutor, pgRealtimeExecutor, embeddingExecutor, llmExecutor, mappingStore, flowExecutor, workflowBackend, flowMonitoringExecutor, mcpEngine, jwtVerifier,
   resolveWorkspaceTenant,
   resolveDatabaseOwner: createDatabaseOwnerResolver({ pool: keyPool }),
@@ -484,6 +497,7 @@ void boot().catch((error) => {
 async function shutdown(signal) {
   console.log(`[control-plane] ${signal} received, shutting down`);
   if (mcpCleanupTimer) clearInterval(mcpCleanupTimer);
+  clearInterval(publicHookPruneTimer);
   flowAuditRelay?.stop();
   await llmExecutor.batchReconciler.stop();
   await flowAuditProducerP?.then((producer) => producer.disconnect()).catch(() => {});

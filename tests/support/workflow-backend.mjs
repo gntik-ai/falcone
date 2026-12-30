@@ -23,7 +23,7 @@ export async function harness(t, { nativeAlpha = true, temporalClient, cohort = 
     const claims = JSON.parse(Buffer.from(parts[1], 'base64url'));
     calls.push({ method: req.method, path: req.url, body: raw ? JSON.parse(raw) : undefined, claims, headers: req.headers });
     const reply = typeof response === 'function' ? await response(calls.at(-1))
-      : req.url.endsWith('/nodes') ? { status: 200, body: { runId, nodes: [] } }
+      : new URL(req.url, 'http://engine').pathname.endsWith('/nodes') ? { status: 200, body: { runId, nodes: [] } }
       : req.url.includes('/events?') ? { status: 200, body: { events: [], nextAfter: 0, terminal: true } } : response;
     res.writeHead(reply.status, { 'content-type': 'application/json' });
     res.end(JSON.stringify(reply.body));

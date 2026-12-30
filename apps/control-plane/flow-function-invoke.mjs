@@ -29,14 +29,14 @@ export async function fnFlowInvoke(ctx) {
   if (authority.statusCode) return authority;
   const { claims: { tenantId, workspaceId, runId }, request: { operationId, attemptId, actionId, params }, flowId } = authority;
   const unavailable = () => refuse(503, 'GW_ADMISSION_UNAVAILABLE', 'Activation admission is unavailable.', true);
-  const flow = { flowId, runId, operationId, attemptId };
+  const flow = { flowId, runId: authority.actualRunId, ...(authority.actualRunId !== runId ? { rootRunId: runId } : {}), operationId, attemptId };
   let fn;
   try { fn = await (ctx.store ?? store).getFnAction(ctx.pool, actionId, tenantId); }
   catch (error) {
     console.error('[control-plane] flow function invocation: lookup failed', { runId, operationId, attemptId, code: error?.code });
     return unavailable();
   }
-  const principal = `flow:${flow.flowId}`;
+  const principal = `flow:${authority.rootFlowId}`;
   const audited = (answer, activationId) => ({ ...answer, auditActor: principal,
     auditScope: { tenantId, workspaceId, resourceId: actionId },
     flowAudit: { ...flow, resourceId: actionId, ...(activationId ? { activationId } : {}),

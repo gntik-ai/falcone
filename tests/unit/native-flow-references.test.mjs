@@ -146,3 +146,46 @@ test('cached references still reject cycles through another version of an ancest
     reference({ id: 'second', flowId: 'ancestor', flowVersion: '2' }),
   ]) }), /Cached cycle.*contain the calling flow/);
 });
+
+test('historical reciprocal references retain both deletion locks as documented for RC 1', async () => {
+  const { createFlowStore } = await import('../../apps/control-plane-executor/src/runtime/flow-executor.mjs');
+  const store = createFlowStore();
+  for (const flowId of ['A', 'B']) await store.createDefinition({ ...identity, flowId, name: flowId });
+  await store.insertVersion({ ...identity, flowId: 'B', definition: definition([task]) });
+  await store.insertVersion({ ...identity, flowId: 'A', definition: definition([reference({ flowId: 'B', flowVersion: '1' })]) });
+  await store.insertVersion({ ...identity, flowId: 'A', definition: definition([task]) });
+  await store.insertVersion({ ...identity, flowId: 'B', definition: definition([reference({ flowId: 'A', flowVersion: '2' })]) });
+  assert.deepEqual(await store.publishedFlowUsers({ ...identity, flowId: 'A' }), [{ flowId: 'B', name: 'B', version: 2 }]);
+  assert.deepEqual(await store.publishedFlowUsers({ ...identity, flowId: 'B' }), [{ flowId: 'A', name: 'A', version: 1 }]);
+});
+
+test('publish_version names refused sub-flows and loop policies before translation', async () => {
+  const { createFlowExecutor, createFlowStore } = await import('../../apps/control-plane-executor/src/runtime/flow-executor.mjs');
+  const store = createFlowStore();
+  const executor = createFlowExecutor({ store });
+  const actor = { ...identity, actorId: 'operator', roles: ['workspace_admin'] };
+  const workflowBackend = { execute(params, dispatch) { return dispatch(params, { nativeFlow: true }); } };
+  await store.createDefinition({ ...identity, flowId: 'draft', name: 'Draft', definition: definition([task]) });
+  await store.createDefinition({ ...identity, workspaceId: 'other', flowId: 'foreign', name: 'Foreign', definition: definition([task]) });
+  await store.insertVersion({ ...identity, workspaceId: 'other', flowId: 'foreign', definition: definition([task]) });
+  const cases = [
+    ['unpublished', reference({ id: 'n1', name: 'Call child', flowId: 'draft' }), 'Call child', /could not be resolved/],
+    ['foreign-parent', reference({ id: 'n1', name: 'Call foreign', flowId: 'foreign' }), 'Call foreign', /could not be resolved/],
+    ['self', reference({ id: 'n1', name: 'Call self', flowId: 'self' }), 'Call self', /cannot contain the calling flow/],
+    ['fallback', reference({ id: 'unnamed', flowId: 'draft' }), 'unnamed', /could not be resolved/],
+    ['loop-parent', { id: 'loop', name: 'My loop', type: 'map', collection: '${input.items}', maxItems: 2, maxConcurrency: 1, failurePolicy: { mode: 'min-success-count', minSuccessCount: 1 }, body: task }, 'My loop', /only continue or fail-fast/],
+  ];
+  try {
+    for (const [flowId, step, name, reason] of cases) {
+      await store.createDefinition({ ...identity, flowId, name: flowId, definition: definition([step]) });
+      await assert.rejects(executor.executeFlows({ operation: 'publish_version', flowId, identity: actor }, { workflowBackend }), error => {
+        assert.equal(error.code, 'FLOW_VALIDATION_FAILED');
+        const refusal = error.errors.find(item => item.nodeId === step.id);
+        assert.ok(refusal.message.includes(`Step "${name}"`), refusal.message);
+        assert.match(refusal.message, reason);
+        return true;
+      });
+      assert.deepEqual(await store.listVersions({ ...identity, flowId }), []);
+    }
+  } finally { await executor.close(); }
+});

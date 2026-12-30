@@ -1,5 +1,19 @@
 import { createHash, createPublicKey, verify } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+
+const invocationBackends = new WeakMap();
+async function resolveInvocationRun(ctx, identity, rootRunId, runId) {
+  if (ctx.resolveInvocationRun) return ctx.resolveInvocationRun(identity, rootRunId, runId);
+  if (!invocationBackends.has(ctx.pool)) {
+    const runtime = '/repo/apps/control-plane-executor/src/runtime/workflow-backend.mjs';
+    const { workflowBackendFromEnv } = await import(existsSync(runtime) ? pathToFileURL(runtime).href
+      : '../control-plane-executor/src/runtime/workflow-backend.mjs');
+    invocationBackends.set(ctx.pool, workflowBackendFromEnv(ctx.env ?? process.env, { pool: ctx.pool }));
+  }
+  return invocationBackends.get(ctx.pool).resolveInvocationRun(identity, rootRunId, runId);
+}
+
 const MAX_LIFETIME_SECONDS = 60;
 // Tolerated clock difference for "not yet valid" only; expiry has no tolerance.
 const CLOCK_SKEW_SECONDS = 5;
@@ -48,6 +62,7 @@ function verifyAssertion(authorization, { settings, key, rawBody, runId, now }) 
   if (!verify(null, Buffer.from(`${parts[1]}.${parts[2]}`), key, Buffer.from(parts[3], 'base64url'))) return null;
   if (!isObject(claims) || claims.iss !== settings.issuer || claims.aud !== settings.audience || claims.sub !== settings.caller) return null;
   if (![claims.tenantId, claims.workspaceId, claims.runId, claims.jti].every(isId)) return null;
+  if (claims.taskRunId !== undefined && !isId(claims.taskRunId)) return null;
   const { iat, nbf, exp } = claims;
   if (![iat, nbf, exp].every(Number.isSafeInteger)) return null;
   if (exp - Math.min(iat, nbf) > MAX_LIFETIME_SECONDS) return null;
@@ -117,7 +132,13 @@ export async function authorizeFlowRun(ctx, parse, invalidMessage = 'The body mu
   try {
     const run = await awaitActiveRun(ctx.pool, { runId, tenantId, workspaceId }, ctx.flowStartWaitMs ?? START_WAIT_MS);
     if (!run) return refuse(403, 'FLOW_RUN_NOT_ACTIVE', 'The flow run is not active.');
-    return { claims, request, flowId: run.flow_id };
+    const actualRunId = claims.taskRunId ?? runId;
+    let actual = { runId, flowId: run.flow_id };
+    if (actualRunId !== runId) {
+      actual = await resolveInvocationRun(ctx, { tenantId, workspaceId, actorId: `flow:${run.flow_id}` }, runId, actualRunId);
+      if (!actual || actual.runId !== actualRunId) return refuse(403, 'FLOW_RUN_SCOPE_MISMATCH', 'The task run does not belong to this root run.');
+    }
+    return { claims, request, flowId: actual.flowId, actualRunId, rootFlowId: run.flow_id };
   } catch (error) {
     console.error('[control-plane] flow function invocation: lookup failed', { runId, operationId: request.operationId, attemptId: request.attemptId, code: error?.code });
     return unavailable();

@@ -1,7 +1,7 @@
 import type { TFunction } from 'i18next'
 import { CodeBlock, CopyButton, JsonViewer, Text } from '@gntik-ai/ui'
 import { DescriptionListCard, SectionHeader, StatusTimeline, type DescriptionItem } from '@gntik-ai/blocks'
-import { functionState, hasNoServingVersion, type FunctionAction, type FunctionVersion } from './api'
+import { functionState, hasNoServingVersion, versionState, type FunctionAction, type FunctionVersion } from './api'
 import { focusRing, formatEnumLabel, formatValue, statusLabel, useCopy } from './copy'
 import { functionSnippets } from './snippets'
 import { FailurePanel, Loading, SectionFailure, statusTone } from './States'
@@ -66,8 +66,8 @@ function History({ s }: { s: Fn }) {
     const stamp = (item: FunctionVersion) => Date.parse(item.timestamps?.createdAt ?? '') || 0
     const events = [...(versions.data.items ?? [])].sort((a, b) => stamp(b) - stamp(a)).map((item) => ({
       id: item.versionId,
-      status: statusLabel(t, item.status?.toLowerCase() === 'active' && s.effective && hasNoServingVersion(s.effective, s.builds.data) ? functionState(s.effective, s.builds.data) : item.status),
-      tone: dotTone(item.status?.toLowerCase() === 'active' && s.effective && hasNoServingVersion(s.effective, s.builds.data) ? functionState(s.effective, s.builds.data) : item.status),
+      status: statusLabel(t, versionState(item, s.effective, s.builds.data)),
+      tone: dotTone(versionState(item, s.effective, s.builds.data)),
       title: t('history.event', { number: item.versionNumber ?? t('history.unknownVersion') }),
       description: t('history.eventDescription', { id: item.versionId, origin: formatEnumLabel(item.originType) }),
       at: item.timestamps?.createdAt ?? '',

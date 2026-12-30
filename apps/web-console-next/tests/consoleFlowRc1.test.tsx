@@ -176,3 +176,12 @@ for (const locale of ['en', 'es'] as const) {
     expect(screen.queryByTestId('expression-field-error')).not.toBeInTheDocument()
   })
 }
+
+test.each(['en', 'es'] as const)('loop item status labels cover normalized engine states in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'en' ? runEn : runEs
+  const statuses = ['scheduled', 'scheduled', 'started', 'started', 'completed', 'failed', 'skipped', 'skipped', 'retrying']
+  render(<MemoryRouter><Inspector nodeId="loop" detail={{ nodeId: 'loop', loop: { done: 1, failed: 1, items: statuses.map((status, index) => ({ index, status, result: null, error: null })) } }} liveStatus={null} onClose={vi.fn()} /></MemoryRouter>)
+  for (const status of statuses) expect(screen.getByTestId('run-loop-progress')).toHaveTextContent(copy.nodeStatus[status as keyof typeof copy.nodeStatus])
+  expect(screen.getByTestId('run-loop-progress')).not.toHaveTextContent('nodeStatus.')
+})

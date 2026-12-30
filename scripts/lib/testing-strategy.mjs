@@ -1,3 +1,4 @@
+import { isPublicFlowHook } from './flow-hook-policy.mjs';
 import { OPENAPI_PATH, listOperations, readJson, readYaml, resolveLocalRef, resolveParameters } from './quality-gates.mjs';
 import { isRealtimeSseOperation } from './realtime-sse-policy.mjs';
 
@@ -164,7 +165,7 @@ function collectApiAlignmentViolations(strategy, dataset, openapiDocument) {
       (parameter) => parameter?.in === 'header' && parameter?.name === headerName && parameter?.required === true
     );
 
-    if (!versionHeader && !isEventSource) {
+    if (!isPublicFlowHook(path, method) && !versionHeader && !isEventSource) {
       violations.push(`${label} in OpenAPI must require ${String(headerName)}.`);
       continue;
     }
@@ -173,7 +174,7 @@ function collectApiAlignmentViolations(strategy, dataset, openapiDocument) {
       (parameter) => parameter?.in === 'header' && parameter?.name === 'X-Correlation-Id' && parameter?.required === true
     );
 
-    if (!correlationHeader && !isEventSource) {
+    if (!isPublicFlowHook(path, method) && !correlationHeader && !isEventSource) {
       violations.push(`${label} in OpenAPI must require X-Correlation-Id.`);
     }
 

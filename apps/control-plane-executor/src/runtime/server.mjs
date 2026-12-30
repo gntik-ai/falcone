@@ -7,6 +7,7 @@
 // runs it through the executors (which build adapter plans and execute them against the
 // workspace database). Wires the Postgres data-row family (CRUD + bulk) and the Postgres
 // DDL family (schema/table/column/index); other OpenAPI families plug into the same table.
+import { MAX_HOOK_BYTES } from './public-flow-hooks.mjs';
 import http from 'node:http';
 import https from 'node:https';
 import { randomUUID } from 'node:crypto';
@@ -1478,7 +1479,7 @@ async function runEmbeddingMapping(mappingStore, action, params, successStatus) 
   return { status: successStatus, body: result };
 }
 
-export function createControlPlaneServer({ registry, apiKeyStore, mongoExecutor, eventsExecutor, functionsExecutor, realtimeExecutor, pgRealtimeExecutor, embeddingExecutor, llmExecutor, mappingStore, flowExecutor, workflowBackend, flowMonitoringExecutor, mcpEngine, controlPlaneUpstream, mcpSelfBaseUrl, mcpConfig = mcpConfigStore, jwtVerifier, gatewaySharedSecret, resolveWorkspaceTenant, resolveDatabaseOwner, workspaceDocsDb, knativeRuntime, mcpRuntimeCleaner, idempotencyPool, logger = console } = {}) {
+export function createControlPlaneServer({ publicFlowHooks, registry, apiKeyStore, mongoExecutor, eventsExecutor, functionsExecutor, realtimeExecutor, pgRealtimeExecutor, embeddingExecutor, llmExecutor, mappingStore, flowExecutor, workflowBackend, flowMonitoringExecutor, mcpEngine, controlPlaneUpstream, mcpSelfBaseUrl, mcpConfig = mcpConfigStore, jwtVerifier, gatewaySharedSecret, resolveWorkspaceTenant, resolveDatabaseOwner, workspaceDocsDb, knativeRuntime, mcpRuntimeCleaner, idempotencyPool, logger = console } = {}) {
   if (!registry) throw new TypeError('createControlPlaneServer requires a connection registry');
   if (embeddingExecutor?.store) mappingStore?.bindProviderStore?.(embeddingExecutor.store);
   // Parse + validate the upstream at startup (fail-fast). Host/port are fixed here so the
@@ -1499,8 +1500,16 @@ export function createControlPlaneServer({ registry, apiKeyStore, mongoExecutor,
     flowExecutor = { ...executor, executeFlows: (params) => executor.executeFlows(params, { workflowBackend }) };
   }
   const routes = buildRoutes(registry, apiKeyStore, mongoExecutor, eventsExecutor, functionsExecutor, realtimeExecutor, pgRealtimeExecutor, embeddingExecutor, llmExecutor, mappingStore, flowExecutor, flowMonitoringExecutor, mcpEngine, controlPlaneUpstream, mcpSelf, mcpConfig, workspaceDocsDb, hostedRuntime, mcpRuntimeCleaner);
-  setHttpRouteTemplates(routes.map(([, , template]) => template));
-
+  if (publicFlowHooks) {
+    const hooksPath = '^/v1/flows/workspaces/([^/]+)/flows/([^/]+)/webhooks';
+    routes.push(['GET', new RegExp(`${hooksPath}$`), '/v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks',
+      async ([, flowId], context) => ({ status: 200, body: await publicFlowHooks.list({ identity: context.identity, flowId }) })]);
+    for (const [method, suffix, action] of [['GET', '', 'get'], ['POST', '/pause', 'pause'], ['POST', '/resume', 'resume'], ['POST', '/rotate-secret', 'rotate']]) {
+      routes.push([method, new RegExp(`${hooksPath}/([A-Za-z0-9_-]{1,128})${suffix}$`), `/v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks/{hookId}${suffix}`,
+        async ([, flowId, hookId], context) => ({ status: 200, body: await publicFlowHooks.manage({ identity: context.identity, flowId, hookId, action }) })]);
+    }
+  }
+  setHttpRouteTemplates([...routes.map(([, , template]) => template), ...(publicFlowHooks ? ['/v1/flow-hooks/{hookId}'] : [])]);
   return http.createServer(async (req, res) => {
     const method = (req.method ?? 'GET').toUpperCase();
     // Prometheus scrape endpoint (no auth) — exposes this process's HTTP metrics (#499).
@@ -1516,6 +1525,21 @@ export function createControlPlaneServer({ registry, apiKeyStore, mongoExecutor,
     try {
       const url = new URL(req.url, 'http://control-plane.local');
       if (/^\/(?:runs|internal\/runs)(?:\/|$)/.test(url.pathname)) return sendJson(res, 404, { code: 'NO_ROUTE', message: `No route for ${method} ${url.pathname}` });
+      // This is the only public Flow route. Resolve its scope exclusively from its stored address.
+      const publicHook = /^\/v1\/flow-hooks\/([^/]+)$/.exec(url.pathname);
+      if (publicFlowHooks && method === 'POST' && publicHook) {
+        metric.route = '/v1/flow-hooks/{hookId}';
+        const chunks = []; let size = 0;
+        for await (const chunk of req) {
+          size += chunk.length;
+          if (size <= MAX_HOOK_BYTES) chunks.push(chunk);
+        }
+        const rawBody = size > MAX_HOOK_BYTES ? Buffer.alloc(MAX_HOOK_BYTES + 1) : Buffer.concat(chunks);
+        const trustedPeer = gatewaySharedSecret && req.headers['x-gateway-auth'] === gatewaySharedSecret;
+        const sourceAddress = trustedPeer && typeof req.headers['x-real-ip'] === 'string' ? req.headers['x-real-ip'] : req.socket.remoteAddress;
+        const result = await publicFlowHooks.deliver({ hookId: publicHook[1], headers: req.headers, rawBody, sourceAddress });
+        return sendJson(res, 202, result);
+      }
       const match = routes.find(([m, re]) => m === method && re.test(url.pathname));
       if (!match) {
         metric.route = url.pathname === '/' ? 'root' : (upstream ? 'proxied' : 'unmatched');
@@ -1667,9 +1691,9 @@ export function createControlPlaneServer({ registry, apiKeyStore, mongoExecutor,
       if (structuralWrite && resolveWorkspaceTenant && workspaceToCheck && checkedWorkspaceTenant && !owningTenantId) {
         return sendJson(res, 404, { code: 'WORKSPACE_NOT_FOUND', message: `workspace ${workspaceToCheck} not found` });
       }
-      // The AI provider record belongs to one workspace (#2365): a caller scoped to other workspaces
-      // may not read it either.
-      if (!opts?.noAuth && method === 'GET' && /^\/v1\/workspaces\/[^/]+\/llm-provider$/.test(url.pathname)
+      // The AI connections, prices, limit and spending belong to one workspace (#2365, #2417): a
+      // caller scoped to other workspaces may not read them either.
+      if (!opts?.noAuth && method === 'GET' && /^\/v1\/workspaces\/[^/]+\/(?:llm-provider|llm-providers(?:\/.*)?|llm-usage(?:\/.*)?)$/.test(url.pathname)
           && workspaceScopeDeniesStructuralWrite(identity, workspaceInPath)) {
         return sendJson(res, 403, { code: 'FORBIDDEN', message: 'Caller workspace scope does not include the requested workspace' });
       }
@@ -1742,7 +1766,7 @@ export function createControlPlaneServer({ registry, apiKeyStore, mongoExecutor,
       return sendJson(res, status, out, headers);
     } catch (err) {
       const statusCode = err.statusCode ?? 500;
-      if (statusCode >= 500) logger.error?.('[control-plane] request failed:', requestErrorForLog(err, req.url));
+      if (statusCode >= 500) logger.error?.('[control-plane] request failed:', req.url?.startsWith('/v1/flow-hooks/') ? { code: err.code ?? 'HOOK_START_FAILED' } : requestErrorForLog(err, req.url));
       const envelope = {
         code: publicErrorCode(err, 'CONTROL_PLANE_ERROR'),
         message: statusCode === 503 && err.code === 'WORKFLOW_BACKEND_UNAVAILABLE'
@@ -1765,7 +1789,7 @@ export function createControlPlaneServer({ registry, apiKeyStore, mongoExecutor,
       if (err.code === 'ALREADY_DECIDED') Object.assign(envelope, { decidedBy: err.decidedBy, decidedAt: err.decidedAt });
       if (statusCode >= 500) await idempotency?.release?.().catch(() => {});
       else await idempotency?.complete?.({ statusCode, body: envelope }).catch(() => {});
-      return sendJson(res, statusCode, envelope);
+      return sendJson(res, statusCode, envelope, err.retryAfter ? { 'Retry-After': String(err.retryAfter) } : undefined);
     }
   });
 }

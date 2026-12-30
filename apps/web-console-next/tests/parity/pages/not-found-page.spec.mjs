@@ -1,3 +1,4 @@
+import { overviewEndpoints } from './overview.manifest.ts';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import manifest from './not-found-page.manifest.ts';
@@ -72,7 +73,7 @@ async function holdChunk(page) {
 for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
   test.describe(`not-found-page | ${role} | ${locale} | ${width}`, () => {
     const copy = copies[locale];
-    test.use({ role, locale, viewport: { width, height: 900 }, pageEndpoints: manifest.endpoints });
+    test.use({ role, locale, viewport: { width, height: 900 }, pageEndpoints: { ...overviewEndpoints, ...manifest.endpoints } });
     test.beforeEach(async ({ parity, server }) => {
       // Register after the harness seed so session.none is actually anonymous.
       await parity.page.addInitScript(() => sessionStorage.removeItem('in-falcone.console-shell-session'));

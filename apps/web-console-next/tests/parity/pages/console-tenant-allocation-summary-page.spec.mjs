@@ -1,3 +1,4 @@
+import { overviewEndpoints } from './overview.manifest.ts';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { myPlanEndpoints } from './console-tenant-plan-overview-page.manifest.ts';
@@ -50,7 +51,7 @@ async function tenantless(parity, server) {
 
 for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
   test.describe(`console-tenant-allocation-summary-page | ${role} | ${locale} | ${width}`, () => {
-    test.use({ role, locale, viewport: { width, height: 900 }, pageEndpoints: { ...manifest.endpoints, ...myPlanEndpoints } });
+    test.use({ role, locale, viewport: { width, height: 900 }, pageEndpoints: { ...overviewEndpoints, ...manifest.endpoints, ...myPlanEndpoints } });
     const copy = bundles[locale];
     test('data', async ({ parity }) => {
       await open(parity, 'allocation-summary-mixed');

@@ -98,3 +98,22 @@ test('observed item status takes precedence over an error property in output', (
   assert.deepEqual(progress.items[0].result, { error: 'Application data' });
   assert.equal(progress.items[1].error, 'Actual failure');
 });
+
+for (const kind of ['task.retry_scheduled', 'task.scheduled']) test(`${kind} clears a loop item's transient failure`, () => {
+  const progress = nativeLoopProgress({ nodeId: 'loop', status: 'started' }, [
+    { nodeId: 'loop', itemIndex: 0, kind: 'task.failed', error: 'Temporary' },
+    { nodeId: 'loop', itemIndex: 0, kind: 'task.retry_scheduled' },
+    ...(kind === 'task.scheduled' ? [{ nodeId: 'loop', itemIndex: 0, kind }] : []),
+  ]);
+  assert.equal(progress.failed, 0);
+  assert.equal(progress.items[0].status, kind === 'task.scheduled' ? 'started' : 'retrying');
+  assert.equal(progress.items[0].error, null);
+});
+
+test('loop children normalize every engine node status', () => {
+  const statuses = { pending: 'scheduled', ready: 'scheduled', running: 'started', waiting: 'started', done: 'completed', failed: 'failed', skipped: 'skipped', cancelled: 'skipped' };
+  for (const [status, expected] of Object.entries(statuses)) {
+    const progress = nativeLoopProgress({ nodeId: 'loop', status: 'started' }, [], [{ parentNodeId: 'loop', itemIndex: 0, status }]);
+    assert.equal(progress.items[0].status, expected, status);
+  }
+});

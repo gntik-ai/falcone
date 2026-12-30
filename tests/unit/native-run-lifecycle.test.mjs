@@ -140,7 +140,7 @@ test('native stream resumes at engine sequences without repeats or gaps and emit
   let releaseOld, waiting;
   const oldWaiting = new Promise(resolve => { waiting = resolve; });
   h.respond(call => {
-    if (call.path.endsWith('/nodes')) return { status: 200, body: { runId, nodes: [{ nodeId: 'invoke', status: 'done' }] } };
+    if (new URL(call.path, 'http://engine').pathname.endsWith('/nodes')) return { status: 200, body: { runId, nodes: [{ nodeId: 'invoke', status: 'done' }] } };
     if (!call.path.includes('/events?')) return { status: 200, body: { runId, acceptance: 'accepted', executionStatus: 'terminal', terminalOutcome: 'succeeded', output: {} } };
     const after = Number(new URL(call.path, 'http://engine').searchParams.get('after'));
     if (after === 2 && call.path.includes('wait=20') && !releaseOld) {
@@ -330,7 +330,7 @@ test('native failed parallel closing events reconcile node states including on r
     ...['par', 'a', 'b'].map((nodeId, index) => ({ sequence: index + 5, kind: 'node.ended', nodeId })),
   ];
   h.respond(call => {
-    if (call.path.endsWith('/nodes')) return { status: 200, body: { runId, nodes: [{ nodeId: 'par', status: 'failed' }, { nodeId: 'a', status: 'failed' }, { nodeId: 'b', status: 'cancelled' }] } };
+    if (new URL(call.path, 'http://engine').pathname.endsWith('/nodes')) return { status: 200, body: { runId, nodes: [{ nodeId: 'par', status: 'failed' }, { nodeId: 'a', status: 'failed' }, { nodeId: 'b', status: 'cancelled' }] } };
     if (call.path.includes('/events?')) {
       const after = Number(new URL(call.path, 'http://engine').searchParams.get('after'));
       return { status: 200, body: { events: history.filter(event => event.sequence > after), nextAfter: 7, terminal: true } };
@@ -478,7 +478,7 @@ test('native sub-flow detail links a verified child run and the child links back
   h.respond(call => {
     const child = call.path.startsWith(`/runs/${childRunId}`);
     const id = child ? childRunId : runId;
-    if (call.path.endsWith('/nodes')) return { status: 200, body: { runId: id, nodes: child ? [] : [{ nodeId: 'child', status: 'done', childRunId }] } };
+    if (new URL(call.path, 'http://engine').pathname.endsWith('/nodes')) return { status: 200, body: { runId: id, nodes: child ? [] : [{ nodeId: 'child', status: 'done', childRunId }] } };
     if (call.path.includes('/events?')) return { status: 200, body: { events: [], nextAfter: 0, terminal: true } };
     return { status: 200, body: { runId: id, acceptance: 'accepted', executionStatus: 'terminal', terminalOutcome: 'succeeded', output: {}, ...(child ? { parentRunId: runId, flowRef: 'child-flow', definitionVersion: '1' } : {}) } };
   });
@@ -500,7 +500,7 @@ test('native failure handler result is returned beside the original error from n
   const h = await harness(t, { definition: { apiVersion: 'v1.1', name: 'Failure handling', nodes: [{ id: 'first', type: 'task', taskType: 'http.request', input: {} }], onFailure: { id: 'handler', type: 'task', taskType: 'http.request', input: {} } } });
   const started = await h.request();
   h.respond(call => {
-    if (call.path.endsWith('/nodes')) return { status: 200, body: { runId, nodes: [{ nodeId: 'handler', status: 'done', output: { notificationSent: true } }] } };
+    if (new URL(call.path, 'http://engine').pathname.endsWith('/nodes')) return { status: 200, body: { runId, nodes: [{ nodeId: 'handler', status: 'done', ...(new URL(call.path, 'http://engine').searchParams.get('include') === 'data' ? { output: { notificationSent: true } } : {}) }] } };
     if (call.path.includes('/events?')) return { status: 200, body: { events: [], nextAfter: 0, terminal: true } };
     return { status: 200, body: { runId, acceptance: 'accepted', executionStatus: 'terminal', terminalOutcome: 'failed', error: { code: 'TASK_FAILED', nodeId: 'first', message: 'Original failure' } } };
   });
@@ -515,7 +515,7 @@ for (const status of [404, 403, 503]) test(`unreadable child (${status}) does no
   const started = await h.request();
   h.respond(call => {
     if (call.path === '/runs/private-run') return { status, body: status === 404 ? { reason: 'not_found' } : { code: 'UNAVAILABLE' } };
-    if (call.path.endsWith('/nodes')) return { status: 200, body: { runId, nodes: [{ nodeId: 'child', status: 'done', childRunId: 'private-run' }] } };
+    if (new URL(call.path, 'http://engine').pathname.endsWith('/nodes')) return { status: 200, body: { runId, nodes: [{ nodeId: 'child', status: 'done', childRunId: 'private-run' }] } };
     if (call.path.includes('/events?')) return { status: 200, body: { events: [], nextAfter: 0, terminal: true } };
     return { status: 200, body: { runId, acceptance: 'accepted', executionStatus: 'terminal', terminalOutcome: 'succeeded', output: {} } };
   });
@@ -533,7 +533,7 @@ for (const [source, terminal] of [['nodes', true], ['events', true], ['nodes', f
   h.respond(call => {
     const childRunId = children.find(child => call.path.startsWith(`/runs/${child.childRunId}`))?.childRunId;
     const id = childRunId ?? runId;
-    if (call.path.endsWith('/nodes')) return { status: 200, body: { runId: id, nodes: childRunId ? [] : [{ nodeId: 'loop', status: terminal ? 'done' : 'running', ...(terminal ? { output: { items: ['a', 'b', 'c'] } } : {}) }, ...(source === 'nodes' ? children : [])] } };
+    if (new URL(call.path, 'http://engine').pathname.endsWith('/nodes')) return { status: 200, body: { runId: id, nodes: childRunId ? [] : [{ nodeId: 'loop', status: terminal ? 'done' : 'running', ...(terminal ? { output: { items: ['a', 'b', 'c'] } } : {}) }, ...(source === 'nodes' ? children : [])] } };
     if (call.path.includes('/events?')) return { status: 200, body: { events: childRunId || source !== 'events' ? [] : children.map(({ parentNodeId, ...child }, seq) => ({ ...child, nodeId: 'loop', sequence: seq + 1 })), nextAfter: 3, terminal: true } };
     if (!terminal && !childRunId) return { status: 200, body: { runId: id, acceptance: 'accepted', executionStatus: 'running', terminalOutcome: 'none' } };
     return { status: 200, body: { runId: id, acceptance: 'accepted', executionStatus: 'terminal', terminalOutcome: 'succeeded', output: {}, ...(childRunId ? { parentRunId: runId, flowRef: 'child-flow', definitionVersion: '1' } : {}) } };
@@ -556,7 +556,7 @@ test('loop child discovery bounds concurrent requests and reuses parent mappings
   const started = await h.request();
   let active = 0, peak = 0, fetches = 0;
   h.respond(async call => {
-    if (call.path.endsWith('/nodes')) return { status: 200, body: { runId, nodes: [{ nodeId: 'loop', status: 'done' }, ...Array.from({ length: 12 }, (_, itemIndex) => ({ nodeId: `body-${itemIndex}`, parentNodeId: 'loop', itemIndex, childRunId: `item-${itemIndex}`, status: 'done' }))] } };
+    if (new URL(call.path, 'http://engine').pathname.endsWith('/nodes')) return { status: 200, body: { runId, nodes: [{ nodeId: 'loop', status: 'done' }, ...Array.from({ length: 12 }, (_, itemIndex) => ({ nodeId: `body-${itemIndex}`, parentNodeId: 'loop', itemIndex, childRunId: `item-${itemIndex}`, status: 'done' }))] } };
     if (call.path.includes('/events?')) return { status: 200, body: { events: [], nextAfter: 0, terminal: true } };
     const child = call.path.match(/^\/runs\/(item-\d+)$/)?.[1];
     if (child) {
@@ -580,7 +580,7 @@ test('failed task loop exposes indexed results and errors without terminal outpu
   const h = await harness(t, { definition: { apiVersion: 'v1.1', nodes: [{ id: 'loop', type: 'map', collection: '${input.items}', maxItems: 200, maxConcurrency: 1, failurePolicy: { mode: 'fail-fast' }, body: { id: 'body', type: 'task', taskType: 'http.request', input: {} } }] } });
   const started = await h.request();
   h.respond(call => {
-    if (call.path.endsWith('/nodes')) return { status: 200, body: { runId, nodes: [{ nodeId: 'loop', status: 'failed' }] } };
+    if (new URL(call.path, 'http://engine').pathname.endsWith('/nodes')) return { status: 200, body: { runId, nodes: [{ nodeId: 'loop', status: 'failed' }] } };
     if (call.path.includes('/events?')) return { status: 200, body: { events: [
       ...[0, 1, 2].map(itemIndex => ({ sequence: itemIndex + 1, nodeId: 'loop', itemIndex, kind: 'task.completed', output: { value: itemIndex } })),
       { sequence: 4, nodeId: 'loop', itemIndex: 3, kind: 'task.failed', error: { code: 'TASK_FAILED', message: 'Item failed' } },
@@ -609,7 +609,7 @@ for (const completed of [false, true]) test(`continue loop item events preserve 
     { sequence: 4, nodeId: 'loop', itemIndex: 0, kind: 'task.completed', output: 'Success', attempt: 7 },
   ];
   h.respond(call => {
-    if (call.path.endsWith('/nodes')) return { status: 200, body: { runId, nodes: [{ nodeId: 'loop', status: completed ? 'done' : 'running', ...(completed ? { output } : {}) }] } };
+    if (new URL(call.path, 'http://engine').pathname.endsWith('/nodes')) return { status: 200, body: { runId, nodes: [{ nodeId: 'loop', status: completed ? 'done' : 'running', ...(completed ? { output } : {}) }] } };
     if (call.path.includes('/events?')) return { status: 200, body: { events: history.filter(event => event.sequence > Number(new URL(call.path, 'http://engine').searchParams.get('after'))), nextAfter: 4, terminal: true } };
     return { status: 200, body: { runId, acceptance: 'accepted', executionStatus: completed ? 'terminal' : 'running', terminalOutcome: completed ? 'succeeded' : 'none', ...(completed ? { output } : {}) } };
   });
@@ -630,4 +630,21 @@ for (const completed of [false, true]) test(`continue loop item events preserve 
   const frames = stream.split('\n').filter(line => line.startsWith('data:')).map(line => JSON.parse(line.slice(5)));
   assert.equal(frames.filter(frame => frame.type === 'node-progress').length, 2);
   assert.deepEqual(frames.filter(frame => frame.type === 'node-status').map(frame => frame.status), completed ? ['started', 'completed'] : ['started']);
+});
+
+test('invocation ancestry is checked against scoped engine runs before console discovery', async t => {
+  const h = await harness(t);
+  const views = {
+    child: { parentRunId: 'middle', rootRunId: runId, flowRef: 'child-flow' },
+    middle: { parentRunId: runId, rootRunId: runId, flowRef: 'middle-flow' },
+    foreign: { parentRunId: 'other-root', rootRunId: 'other-root', flowRef: 'foreign-flow' },
+    cycle: { parentRunId: 'cycle', flowRef: 'cycle-flow' },
+  };
+  h.respond(call => {
+    const id = decodeURIComponent(call.path.split('/').at(-1));
+    return { status: 200, body: { runId: id, acceptance: 'accepted', executionStatus: 'running', terminalOutcome: 'none', ...views[id] } };
+  });
+  assert.deepEqual(await h.native.resolveInvocationRun(identity, runId, 'child'), { runId: 'child', flowId: 'child-flow' });
+  assert.equal(await h.native.resolveInvocationRun(identity, runId, 'foreign'), null);
+  assert.equal(await h.native.resolveInvocationRun(identity, runId, 'cycle'), null);
 });

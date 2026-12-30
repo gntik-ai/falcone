@@ -1,5 +1,5 @@
 import { buildConsoleSignupPolicyFixture } from '@in-falcone/console-api/fixtures'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, test } from 'vitest'
@@ -57,17 +57,20 @@ test.each([1, 2])('an invalid stored tenant resolves only through the shell with
   expect(requests.mock).toHaveBeenCalledTimes(size === 1 ? 2 : 1)
 })
 
-test('switching to a tenant without summaries never retains the prior tenant inventory', async () => {
+test('switching to a tenant loads its summaries without retaining the prior tenant inventory', async () => {
   login(); storedContext('synthetic-tenant')
   requests = strictFetch({
     [`GET ${tenantUrl}`]: { items: [overviewTenant, { ...overviewTenant, tenantId: 'synthetic-other', displayName: 'Synthetic Other', quotaProfile: undefined, inventorySummary: undefined }] },
     [`GET ${workspaceUrl('synthetic-tenant')}`]: { items: [] }, [`GET ${workspaceUrl('synthetic-other')}`]: { items: [] },
+    'GET /v1/metrics/tenants/synthetic-other/quotas': { dimensions: [] },
+    'GET /v1/tenants/synthetic-other/inventory': { tenantId: 'synthetic-other', workspaceCount: 0, applicationCount: 0, managedResourceCount: 0, serviceAccountCount: 0 },
   })
   open(); await screen.findByTestId('console-tenant-inventory-summary')
   await chooseOption(screen.getByRole('combobox', { name: 'Organización activa' }), 'Synthetic Other')
-  expect(await screen.findByRole('heading', { name: 'Sin inventario' })).toBeVisible()
+  const inventory = await screen.findByTestId('console-tenant-inventory-summary')
+  await waitFor(() => expect(within(inventory).getAllByRole('definition').map((item) => item.textContent)).toEqual(['0', '0', '0', '0']))
   expect(screen.queryByText('12.345')).not.toBeInTheDocument()
-  expect(requests.mock).toHaveBeenCalledTimes(3)
+  expect(requests.mock).toHaveBeenCalledTimes(5)
 })
 
 test.each([403, 500, 'network'] as const)('a tenant switch clears populated summaries while loading and after a shell %s failure', async (status) => {

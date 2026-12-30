@@ -24,6 +24,7 @@
 // in-memory Map fallback (no pool) for the no-database black-box mode — the same backend
 // split api-keys.mjs / embedding-executor.mjs use.
 
+import { ensurePublicHookSchema, syncPublicHooks, assertHookSecretKey } from './public-flow-hooks.mjs';
 import { randomUUID } from 'node:crypto';
 import { createExecutionCredentialStore, newExecutionCredential, originalCredentialRun, matchesCredentialAttempt } from '../../../../packages/internal-contracts/src/flow-execution-credentials.mjs';
 import { parse as parseYaml } from 'yaml';
@@ -486,6 +487,7 @@ function createPostgresFlowStore(pool) {
         auditSchema.release();
       }
       await ensureNativeScheduleSchema(pool);
+      await ensurePublicHookSchema(pool);
     },
 
     async createDefinition({ tenantId, workspaceId, flowId, name, definitionYaml, definition, dslApiVersion, createdBy }) {
@@ -566,7 +568,8 @@ function createPostgresFlowStore(pool) {
       );
       await pool.query('UPDATE flow_definitions SET published_version=$4 WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3', [tenantId, workspaceId, flowId, res.rows[0].version]);
       await syncNativeSchedules(pool, { tenantId, workspaceId, flowId }, res.rows[0].version, nativeScheduling ? definition?.triggers : [], scheduleNow);
-      return versionRowToResource(res.rows[0]);
+      const webhooks = await syncPublicHooks(pool, { tenantId, workspaceId, flowId }, res.rows[0].version, definition?.triggers);
+      return { ...versionRowToResource(res.rows[0]), webhooks };
     },
 
     async listVersions({ tenantId, workspaceId, flowId }) {
@@ -624,7 +627,7 @@ function resolveParsedDefinition(record) {
 // An injected `resolveSubFlow` takes precedence over the scoped store-backed default.
 // FLW-E006 remains optional through `taskTypeCatalog`. Returns
 // `{ ok, kind, errors }` where kind is 'schema' (→ 400) or 'semantic' (→ 422) on failure.
-async function runValidation(definition, { taskTypeCatalog, resolveSubFlow, store, identity, nativeFlow }) {
+async function runValidation(definition, { taskTypeCatalog, resolveSubFlow, store, identity, nativeFlow, flowId }) {
   if (!nativeFlow && (definition?.timeout !== undefined || definition?.onFailure !== undefined)) throw clientError('Run time limits and failure steps require the native workflow engine', 422, 'NATIVE_DEFINITION_REJECTED');
   validateDefinitionApprovers(definition);
   const schema = validateFlowDefinitionSchema(definition);
@@ -652,7 +655,19 @@ async function runValidation(definition, { taskTypeCatalog, resolveSubFlow, stor
     resolveSubFlow = (ref) => resolved.has(key(ref));
   }
   const semantic = validateFlowDefinition(definition, { taskTypeCatalog, resolveSubFlow, nativeFlow });
-  if (!semantic.ok) return { ok: false, kind: 'semantic', errors: semantic.errors };
+  if (!semantic.ok) {
+    if (nativeFlow) {
+      const steps = definition.nodes.flatMap(node => [node, ...(node.type === 'map' ? [node.body] : [])]);
+      for (const error of semantic.errors) {
+        const step = steps.find(node => node.id === error.nodeId);
+        if (!step || !['FLW-E004', 'NATIVE_LIMIT_UNSUPPORTED'].includes(error.code)) continue;
+        const reason = error.code === 'FLW-E004' && step.flowId === flowId
+          ? 'Sub-flow references cannot contain the calling flow.' : error.message;
+        error.message = `Step "${step.name || step.id}": ${reason}`;
+      }
+    }
+    return { ok: false, kind: 'semantic', errors: semantic.errors };
+  }
   return { ok: true, kind: null, errors: [] };
 }
 
@@ -1369,7 +1384,7 @@ export function createFlowExecutor({
   async function validateDraft({ identity, flowId, nativeFlow }) {
     const def = await getDefinitionOr404({ identity, flowId });
     const parsed = resolveParsedDefinition(def);
-    const result = await runValidation(parsed, { taskTypeCatalog, resolveSubFlow, store, identity, nativeFlow });
+    const result = await runValidation(parsed, { taskTypeCatalog, resolveSubFlow, store, identity, nativeFlow, flowId });
     if (!result.ok) throw validationError(result);
     if (nativeFlow) assertNativeStepsAvailable(parsed);
     return { valid: true };
@@ -1378,8 +1393,9 @@ export function createFlowExecutor({
   async function publishVersion({ identity, flowId, correlationId, nativeFlow, acceptNativeDefinition }) {
     const def = await getDefinitionOr404({ identity, flowId });
     let parsed = resolveParsedDefinition(def);
-    const result = await runValidation(parsed, { taskTypeCatalog, resolveSubFlow, store, identity, nativeFlow });
+    const result = await runValidation(parsed, { taskTypeCatalog, resolveSubFlow, store, identity, nativeFlow, flowId });
     if (!result.ok) throw validationError(result);
+    if (nativeFlow || process.env.NODE_ENV === 'production') assertHookSecretKey(parsed.triggers);
     // Published-version quota gate (per flow). Usage = current published versions of this flow.
     let currentUsage;
     if (quotaGate) {
@@ -1392,7 +1408,7 @@ export function createFlowExecutor({
       if (nativeFlow) {
         await tx.lockReferenceRows?.(identity, [flowId, ...subFlowReferences(parsed).map(step => step.flowId)]);
         parsed = await pinNativeSubFlows({ definition: parsed, flowId, identity, store: tx, acceptDefinition: acceptNativeDefinition });
-        const result = await runValidation(parsed, { taskTypeCatalog, resolveSubFlow, store: tx, identity, nativeFlow });
+        const result = await runValidation(parsed, { taskTypeCatalog, resolveSubFlow, store: tx, identity, nativeFlow, flowId });
         if (!result.ok) throw validationError(result);
         assertNativeStepsAvailable(parsed);
       }
@@ -1403,11 +1419,9 @@ export function createFlowExecutor({
       });
     }, (row) => row.version);
 
-    // Trigger plane (change: add-flows-triggers). Register/swap the declared triggers AFTER the
-    // version row is durable. Publishing v1 registers; re-publishing (v>1) atomically swaps v(N-1)
-    // registrations for vN — the schedule is updated in place, registration rows are upserted to
-    // vN, webhook secrets are rotated; in-flight v(N-1) runs keep their pinned version (design D6).
-    // The fresh webhook secret(s) are returned ONCE here so the caller can hand them to the tenant.
+    // Public hook addresses and secrets were synchronized in the publication transaction.
+    // Initial secrets are returned once. Legacy listeners update their registrations after commit;
+    // in-flight runs retain their pinned version.
     let triggers;
     if (flowTriggerRegistry) {
       const triggerDefs = Array.isArray(parsed?.triggers) ? parsed.triggers : [];
@@ -1422,6 +1436,10 @@ export function createFlowExecutor({
         logger?.error?.('[flow-executor] trigger registration failed:', err?.message ?? err);
         throw clientError('Trigger registration failed', 502, 'TRIGGER_REGISTRATION_FAILED');
       }
+    }
+    // Legacy registry secrets are refreshed on publish and must remain available to existing callers.
+    if (created.webhooks && (triggers || created.webhooks.length)) {
+      triggers = { ...triggers, [flowTriggerRegistry ? 'publicWebhooks' : 'webhooks']: created.webhooks };
     }
     return { flowId, version: created.version, createdAt: created.createdAt, ...(triggers ? { triggers } : {}) };
   }
@@ -1567,12 +1585,20 @@ export function createFlowExecutor({
 
   const nativeStartServices = {
       async nativeDefinition({ identity, flowId, version }) { return (await resolvePinnedVersion({ identity, flowId, requestedVersion: version })).definition; },
+      async prepareTemporalWebhookStart({ identity, flowId, version, input }) {
+        const pinned = await resolvePinnedVersion({ identity, flowId, requestedVersion: version });
+        assertTemporalSupports(pinned.definition);
+        const workflowIdOverride = `webhook-${randomUUID()}`;
+        return { backend: 'temporal', identity, flowId, version: pinned.version, workflowIdOverride,
+          workflowId: buildWorkflowId(identity.tenantId, identity.workspaceId, flowId, workflowIdOverride),
+          body: { idempotencyKey: randomUUID(), input } };
+      },
       prepareNativeCredential: ({ identity, workflowId }) => prepareCredential(identity, workflowId, null),
       async prepareNativeStart({ identity, flowId, version, nativeUsage, triggerType }) {
         const pinned = await resolvePinnedVersion({ identity, flowId, requestedVersion: version });
         await enforceStartQuotas(identity, 'flow.execution.start', quotaGate && nativeUsage ? await nativeUsage() : {});
         const workflowId = buildWorkflowId(identity.tenantId, identity.workspaceId, flowId, `native-${randomUUID()}`);
-        const credential = triggerType === 'cron' ? undefined : await prepareCredential(identity, workflowId, null);
+        const credential = ['cron', 'webhook'].includes(triggerType) ? undefined : await prepareCredential(identity, workflowId, null);
         return { identity, flowId, version: pinned.version, definition: pinned.definition, workflowId, credential };
       },
       async acceptNativeCancel({ identity, flowId, executionId }) {
@@ -1605,11 +1631,11 @@ export function createFlowExecutor({
         // Expired credentials may have been swept during an outage; retain the accepted run
         // so recovery can settle it and cancel it if its flow has since been deleted.
         const bound = await store.executionCredentials.claim(prepared.credential.row.ref_hash, runId);
-        if (prepared.triggerType === 'cron' && bound && bound.run_id !== runId) throw clientError('Scheduled run credential binding is unavailable', 503, 'WORKFLOW_BACKEND_UNAVAILABLE');
+        if (['cron', 'webhook'].includes(prepared.triggerType) && bound && bound.run_id !== runId) throw clientError('Scheduled run credential binding is unavailable', 503, 'WORKFLOW_BACKEND_UNAVAILABLE');
         await emitAudit(FLOW_AUDIT_EVENT_TYPES.EXECUTION_STARTED, {
           identity: prepared.identity, flowId: prepared.flowId, flowVersion: prepared.version,
           executionId: prepared.workflowId, triggerType: prepared.triggerType ?? 'manual',
-          eventId: prepared.triggerType === 'cron' ? `cron-start:${runId}` : undefined,
+          eventId: ['cron', 'webhook'].includes(prepared.triggerType) ? `${prepared.triggerType}-start:${runId}` : undefined,
         });
       },
   };
@@ -1758,6 +1784,8 @@ export function createFlowExecutor({
 
   return {
     executeFlows,
+    prepareWebhookStart: (params, backend) => backend.prepareWebhookStart(params, nativeStartServices),
+    acceptWebhookStart: (prepared, receipt, backend) => backend.acceptWebhookStart(prepared, receipt, nativeStartServices),
     prepareScheduledStart: (params, backend) => backend.prepareScheduledStart(params, nativeStartServices),
     acceptScheduledStart: (prepared, receipt, backend) => backend.acceptScheduledStart(prepared, receipt, nativeStartServices),
     ensureSchema,

@@ -80,6 +80,8 @@ test('selecting a node shows its payloads in code-blocks, its attempts in a time
 test.each(['es', 'en'] as const)('a failed step says in words what each code means in %s', async (locale) => {
   await i18n.changeLanguage(locale)
   const copy = locale === 'es' ? es : en
+  // The AI step's refusals keep a sentence of their own (#2417).
+  expect(Object.keys(copy.stepError)).toEqual(expect.arrayContaining(['LLM_BUDGET_EXCEEDED', 'LLM_PRICE_MISSING', 'LLM_CONNECTION_NOT_FOUND']))
   const codes = [...Object.keys(copy.stepError).filter((code) => code !== 'unknown'), 'SYNTHETIC_UNLISTED']
   const failed = { ...executionVariants.failed, nodes: executionVariants.failed.nodes!.map((entry) => entry.nodeId === 'done' ? { ...entry, error: { code: codes[0], message: codes[0] } } : entry) }
   setup('failed', { [`GET ${executionPath}`]: () => Response.json(failed) })

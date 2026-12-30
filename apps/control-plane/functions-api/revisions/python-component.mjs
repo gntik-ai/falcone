@@ -1,4 +1,4 @@
-import { componentProfiles, languageForBuild, languageForRuntime, languageProvenance, componentLimit } from '../../function-builds/languages.mjs';
+import { componentProfiles, languageForBuild, languageForRuntime, languageProvenance, previousLanguageProvenance, usesHttpHelper, componentLimit } from '../../function-builds/languages.mjs';
 import { nativeAlphaFetchIdentity } from '../../native-alpha-fetch-identity.mjs';
 import { nativeAlphaAllowList } from '../../native-alpha-allowlist.mjs';
 import { sourceBuildEnabled } from '../../function-builds/mode.mjs';
@@ -85,7 +85,7 @@ export function requirePythonAlpha(env = process.env, clock = () => new Date()) 
 
 // db must be a transaction-bound client. The caller owns commit/rollback.
 // Scope comes from function authorization, never from component metadata.
-export async function deployPythonComponent(db, scope, input, { env = process.env, clock, objects, readSigningKey = readFile, allowSourceBuild = false, expectedLanguage } = {}) {
+export async function deployPythonComponent(db, scope, input, { env = process.env, clock, objects, readSigningKey = readFile, allowSourceBuild = false, expectedLanguage, bind = true } = {}) {
   const language = languageForBuild(expectedLanguage ?? 'python');
   if (!language) refuse('WRONG_PROFILE');
   const policy = language.componentPolicy;
@@ -94,8 +94,9 @@ export async function deployPythonComponent(db, scope, input, { env = process.en
   const isToolchain = policy.checkVariant !== 'python';
   const profileName = language.matrixProfile;
   const profile = language.profile;
-  const allowance = language.allowance;
-  const provenance = isToolchain ? languageProvenance : owner.provenance;
+  // Prebuilt Python evidence stays bound to its original owner contract.
+  let allowance = !isToolchain && !allowSourceBuild ? owner.allowance : language.allowance;
+  let provenance = isToolchain || allowSourceBuild ? languageProvenance : owner.provenance;
   const limit = componentLimit(profileName);
   if (isToolchain) {
     const date = (clock?.() ?? new Date()).toISOString().slice(0, 10);
@@ -112,7 +113,11 @@ export async function deployPythonComponent(db, scope, input, { env = process.en
   if (payload.runtimeMode !== 'wasm' || payload.profile !== profileName || build?.profile !== profile.id
     || manifest?.languageProfile?.name !== profileName || manifest.languageProfile.version !== profile.toolchainVersion) refuse('WRONG_PROFILE');
   if (isToolchain) {
-    if (!isDeepStrictEqual(build.compiler, allowance.compiler)) refuse('COMPILER_DIGEST_MISMATCH');
+    if (!isDeepStrictEqual(build.compiler, allowance.compiler)) {
+      if (!allowSourceBuild || !isDeepStrictEqual(build.compiler, language.previousAllowance.compiler)) refuse('COMPILER_DIGEST_MISMATCH');
+      allowance = language.previousAllowance;
+      provenance = previousLanguageProvenance;
+    }
     if (Object.entries(policy.buildClaims).some(([claim, value]) => build[claim] !== value)
       || build.wasmtimeVersion !== profile.wasmtimeVersion || build.wasmTools !== policy.wasmToolsVersion) refuse('TOOLCHAIN_MISMATCH');
   } else {
@@ -125,14 +130,16 @@ export async function deployPythonComponent(db, scope, input, { env = process.en
     || !(isToolchain ? /^[A-Za-z_$][A-Za-z0-9_$]*$/ : /^[A-Za-z_]\w*$/).test(build.wrapper.originalEntryPoint) || !/^sha256:[a-f0-9]{64}$/.test(build.wrapper.digest)))) refuse('INVALID_WRAPPER_EVIDENCE');
   // Exact-import profiles carry the whole allowance; subset profiles list what they use, never more.
   const imports = manifest.imports;
-  if (!Array.isArray(imports) || (isToolchain && !policy.exactImports
+  const httpHelper = allowSourceBuild && allowance === language.allowance && usesHttpHelper(language, imports);
+  if (!httpHelper && (!Array.isArray(imports) || (isToolchain && !policy.exactImports
     ? new Set(imports).size !== imports.length || imports.some(name => !allowance.imports.includes(name))
-    : !isDeepStrictEqual([...imports].sort(), [...allowance.imports].sort()))) refuse('UNSUPPORTED_IMPORTS');
+    : !isDeepStrictEqual([...imports].sort(), [...allowance.imports].sort())))) refuse('UNSUPPORTED_IMPORTS');
+  if (allowSourceBuild && manifest.budgets?.maxHostCalls > (httpHelper ? 221 : policy.maxHostCalls)) refuse('HOST_CALL_BUDGET_EXCEEDED');
   if (manifest.engineVersion !== profile.wasmtimeVersion || manifest.wasiVersion !== profile.wasiVersion
     || manifest.interfaceVersion !== '0.2.0') refuse('TOOLCHAIN_MISMATCH');
   // Four grant families exist in the pinned schema; the other host interfaces need none.
   for (const [family, name] of [['storage', 'storage'], ['http', 'http'], ['event', 'events'], ['workflow', 'workflows']]) {
-    if (!manifest.grants?.some(grant => grant.family === family && grant.interface === `falcone:host/${name}@0.2.0`)) refuse('HOST_GRANT_REQUIRED', `Nonempty ${family} grant required`);
+    if (!httpHelper && !manifest.grants?.some(grant => grant.family === family && grant.interface === `falcone:host/${name}@0.2.0`)) refuse('HOST_GRANT_REQUIRED', `Nonempty ${family} grant required`);
   }
   if (typeof payload.componentBase64 !== 'string') refuse('COMPONENT_BYTES_MISSING');
   if (payload.componentBase64.length > Math.ceil(limit / 3) * 4) refuse('COMPONENT_TOO_LARGE', `Component limit is ${limit} bytes`);
@@ -196,10 +203,13 @@ export async function deployPythonComponent(db, scope, input, { env = process.en
   await objects.put(evidenceKey, evidenceBytes);
   await store.insertRevision(record, runtimeManifest);
   // The scoped function row lock serializes deploys; both writes use the caller's transaction.
-  const current = await store.getRouteState(scope);
-  await createActiveRevisionBinding(db).record(scope, record.revision_id, {
-    expected_generation: current?.generation ?? 0,
-  });
+  // A source build moves the route itself, once the new version can answer (function-builds/preparer.mjs).
+  if (bind) {
+    const current = await store.getRouteState(scope);
+    await createActiveRevisionBinding(db).record(scope, record.revision_id, {
+      expected_generation: current?.generation ?? 0,
+    });
+  }
   return projected;
 }
 

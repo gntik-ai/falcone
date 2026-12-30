@@ -1,10 +1,9 @@
-import { languageForBuild, componentLimit } from './languages.mjs';
+import { languageForBuild, usesHttpHelper, componentLimit } from './languages.mjs';
 import { createHash } from 'node:crypto';
 import { deployPythonComponent } from '../functions-api/revisions/python-component.mjs';
-import { createRevisionRouteStore } from '../revision-route-store.mjs';
-import { createActiveRevisionBinding } from '../functions-api/revisions/active-binding.mjs';
 import { sourceBuildEnabled } from './mode.mjs';
-import { failBuild, getBuildById, tokenMatches } from './store.mjs';
+import { failBuild, getBuildById, lockFunction, tokenMatches } from './store.mjs';
+import { activePreparer, publishBuild } from './preparer.mjs';
 
 export const RESULT_JSON_LIMIT = 1048576;
 // The server reads this route's body with PYTHON_DEPLOY_BODY_LIMIT (route.bodyLimit), which exceeds
@@ -43,11 +42,12 @@ export function parseMultipart(body, contentType) {
 }
 
 // Grants, budgets and configuration are Falcone's decision for this Function's own tenant and
-// workspace (same shape as the approved json-transform sample); nothing is read from the upload.
-export function builtFunctionPolicy(row) {
+// workspace. Only the exact validated HTTP-helper import form increases the host-call budget.
+export function builtFunctionPolicy(row, imports) {
+  const language = languageForBuild(row.language);
   const path = `source-builds/${row.tenant_id}/${row.workspace_id}/${row.function_id}`;
   return {
-    budgets: { fuel: languageForBuild(row.language)?.componentPolicy.fuel ?? 100000000, timeoutMs: row.timeout_ms ?? 120000, memoryBytes: (row.memory_mb ?? 256) * 1048576, maxHostCalls: languageForBuild(row.language)?.componentPolicy.maxHostCalls ?? 1 },
+    budgets: { fuel: language?.componentPolicy.fuel ?? 100000000, timeoutMs: row.timeout_ms ?? 120000, memoryBytes: (row.memory_mb ?? 256) * 1048576, maxHostCalls: usesHttpHelper(language, imports) ? 221 : language?.componentPolicy.maxHostCalls ?? 201 },
     grants: [
       { family: 'storage', interface: 'falcone:host/storage@0.2.0', scope: { prefixes: [path] } },
       { family: 'http', interface: 'falcone:host/http@0.2.0', scope: { hosts: ['source-build.invalid'] } },
@@ -82,23 +82,7 @@ function publishPayload(row, result, bytes) {
   const artifactDigest = digest(bytes);
   return { runtimeMode: 'wasm', profile: language.matrixProfile, componentBase64: bytes.toString('base64'),
     artifactDigest, sourceDigest: row.source_digest, build: result.build,
-    manifest: { ...structuredClone(result.manifest), artifactDigest, ...builtFunctionPolicy(row) } };
-}
-
-// deployPythonComponent only binds a revision it creates; a rebuild that reproduces an older revision
-// returns it unchanged, so the binding is moved explicitly inside the same transaction.
-async function activateRevision(db, scope, revisionId) {
-  const state = await createRevisionRouteStore(db).getRouteState(scope);
-  if (state?.targets?.length === 1 && state.targets[0].weight === 100 && state.targets[0].revision_id === revisionId) return;
-  await createActiveRevisionBinding(db).record(scope, revisionId, { expected_generation: state?.generation ?? 0 });
-}
-
-async function selectNative(db, row, buildId) {
-  await db.query(`INSERT INTO function_backend_selections (tenant_id, workspace_id, resource_id, backend, target_mode, generation, actor)
-    VALUES ($1,$2,$3,'native','wasm',1,$4)
-    ON CONFLICT (tenant_id, workspace_id, resource_id) DO UPDATE
-    SET backend='native', target_mode='wasm', generation=function_backend_selections.generation+1, actor=$4, selected_at=NOW()`,
-  [row.tenant_id, row.workspace_id, row.function_id, `build:${buildId}`]);
+    manifest: { ...structuredClone(result.manifest), artifactDigest, ...builtFunctionPolicy(row, result.manifest.imports) } };
 }
 
 // POST /v1/internal/function-builds/{buildId}/result — the builder's only door. The caller proves
@@ -117,6 +101,8 @@ export async function fnBuildUpload(ctx, res) {
     const result = readResult(parts);
     client = await ctx.pool.connect();
     await client.query('BEGIN');
+    // The Function row first, then the build: the lock order of every Function change.
+    const action = await lockFunction(client, { tenantId: known.tenant_id, workspaceId: known.workspace_id, functionId: known.function_id });
     const row = (await client.query('SELECT * FROM function_builds WHERE build_id=$1 FOR UPDATE', [buildId])).rows[0];
     if (!row || !tokenMatches(row, bearer)) { await client.query('ROLLBACK'); return deny(); }
     const bytes = parts.get('component.wasm');
@@ -131,6 +117,7 @@ export async function fnBuildUpload(ctx, res) {
     if (result.status === 'failed') {
       const settingsUnsupported = Object.keys(row.environment ?? {}).length > 0
         && (result.code === 'SETTINGS_NOT_SUPPORTED'
+          || typeof result.message === 'string' && result.message.startsWith('Plain settings are not supported for ')
           || result.message === 'Environment settings are only supported for Python by this builder');
       await failBuild(client, buildId, settingsUnsupported
         ? { code: 'SETTINGS_NOT_SUPPORTED', message: `This installation's builder does not support plain settings for ${row.language}.` }
@@ -138,18 +125,14 @@ export async function fnBuildUpload(ctx, res) {
       await client.query('COMMIT');
       return reply(res, 200, { buildId, status: 'failed' });
     }
-    // function_backend_selections (and the component tables) are row-level-secured by transaction-local scope.
-    await client.query("SELECT set_config('app.tenant_id', $1, true), set_config('app.workspace_id', $2, true)", [row.tenant_id, row.workspace_id]);
     const payload = publishPayload(row, result, bytes);
     const scope = { tenant_id: row.tenant_id, workspace_id: row.workspace_id, function_id: row.function_id };
     const snapshot = await deployPythonComponent(client, scope, payload, {
-      env, clock: ctx.pythonAlphaClock, objects: ctx.pythonComponentObjects, readSigningKey: ctx.pythonSigningKeyReader, allowSourceBuild: true, expectedLanguage: row.language,
+      env, clock: ctx.pythonAlphaClock, objects: ctx.pythonComponentObjects, readSigningKey: ctx.pythonSigningKeyReader, allowSourceBuild: true, expectedLanguage: row.language, bind: false,
     });
-    await activateRevision(client, scope, snapshot.revision.revision_id);
-    await selectNative(client, row, buildId);
-    await client.query(`UPDATE function_builds SET status='succeeded', revision_id=$2, artifact_digest=$3, finished_at=NOW(), cleanup_pending=TRUE WHERE build_id=$1`,
-      [buildId, snapshot.revision.revision_id, payload.artifactDigest]);
+    await publishBuild(client, env, row, action, { revisionId: snapshot.revision.revision_id, artifactDigest: payload.artifactDigest });
     await client.query('COMMIT');
+    void activePreparer()?.tick();
     return reply(res, 200, { buildId, status: 'succeeded', revisionId: snapshot.revision.revision_id });
   } catch (error) {
     if (client) await client.query('ROLLBACK').catch(() => {});

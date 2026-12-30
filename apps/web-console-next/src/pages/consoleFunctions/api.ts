@@ -47,6 +47,8 @@ export interface FunctionAction {
   activeVersionId?: string | null
   servingRevisionId?: string | null
   latestBuild?: FunctionBuild | null
+  preparingVersionNumber?: number | null
+  activeVersionNumber?: number | null
   rollbackAvailable?: boolean
   versionCount?: number
   unresolvedSecretRefs?: number
@@ -145,7 +147,8 @@ export class InventoryError extends Error {
 }
 
 // Source builds (non-production beta): the server answers 404 when the switch is off.
-export type BuildStatus = 'queued' | 'building' | 'succeeded' | 'failed'
+// 'preparing': built, and waiting for the workers to prepare it while the previous version answers.
+export type BuildStatus = 'queued' | 'building' | 'preparing' | 'succeeded' | 'failed'
 export interface FunctionBuild {
   buildId: string
   status: BuildStatus
@@ -153,16 +156,17 @@ export interface FunctionBuild {
   message?: string | null
   line?: number | null
   revisionId?: string | null
+  versionNumber?: number | null
   createdAt?: string
   finishedAt?: string | null
   previousVersionServing?: boolean
   // Present when a pools file is configured and no Functions pool serves this workspace.
   noFunctionsPool?: boolean
 }
-export interface BuildCollection { items: FunctionBuild[]; servingRevisionId?: string | null }
+export interface BuildCollection { items: FunctionBuild[]; servingRevisionId?: string | null; preparingVersionNumber?: number | null; activeVersionNumber?: number | null }
 export const isSourceRuntime = (action?: Partial<Pick<FunctionAction, 'execution' | 'nativeEngine'>> | null) => /^python(?:[:\-]|$)/.test(action?.execution?.runtime ?? '') || action?.nativeEngine === true
 export const isPythonRuntime = (action?: Pick<FunctionAction, 'execution'> | null) => /^python(?:[:\-]|$)/.test(action?.execution?.runtime ?? '')
-export const buildInProgress = (build?: FunctionBuild | null) => build?.status === 'queued' || build?.status === 'building'
+export const buildInProgress = (build?: FunctionBuild | null) => build?.status === 'queued' || build?.status === 'building' || build?.status === 'preparing'
 export const listBuilds = (resourceId: string, signal?: AbortSignal) => requestConsoleSessionJson<BuildCollection>(`${actionBase(resourceId)}/builds`, { signal })
 
 export const getAction = (resourceId: string, signal?: AbortSignal) => requestConsoleSessionJson<FunctionAction>(actionBase(resourceId), { signal })
@@ -231,6 +235,9 @@ export function functionState(action: FunctionAction, builds?: BuildCollection |
   if (action.runtimeDependency?.state === 'disabled') return 'disabled'
   const state = action.provisioning?.state ?? action.status
   if (state && ['disabled', 'deploying', 'provisioning', 'degraded', 'suspended', 'unavailable'].includes(state.toLowerCase().trim())) return state
+  // A first deployment is routed while it is prepared: it is not shown as active yet.
+  const latest = builds?.items[0] ?? action.latestBuild
+  if (latest?.status === 'preparing' && !latest.previousVersionServing) return 'preparing'
   if (hasNoServingVersion(action, builds)) {
     return (builds?.items[0] ?? action.latestBuild)?.status === 'failed' ? 'build_failed' : 'building'
   }
@@ -244,4 +251,21 @@ export function hasNoServingVersion(action: Partial<Pick<FunctionAction, 'execut
   if (latest?.previousVersionServing || (!latest && action.activeVersionId != null)) return false
   const serving = builds ? builds.servingRevisionId : action.servingRevisionId
   return (serving === null || (serving === undefined && action.activeVersionId === null)) && !builds?.items[0]?.previousVersionServing
+}
+
+// What a version row shows: the version being prepared says so, and "active" needs a serving version.
+export function versionState(row: Pick<FunctionVersion, 'status' | 'versionNumber'>, action: FunctionAction | null, builds?: BuildCollection | null) {
+  if (!action) return row.status
+  const latest = builds?.items[0] ?? action.latestBuild
+  if (latest?.status === 'preparing' && latest.versionNumber != null && latest.versionNumber === row.versionNumber) return 'preparing'
+  return row.status?.toLowerCase() === 'active' && hasNoServingVersion(action, builds) ? functionState(action, builds) : row.status
+}
+
+// The sentence for a version being prepared, as a catalog key and its values. "active" is the number of
+// the version that answers meanwhile; a first deployment has none.
+export function preparationMessage(build: { versionNumber?: number | null; previousVersionServing?: boolean }, active?: number | null) {
+  const version = build.versionNumber
+  if (version == null) return { key: 'preparingUnnumbered', values: {} }
+  if (!build.previousVersionServing) return { key: 'preparingFirst', values: { version } }
+  return active == null ? { key: 'preparingPrevious', values: { version } } : { key: 'preparingAnswers', values: { version, active } }
 }

@@ -161,6 +161,7 @@
     "CONNECTION_REJECTED": "Connection rejected."
   },
   "validation": {
+    "WEBHOOK_PATH_DUPLICATE": "Webhook trigger paths must be unique, including the default path.",
     "FLW-E001": "Node IDs must be unique within the flow.",
     "FLW-E002": "The node graph contains a cycle.",
     "FLW-E003": "A connection references an unknown node.",
@@ -174,6 +175,7 @@
     "INVALID_APPROVERS": "Invalid approval list."
   },
   "validationParams": {
+    "WEBHOOK_PATH_DUPLICATE": "Webhook trigger paths must be unique, including the default path.",
     "FLW-E001": "Duplicate node ID \"{nodeId}\"; node IDs must be unique within the flow.",
     "FLW-E002": "The node graph contains a cycle reachable from node \"{nodeId}\".",
     "FLW-E003": "Node \"{nodeId}\" references unknown node \"{target}\".",
@@ -246,5 +248,10 @@
   "subFlowInputKey": "Input: {key}",
   "inputName": "Input name",
   "addInput": "Add input",
-  "removeInput": "Remove input"
+  "removeInput": "Remove input",
+  "connection": "Connection",
+  "defaultConnection": "Default",
+  "connectionMissing": "{id} (not found)",
+  "connectionHelp": "Empty uses the default connection of the workspace.",
+  "connectionsFailed": "The connections of the workspace could not be loaded."
 }

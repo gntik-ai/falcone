@@ -26,6 +26,15 @@ async function database(run) {
     }
     await db.query('CREATE TABLE fn_actions (tenant_id text,workspace_id text,resource_id text,source_code text,runtime text,entrypoint text)');
     await db.query('INSERT INTO fn_actions VALUES ($1,$2,$3,$4,$5,$6)', [...Object.values(scope), source, 'python:3.12', 'handle']);
+    for (const name of ['003-function-backend-selection', '004-function-builds', '005-function-builds-cleanup',
+      '006-native-function-settings', '007-function-build-quota-wait', '008-function-preparations']) {
+      // 006 also alters the activations table of the Function store.
+      if (name.startsWith('006')) {
+        await db.query('CREATE TABLE fn_activations (activation_id text)');
+        await db.query('CREATE TABLE fn_action_versions (version_id text,resource_id text,tenant_id text,version_number integer,status text)');
+      }
+      await db.query(readFileSync(`apps/control-plane/migrations/${name}.sql`, 'utf8'));
+    }
     await db.query('BEGIN');
     await run(db);
     await db.query('ROLLBACK');
@@ -250,3 +259,60 @@ test('native Python registration supports a following prebuilt PATCH without Kna
   assert.equal(deployed.statusCode, 200, JSON.stringify(deployed.body));
   assert.equal(deployed.body.revision.function_id, row.resource_id);
 }));
+
+// Exercise both real pinned compiler records through storage, activation and the call projection.
+for (const name of ['python', 'javascript', 'typescript', 'go', 'java', 'dotnet']) {
+  test(`${name} accepts current and previous compiler records and preserves previous catalog identity`, { skip: !process.env.DATABASE_URL && 'PostgreSQL unavailable' }, () => database(async db => {
+    const { languageForBuild } = await import('../../apps/control-plane/function-builds/languages.mjs');
+    const { javascriptFixture } = await import('../support/javascript-component.mjs');
+    const { goFixture } = await import('../support/go-component.mjs');
+    const { managedFixture } = await import('../support/managed-component.mjs');
+    const language = languageForBuild(name);
+    const make = () => name === 'python' ? fixture() : ['javascript', 'typescript'].includes(name)
+      ? javascriptFixture(name) : name === 'go' ? goFixture() : managedFixture(name);
+    const entrypoint = name === 'python' ? 'handle' : make().build.wrapper.originalEntryPoint;
+    await db.query('UPDATE fn_actions SET runtime=$1,entrypoint=$2', [language.runtimeIds[0], entrypoint]);
+    const options = { env: { ...env, FUNCTIONS_SOURCE_BUILD: 'beta' }, clock, objects: memoryObjects(), readSigningKey, allowSourceBuild: true, expectedLanguage: name };
+    const revisions = [];
+    for (const allowance of [language.previousAllowance, language.allowance]) {
+      const payload = make();
+      if (name === 'python') payload.build.compilerImage = allowance.compiler.image;
+      else payload.build.compiler = structuredClone(allowance.compiler);
+      payload.manifest.budgets.maxHostCalls = language.componentPolicy.maxHostCalls;
+      const snapshot = await deployPythonComponent(db, scope, payload, options);
+      revisions.push(snapshot.revision.revision_id);
+      assert.equal(snapshot.projection.base.digest, allowance.compiler.digest ?? allowance.compiler.image.split('@')[1]);
+      const bad = structuredClone(payload);
+      if (name === 'python') bad.build.compilerImage += 'x';
+      else bad.build.compiler.recipeDigest += 'x';
+      await assert.rejects(deployPythonComponent(db, scope, bad, options), { code: 'COMPILER_DIGEST_MISMATCH' });
+    }
+    const binding = createActiveRevisionBinding(db);
+    await binding.record(scope, revisions[0], { expected_generation: (await binding.read(scope)).generation });
+    assert.equal((await binding.read(scope)).revision_id, revisions[0]);
+    const previous = await createRevisionRuntimeReader(db)(scope, revisions[0]);
+    assert.equal(previous.projection.base.digest, language.previousAllowance.compiler.digest ?? language.previousAllowance.compiler.image.split('@')[1]);
+    assert.deepEqual(await fetchPythonComponent(db, worker, scope, previous.projection.artifact_digest, options), Buffer.from(make().componentBase64, 'base64'));
+    if (!language.allowance.sourceImports) return;
+    const http = make();
+    http.manifest.imports = [...language.allowance.sourceImports, ...language.allowance.httpHelperImports];
+    http.manifest.grants = [];
+    http.manifest.budgets.maxHostCalls = 221;
+    const accepted = await deployPythonComponent(db, scope, http, options);
+    assert.equal(accepted.projection.budgets.max_host_calls, 221);
+    assert.deepEqual(accepted.projection.grants, []);
+    const plain = make();
+    plain.manifest.budgets.maxHostCalls = 221;
+    await assert.rejects(deployPythonComponent(db, scope, plain, options), { code: 'HOST_CALL_BUDGET_EXCEEDED' });
+    if (JSON.stringify(language.previousAllowance.compiler) !== JSON.stringify(language.allowance.compiler)) {
+      http.build.compiler = structuredClone(language.previousAllowance.compiler);
+      http.manifest.budgets.maxHostCalls = 221;
+      await assert.rejects(deployPythonComponent(db, scope, http, options), { code: 'UNSUPPORTED_IMPORTS' });
+    }
+    for (const imports of [[], [...http.manifest.imports, http.manifest.imports[0]], [...language.allowance.sourceImports]]) {
+      const bad = make();
+      bad.manifest.imports = imports;
+      await assert.rejects(deployPythonComponent(db, scope, bad, options), { code: 'UNSUPPORTED_IMPORTS' });
+    }
+  }));
+}

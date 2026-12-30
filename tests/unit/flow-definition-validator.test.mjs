@@ -446,7 +446,7 @@ test('native loop limits report each field and leave Temporal validation unchang
     assert.equal(validateFlowDefinition(definition).errors.some(error => error.code === 'NATIVE_LIMIT_UNSUPPORTED'), false);
   }
   assert.equal(validateFlowDefinition({ apiVersion: 'v1.1', nodes: [loop], timeout: 'P30D' }, { nativeFlow: true }).ok, true);
-  for (const timeout of ['P31D', 'not-a-duration']) {
+  for (const timeout of ['PT0S', 'P0D', 'P31D', 'not-a-duration']) {
     assert.ok(validateFlowDefinition({ apiVersion: 'v1.1', nodes: [loop], timeout }, { nativeFlow: true }).errors.some(error => error.path === '/timeout'));
   }
 });

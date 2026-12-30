@@ -366,6 +366,9 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
 
   // Property-panel edits flow straight into the in-memory DSL model (no save).
   const onChangeDsl = useCallback((nodeId: string, nextDsl: FlowNode) => {
+    // The canvas snapshot can lag behind YAML edits and keeps connections in edges.
+    const previousDsl = nodes.find(node => node.id === nodeId)?.data.dsl as FlowNode | undefined
+    const changedKeys = (Array.from(new Set([...Object.keys(previousDsl ?? {}), ...Object.keys(nextDsl)])) as (keyof FlowNode)[]).filter(key => key !== 'next' && JSON.stringify(previousDsl?.[key]) !== JSON.stringify(nextDsl[key]))
     setNodes((current) =>
       current.map((node) =>
         node.id === nodeId
@@ -376,12 +379,20 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
     if (viewMode === 'side-by-side') setYamlText(text => {
       try {
         const definition = parseYamlToFlow(text)
-        return serializeFlowToYaml({ ...definition, nodes: definition.nodes.map(node => node.id === nodeId ? nextDsl : node) })
+        return serializeFlowToYaml({ ...definition, nodes: definition.nodes.map(node => {
+          if (node.id !== nodeId) return node
+          const updated = { ...node }
+          for (const key of changedKeys) {
+            if (Object.prototype.hasOwnProperty.call(nextDsl, key)) Object.assign(updated, { [key]: nextDsl[key] })
+            else delete updated[key]
+          }
+          return updated
+        }) })
       } catch { return text }
     })
     setServerErrors([])
     setDirty(true)
-  }, [viewMode])
+  }, [viewMode, nodes])
 
   const selectNode = useCallback((nodeId: string) => {
     setNodes((current) => current.map((node) => ({ ...node, selected: node.id === nodeId })))
@@ -562,7 +573,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
     paletteOpen={paletteOpen} defaultPaletteOpen={true} onPaletteOpenChange={setPaletteOpen} paletteLabel={t('palette')}
     palette={<FlowPalette workspaceId={workspaceId} onCatalogLoaded={setTaskTypes} onInsert={onInsert} />}
     inspectorOpen={inspectorOpen} defaultInspectorOpen={true} onInspectorOpenChange={setInspectorOpen} inspectorLabel={t('inspector')}
-    inspector={selectedNode && viewMode !== 'yaml' ? <div onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); const id = selectedNode.id; setNodes((current) => current.map((node) => ({ ...node, selected: false }))); requestAnimationFrame(() => focusNode(id)) } }}><NodePropertyPanel key={selectedNode.id} node={selectedNode} taskTypes={taskTypes} stepIds={nodes.map((node) => node.id)} onChangeDsl={onChangeDsl} /></div> : settingsDefinition ? <FlowSettings definition={settingsDefinition} taskTypes={taskTypes} onChange={(definition) => { if (viewMode !== 'canvas') setYamlText(serializeFlowToYaml(definition)); else setRecord(current => current ? { ...current, definition } : current); setDirty(true) }} /> : <Text variant="body" tone="muted">{t('inspectorEmpty')}</Text>}
+    inspector={selectedNode && viewMode !== 'yaml' ? <div onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); const id = selectedNode.id; setNodes((current) => current.map((node) => ({ ...node, selected: false }))); requestAnimationFrame(() => focusNode(id)) } }}><NodePropertyPanel workspaceId={workspaceId} key={selectedNode.id} node={selectedNode} taskTypes={taskTypes} stepIds={nodes.map((node) => node.id)} onChangeDsl={onChangeDsl} /></div> : settingsDefinition ? <FlowSettings workspaceId={workspaceId} definition={settingsDefinition} taskTypes={taskTypes} onChange={(definition) => { if (viewMode !== 'canvas') setYamlText(serializeFlowToYaml(definition)); else setRecord(current => current ? { ...current, definition } : current); setDirty(true) }} /> : <Text variant="body" tone="muted">{t('inspectorEmpty')}</Text>}
     console={allProblems.length ? <FlowProblemsPanel problems={allProblems} onSelectNode={selectNode} /> : null} consoleLabel={t('problems', { count: allProblems.length })} consoleActions={null}
     consoleOpen={consoleOpen} defaultConsoleOpen={true} onConsoleOpenChange={setConsoleOpen}
     header={<div className="min-w-0 w-full space-y-3">

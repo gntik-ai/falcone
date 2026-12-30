@@ -16,7 +16,8 @@
 // regardless of APISIX plugin configuration.
 import { PYTHON_DEPLOY_BODY_LIMIT } from './functions-api/revisions/python-component.mjs';
 import { createBuildRunner, setActiveBuildRunner } from './function-builds/runner.mjs';
-import { sourceBuildEnabled } from './function-builds/mode.mjs';
+import { createPreparer, setActivePreparer } from './function-builds/preparer.mjs';
+import { preparationEnabled, sourceBuildEnabled } from './function-builds/mode.mjs';
 import { readNativeWorkerPools } from './synchronous-native-invoke.mjs';
 import { createKubernetesApi } from './kubernetes-api.mjs';
 import http from 'node:http';
@@ -81,6 +82,7 @@ const knativeRuntime = createKnativeRuntimeSource({ env: process.env });
 // bootstrapControlPlane() and cleared in the SIGINT/SIGTERM handler below.
 let functionCleanupTimer = null;
 let buildRunner = null; // source builds (non-production beta): created at startup only when the switch is fully on
+let preparer = null; // takes successful builds into service; same switch
 
 const pool = DB_URL
   ? new Pool(withPostgresSsl({ connectionString: DB_URL, max: 12 }))
@@ -655,9 +657,18 @@ export async function bootstrapControlPlane() {
     },
   }).catch(() => undefined);
   void recoverCleanup();
-  if (sourceBuildEnabled(process.env)) {
+  // Prebuilt components wait for the worker too, with or without source builds.
+  if (preparationEnabled(process.env)) {
+    const kubernetes = createKubernetesApi(process.env);
+    kubernetes.catch(() => {});
+    // Takes up the preparations a previous process left. Without the cluster API the pool's workers
+    // cannot be listed, and only the 120-second rule applies.
+    preparer = createPreparer({ pool, env: process.env, request: async (...args) => (await kubernetes).request(...args),
+      log: (...args) => console.warn('[control-plane]', ...args) });
+    setActivePreparer(preparer);
+    preparer.start();
     // The first tick also judges builds left open by a previous process (lost Jobs fail as BUILDER_LOST).
-    createKubernetesApi(process.env).then((api) => {
+    if (sourceBuildEnabled(process.env)) kubernetes.then((api) => {
       buildRunner = createBuildRunner({ pool, env: process.env, request: api.request,
         log: (...args) => console.warn('[control-plane]', ...args) });
       setActiveBuildRunner(buildRunner);
@@ -681,6 +692,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       shutdownStarted = true;
       if (functionCleanupTimer) clearInterval(functionCleanupTimer);
       buildRunner?.stop();
+      preparer?.stop();
       const closeServer = server.listening
         ? new Promise((resolve) => server.close(resolve))
         : Promise.resolve();

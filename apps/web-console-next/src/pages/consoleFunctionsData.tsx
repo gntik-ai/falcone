@@ -9,7 +9,7 @@ import { usePermissions, useFunctionPermissions } from '../shell/permissions'
 import i18n from '../i18n'
 import es from '../locales/es/pages.console-functions-data-page.json'
 import en from '../locales/en/pages.console-functions-data-page.json'
-import { hasNoServingVersion } from './consoleFunctions/api'
+import { hasNoServingVersion, preparationMessage } from './consoleFunctions/api'
 import { deployFunction, invokeFunction, listActivations, listFunctions, type ActivationRecord, type FunctionRecord } from './consoleFunctionsData/api'
 import './consoleFunctionsData/page.css'
 
@@ -156,7 +156,7 @@ function FunctionsConsole({ tenantId, workspaceId }: { tenantId: string; workspa
   const selectedFunction = items.find((fn) => fn.resourceId === selected) ?? null
   const selectedBuildStatus = selectedFunction?.latestBuild?.status
   useEffect(() => {
-    if (listLoading || (selectedBuildStatus !== 'queued' && selectedBuildStatus !== 'building')) return
+    if (listLoading || (selectedBuildStatus !== 'queued' && selectedBuildStatus !== 'building' && selectedBuildStatus !== 'preparing')) return
     let cancelled = false
     let timer: ReturnType<typeof setTimeout>
     const poll = async () => {
@@ -168,6 +168,10 @@ function FunctionsConsole({ tenantId, workspaceId }: { tenantId: string; workspa
   }, [selected, selectedBuildStatus, listLoading, reload])
   const invokeUnavailable = !!selectedFunction && hasNoServingVersion(selectedFunction)
   const busy = operation !== null
+  const preparation = selectedFunction?.latestBuild?.status === 'preparing'
+    ? preparationMessage(selectedFunction.latestBuild, selectedFunction.activeVersionNumber) : null
+  // A failed update says why, also when the previous version keeps answering.
+  const failedBuild = selectedFunction?.latestBuild?.status === 'failed' ? selectedFunction.latestBuild : null
   const failureAnnounce = (key: string) => feedback.current.announce(feedback.current.t(key), 'assertive')
   const succeeded = (key: string) => {
     const { t: tr, announce: say, toast: notify } = feedback.current
@@ -326,6 +330,8 @@ function FunctionsConsole({ tenantId, workspaceId }: { tenantId: string; workspa
             <Button type="button" variant="secondary" size="md" loading={false} disabled={busy} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} onClick={formatInput}>{t('format')}</Button>
           </div>
           {invokeUnavailable && <Text id="functions-data-invoke-unavailable">{t('invokeUnavailable')}</Text>}
+          {preparation && <div role="status" data-testid="functions-data-preparing"><Text variant="body" tone="muted">{t(preparation.key, preparation.values)}</Text></div>}
+          {failedBuild?.previousVersionServing && failedBuild.message && <div role="status" data-testid="functions-data-build-failed"><Text variant="body" tone="muted">{failedBuild.message}</Text></div>}
           {!canInvoke && <Text id="functions-data-invoke-denied">{t('invokeRoleRequired')}</Text>}
           <Validations validation={invokeValidation} id="functions-data-invoke-validation" />
         </section>

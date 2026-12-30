@@ -385,6 +385,7 @@
   },
   "status": {
     "building": "Building",
+    "preparing": "Being prepared",
     "build_failed": "Build failed",
     "active": "Active",
     "succeeded": "Succeeded",
@@ -427,6 +428,10 @@
     "base_mismatch": "The selected base does not match the runtime."
   },
   "builds": {
+    "preparingAnswers": "Version {version} is being prepared, version {active} answers.",
+    "preparingPrevious": "Version {version} is being prepared, the previous version answers.",
+    "preparingFirst": "Version {version} is being prepared. There is no earlier version, so calls may take longer until it is ready.",
+    "preparingUnnumbered": "The new version is being prepared.",
     "title": "Source build",
     "noMessage": "The build reported no message.",
     "line": "Line {line}",
@@ -439,6 +444,7 @@
     "state": {
       "queued": "Build queued. It starts when a builder is free.",
       "building": "Building your source…",
+      "preparing": "Being prepared",
       "succeeded": "Build succeeded",
       "failed": "Build failed"
     }

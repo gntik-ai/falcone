@@ -215,12 +215,12 @@ for (const apiVersion of ['v1.0', 'v1.1']) test(`RC1 accepts pinned sub-flows an
   assert.equal(translateNativeDefinition(body(d)).definition.graph.timeout, 'PT1H');
 });
 
-for (const timeout of ['P30DT0.001S', 'P1M', 'P1Y', 'P', 'PT', 'P1DT', 'PT-1S', '${input.timeout}', 42]) test(`RC1 refuses invalid run time limit ${timeout}`, () => {
+for (const timeout of ['PT0S', 'P0D', 'P30DT0.001S', 'P1M', 'P1Y', 'P', 'PT', 'P1DT', 'PT-1S', '${input.timeout}', 42]) test(`RC1 refuses invalid run time limit ${timeout}`, () => {
   assert.throws(() => translateNativeDefinition(body({ apiVersion: 'v1.0', nodes: [graphTask('send')], timeout })),
     { statusCode: 422, code: 'NATIVE_DEFINITION_REJECTED', message: 'Unsupported node: timeout' });
 });
 
-for (const timeout of ['PT0S', 'P4W', 'P30D', 'PT720H', 'P0.5D']) test(`RC1 accepts fixed run time limit ${timeout}`, () => {
+for (const timeout of ['PT0.5S', 'P4W', 'P30D', 'PT720H', 'P0.5D']) test(`RC1 accepts fixed run time limit ${timeout}`, () => {
   assert.equal(translateNativeDefinition(body({ apiVersion: 'v1.0', nodes: [graphTask('send')], timeout })).definition.graph.timeout, timeout);
 });
 

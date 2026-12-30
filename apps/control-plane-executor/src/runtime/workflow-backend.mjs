@@ -175,6 +175,20 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
     return { executionId, workflowId: executionId, signal: signalName, delivered: true };
   }
   const backend = {
+    async resolveInvocationRun(identity, rootRunId, runId) {
+      const visited = new Set();
+      let current = runId, actual;
+      // Verify every parent against the scoped engine, without relying on lazy console mappings.
+      while (current !== rootRunId && visited.size < 32 && !visited.has(current)) {
+        visited.add(current);
+        const view = await request('GET', `/runs/${encodeURIComponent(current)}`, identity);
+        if (view.runId !== current || !view.parentRunId || (view.rootRunId && view.rootRunId !== rootRunId)) return null;
+        actual ??= view;
+        current = view.parentRunId;
+      }
+      return current === rootRunId && typeof actual?.flowRef === 'string'
+        ? { runId, flowId: actual.flowRef } : null;
+    },
     async reconcile() {
       for (const row of await runs.unfinished?.() ?? []) {
         try {
@@ -297,7 +311,7 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
         const body = { idempotencyKey: randomUUID(), flowRef: plan.flowRef ?? flowId, definitionVersion: String(prepared.version), compiledPlanHash: plan.compiledPlanHash, ...(input === undefined ? {} : { input }) };
         validate('StartRunRequest', body);
         // Definition outages must not leave a new unbound credential on every preparation attempt.
-        if (params.triggerType === 'cron' && !prepared.credential && services.prepareNativeCredential) prepared.credential = await services.prepareNativeCredential(prepared);
+        if (['cron', 'webhook'].includes(params.triggerType) && !prepared.credential && services.prepareNativeCredential) prepared.credential = await services.prepareNativeCredential(prepared);
         return { ...prepared, identity, flowId, definition: undefined, credential: prepared.credential ? { row: { ref_hash: prepared.credential.row.ref_hash } } : undefined, triggerType: params.triggerType ?? 'manual', body };
     },
     async sendStart(prepared) {
@@ -308,7 +322,7 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
       const row = { tenantId: prepared.identity.tenantId, workspaceId: prepared.identity.workspaceId,
         flowId: prepared.flowId, version: prepared.version, runId: receipt.runId,
         flowRef: prepared.body.flowRef, input: prepared.body.input ?? null };
-      await runs.set(prepared.workflowId, row, { replay: Boolean(prepared.body.startBefore) });
+      await runs.set(prepared.workflowId, row, { replay: prepared.triggerType === 'webhook' || Boolean(prepared.body.startBefore) });
     },
     async scheduledStatus(prepared, receipt) {
       let view;
@@ -356,7 +370,7 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
         try { await runs.finish?.(params.executionId, row); } catch { /* Routing cleanup must not fail a status read. */ }
       }
       const status = nativeRunStatus(view);
-      const nodePage = await request('GET', `/runs/${encodeURIComponent(row.runId)}/nodes`, identity, undefined, false, 'nodes');
+      const nodePage = await request('GET', `/runs/${encodeURIComponent(row.runId)}/nodes?include=data`, identity, undefined, false, 'nodes');
       if (nodePage.runId !== row.runId) throw failure(502, 'WORKFLOW_BACKEND_INVALID_RESPONSE', 'Workflow backend returned another run');
       const events = [];
       let after = 0;
@@ -462,6 +476,8 @@ export function createWorkflowBackend({ nativeAlpha = false, temporalAvailable =
       const selected = starting ? Boolean(membership) || automaticAdmission
         : params.operation === 'list_executions' ? (params.backend === 'native' || (!params.backend && !temporalAvailable)) : recorded?.backend === 'native' || Boolean(params.executionId && await native?.isRecorded?.(params.executionId));
       if (selected && !native) throw unavailable();
+      // Without Temporal, a run that neither the locator nor the native store holds exists nowhere.
+      if (!temporalAvailable && !starting && params.executionId && !selected && !recorded) throw failure(404, 'EXECUTION_NOT_FOUND', 'Execution not found');
       if (params.operation === 'list_executions' && selected) {
         const rows = await locator.list(params.identity, params.flowId);
         return native.list(params, rows);
@@ -484,6 +500,21 @@ export function createWorkflowBackend({ nativeAlpha = false, temporalAvailable =
   };
   backend.start = backend.execute;
   backend.get = backend.execute;
+  backend.prepareWebhookStart = async (params, services) => {
+    const membership = await cohort(params.identity, params.flowId);
+    if (nativeAlpha && (!temporalAvailable || membership)) {
+      if (!native) throw unavailable();
+      return native.prepareStart(params, { ...services, nativePlan: membership || undefined, admitPublishedVersion: !temporalAvailable });
+    }
+    if (!temporalAvailable) throw unavailable();
+    return services.prepareTemporalWebhookStart(params);
+  };
+  backend.sendWebhookStart = (prepared, temporalStart) => prepared.backend === 'temporal'
+    ? temporalStart({ identity: prepared.identity, flowId: prepared.flowId, version: prepared.version,
+      input: prepared.body.input, triggerType: 'webhook', workflowIdOverride: prepared.workflowIdOverride })
+    : native.sendStart(prepared);
+  backend.acceptWebhookStart = (prepared, receipt, services) => prepared.backend === 'temporal'
+    ? undefined : backend.acceptScheduledStart(prepared, receipt, services);
   backend.prepareScheduledStart = async (params, services) => {
     if (!nativeAlpha || !native) throw unavailable();
     const membership = await cohort(params.identity, params.flowId);
@@ -512,7 +543,7 @@ export function createWorkflowBackend({ nativeAlpha = false, temporalAvailable =
 export function workflowBackendFromEnv(env = process.env, { pool } = {}) {
   const locator = createBackendLocator(pool);
   if (env.FLOWS_NATIVE_ALPHA !== 'true' && !env.FLOWS_NATIVE_URL) {
-    const backend = createWorkflowBackend({ locator });
+    const backend = createWorkflowBackend({ locator, temporalAvailable: Boolean(env.TEMPORAL_ADDRESS) });
     backend.ensureSchema = locator.ensureSchema;
     return backend;
   }
@@ -526,6 +557,7 @@ export function workflowBackendFromEnv(env = process.env, { pool } = {}) {
   });
   const cohort = createNativeCohort({ pool, definitions: createFlowStore({ pool }), acceptDefinition: native.acceptDefinition });
   const backend = createWorkflowBackend({ locator, nativeAlpha: env.FLOWS_NATIVE_ALPHA === 'true', temporalAvailable: Boolean(env.TEMPORAL_ADDRESS), native, cohort: (identity, flowId) => cohort.resolve(identity, flowId) });
+  backend.resolveInvocationRun = native.resolveInvocationRun;
   backend.cohort = cohort;
   backend.reconcile = native.reconcile;
   backend.ensureSchema = async () => { await locator.ensureSchema(); await runStore.ensureSchema?.(); await cohort.ensureSchema(); };
