@@ -90,7 +90,7 @@ test('bbx-560-03: flows/mcp executor routes outrank the /v1/* catch-all (id 5000
   const catchAll = BLOCKS.find((b) => /id:\s*"?5000"?/.test(b));
   assert.ok(catchAll, 'the /v1/* catch-all route (id 5000) must exist');
   const catchAllPrio = priorityOf(catchAll);
-  for (const prefix of ['/v1/flows/', '/v1/mcp/', '/v1/flow-hooks/']) {
+  for (const prefix of ['/v1/flows/', '/v1/mcp/']) {
     const block = executorRouteFor(prefix);
     assert.ok(block, `${prefix}* executor route must exist`);
     assert.ok(
@@ -104,7 +104,7 @@ test('bbx-560-03: flows/mcp executor routes outrank the /v1/* catch-all (id 5000
 // bbx-560-04: both routes inject the gateway-trust signal like other executor routes
 // -------------------------------------------------------------------------
 test('bbx-560-04: flows/mcp executor routes inject x-gateway-auth (gateway-trust)', () => {
-  for (const prefix of ['/v1/flows/', '/v1/mcp/', '/v1/flow-hooks/']) {
+  for (const prefix of ['/v1/flows/', '/v1/mcp/']) {
     const block = executorRouteFor(prefix);
     assert.ok(block, `${prefix}* executor route must exist`);
     assert.match(
@@ -113,14 +113,4 @@ test('bbx-560-04: flows/mcp executor routes inject x-gateway-auth (gateway-trust
       `${prefix}* must inject x-gateway-auth so the executor trusts the gateway`,
     );
   }
-});
-
-test('Public flow hooks route POST to the executor with cleared identity and trusted peer address', () => {
-  const block = executorRouteFor('/v1/flow-hooks/');
-  assert.ok(block);
-  assert.match(block, /methods: \["POST"\]/);
-  for (const header of ['x-tenant-id', 'x-workspace-id', 'x-actor-id', 'x-auth-subject', 'x-actor-roles']) {
-    assert.ok(block.includes(`${header}: ""`));
-  }
-  assert.ok(block.includes('x-real-ip: "$remote_addr"'));
 });

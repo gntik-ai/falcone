@@ -686,28 +686,6 @@ routes:
   # x-tenant-id, so the executor is the auth authority here. SECURITY (#488): strip client-supplied
   # identity headers and inject x-gateway-auth so the executor trusts the forwarded request.
   # Priority above the /v1/* catch-all (5000 @ 50) so flows wins.
-  # Public signed webhooks authenticate in the executor. Trust only the gateway peer address.
-  - id: "2019-flow-hooks"
-    uri: "/v1/flow-hooks/*"
-    priority: 246
-    methods: ["POST"]
-    plugins:
-      cors: {}
-      proxy-rewrite:
-        headers:
-          set:
-            x-real-ip: "$remote_addr"
-            x-actor-id: ""
-            x-tenant-id: ""
-            x-workspace-id: ""
-            x-auth-subject: ""
-            x-actor-roles: ""
-            x-gateway-auth: "${{GATEWAY_SHARED_SECRET}}"
-    upstream:
-      type: roundrobin
-      scheme: http
-      nodes:
-        "falcone-control-plane-executor.falcone.svc.cluster.local:8080": 1
   - id: "2017-flows"
     uri: "/v1/flows/*"
     priority: 245
