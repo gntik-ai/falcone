@@ -321,7 +321,11 @@ async function loadHandler(route) {
 // the actions' multi-statement transactions (BEGIN/INSERT/COMMIT) run on one
 // connection. Released by the caller after the handler resolves.
 // ---- request handler -------------------------------------------------------
-const server = http.createServer(async (req, res) => {
+const server = http.createServer({
+  // Outlive the proxies' 60-second idle timeout to avoid connection reuse races and POST 502s.
+  keepAliveTimeout: 75_000,
+  headersTimeout: 80_000,
+}, async (req, res) => {
   const method = (req.method ?? 'GET').toUpperCase();
   // Prometheus scrape endpoint (no auth) — this process's HTTP metrics (#499).
   if (method === 'GET' && (req.url === '/metrics' || req.url === '/metrics/')) {
@@ -687,6 +691,14 @@ export async function bootstrapControlPlane() {
 
 export { server, loadRoutes };
 
+export function closeControlPlaneServer() {
+  // Responses finishing during shutdown must not start another 75-second idle wait.
+  server.keepAliveTimeout = 1;
+  return server.listening
+    ? new Promise((resolve) => server.close(resolve))
+    : Promise.resolve();
+}
+
 // Importing the dispatcher for an embedded caller does not start the process. The runnable
 // entry point still completes every required database/runtime gate before binding the port.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -700,9 +712,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       buildRunner?.stop();
       preparer?.stop();
       secretGrantServer?.close();
-      const closeServer = server.listening
-        ? new Promise((resolve) => server.close(resolve))
-        : Promise.resolve();
+      const closeServer = closeControlPlaneServer();
       closeServer
         .then(() => closePools(
           webhookSchemaPool,
