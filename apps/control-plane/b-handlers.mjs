@@ -245,6 +245,15 @@ async function getTenant(ctx) {
   return ok(200, { tenant: tenantOut(t), ...tenantOut(t) });
 }
 
+// Inventory is readable by authenticated members of the owning tenant.
+async function getTenantInventory({ params, identity, pool }) {
+  const tenantId = params.tenantId;
+  if (!identity || (!['superadmin', 'internal'].includes(identity.actorType) && identity.tenantId !== tenantId))
+    return err(403, 'FORBIDDEN', 'cannot read another tenant');
+  if (!await store.getTenant(pool, tenantId)) return err(404, 'TENANT_NOT_FOUND', 'tenant not found');
+  return ok(200, await store.getTenantInventory(pool, tenantId));
+}
+
 function canManageTenant(identity, tenant) {
   if (identity.actorType === 'superadmin' || identity.actorType === 'internal') return true;
   return ['tenant_owner', 'tenant_admin'].includes(identity.actorType) && identity.tenantId === tenant.id;
@@ -1832,7 +1841,7 @@ export const LOCAL_HANDLERS = {
   getEffectiveQuotaPolicy,
   getOciAuthorization, putOciAuthorization, getEffectiveOciAuthorization,
   consoleSession,
-  createTenant, listTenants, getTenant, deleteTenant, purgeTenant, listEnvironments, createTenantUser, listTenantUsers, putWorkspaceAccess, deleteWorkspaceAccess,
+  createTenant, listTenants, getTenant, getTenantInventory, deleteTenant, purgeTenant, listEnvironments, createTenantUser, listTenantUsers, putWorkspaceAccess, deleteWorkspaceAccess,
   ...INVITATION_HANDLERS,
   recordScopeEnforcementDenial,
   getAuthConfig, setAuthConfig, setSocialProvider, deleteSocialProvider,

@@ -125,3 +125,20 @@ test('public API taxonomy, gateway routing, and generated route catalog remain a
   assert.ok(taxonomy.resource_taxonomy.some((entry) => entry.resource_type === 'storage_export_manifest'));
   assert.ok(taxonomy.resource_taxonomy.some((entry) => entry.resource_type === 'storage_import_result'));
 });
+
+test('Only the exact public Flow delivery operation uses stored scope and signature headers', () => {
+  const catalog = buildRouteCatalog();
+  const delivery = catalog.routes.find(route => route.operationId === 'deliverFlowWebhook');
+  assert.equal(delivery.authRequired, false);
+  assert.equal(delivery.gatewayAuthMode, 'none');
+  assert.equal(delivery.tenantBinding, 'stored_hook');
+  assert.equal(delivery.workspaceBinding, 'stored_hook');
+  assert.equal(delivery.maxRequestBodyBytes, 262144);
+  assert.equal(delivery.correlationIdRequired, false);
+  assert.deepEqual(delivery.gatewayContextHeaders, []);
+  assert.deepEqual(delivery.planCapabilityAnyOf, []);
+  for (const route of catalog.routes.filter(route => route.family === 'flows' && route !== delivery)) {
+    assert.equal(route.authRequired, true, route.operationId);
+    assert.equal(route.gatewayAuthMode, 'bearer_oidc', route.operationId);
+  }
+});

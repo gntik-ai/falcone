@@ -29,6 +29,7 @@ interface NodePropertyPanelProps {
   taskTypes: TaskTypeDescriptor[]
   stepIds: string[]
   onChangeDsl: (nodeId: string, next: FlowNode) => void
+  workspaceId?: string
 }
 
 function BranchPanel({ node, onChange }: { node: BranchNode; onChange: (next: BranchNode) => void }) {
@@ -184,7 +185,7 @@ function SubFlowPanel({ node, onChange }: { node: SubFlowNode; onChange: (next: 
   )
 }
 
-export function NodePropertyPanel({ node, taskTypes, stepIds, onChangeDsl }: NodePropertyPanelProps) {
+export function NodePropertyPanel({ node, taskTypes, stepIds, onChangeDsl, workspaceId }: NodePropertyPanelProps) {
   const { t, i18n } = useCopy()
   const nameId = useId()
   const dsl = node.data.dsl
@@ -219,6 +220,7 @@ export function NodePropertyPanel({ node, taskTypes, stepIds, onChangeDsl }: Nod
           node={dsl as TaskNode}
           descriptor={taskTypes.find((descriptor) => descriptor.id === (dsl as TaskNode).taskType)}
           onChange={apply}
+          workspaceId={workspaceId}
         />
       ) : null}
       {dsl.type === 'branch' ? <BranchPanel node={dsl as BranchNode} onChange={apply} /> : null}

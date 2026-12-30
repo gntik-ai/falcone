@@ -472,6 +472,7 @@
     "failed": "No se pudieron cargar los secretos del espacio de trabajo.",
     "retry": "Reintentar",
     "example": "Ejemplo",
-    "unavailable": "Los secretos todavía no están disponibles para este lenguaje."
+    "unavailable": "Los secretos todavía no están disponibles para este lenguaje.",
+    "remove": "Quita los secretos elegidos para desplegar en este lenguaje."
   }
 }

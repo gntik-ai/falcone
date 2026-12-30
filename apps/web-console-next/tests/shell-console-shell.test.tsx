@@ -12,7 +12,18 @@ import { Shell } from '../src/shell/Shell'
 import * as consoleContext from '../src/shell/context'
 import { changeLocale } from '../src/i18n'
 import { ready } from './parity/pages/consoleRuntime.manifest'
-import { login, renderWithSession, strictFetch, tenantUrl, workspaceUrl } from './shell-support'
+import { login, renderWithSession, strictFetch as strictShellFetch, tenantUrl, workspaceUrl } from './shell-support'
+
+// Overview loads summaries separately when the shell tenant response omits them.
+function strictFetch(routes: Parameters<typeof strictShellFetch>[0]) {
+  return strictShellFetch({
+    'GET /v1/metrics/tenants/t1/quotas': { dimensions: [] },
+    'GET /v1/metrics/tenants/t2/quotas': { dimensions: [] },
+    'GET /v1/tenants/t1/inventory': { tenantId: 't1', workspaceCount: 2, applicationCount: 0, managedResourceCount: 0, serviceAccountCount: 0 },
+    'GET /v1/tenants/t2/inventory': { tenantId: 't2', workspaceCount: 0, applicationCount: 0, managedResourceCount: 0, serviceAccountCount: 0 },
+    ...routes,
+  })
+}
 
 const contextKey = 'in-falcone.console-active-context'
 const tenants = { items: [{ tenantId: 't1', displayName: 'Tenant One' }, { tenantId: 't2', displayName: 'Tenant Two' }] }
@@ -80,6 +91,7 @@ const expectedNavigation: Record<string, string[]> = {
     'Observabilidad|/console/observability|',
     'Cuentas de servicio|/console/service-accounts|',
     'Secretos del área de trabajo|/console/workspace-secrets|',
+    'Proveedor de IA|/console/ai-provider|',
     'Cuotas|/console/quotas|',
     'Funciones: administrar|/console/functions|',
     'Funciones: despliegue rápido|/console/functions/data|',

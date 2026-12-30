@@ -1,0 +1,39 @@
+{
+  "tenantId": "synthetic-tenant",
+  "workspaceCount": 1,
+  "applicationCount": 2,
+  "managedResourceCount": 3,
+  "serviceAccountCount": 4,
+  "workspaces": [
+    {
+      "workspaceId": "synthetic-workspace",
+      "workspaceSlug": "production",
+      "environment": "dev",
+      "state": "active",
+      "applicationCount": 2,
+      "managedResourceCount": 3,
+      "serviceAccountCount": 4,
+      "resourceKinds": {
+        "postgresql": 1,
+        "mongodb": 1,
+        "bucket": 1
+      },
+      "resourceStates": {
+        "active": 1,
+        "unknown": 2
+      }
+    }
+  ],
+  "generatedAt": "2026-12-22T00:00:00.000Z",
+  "lastConsistentAt": "2026-12-22T00:00:00.000Z",
+  "sharedResourceCount": 0,
+  "resourcesByKind": {
+    "postgresql": 1,
+    "mongodb": 1,
+    "bucket": 1
+  },
+  "resourcesByState": {
+    "active": 1,
+    "unknown": 2
+  }
+}

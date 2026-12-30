@@ -6,6 +6,8 @@ export const provider = {
   providerType: 'openai', endpoint: 'https://models.example.test/v1', secretRef: { workspaceSecret: 'synthetic_model_key' },
   allowedModels: ['synthetic-model'], defaultModel: 'synthetic-model',
 }
+const usagePath = '/v1/workspaces/synthetic-workspace/llm-usage'
+const connection = { ...provider, connectionId: 'synthetic-connection', displayName: 'synthetic-connection-name', isDefault: true }
 const manifest = {
   ...newPages['console-ai-provider-page'],
   roles: ['superadmin', 'tenant_owner', 'tenant_admin'],
@@ -20,6 +22,18 @@ const manifest = {
     } },
     'ai-provider.secrets': { method: 'GET', path: secretsPath, fixtures: {
       success: { body: { items: [{ secretName: 'synthetic_model_key' }], page: { size: 25 } } },
+    } },
+    'ai-provider.connections': { method: 'GET', path: '/v1/workspaces/synthetic-workspace/llm-providers', fixtures: {
+      success: { body: { items: [connection] } },
+    } },
+    'ai-provider.budget': { method: 'GET', path: `${usagePath}/budget`, fixtures: {
+      success: { body: { currency: 'USD', limitMicros: '1500', period: 'month' } },
+    } },
+    'ai-provider.prices': { method: 'GET', path: `${usagePath}/prices`, fixtures: {
+      success: { body: { currency: 'USD', catalogCurrency: 'USD', entries: [] } },
+    } },
+    'ai-provider.summary': { method: 'GET', path: `${usagePath}/summary`, fixtures: {
+      success: { body: { items: [{ costMicros: { USD: '250' } }] } },
     } },
   },
   fixtures: ['ai-provider.get:success', 'ai-provider.get:empty', 'ai-provider.get:403', 'ai-provider.get:500', 'ai-provider.get:network', 'ai-provider.save:secret-missing', 'ai-provider.save:endpoint-blocked'],

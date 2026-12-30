@@ -1,4 +1,14 @@
-import type { ParityManifest } from '../manifest'
+import type { PageEndpoint, ParityManifest } from '../manifest'
+
+export const overviewEndpoints: Record<string, PageEndpoint> = {
+  'overview.quotas': { method: 'GET', path: '/v1/metrics/tenants/synthetic-tenant/quotas', fixtures: {
+    success: { status: 200, body: { dimensions: [] } },
+  } },
+  'overview.inventory': { method: 'GET', path: '/v1/tenants/synthetic-tenant/inventory', fixtures: {
+    success: { status: 200, body: { tenantId: 'synthetic-tenant', workspaceCount: 1, applicationCount: 0, managedResourceCount: 0, serviceAccountCount: 0 } },
+    empty: { status: 200, body: null },
+  } },
+}
 
 const manifest: ParityManifest = {
   route: '/console/overview',

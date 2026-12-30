@@ -1,12 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { test, expect } from '../parity/harness.mjs';
 import manifest, { loginPath } from '../parity/pages/login-page.manifest.ts';
+import { overviewEndpoints } from '../parity/pages/overview.manifest.ts';
 import { loginToConsole } from '../parity/pages/login-helper.mjs';
 import { assertRuntimeHealth, assertResponsive, assertAccessibility } from '../parity/checks.mjs';
 import { openAccountMenu } from '../account-menu.mjs';
 
 // These login-only ports run against CI's root (/) build.
-test.use({ pageEndpoints: manifest.endpoints, trace: 'off' });
+test.use({ pageEndpoints: { ...manifest.endpoints, ...overviewEndpoints }, trace: 'off' });
 for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
   const copy = JSON.parse(readFileSync(new URL(`../../src/locales/${locale}/pages.login-page.json`, import.meta.url), 'utf8'));
   test.describe(`login journeys | ${locale} | ${width}`, () => {

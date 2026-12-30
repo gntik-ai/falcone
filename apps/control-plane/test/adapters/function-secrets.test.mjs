@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { format } from 'node:util';
 import { createHash, createPublicKey, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import pg from 'pg';
+import Ajv from 'ajv/dist/2020.js';
 import { FN_HANDLERS } from '../../fn-handlers.mjs';
 import { ensureSchema } from '../../tenant-store.mjs';
 import { forwardMigration } from '../../governance-schema.mjs';
@@ -61,11 +62,11 @@ async function database(run) {
   const url = new URL(process.env.DATABASE_URL);
   url.pathname = `/${name}`;
   let pool;
+  const closed = [];
   try {
     await admin.query(`CREATE DATABASE ${name}`);
     pool = new pg.Pool({ connectionString: url.href });
-    // pool.end() can resolve before a socket is closed; the forced drop below then ends that connection.
-    pool.on('connect', client => client.on('error', () => {}));
+    pool.on('connect', client => closed.push(new Promise(resolve => client.once('end', resolve))));
     await ensureSchema(pool);
     for (const migration of ['126-revision-route-storage', '127-revision-runtime-manifest']) {
       await pool.query(forwardMigration(readFileSync(`packages/provisioning-orchestrator/src/migrations/${migration}.sql`, 'utf8')));
@@ -77,6 +78,9 @@ async function database(run) {
     await run(pool);
   } finally {
     await pool?.end();
+    // pool.end() can resolve before the sockets are closed, and the forced drop would end those
+    // connections with an error. No error listener is added: an error during a test still fails it.
+    await Promise.all(closed);
     await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
     await admin.end();
   }
@@ -717,6 +721,13 @@ scenario('a value that cannot be read is answered as 503 without the name, to th
   const api = await invoke(fn);
   assert.deepEqual([api.statusCode, api.body.code, api.body.message], [503, 'SECRET_UNAVAILABLE', "A secret of this Function can't be read now."], JSON.stringify(api.body));
   assert.ok(!JSON.stringify(api.body).includes('db-password'));
+  // The refusal as sent is one the public document allows, body and header.
+  const published = JSON.parse(readFileSync(new URL('../../../control-plane-executor/openapi/control-plane.openapi.json', import.meta.url), 'utf8'));
+  const response = published.paths['/v1/functions/actions/{resourceId}/invocations'].post.responses['503'];
+  const ajv = new Ajv({ strict: false, validateFormats: false });
+  const validate = ajv.compile({ ...response.content['application/json'].schema, components: published.components });
+  assert.ok(validate(api.body), JSON.stringify(validate.errors));
+  assert.ok(ajv.validate(response.headers['Retry-After'].schema, api.headers['Retry-After']), JSON.stringify(api.headers));
 
   const directory = await mkdtemp(join(tmpdir(), 'flow-secret-'));
   try {

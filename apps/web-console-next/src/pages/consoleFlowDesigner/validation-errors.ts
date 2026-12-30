@@ -7,6 +7,7 @@ const required: Record<string, string[]> = {
   'FLW-E006': ['taskType'], 'FLW-E007': ['schedule'], 'FLW-E008': ['duration', 'nodeId'], 'FLW-E009': ['nodeId'],
   NATIVE_MONGO_UNAVAILABLE: ['nodeId'],
   INVALID_APPROVERS: ['stepName'],
+  WEBHOOK_PATH_DUPLICATE: [],
 }
 
 // Preserve the post-blueprint formatter: structured parameters, safe fallbacks, no server copy.

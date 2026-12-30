@@ -1,3 +1,4 @@
+import { overviewEndpoints } from './overview.manifest.ts';
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from '../harness.mjs';
 import { awaitTransitions } from '../checks.mjs';
@@ -6,7 +7,7 @@ import { awaitTransitions } from '../checks.mjs';
 for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
   test.describe(`ConsoleShell visual review ${locale} ${width}`, () => {
     // A short viewport exercises the scrolling main at every responsive breakpoint.
-    test.use({ locale, viewport: { width, height: 480 } });
+    test.use({ pageEndpoints: overviewEndpoints, locale, viewport: { width, height: 480 } });
     test('drawer, theme and keyboard main states', async ({ parity }, info) => {
       await parity.open('/console/overview', { tenants: 'overview-summaries', tenant: 'overview-summaries' });
       const names = locale === 'es'

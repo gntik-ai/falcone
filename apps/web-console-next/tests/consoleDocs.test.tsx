@@ -309,3 +309,21 @@ test('the shell refreshes a docs 401 once then shows the local error with Retry'
   expect(network.mock.mock.calls.filter(([path]) => String(path).endsWith('/refresh'))).toHaveLength(1)
   expect(network.mock.mock.calls.filter(([path]) => path === url)).toHaveLength(2)
 })
+
+for (const [locale, copy] of [['es', es], ['en', en]] as const) test(`renders catalog credential hints in ${locale}`, async () => {
+  await i18n.changeLanguage(locale)
+  const localized = structuredClone(docs)
+  localized.authInstructions.consoleRef = 'credentialLocation'
+  localized.enabledServices[0].serviceKey = 'serverless-function'
+  localized.enabledServices[0].label = 'Serverless Function'
+  localized.enabledServices[0].category = 'functions'
+  localized.enabledServices[0].snippets[0].secretPlaceholderRef = 'credentialHints.postgres-uri'
+  localized.enabledServices[0].snippets[0].label = 'snippetLabels.postgres-uri'
+  network = strictFetch({ [`GET ${url}`]: localized })
+  mount(); await screen.findByRole('region', { name: copy.authRegion })
+  expect(screen.getByText(copy.credentialHints['postgres-uri'])).toBeVisible()
+  expect(screen.getByText(copy.credentialLocation)).toBeVisible()
+  expect(screen.getByRole('heading', { name: copy.serviceLabels['serverless-function'] })).toBeVisible()
+  expect(screen.getByText(copy.categories.functions)).toBeVisible()
+  expect(screen.getByRole('tab', { name: copy.snippetLabels['postgres-uri'] })).toBeVisible()
+})

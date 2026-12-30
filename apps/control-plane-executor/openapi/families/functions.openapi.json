@@ -2624,6 +2624,83 @@
         ],
         "type": "object"
       },
+      "FunctionSecretUnavailableError": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "const": "SECRET_UNAVAILABLE",
+            "type": "string"
+          },
+          "correlationId": {
+            "type": "string"
+          },
+          "detail": {
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "const": "secret_unavailable",
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason"
+            ],
+            "type": "object"
+          },
+          "message": {
+            "const": "A secret of this Function can't be read now.",
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "resource": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "type": {
+                "const": "function_action",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "id",
+              "path"
+            ],
+            "type": "object"
+          },
+          "retryable": {
+            "const": true,
+            "type": "boolean"
+          },
+          "status": {
+            "const": 503,
+            "type": "integer"
+          },
+          "timestamp": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "code",
+          "message",
+          "detail",
+          "retryable",
+          "requestId",
+          "correlationId",
+          "timestamp",
+          "resource"
+        ],
+        "type": "object"
+      },
       "FunctionServerlessContext": {
         "additionalProperties": false,
         "properties": {
@@ -5517,17 +5594,23 @@
                     },
                     {
                       "$ref": "#/components/schemas/FunctionWorkerBusyError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FunctionSecretUnavailableError"
                     }
                   ]
                 }
               }
             },
-            "description": "The selected Knative runtime cannot serve workloads; no invocation or successful activation was attempted. Native worker busy or unreachable after waiting at most 30 seconds within the call deadline: busy / at_capacity, retryable true.",
+            "description": "The selected Knative runtime cannot serve workloads; no invocation or successful activation was attempted. Native worker busy or unreachable after waiting at most 30 seconds within the call deadline: busy / at_capacity, retryable true. A secret of a native Function cannot be read: SECRET_UNAVAILABLE / secret_unavailable, retryable true; no guest code ran.",
             "headers": {
               "Retry-After": {
-                "description": "One second for a native worker capacity refusal.",
+                "description": "One second for a native worker capacity refusal, two for a secret that cannot be read.",
                 "schema": {
-                  "const": "1",
+                  "enum": [
+                    "1",
+                    "2"
+                  ],
                   "type": "string"
                 }
               }

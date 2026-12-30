@@ -1,10 +1,11 @@
+import { overviewEndpoints } from './pages/overview.manifest.ts';
 import { expect } from '@playwright/test';
 import { test } from './harness.mjs';
 import { endpoints, variants } from './fixtures/shell.ts';
 
 for (const role of ['superadmin', 'tenant_owner', 'tenant_viewer']) {
   test.describe(`endpoint fixtures ${role}`, () => {
-    test.use({ role });
+    test.use({ role, pageEndpoints: overviewEndpoints });
     for (const [name, endpoint] of Object.entries(endpoints)) for (const variant of variants) {
       test(`${name} ${variant}`, async ({ parity }) => {
         await parity.open('/console/overview');

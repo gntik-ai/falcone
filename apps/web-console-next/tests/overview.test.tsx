@@ -25,7 +25,8 @@ test.each(['es', 'en'] as const)('renders translated legacy data, locale counts,
   render(<Overview />)
   expect(screen.getByRole('heading', { name: copy.title, level: 1 })).toBeVisible()
   assertLinks()
-  for (const total of Object.values(copy.quota.total)) expect(screen.getByText(total.replace('{total}', '1'))).toBeVisible()
+  for (const severity of ['nominal', 'warning', 'blocked'] as const) expect(screen.getByText(copy.quota.total[severity].replace('{total}', '1'))).toBeVisible()
+  expect(screen.queryByText(copy.quota.total.unavailable.replace('{total}', '1'))).not.toBeInTheDocument()
   const kpis = screen.getAllByRole('definition')[0].closest('dl')!
   expect(kpis.querySelectorAll('dt')).toHaveLength(4)
   expect(Array.from(kpis.querySelectorAll('dd'), (item) => item.textContent)).toEqual([2, 12345, 19876, 4321].map((value) => new Intl.NumberFormat(locale).format(value)))

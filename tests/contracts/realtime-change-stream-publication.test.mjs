@@ -69,6 +69,15 @@ test('route catalog exposes gateway-facing auth and context metadata for every o
       assert.equal(route.method, 'GET');
       assert.equal(route.gatewayAuthMode, 'query_api_key_sse');
       assert.deepEqual(route.gatewayContextHeaders, [], 'SSE identity is resolved by the executor');
+    } else if (route.operationId === 'deliverFlowWebhook') {
+      assert.equal(route.path, '/v1/flow-hooks/{hookId}');
+      assert.equal(route.method, 'POST');
+      assert.equal(route.family, 'flows');
+      assert.equal(route.gatewayAuthMode, 'none');
+      assert.equal(route.authRequired, false);
+      assert.deepEqual(route.gatewayContextHeaders, [], 'Public hook identity comes from its stored row');
+      assert.ok(route.requiredHeaders.includes('x-falcone-timestamp'));
+      assert.ok(route.requiredHeaders.includes('x-falcone-signature'));
     } else {
       assert.notEqual(route.gatewayAuthMode, 'query_api_key_sse', 'SSE auth must remain limited to the two change-stream operations');
       assert.equal(route.gatewayContextHeaders.includes('X-Auth-Subject'), true, route.operationId);

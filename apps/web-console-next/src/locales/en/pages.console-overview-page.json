@@ -33,7 +33,8 @@
     "total": {
       "nominal": "Nominal: {total}",
       "warning": "Warning: {total}",
-      "blocked": "Blocked: {total}"
+      "blocked": "Blocked: {total}",
+      "unavailable": "Unavailable: {total}"
     },
     "disclosure": "View quota details",
     "scope": "Scope: {scope}",
@@ -42,8 +43,11 @@
     "severity": {
       "nominal": "nominal",
       "warning": "warning",
-      "blocked": "blocked"
-    }
+      "blocked": "blocked",
+      "unavailable": "unavailable"
+    },
+    "unlimitedUsage": "Usage {used} · unlimited{unit}",
+    "unavailableUsage": "Usage unavailable"
   },
   "inventory": {
     "title": "Active organization composition",

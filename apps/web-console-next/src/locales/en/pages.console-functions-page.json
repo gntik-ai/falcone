@@ -472,6 +472,7 @@
     "failed": "The workspace secrets could not be loaded.",
     "retry": "Retry",
     "example": "Example",
-    "unavailable": "Secrets are not available yet for this language."
+    "unavailable": "Secrets are not available yet for this language.",
+    "remove": "Remove the chosen secrets to deploy in this language."
   }
 }

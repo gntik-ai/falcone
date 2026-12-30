@@ -1,21 +1,23 @@
-import type { TenantQuotaProfile, TenantInventoryResponse } from '@in-falcone/console-api/clients'
+import type { QuotaPostureResponse, TenantQuotaProfile, TenantInventoryResponse } from '@in-falcone/console-api/clients'
 
 // Keep derivation identical to the legacy console context.
-export type ConsoleQuotaSeverity = 'nominal' | 'warning' | 'blocked'
+export type ConsoleQuotaSeverity = 'nominal' | 'warning' | 'blocked' | 'unavailable'
 
 export interface ConsoleQuotaSummaryItem {
+  freshnessStatus?: 'fresh' | 'degraded' | 'unavailable'
+  displayName?: string
   metricKey: string
   scope: string
   used: number
-  limit: number
-  remaining: number
+  limit: number | null
+  remaining: number | null
   utilizationPercent: number
   severity: ConsoleQuotaSeverity
   unit: string | null
 }
 
 export interface ConsoleQuotaSummary {
-  totals: Record<ConsoleQuotaSeverity, number>
+  totals: Record<Exclude<ConsoleQuotaSeverity, 'unavailable'>, number> & { unavailable?: number }
   items: ConsoleQuotaSummaryItem[]
 }
 
@@ -61,7 +63,7 @@ export function summarizeTenantQuotaProfile(profile?: TenantQuotaProfile | null)
       })
     : []
 
-  const totals: Record<ConsoleQuotaSeverity, number> = {
+  const totals: ConsoleQuotaSummary['totals'] = {
     nominal: items.filter((item) => item.severity === 'nominal').length,
     warning: items.filter((item) => item.severity === 'warning').length,
     blocked: items.filter((item) => item.severity === 'blocked').length
@@ -132,5 +134,30 @@ function quotaSeverityRank(value: ConsoleQuotaSeverity): number {
     return 2
   }
 
-  return 1
+  return value === 'unavailable' ? 0 : 1
+}
+
+export function summarizeTenantQuotaPosture(posture: QuotaPostureResponse): ConsoleQuotaSummary | null {
+  if (!posture.dimensions?.length) return null
+  const items = posture.dimensions.map((dimension): ConsoleQuotaSummaryItem => {
+    const freshnessStatus = dimension.freshnessStatus ?? 'fresh'
+    const unavailable = freshnessStatus === 'unavailable'
+    const used = dimension.measuredValue ?? 0
+    const limit = dimension.hardLimit ?? null
+    const remaining = unavailable || limit === null ? null : dimension.remainingToHardLimit ?? Math.max(0, limit - used)
+    const utilizationPercent = limit !== null && limit > 0 ? deriveUtilizationPercent(limit, used) : 0
+    const severity = unavailable ? 'unavailable' : posture.hardLimitBreaches?.includes(dimension.dimensionId ?? '')
+      ? 'blocked' : limit !== null ? deriveQuotaSeverity(limit, used, remaining ?? 0, utilizationPercent) : 'nominal'
+    return { freshnessStatus, displayName: dimension.displayName ?? undefined, metricKey: dimension.dimensionId ?? '', scope: 'tenant', used, limit, remaining,
+      utilizationPercent, severity, unit: dimension.unit?.trim() || null }
+  })
+  return {
+    totals: {
+      nominal: items.filter((item) => item.severity === 'nominal').length,
+      warning: items.filter((item) => item.severity === 'warning').length,
+      blocked: items.filter((item) => item.severity === 'blocked').length,
+      ...(items.some((item) => item.severity === 'unavailable') ? { unavailable: items.filter((item) => item.severity === 'unavailable').length } : {})
+    },
+    items: items.sort((left, right) => quotaSeverityRank(right.severity) - quotaSeverityRank(left.severity))
+  }
 }

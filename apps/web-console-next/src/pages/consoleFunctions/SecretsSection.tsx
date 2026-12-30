@@ -52,8 +52,22 @@ export function SecretsSection({ s, language }: { s: Fn; language: string }) {
     const others = (current.secrets ?? []).filter((item) => item !== name)
     return { ...current, secrets: on ? [...others, name] : others }
   })
+  const choices = (names: string[]) => <fieldset disabled={s.writeBlocked} className="grid min-w-0 gap-2 md:grid-cols-2">
+    <legend className="sr-only">{t('secretChoice.choose')}</legend>
+    {names.map((name) => <label key={name} className="flex min-w-0 items-center gap-2 text-sm text-foreground">
+      <input type="checkbox" className={focusRing} checked={chosen.includes(name)} disabled={!chosen.includes(name) && chosen.length >= MAX_SECRETS} onChange={(event) => toggle(name, event.target.checked)} />
+      <span className="min-w-0 break-all font-mono">{name}</span>
+    </label>)}
+  </fieldset>
   let body
-  if (!example) body = <Text variant="supporting" tone="muted">{t('secretChoice.unavailable')}</Text>
+  // Names chosen before the language changed are still part of the deployment, so they can be removed here.
+  if (!example) body = <div className="min-w-0 space-y-3">
+    <Text variant="supporting" tone="muted">{t('secretChoice.unavailable')}</Text>
+    {s.canMutate && chosen.length > 0 && <>
+      <Text variant="body" tone="default" role="status">{t('secretChoice.remove')}</Text>
+      {choices(chosen)}
+    </>}
+  </div>
   else {
     // The example names a secret only to someone who may read the list or may deploy.
     const shown = list.phase === 'ok' || s.canMutate ? chosen[0] : undefined
@@ -73,13 +87,7 @@ export function SecretsSection({ s, language }: { s: Fn; language: string }) {
       {list.phase === 'ok' && <>
         {used}
         {list.names.length === 0 && <Text variant="supporting" tone="muted">{t('secretChoice.empty')}</Text>}
-        <fieldset disabled={s.writeBlocked} className="grid min-w-0 gap-2 md:grid-cols-2">
-          <legend className="sr-only">{t('secretChoice.choose')}</legend>
-          {[...new Set([...list.names, ...chosen])].map((name) => <label key={name} className="flex min-w-0 items-center gap-2 text-sm text-foreground">
-            <input type="checkbox" className={focusRing} checked={chosen.includes(name)} disabled={!chosen.includes(name) && chosen.length >= MAX_SECRETS} onChange={(event) => toggle(name, event.target.checked)} />
-            <span className="min-w-0 break-all font-mono">{name}</span>
-          </label>)}
-        </fieldset>
+        {choices([...new Set([...list.names, ...chosen])])}
       </>}
       <CodeBlock code={example.code(shown ?? 'name')} language={example.language} filename="" showLineNumbers={false} highlightLines={[]} defaultWrap={true} wrapToggle={false} copyable={false} maxHeight={undefined} highlight={undefined} label={t('secretChoice.example')} className="min-w-0" />
     </div>

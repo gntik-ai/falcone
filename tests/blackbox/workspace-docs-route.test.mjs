@@ -7,6 +7,11 @@ const registry = {};
 function createDocsDb() {
   return {
     async query(sql, values) {
+      if (/FROM workspace_databases/.test(sql)) {
+        assert.match(sql, /workspace_id = \$1 AND tenant_id = \$2/);
+        assert.deepEqual(values, ['ws-docs-route', 'tenant-docs-route']);
+        return { rows: [{ host: 'falcone-postgresql', port: 5432, database_name: 'docs_database', mode: 'dedicated_role' }] };
+      }
       if (/FROM workspace_docs_service\.workspace_doc_notes/.test(sql)) {
         return { rows: [] };
       }
@@ -26,6 +31,10 @@ async function listen(server) {
 }
 
 test('bbx-795-01: tenant owner GET /v1/workspaces/{workspaceId}/docs reaches runtime route and returns docs', async () => {
+  const previousHost = process.env.WORKSPACE_POSTGRES_PUBLIC_HOST;
+  const previousPort = process.env.WORKSPACE_POSTGRES_PUBLIC_PORT;
+  process.env.WORKSPACE_POSTGRES_PUBLIC_HOST = 'pg.docs.example.test';
+  process.env.WORKSPACE_POSTGRES_PUBLIC_PORT = '5543';
   const server = createControlPlaneServer({
     registry,
     workspaceDocsDb: createDocsDb(),
@@ -51,8 +60,18 @@ test('bbx-795-01: tenant owner GET /v1/workspaces/{workspaceId}/docs reaches run
     assert.equal(body.authInstructions.method, 'bearer_oidc');
     assert.equal(body.stale, false);
     assert.ok(body.enabledServices.some((service) => service.serviceKey === 'postgres-database'));
+    const postgres = body.enabledServices.find((service) => service.serviceKey === 'postgres-database');
+    const uri = new URL(postgres.snippets.find((snippet) => snippet.id === 'postgres-uri').code);
+    assert.equal(uri.hostname, 'pg.docs.example.test');
+    assert.equal(uri.port, '5543');
+    assert.equal(uri.pathname, '/docs_database');
+    assert.equal(postgres.endpoint, `${baseUrl}/v1/postgres/workspaces/ws-docs-route`);
     assert.deepEqual(body.customNotes, []);
   } finally {
+    if (previousHost === undefined) delete process.env.WORKSPACE_POSTGRES_PUBLIC_HOST;
+    else process.env.WORKSPACE_POSTGRES_PUBLIC_HOST = previousHost;
+    if (previousPort === undefined) delete process.env.WORKSPACE_POSTGRES_PUBLIC_PORT;
+    else process.env.WORKSPACE_POSTGRES_PUBLIC_PORT = previousPort;
     await new Promise((resolve) => server.close(resolve));
   }
 });

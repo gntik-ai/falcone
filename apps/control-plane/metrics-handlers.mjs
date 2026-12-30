@@ -19,7 +19,7 @@ import { ENFORCED_DIMENSION_KEYS } from './dimension-quota.mjs';
 const ok = (statusCode, body) => ({ statusCode, body });
 const err = (statusCode, code, message) => ({ statusCode, body: { code, message } });
 const nowIso = () => new Date().toISOString();
-const ENTITLEMENTS = '/repo/packages/provisioning-orchestrator/src/actions/tenant-effective-entitlements-get.mjs';
+const ENTITLEMENTS = new URL('../../packages/provisioning-orchestrator/src/actions/tenant-effective-entitlements-get.mjs', import.meta.url).href;
 const WS_CONSUMPTION = '/repo/packages/provisioning-orchestrator/src/actions/workspace-consumption-get.mjs';
 
 // Normalized limit row -> posture/overview dimension (shared by quotas + observability).
@@ -50,15 +50,13 @@ async function tenantLimits(ctx, tenantId) {
   const client = await ctx.pool.connect();
   try {
     const mod = await import(ENTITLEMENTS);
-    const res = await mod.main({ tenantId, include: 'consumption', callerContext: ctx.callerContext }, { db: client });
+    // guarded() has authorized this tenant using the verified identity. Read the
+    // limits as the service so the action's narrower actor list does not hide data.
+    const callerContext = { ...ctx.callerContext, actor: { id: 'control-plane-metrics', type: 'internal', tenantId } };
+    const res = await mod.main({ tenantId, include: 'consumption', callerContext }, { db: client });
     return res?.body?.quantitativeLimits ?? [];
   } catch {
-    // finding F4: the metrics route already authorizes the caller (auth + tenant-scoping; a
-    // foreign tenant is denied 403 at the route layer). The inner entitlements action enforces a
-    // STRICTER actor-type allow-list, so an authorized same-tenant non-owner (e.g. tenant_admin)
-    // tripped FORBIDDEN, and a missing quota relation tripped 42P01 — either bubbled to a 500.
-    // Degrade gracefully to an empty (healthy) posture, exactly like workspaceLimits, so the
-    // Quotas page renders instead of erroring; real limits surface when resolvable.
+    // Preserve graceful degradation when the limits source is unavailable.
     return [];
   } finally {
     client.release();

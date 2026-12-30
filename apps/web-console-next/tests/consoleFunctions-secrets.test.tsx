@@ -1,4 +1,5 @@
 import '@testing-library/jest-dom/vitest'
+import { useState } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -101,6 +102,35 @@ for (const [locale, copy] of [['en', en], ['es', es]] as const) {
       expect(screen.getByText(copy.secretChoice.unavailable)).toBeVisible()
       cleanup()
     }
+  })
+
+  test(`secrets chosen before switching to an unsupported language can be removed in ${locale}`, async () => {
+    await i18n.changeLanguage(locale)
+    requests = strictFetch({ [listPath]: { items: [{ secretName: 'db-password' }], page: { size: 1 } } })
+    const state = { draft }
+    function Switching() {
+      const [current, setDraft] = useState(draft)
+      const [language, setLanguage] = useState('python')
+      state.draft = current
+      const s = { workspaceId: 'ws-1', canMutate: true, writeBlocked: false, draft: current, setDraft } as unknown as Fn
+      return <><button type="button" onClick={() => setLanguage('go')}>switch</button><SecretsSection s={s} language={language} /></>
+    }
+    render(<Switching />)
+    expect(await screen.findByRole('checkbox', { name: 'db-password' })).toBeChecked()
+    fireEvent.click(screen.getByRole('button', { name: 'switch' }))
+    expect(screen.getByText(copy.secretChoice.unavailable)).toBeVisible()
+    expect(screen.getByText(copy.secretChoice.remove)).toBeVisible()
+    fireEvent.click(screen.getByRole('checkbox', { name: 'db-password' }))
+    expect(state.draft.secrets).toEqual([])
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    expect(screen.queryByText(copy.secretChoice.remove)).toBeNull()
+  })
+
+  test(`an unsupported language names no retained secret to someone who may not deploy in ${locale}`, async () => {
+    await i18n.changeLanguage(locale)
+    requests = strictFetch({})
+    show({ language: 'go', canMutate: false })
+    expect(screen.getByTestId('functions-secrets')).not.toHaveTextContent('db-password')
   })
 
   test(`refusals name the secret, and an unreadable one is not named, in ${locale}`, async () => {
