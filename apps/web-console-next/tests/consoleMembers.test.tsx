@@ -146,13 +146,13 @@ test.each(['500', 'network'])('keeps summary and values after invitation %s, loc
   expect(screen.getByRole('heading', { name: es.summary })).toBeVisible(); expect(screen.getByText('guest@example.test')).toBeVisible(); await waitFor(() => expect(screen.getByRole('button', { name: es.finish })).toHaveFocus())
   fireEvent.click(screen.getByRole('button', { name: es.finish })); await waitFor(() => expect(writes()).toHaveLength(2)); expect(screen.queryByText('synthetic-raw-message')).toBeNull()
 })
-test.each(['403', '500', 'network', 'success'])('creates with trimmed fields and keeps masked values on %s failure', async (kind) => {
+test.each(['403', '500', 'network', 'success'])('creates with trimmed username and unchanged password and keeps masked values on %s failure', async (kind) => {
   setup({ [`POST /v1/tenants/${tenantId}/users`]: kind === 'success' ? {} : kind === 'network' ? () => { throw new TypeError('synthetic-raw-message') } : failure(Number(kind)) }); open(); await ready()
   fireEvent.click(screen.getByRole('button', { name: es.create })); expect(screen.getByRole('textbox', { name: new RegExp(es.username) })).toHaveFocus()
   expect(screen.getByRole('button', { name: es.create })).toBeDisabled()
   fireEvent.change(screen.getByRole('textbox', { name: new RegExp(es.username) }), { target: { value: '  jdoe  ' } }); fireEvent.change(screen.getByLabelText(new RegExp(es.password)), { target: { value: '  synthetic-password-0001  ' } }); fireEvent.change(screen.getByRole('textbox', { name: new RegExp(es.email) }), { target: { value: 'jdoe@example.test' } })
   expect(screen.getByLabelText(new RegExp(es.password))).toHaveAttribute('type', 'password'); fireEvent.click(screen.getByRole('button', { name: es.create }))
-  await waitFor(() => expect(writes()).toHaveLength(1)); expect(writes()[0].body).toEqual({ username: 'jdoe', password: 'synthetic-password-0001', email: 'jdoe@example.test', roles: ['tenant_developer'] })
+  await waitFor(() => expect(writes()).toHaveLength(1)); expect(writes()[0].body).toEqual({ username: 'jdoe', password: '  synthetic-password-0001  ', email: 'jdoe@example.test', roles: ['tenant_developer'] })
   if (kind === 'success') { await waitFor(() => expect(screen.queryByLabelText(es.password)).toBeNull()); expect(calls().filter(({ path }) => path === firstUsers)).toHaveLength(2) }
   else { const alert = await screen.findByRole('alert'); expect(alert).toHaveTextContent(kind === '500' ? es.serviceUnavailable : kind === '403' ? /Acción restringida/ : es.createFailure); expect(screen.getByLabelText(new RegExp(es.password))).toHaveValue('  synthetic-password-0001  '); expect(screen.queryByText('synthetic-raw-message')).toBeNull() }
 })
