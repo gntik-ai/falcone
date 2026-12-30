@@ -4,6 +4,7 @@ import manifest, { ready, realtimePath, capabilitiesPath, allowedDifferences, re
 import { test, expect } from '../harness.mjs';
 import * as check from '../checks.mjs';
 import { sessionFor } from '../fixtures/shell.ts';
+import { record as databaseRecord } from './console-workspace-database-page.manifest.ts';
 const bundles = Object.fromEntries(['es', 'en'].map((locale) => [locale, JSON.parse(readFileSync(new URL(`../../../src/locales/${locale}/pages.console-realtime-page.json`, import.meta.url), 'utf8'))]));
 const build = JSON.parse(readFileSync(new URL('../../../dist/.vite/manifest.json', import.meta.url), 'utf8'));
 const entry = Object.values(build).find((chunk) => chunk.isEntry && chunk.name === 'app').file;
@@ -118,8 +119,10 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
     test('runtime-health', async ({ parity: p, server }) => {
       await open(p); await check.assertRuntimeHealth(p);
       await open(p, { realtime: 'workspace-realtime-no-sources' });
+      // The link's destination reads the workspace database.
+      await p.page.route((url) => url.pathname === '/v1/workspaces/ws-1/database', (route) => route.fulfill({ json: { database: { ...databaseRecord, workspace_id: 'ws-1' } } }));
       await surface(p).getByRole('link', { name: copy.provisioning }).click();
-      await expect(p.page).toHaveURL(server.url('console/workspaces/ws-1/provisioning'));
+      await expect(p.page).toHaveURL(server.url('console/database'));
       await expect(p.page.locator('main h1')).toBeVisible();
       await p.page.goBack(); await expect(surface(p).getByRole('heading', { level: 1 })).toBeVisible();
       await check.assertRuntimeHealth(p);
