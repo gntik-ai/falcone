@@ -3,7 +3,7 @@ import { historyEndpoints } from './console-flow-history-page.manifest'
 export const flowsPath = '/v1/flows/workspaces/synthetic-workspace/flows'
 export const triggerPath = `${flowsPath}/f1/executions`
 export const flowRows = { items: [
-  { flowId: 'f1', name: 'Synthetic published flow', status: 'draft', publishedVersion: 1, updatedAt: '2026-06-30T12:00:00Z' },
+  { flowId: 'f1', name: 'Synthetic published flow', status: 'draft', publishedVersion: 1, publishedTriggerKinds: ['cron', 'platform-event', 'webhook'], updatedAt: '2026-06-30T12:00:00Z' },
   { flowId: 'draft/1', name: 'Synthetic draft flow', status: 'draft', createdAt: '2026-01-01T00:00:00Z' },
 ] }
 export const variants = ['success', 'empty', '401', '403', '404', '409', '429', '500', 'network', 'loading']

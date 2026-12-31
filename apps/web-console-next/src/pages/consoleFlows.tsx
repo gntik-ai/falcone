@@ -165,15 +165,15 @@ function Flows({ workspaceId }: { workspaceId: string }) {
   }
   const hidden = 'hidden sm:table-cell'
   const columns: DataTableColumn<FlowSummary>[] = [
-    { id: 'name', header: t('name'), sortable: false, cell: (flow) => <div><span className="block min-w-0 max-w-32 truncate sm:max-w-64" title={flow.name || flow.flowId}>{flow.name || flow.flowId}</span>{flow.hasUnpublishedChanges && <p>{i18n.t('starts.published', { ns: 'pages.console-flow-designer-page' })}</p>}<Text variant="supporting" tone="muted">{flow.publishedVersion != null ? t('publishedVersion', { version: flow.publishedVersion }) : t('unpublished')}</Text></div> },
-    { id: 'starts', header: t('startsTitle'), sortable: false, cell: flow => <PublishedStarts workspaceId={workspaceId} flowId={flow.flowId} publishedVersion={flow.publishedVersion} /> },
+    { id: 'name', header: t('name'), sortable: false, cell: (flow) => <div><span className="block min-w-0 max-w-32 truncate sm:max-w-64" title={flow.name || flow.flowId}>{flow.name || flow.flowId}</span>{flow.hasUnpublishedChanges && <p className="whitespace-normal break-words">{i18n.t('starts.published', { ns: 'pages.console-flow-designer-page' })}</p>}<Text variant="supporting" tone="muted">{flow.publishedVersion != null ? t('publishedVersion', { version: flow.publishedVersion }) : t('unpublished')}</Text></div> },
+    { id: 'starts', header: t('startsTitle'), sortable: false, cell: flow => <PublishedStarts compact publishedTriggerKinds={flow.publishedTriggerKinds ?? []} workspaceId={workspaceId} flowId={flow.flowId} publishedVersion={flow.publishedVersion} /> },
     { id: 'status', header: t('statusLabel'), sortable: false, className: hidden, headClassName: hidden, cell: (flow) => {
       const status = flow.status?.trim() || 'draft'
       const known = Object.hasOwn(statusTones, status)
       const label = known ? t(`status.${status}`) : status
       return <StatusTag status={status} label={label} statuses={{ [status]: { label, tone: known ? statusTones[status as keyof typeof statusTones] : 'neutral' } }} uppercase={false} />
     } },
-    { id: 'updated', header: t('updated'), sortable: false, className: hidden, headClassName: hidden, cell: (flow) => <Timestamp value={flow.updatedAt ?? flow.createdAt ?? ''} format="absolute" locale={language.language} live={false} tooltip={false} dateOptions={{ dateStyle: 'short', timeStyle: 'medium' }} fallback={flow.updatedAt ?? flow.createdAt ?? t('missing')} /> },
+    { id: 'updated', header: t('updated'), sortable: false, className: hidden, headClassName: hidden, cell: (flow) => <Timestamp className="whitespace-normal" value={flow.updatedAt ?? flow.createdAt ?? ''} format="absolute" locale={language.language} live={false} tooltip={false} dateOptions={{ dateStyle: 'short', timeStyle: 'medium' }} fallback={flow.updatedAt ?? flow.createdAt ?? t('missing')} /> },
     { id: 'actions', header: t('actions'), sortable: false, align: 'right', cell: (flow) => {
       const id = encodeURIComponent(flow.flowId), label = flow.name || flow.flowId
       return <div role="group" aria-label={t('rowActions', { name: label })} className="flex min-w-0 flex-col items-stretch gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">

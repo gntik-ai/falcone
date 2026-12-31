@@ -11,9 +11,7 @@ test('start a published flow with input and see its input and result on the run 
   let input;
   await page.route('**/v1/flows/**', async (route) => {
     const request = route.request(), path = new URL(request.url()).pathname;
-    if (path === base) return route.fulfill({ json: { items: [{ flowId: 'input-flow', name: 'Input flow', publishedVersion: 1 }] } });
-    if (request.method() === 'GET' && path === `${base}/input-flow/schedule`) return route.fulfill({ json: { paused: false, cron: [], nextActionTimes: [], starts: [] } });
-    if (request.method() === 'GET' && path === `${base}/input-flow/webhooks`) return route.fulfill({ json: { items: [] } });
+    if (path === base) return route.fulfill({ json: { items: [{ flowId: 'input-flow', name: 'Input flow', publishedVersion: 1, publishedTriggerKinds: [] }] } });
     if (path === `${base}/input-flow/versions/1`) return route.fulfill({ json: { definition: { inputs: { message: { type: 'string', required: true, description: 'Message to send' }, amount: { type: 'number' }, offset: { type: 'number' } } } } });
     if (path === `${base}/input-flow/executions` && request.method() === 'POST') {
       input = request.postDataJSON().input;

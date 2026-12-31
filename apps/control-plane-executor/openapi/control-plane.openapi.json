@@ -108109,6 +108109,13 @@
             "type": "string",
             "format": "date-time"
           },
+          "publishedTriggerKinds": {
+            "description": "Distinct trigger kinds in the latest published version; empty when none is published.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "publishedVersion": {
             "description": "Latest published version, or null when no version has been published. Included in definition get and list responses.",
             "minimum": 1,

@@ -720,6 +720,17 @@ test('Draft changes are reported on the flow page and list only while unpublishe
   assert.equal((await read()).hasUnpublishedChanges, false);
 });
 
+test('The list reports published trigger kinds independently of draft triggers', { skip: !databaseUrl }, async t => {
+  const f = await fixture(t);
+  await f.publish('flow', [cron('0 9 * * *'), cron('0 10 * * *')]);
+  await f.store.updateDefinition({ ...f.identity, flowId: 'flow', changes: { definition: definition([]) } });
+  const list = await f.executor.executeFlows({ operation: 'list_definitions', identity: f.identity });
+  assert.deepEqual(list.items[0].publishedTriggerKinds, ['cron']);
+  await f.publish('flow', []);
+  const manual = await f.executor.executeFlows({ operation: 'list_definitions', identity: f.identity });
+  assert.deepEqual(manual.items[0].publishedTriggerKinds, []);
+});
+
 test('Event validation errors identify their trigger and field', { skip: !databaseUrl }, async t => {
   const f = await fixture(t);
   for (const [trigger, code, field] of [

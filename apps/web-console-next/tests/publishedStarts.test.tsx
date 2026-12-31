@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import i18n from '../src/i18n'
+import { requestConsoleSessionJson } from '@in-falcone/console-api/session'
 import { getHooks, getSchedule } from '../src/pages/flowStarts/api'
 import { PublishedStarts } from '../src/pages/flowStarts/PublishedStarts'
 import en from '../src/locales/en/pages.console-flow-designer-page.json'
@@ -129,3 +130,52 @@ for (const [locale, copy] of [['en', en.starts], ['es', es.starts]] as const) {
   expect(screen.queryByText('disclosed-in-response')).toBeNull()
  })
 }
+
+for (const [locale, copy] of [['en', en.starts], ['es', es.starts]] as const) {
+ test(`Compact starts show loading and one control with result links in ${locale}`, async () => {
+  await i18n.changeLanguage(locale)
+  render(<PublishedStarts compact publishedTriggerKinds={['cron', 'platform-event', 'webhook']} workspaceId="Beta" flowId="f1" publishedVersion={1} />)
+  expect(screen.getByRole('status')).toHaveTextContent(copy.loading)
+  expect(screen.queryByText(copy.manualSummary)).toBeNull()
+  await screen.findByText(/orders/)
+  expect(screen.getAllByRole('button', { name: `${copy.pause}: ${copy.allStarts}` })).toHaveLength(1)
+  expect(screen.queryByText(copy.newSecret)).toBeNull()
+  expect(screen.queryByText(copy.example)).toBeNull()
+  expect(screen.queryByText('/v1/flow-hooks/address1')).toBeNull()
+  const link = await screen.findAllByRole('link', { name: copy.status.TimedOut })
+  expect(link[0]).toHaveAttribute('title', 'run1')
+ })
+ test(`Compact viewers can read starts without a pause control in ${locale}`, async () => {
+  state.writable = false
+  await i18n.changeLanguage(locale)
+  render(<PublishedStarts compact publishedTriggerKinds={['cron']} workspaceId="Beta" flowId="f1" publishedVersion={1} />)
+  await screen.findByText(/orders/)
+  expect(screen.queryAllByRole('button')).toHaveLength(0)
+  expect(getHooks).not.toHaveBeenCalled()
+ })
+}
+
+test('Compact webhook-only flows do not request schedules', async () => {
+ render(<PublishedStarts compact publishedTriggerKinds={['webhook']} workspaceId="Beta" flowId="f1" publishedVersion={1} />)
+ await screen.findAllByRole('link')
+ expect(getSchedule).not.toHaveBeenCalled()
+})
+
+test('Compact failed settings do not claim the flow starts only by hand', async () => {
+ vi.mocked(getSchedule).mockRejectedValueOnce(new Error('Unavailable'))
+ await i18n.changeLanguage('en')
+ render(<PublishedStarts compact publishedTriggerKinds={['cron']} workspaceId="Beta" flowId="f1" publishedVersion={1} />)
+ await screen.findByRole('alert')
+ expect(screen.queryByText(en.starts.manualSummary)).toBeNull()
+})
+
+test.each(['en', 'es'])('Compact run results show loading until the status resolves in %s', async locale => {
+ await i18n.changeLanguage(locale)
+ let resolveStatus!: (value: { status: string }) => void
+ vi.mocked(requestConsoleSessionJson).mockImplementationOnce(() => new Promise(resolve => { resolveStatus = resolve }))
+ render(<PublishedStarts compact publishedTriggerKinds={['cron']} workspaceId="Beta" flowId="f1" publishedVersion={1} />)
+ const link = await screen.findByRole('link', { name: i18n.t('starts.loading', { ns: 'pages.console-flow-designer-page' }) })
+ expect(link).toHaveAttribute('title', 'run1')
+ await act(async () => resolveStatus({ status: 'TIMED_OUT' }))
+ expect(link).toHaveTextContent(i18n.t('starts.status.TimedOut', { ns: 'pages.console-flow-designer-page' }))
+})

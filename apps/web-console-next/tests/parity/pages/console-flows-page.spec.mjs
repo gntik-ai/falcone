@@ -238,3 +238,32 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
     });
   });
 }
+
+for (const locale of ['en', 'es']) for (const width of [1280, 1440, 1920]) test.describe(`compact published starts | ${locale} | ${width}`, () => {
+  test.use({ role: 'superadmin', locale, viewport: { width, height: 900 }, pageEndpoints: manifest.endpoints });
+  test('all actions fit and manual flows need no start settings', async ({ parity }) => {
+    const page = parity.page;
+    await page.route(`**${flowsPath}`, route => route.fulfill({ json: { items: [
+      { ...flowRows.items[0], hasUnpublishedChanges: true, status: 'draft' },
+      { flowId: 'manual', name: 'Manual flow', publishedVersion: 1, publishedTriggerKinds: [], updatedAt: '2026-06-30T12:00:00Z' },
+    ] } }));
+    await parity.open(manifest.route);
+    const table = surface(parity).getByRole('table');
+    await expect(table.getByText('orders', { exact: false })).toBeVisible();
+    const manual = table.getByRole('row').filter({ hasText: 'Manual flow' });
+    expect((await manual.boundingBox()).height).toBeLessThan(120);
+    expect((await manual.getByRole('cell').first().boundingBox()).width).toBeLessThanOrEqual(260);
+    for (const cell of await table.locator('th, td').all()) {
+      if (await cell.isVisible()) expect(await cell.evaluate(element => element.scrollWidth <= element.clientWidth), await cell.textContent()).toBe(true);
+    }
+    const visible = await table.locator('..').boundingBox();
+    for (const action of await table.getByRole('group').locator('button, a').all()) {
+      const box = await action.boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(visible.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(Math.min(visible.x + visible.width, width));
+    }
+    await expect(table).not.toContainText('/v1/flow-hooks/address1');
+    await expect(table.locator('details, pre')).toHaveCount(0);
+    expect(calls(parity).filter(call => /\/manual\/(schedule|webhooks)$/.test(call.path))).toEqual([]);
+  });
+});

@@ -18,3 +18,24 @@
     table-layout: auto;
   }
 }
+@media (min-width: 1024px) {
+  .console-flows table {
+    table-layout: fixed;
+  }
+  .console-flows table th:nth-child(1) { width: 18%; }
+  .console-flows table th:nth-child(2) { width: 14rem; }
+  .console-flows table th:nth-child(3) { width: 7rem; }
+  .console-flows table th:nth-child(4) { width: 9rem; }
+  .console-flows table th:nth-child(5) { width: auto; }
+}
+
+.console-flows table td,
+.console-flows table th {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.console-flows table td:nth-child(3) > * {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
