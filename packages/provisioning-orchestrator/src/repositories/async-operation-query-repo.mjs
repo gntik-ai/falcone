@@ -137,7 +137,7 @@ export async function getOperationResult(db, params = {}) {
   assertTenantIsolation(params.tenant_id ?? null, false);
 
   const result = await db.query(
-    `SELECT operation_id, status, result, error_summary, updated_at, completed_at
+    `SELECT *
        FROM async_operations
       WHERE operation_id = $1
         AND tenant_id = $2`,
