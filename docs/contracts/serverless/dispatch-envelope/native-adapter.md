@@ -93,12 +93,24 @@ property, so an in-process caller can tell that no worker call was made.
 
 ## Waiting for native worker capacity
 
-The dispatcher sends the identical execution envelope again only after a validated
+The dispatcher sends the identical execution envelope again after a validated
 `busy / at_capacity` protocol refusal, a bare HTTP 503 busy refusal, or a connection
 that was never established (`ECONNREFUSED`, `ENOTFOUND`, `EAI_AGAIN`, `EHOSTUNREACH`,
 `UND_ERR_CONNECT_TIMEOUT`). Activation and attempt identities remain unchanged.
 Pauses grow from 100 ms to 1 s with jitter, for at most 30 s and never past the
 call deadline. Dispatcher bearer tokens are renewed when needed during this wait.
+HTTP 401/403 refusals whose body is not a protocol `result` are also retried with
+a fresh dispatcher token and the same pauses. Their separate 10 s window starts
+at the first authentication refusal and ends when the worker stops refusing
+authentication; it does not shorten subsequent capacity or connection retries.
+All retries remain within the overall 30 s limit, call deadline, `startWithinMs`
+and `mayStart` gate. Exhausted authentication refusals yield
+`502 NATIVE_WORKER_AUTH_FAILED`. Each refusal emits a
+`native_worker_auth_refused` log line with `pool`, HTTP `status`, and `reason`
+only when it is `service_identity_denied` or `pool_scope_mismatch`; tokens and
+worker bodies are never logged. A protocol `result` is never retried as an
+authentication refusal.
+
 Resets, response timeouts, invalid results and all other failures are never retried:
 the Function may have run. Exhausted capacity or an unreachable worker yields
 `503 POOL_AT_CAPACITY` with `retryable: true` for a flow step. Direct calls receive

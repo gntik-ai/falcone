@@ -225,7 +225,12 @@ export async function acquireDispatcherToken(identity, fetchImpl = fetch) {
 export function createDispatcherTokenSource(identity, fetchImpl = fetch, now = Date.now) {
   let cached = null;
   let pending = null;
-  return async function dispatcherToken() {
+  return async function dispatcherToken(refresh = false) {
+    if (refresh) {
+      // Let an in-flight renewal settle before bypassing its cached token.
+      if (pending) await pending;
+      cached = null;
+    }
     if (cached && now() < cached.renewAt) return cached.token;
     pending ??= requestDispatcherToken(identity, fetchImpl, now).then(({ token, expiresIn, startedAt }) => {
       // Count the lifetime from the request start so slow issuer responses cannot extend it.
@@ -254,21 +259,25 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
     const started = now();
     const startBy = started + startWithinMs;
     const retryUntil = Math.min(started + 30000, Date.parse(context.deadline), startBy);
+    let authRetryUntil = Infinity;
+    let authFailure;
+    let refreshToken = false;
     let delay = 100;
     let busy = { status: 503, code: 'busy', message: 'The worker has no free execution capacity.',
       detail: { reason: 'at_capacity' }, retryable: true };
     let busyLogs = [];
     let poolFull = false;
     let revisionStarting = false;
-    const exhausted = () => revisionStarting ? { revisionStarting: true } : notDispatched({ status: 'failure', ...nativeCallOutcome({ status: 'failure', result: busy }),
+    const exhausted = () => authFailure ? { ...authFailure, durationMs: now() - started } : revisionStarting ? { revisionStarting: true } : notDispatched({ status: 'failure', ...nativeCallOutcome({ status: 'failure', result: busy }),
       class: 'retryable', workerStatus: 'failure', result: busy, logs: busyLogs, poolFull,
       durationMs: now() - started, statusCode: 503 });
     const pause = async () => {
-      const remaining = retryUntil - now();
+      const until = Math.min(retryUntil, authRetryUntil);
+      const remaining = until - now();
       if (remaining <= 0) return false;
       await sleep(Math.min(remaining, Math.min(1000, Math.floor(delay * (1 + random() * 0.2)))));
       delay = Math.min(1000, delay * 2);
-      return now() < retryUntil;
+      return now() < until;
     };
     const envelope = buildNativeDispatch(snapshot, input, context);
     let token;
@@ -277,9 +286,11 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
     try {
       for (;;) {
         token = undefined;
-        token = await dispatcherToken();
+        if (authFailure && now() >= Math.min(retryUntil, authRetryUntil)) return exhausted();
+        token = await dispatcherToken(refreshToken);
+        refreshToken = false;
         tokens.add(token);
-        if (now() >= startBy || (delay > 100 && now() >= retryUntil) || (mayStart && !await mayStart())) return exhausted();
+        if (now() >= startBy || (delay > 100 && now() >= Math.min(retryUntil, authRetryUntil)) || (mayStart && !await mayStart())) return exhausted();
         // Allow the worker one second to report a deadline result, within the configured lifetime bound.
         let response;
         try {
@@ -294,18 +305,32 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
           recordFunctionPoolResponse(metricPool, false);
           poolFull = false;
           if (!['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT'].includes(error.cause?.code)) throw error;
+          authFailure = undefined;
+          authRetryUntil = Infinity;
           revisionStarting = false;
           if (await pause()) continue;
           return exhausted();
         }
         // Protocol refusals carry identity too, even on non-2xx responses.
-        const body = JSON.parse([...tokens].reduce((text, value) => text.split(value).join('[REDACTED]'), await response.text()));
+        const text = [...tokens].reduce((text, value) => text.split(value).join('[REDACTED]'), await response.text());
+        let body;
+        try { body = JSON.parse(text); } catch (error) {
+          if (![401, 403].includes(response.status)) throw error;
+        }
         // Authentication can be refused before the worker has a protocol request.
         // Never use this transport mapping for a purported protocol result.
         if ([401, 403].includes(response.status) && body?.type !== 'result') {
-          return { ...platformFailure('NATIVE_WORKER_AUTH_FAILED', `Native worker authentication failed (HTTP ${response.status}).`), result: { error: `runtime HTTP ${response.status}` },
+          const reason = ['service_identity_denied', 'pool_scope_mismatch'].includes(body?.reason) ? body.reason : undefined;
+          console.warn(JSON.stringify({ event: 'native_worker_auth_refused', pool: metricPool, status: response.status, ...(reason ? { reason } : {}) }));
+          authFailure = { ...platformFailure('NATIVE_WORKER_AUTH_FAILED', `Native worker authentication failed (HTTP ${response.status}).`), result: { error: `runtime HTTP ${response.status}` },
             logs: [], durationMs: now() - started, statusCode: 502 };
+          if (authRetryUntil === Infinity) authRetryUntil = now() + 10000;
+          refreshToken = true;
+          if (await pause()) continue;
+          return exhausted();
         }
+        authFailure = undefined;
+        authRetryUntil = Infinity;
         const isBusy = value => value?.status === 503 && value.code === 'busy'
           && value.detail?.reason === 'at_capacity' && value.retryable === true
           && typeof value.message === 'string';
