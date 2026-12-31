@@ -33,7 +33,7 @@ test.each([false, true])('401 rejected=%s has one refresh and exactly the permit
 })
 test('workspace picker selects ws-1 and sends the schemas read once', async () => {
   login(); const collection = buildWorkspaceCollectionFixture(); const base = collection.items[0]
-  requests = strictFetch({ ...shell(), [`GET ${workspaceUrl('synthetic-tenant')}`]: { items: [{ ...base, workspaceId: 'ws-1', displayName: 'One' }, { ...base, workspaceId: 'ws-2', displayName: 'Two' }], page: {} }, [`GET ${pageUrl(paths.databases)}`]: fixtures.databases, [`GET ${pageUrl(paths.schemas)}`]: fixtures.schemas }); open()
+  requests = strictFetch({ ...shell(), [`GET ${workspaceUrl('synthetic-tenant')}`]: { items: [{ ...base, workspaceId: 'ws-1', displayName: 'One' }, { ...base, workspaceId: 'ws-2', displayName: 'Two' }], page: {} }, [`GET ${pageUrl(paths.databases)}`]: { ...fixtures.databases, items: fixtures.databases.items.map((row) => ({ ...row, workspaceId: 'ws-1' })) }, [`GET ${pageUrl(paths.schemas)}`]: fixtures.schemas }); open()
   fireEvent.click(await screen.findByRole('button', { name: 'app_db' }, { timeout: 10000 })); expect(pgCalls()).toHaveLength(1)
   fireEvent.click(screen.getByRole('combobox', { name: 'Seleccionar área de trabajo' })); const option = await screen.findByRole('option', { name: 'One' }); fireEvent.pointerDown(option); fireEvent.click(option); await screen.findByRole('button', { name: 'public' })
   expect(pgCalls()).toHaveLength(2)

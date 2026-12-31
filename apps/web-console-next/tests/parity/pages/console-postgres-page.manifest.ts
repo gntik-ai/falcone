@@ -9,8 +9,8 @@ export function dbFixtureBase() {
     state: 'active',
     ownerRoleName: 'postgres_owner',
     placementMode: 'schema_per_tenant',
-    tenantId: 'ten_alpha',
-    workspaceId: 'wrk_alpha'
+    tenantId: 'synthetic-tenant',
+    workspaceId: 'synthetic-workspace'
   }
 }
 
