@@ -49,7 +49,7 @@
   "notFoundDescription": "Vuelve a la lista para consultar otras operaciones.",
   "noAccess": "No tienes permiso para ver esta operación.",
   "errorTitle": "No se pudo cargar: {section}",
-  "errorMessage": "Comprueba tu conexión e inténtalo de nuevo.",
+  "errorMessage": "Inténtalo de nuevo. Si el problema persiste, contacta con soporte.",
   "retry": "Reintentar",
   "retrying": "Reintentando",
   "retryingStatus": "Cargando de nuevo la sección.",

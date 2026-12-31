@@ -49,7 +49,7 @@
   "notFoundDescription": "Return to the list to view other operations.",
   "noAccess": "You do not have permission to view this operation.",
   "errorTitle": "Could not load: {section}",
-  "errorMessage": "Check your connection and try again.",
+  "errorMessage": "Try again. If the problem persists, contact support.",
   "retry": "Retry",
   "retrying": "Retrying",
   "retryingStatus": "Loading the section again.",
