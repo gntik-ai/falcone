@@ -31,7 +31,7 @@ after(async () => { if (server) await new Promise((r) => server.close(r)); });
 test('streams Postgres table changes as SSE with the table target + tenant identity', async () => {
   lastSubscribe = undefined;
   closed = false;
-  const res = await fetch(`${base}${path}`, { headers: { 'x-tenant-id': 'ten-a', 'x-workspace-id': 'ws1' } });
+  const res = await fetch(`${base}${path}`, { headers: { 'x-tenant-id': 'ten-a', 'x-workspace-id': 'ws1', 'x-actor-roles': 'workspace_viewer' } });
   assert.equal(res.status, 200);
   assert.match(res.headers.get('content-type') ?? '', /text\/event-stream/);
 

@@ -254,22 +254,21 @@ test('bbx-cred-ws-07: JWT with workspace_id=ws_B targeting functions on ws_A pat
 });
 
 // ---------------------------------------------------------------------------
-// bbx-cred-ws-08: JWT with NO workspace_id claim (tenant-only admin token) + path A → allowed
-// A tenant-only JWT (admin token without workspace binding) MUST still be admitted so that
-// gateway-injected identity (x-workspace-id) and admin flows work without a false 403.
+// bbx-cred-ws-08: tenant-only JWT access depends on administrator authority.
+// Tenant-only members need verified workspace access; tenant administrators retain tenant scope.
 // ---------------------------------------------------------------------------
-test('bbx-cred-ws-08: JWT with no workspace_id claim (tenant-only token) targeting ws_A is not rejected with 403', async () => {
+for (const administrator of [false, true]) test(`bbx-cred-ws-08: tenant-only ${administrator ? 'administrator is admitted' : 'member is refused'}`, async () => {
   const apiKeyStore = makeApiKeyStore();
 
   const jwtVerifier = {
     async verify(_token, _pathWorkspaceId) {
-      // Tenant-only token: tenantId set, workspaceId NOT set (admin token without workspace binding)
+      // The verified token carries no workspace membership.
       return {
         tenantId: TEN_A,
         workspaceId: undefined,
         actorId: 'admin-jwt',
         roleName: 'falcone_app',
-        roles: [],
+        roles: administrator ? ['tenant_admin'] : ['workspace_admin'],
         scopes: [],
       };
     },
@@ -290,11 +289,8 @@ test('bbx-cred-ws-08: JWT with no workspace_id claim (tenant-only token) targeti
       `${baseUrl}/v1/functions/workspaces/${WS_A}/actions`,
       { headers: { authorization: 'Bearer eyJhbGciOiJSUzI1NiJ9.stub.stub', 'content-type': 'application/json' } },
     );
-    // Should NOT be 403 (no workspace binding → check doesn't apply)
-    // The functions executor is a stub so we'll get 200 (empty list from neverCalledExecutor... wait,
-    // neverCalledExecutor throws, so we'll actually get 500. That's fine — not 403/401).
-    assert.notEqual(res.status, 403, 'tenant-only token must not trigger workspace binding check');
-    assert.notEqual(res.status, 401, 'valid tenant id must pass auth gate');
+    assert.equal(res.status, administrator ? 500 : 403);
+    if (!administrator) assert.equal((await res.json()).code, 'FORBIDDEN');
   } finally {
     await new Promise((r) => server.close(r));
     await registry.end().catch(() => {});

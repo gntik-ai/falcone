@@ -5,6 +5,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
+import { ensureDataApiRoles } from './data-api-roles.mjs';
 import { createConnectionRegistry } from '../../../apps/control-plane-executor/src/runtime/connection-registry.mjs';
 import { createControlPlaneServer } from '../../../apps/control-plane-executor/src/runtime/server.mjs';
 import { createApiKeyStore } from '../../../apps/control-plane-executor/src/runtime/api-keys.mjs';
@@ -35,7 +36,7 @@ function probeUrl(role, pw) {
 }
 
 const rowsPath = `/v1/postgres/workspaces/${WS_A}/data/appdb/schemas/public/tables/notes/rows`;
-const authHeaders = { 'content-type': 'application/json', 'x-tenant-id': TEN_A, 'x-workspace-id': WS_A, 'x-auth-subject': 'user-1' };
+const authHeaders = { 'content-type': 'application/json', 'x-tenant-id': TEN_A, 'x-workspace-id': WS_A, 'x-auth-subject': 'user-1', 'x-actor-roles': 'workspace_developer' };
 const adminAuthHeaders = { ...authHeaders, 'x-actor-roles': 'tenant_owner' };
 
 before(async () => {
@@ -44,6 +45,7 @@ before(async () => {
   await bootstrap.query(`CREATE DATABASE ${PROBE_DB}`);
   admin = new Pool({ connectionString: probeUrl(), max: 2 });
   await admin.query('CREATE EXTENSION IF NOT EXISTS pgcrypto');
+  await ensureDataApiRoles(admin);
   await admin.query(`CREATE TABLE public.notes (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       tenant_id text NOT NULL, workspace_id text NOT NULL, body text NOT NULL)`);
@@ -114,7 +116,7 @@ test('POST DDL create table → 201 and the table exists', async () => {
       { columnName: 'label', dataType: 'text' },
     ] }),
   });
-  assert.equal(res.status, 201);
+  assert.equal(res.status, 201, await res.text());
   const r = await admin.query("SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='http_items'");
   assert.equal(r.rowCount, 1);
 });

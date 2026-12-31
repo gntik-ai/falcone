@@ -409,14 +409,14 @@ test('Native HTTP schedule routes work for a role allowed to start flows and hid
     const schedule = '/Beta/flows/flow/schedule';
     let response = await request('GET', '/Beta/schedules'); assert.equal(response.status, 200); assert.equal((await response.json()).items.length, 1);
     response = await request('GET', schedule); assert.equal(response.status, 200); const scheduleBody = validateResponse('ConsoleFlowSchedule', await response.json()); assert.equal(scheduleBody.nextActionTimes.length, 5); assert.deepEqual(scheduleBody.starts.map(start => start.kind), ['cron', 'platform-event']);
-    response = await request('POST', schedule + '/pause'); assert.equal(response.status, 200); assert.equal((await response.json()).paused, true);
-    response = await request('POST', schedule + '/resume'); assert.equal(response.status, 200); assert.equal((await response.json()).paused, false);
-    response = await request('POST', schedule + '/trigger'); assert.equal(response.status, 202); assert.equal(f.engineRuns.size, 1);
+    response = await request('POST', schedule + '/pause', 'admin'); assert.equal(response.status, 200); assert.equal((await response.json()).paused, true);
+    response = await request('POST', schedule + '/resume', 'admin'); assert.equal(response.status, 200); assert.equal((await response.json()).paused, false);
+    response = await request('POST', schedule + '/trigger', 'admin'); assert.equal(response.status, 202); assert.equal(f.engineRuns.size, 1);
     response = await request('GET', '/Beta/flows/flow'); assert.equal(response.status, 200); validateResponse('ConsoleFlowDefinition', await response.json());
     response = await request('PATCH', '/Beta/flows/flow', 'admin', { name: 'Updated name' }); assert.equal(response.status, 200); validateResponse('ConsoleFlowDefinition', await response.json());
     response = await request('GET', '/Beta/flows'); assert.equal(response.status, 200); validateResponse('list', await response.json());
     for (const [method, suffix] of [['GET', ''], ['POST', '/pause'], ['POST', '/resume'], ['POST', '/trigger']]) {
-      response = await request(method, '/other/flows/flow/schedule' + suffix, 'other'); assert.equal(response.status, 404);
+      response = await request(method, '/other/flows/flow/schedule' + suffix, 'other'); assert.equal(response.status, 403);
     }
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 });

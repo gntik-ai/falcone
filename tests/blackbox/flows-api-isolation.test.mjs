@@ -21,6 +21,7 @@ const DEF = {
 
 const headersFor = (tenant, ws) => ({
   'content-type': 'application/json',
+  'x-actor-roles': 'tenant_admin',
   'x-tenant-id': tenant,
   'x-workspace-id': ws,
   'x-auth-subject': `admin-${tenant}`,

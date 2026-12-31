@@ -29,6 +29,8 @@ RUN npm install --omit=dev --no-package-lock
 #   - packages/webhook-engine/src/ (webhook signing)
 #   - packages/workspace-docs-service/ (console workspace docs route)
 COPY apps/control-plane-executor/src /app/apps/control-plane-executor/src
+COPY apps/control-plane/workspace-authz.mjs /app/apps/control-plane/workspace-authz.mjs
+COPY apps/control-plane/model-authz.mjs /app/apps/control-plane/model-authz.mjs
 COPY apps/control-plane/knative-runtime.mjs /app/apps/control-plane/knative-runtime.mjs
 COPY apps/control-plane/vault-secrets.mjs /app/apps/control-plane/vault-secrets.mjs
 COPY apps/control-plane/audit-writer.mjs /app/apps/control-plane/audit-writer.mjs

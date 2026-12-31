@@ -81,7 +81,7 @@ test('a workspace-bound bearer token cannot address another Mongo workspace', as
 });
 
 test('no credential → gateway-injected x-tenant-id header still trusted (Helm/OIDC path)', async () => {
-  const res = await fetch(keys('ws-admin'), { headers: { 'x-tenant-id': 'ten-admin', 'x-auth-subject': 'admin-1' } });
+  const res = await fetch(keys('ws-admin'), { headers: { 'x-tenant-id': 'ten-admin', 'x-auth-subject': 'admin-1', 'x-actor-roles': 'workspace_admin', 'x-workspace-id': 'ws-admin' } });
   assert.equal(res.status, 200);
   assert.ok(Array.isArray((await res.json()).items));
 });

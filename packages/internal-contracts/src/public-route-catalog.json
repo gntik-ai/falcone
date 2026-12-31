@@ -2414,10 +2414,13 @@
         "workspace_admin",
         "platform_admin",
         "superadmin",
+        "workspace_developer",
         "tenant_developer",
         "tenant_viewer",
-        "workspace_developer",
-        "workspace_viewer"
+        "workspace_viewer",
+        "workspace_operator",
+        "workspace_auditor",
+        "workspace_service_account"
       ],
       "authRequired": true,
       "consoleDelegationMode": null,
@@ -2473,6 +2476,7 @@
       ],
       "qosBurst": 30,
       "rateLimitClass": "data-read",
+      "requiredAction": "flow.read",
       "requiredHeaders": [
         "X-API-Version",
         "X-Correlation-Id"
@@ -2496,12 +2500,19 @@
         "application/json"
       ],
       "audiences": [
-        "developer_external",
+        "tenant_owner",
+        "tenant_admin",
         "workspace_owner",
         "workspace_admin",
+        "platform_admin",
+        "superadmin",
         "workspace_developer",
-        "workspace_service_account",
-        "platform_team"
+        "tenant_developer",
+        "tenant_viewer",
+        "workspace_viewer",
+        "workspace_operator",
+        "workspace_auditor",
+        "workspace_service_account"
       ],
       "authRequired": true,
       "consoleDelegationMode": null,
@@ -2558,6 +2569,7 @@
       ],
       "qosBurst": 30,
       "rateLimitClass": "data-read",
+      "requiredAction": "flow.read",
       "requiredHeaders": [
         "X-API-Version",
         "X-Correlation-Id"
@@ -2671,10 +2683,13 @@
         "workspace_admin",
         "platform_admin",
         "superadmin",
+        "workspace_developer",
         "tenant_developer",
         "tenant_viewer",
-        "workspace_developer",
-        "workspace_viewer"
+        "workspace_viewer",
+        "workspace_operator",
+        "workspace_auditor",
+        "workspace_service_account"
       ],
       "authRequired": true,
       "consoleDelegationMode": null,
@@ -2730,6 +2745,7 @@
       ],
       "qosBurst": 30,
       "rateLimitClass": "data-read",
+      "requiredAction": "flow.read",
       "requiredHeaders": [
         "X-API-Version",
         "X-Correlation-Id"
@@ -2843,10 +2859,13 @@
         "workspace_admin",
         "platform_admin",
         "superadmin",
+        "workspace_developer",
         "tenant_developer",
         "tenant_viewer",
-        "workspace_developer",
-        "workspace_viewer"
+        "workspace_viewer",
+        "workspace_operator",
+        "workspace_auditor",
+        "workspace_service_account"
       ],
       "authRequired": true,
       "consoleDelegationMode": null,
@@ -2902,6 +2921,7 @@
       ],
       "qosBurst": 30,
       "rateLimitClass": "data-read",
+      "requiredAction": "flow.read",
       "requiredHeaders": [
         "X-API-Version",
         "X-Correlation-Id"
@@ -2931,10 +2951,13 @@
         "workspace_admin",
         "platform_admin",
         "superadmin",
+        "workspace_developer",
         "tenant_developer",
         "tenant_viewer",
-        "workspace_developer",
-        "workspace_viewer"
+        "workspace_viewer",
+        "workspace_operator",
+        "workspace_auditor",
+        "workspace_service_account"
       ],
       "authRequired": true,
       "consoleDelegationMode": null,
@@ -2990,6 +3013,7 @@
       ],
       "qosBurst": 30,
       "rateLimitClass": "data-read",
+      "requiredAction": "flow.read",
       "requiredHeaders": [
         "X-API-Version",
         "X-Correlation-Id"
@@ -3019,10 +3043,7 @@
         "workspace_admin",
         "platform_admin",
         "superadmin",
-        "tenant_developer",
-        "tenant_viewer",
-        "workspace_developer",
-        "workspace_viewer"
+        "workspace_developer"
       ],
       "authRequired": true,
       "consoleDelegationMode": null,
@@ -3078,6 +3099,7 @@
       ],
       "qosBurst": 30,
       "rateLimitClass": "data-write",
+      "requiredAction": "flow.run",
       "requiredHeaders": [
         "X-API-Version",
         "X-Correlation-Id"
@@ -3107,10 +3129,7 @@
         "workspace_admin",
         "platform_admin",
         "superadmin",
-        "tenant_developer",
-        "tenant_viewer",
-        "workspace_developer",
-        "workspace_viewer"
+        "workspace_developer"
       ],
       "authRequired": true,
       "consoleDelegationMode": null,
@@ -3166,6 +3185,7 @@
       ],
       "qosBurst": 30,
       "rateLimitClass": "data-write",
+      "requiredAction": "flow.run",
       "requiredHeaders": [
         "X-API-Version",
         "X-Correlation-Id"
@@ -3283,10 +3303,13 @@
         "workspace_admin",
         "platform_admin",
         "superadmin",
+        "workspace_developer",
         "tenant_developer",
         "tenant_viewer",
-        "workspace_developer",
-        "workspace_viewer"
+        "workspace_viewer",
+        "workspace_operator",
+        "workspace_auditor",
+        "workspace_service_account"
       ],
       "authRequired": true,
       "consoleDelegationMode": null,
@@ -3342,6 +3365,7 @@
       ],
       "qosBurst": 30,
       "rateLimitClass": "data-read",
+      "requiredAction": "flow.read",
       "requiredHeaders": [
         "X-API-Version",
         "X-Correlation-Id"
@@ -3371,10 +3395,7 @@
         "workspace_admin",
         "platform_admin",
         "superadmin",
-        "tenant_developer",
-        "tenant_viewer",
-        "workspace_developer",
-        "workspace_viewer"
+        "workspace_developer"
       ],
       "authRequired": true,
       "consoleDelegationMode": null,
@@ -3430,6 +3451,7 @@
       ],
       "qosBurst": 30,
       "rateLimitClass": "data-write",
+      "requiredAction": "flow.run",
       "requiredHeaders": [
         "X-API-Version",
         "X-Correlation-Id"
@@ -3459,10 +3481,7 @@
         "workspace_admin",
         "platform_admin",
         "superadmin",
-        "tenant_developer",
-        "tenant_viewer",
-        "workspace_developer",
-        "workspace_viewer"
+        "workspace_developer"
       ],
       "authRequired": true,
       "consoleDelegationMode": null,
@@ -3518,6 +3537,7 @@
       ],
       "qosBurst": 30,
       "rateLimitClass": "data-write",
+      "requiredAction": "flow.run",
       "requiredHeaders": [
         "X-API-Version",
         "X-Correlation-Id"
@@ -3547,10 +3567,7 @@
         "workspace_admin",
         "platform_admin",
         "superadmin",
-        "tenant_developer",
-        "tenant_viewer",
-        "workspace_developer",
-        "workspace_viewer"
+        "workspace_developer"
       ],
       "authRequired": true,
       "consoleDelegationMode": null,
@@ -3606,6 +3623,7 @@
       ],
       "qosBurst": 30,
       "rateLimitClass": "data-write",
+      "requiredAction": "flow.run",
       "requiredHeaders": [
         "X-API-Version",
         "X-Correlation-Id"
@@ -3807,10 +3825,13 @@
         "workspace_admin",
         "platform_admin",
         "superadmin",
+        "workspace_developer",
         "tenant_developer",
         "tenant_viewer",
-        "workspace_developer",
-        "workspace_viewer"
+        "workspace_viewer",
+        "workspace_operator",
+        "workspace_auditor",
+        "workspace_service_account"
       ],
       "authRequired": true,
       "consoleDelegationMode": null,
@@ -3866,6 +3887,7 @@
       ],
       "qosBurst": 30,
       "rateLimitClass": "data-read",
+      "requiredAction": "flow.read",
       "requiredHeaders": [
         "X-API-Version",
         "X-Correlation-Id"
@@ -3895,10 +3917,13 @@
         "workspace_admin",
         "platform_admin",
         "superadmin",
+        "workspace_developer",
         "tenant_developer",
         "tenant_viewer",
-        "workspace_developer",
-        "workspace_viewer"
+        "workspace_viewer",
+        "workspace_operator",
+        "workspace_auditor",
+        "workspace_service_account"
       ],
       "authRequired": true,
       "consoleDelegationMode": null,
@@ -3954,6 +3979,7 @@
       ],
       "qosBurst": 30,
       "rateLimitClass": "data-read",
+      "requiredAction": "flow.read",
       "requiredHeaders": [
         "X-API-Version",
         "X-Correlation-Id"
@@ -3983,10 +4009,7 @@
         "workspace_admin",
         "platform_admin",
         "superadmin",
-        "tenant_developer",
-        "tenant_viewer",
-        "workspace_developer",
-        "workspace_viewer"
+        "workspace_developer"
       ],
       "authRequired": true,
       "consoleDelegationMode": null,
@@ -4042,6 +4065,7 @@
       ],
       "qosBurst": 30,
       "rateLimitClass": "data-read",
+      "requiredAction": "flow.run",
       "requiredHeaders": [
         "X-API-Version",
         "X-Correlation-Id"
@@ -4071,10 +4095,7 @@
         "workspace_admin",
         "platform_admin",
         "superadmin",
-        "tenant_developer",
-        "tenant_viewer",
-        "workspace_developer",
-        "workspace_viewer"
+        "workspace_developer"
       ],
       "authRequired": true,
       "consoleDelegationMode": null,
@@ -4130,6 +4151,7 @@
       ],
       "qosBurst": 30,
       "rateLimitClass": "data-read",
+      "requiredAction": "flow.run",
       "requiredHeaders": [
         "X-API-Version",
         "X-Correlation-Id"
@@ -4159,10 +4181,7 @@
         "workspace_admin",
         "platform_admin",
         "superadmin",
-        "tenant_developer",
-        "tenant_viewer",
-        "workspace_developer",
-        "workspace_viewer"
+        "workspace_developer"
       ],
       "authRequired": true,
       "consoleDelegationMode": null,
@@ -4218,6 +4237,7 @@
       ],
       "qosBurst": 30,
       "rateLimitClass": "data-read",
+      "requiredAction": "flow.run",
       "requiredHeaders": [
         "X-API-Version",
         "X-Correlation-Id"
@@ -4247,10 +4267,13 @@
         "workspace_admin",
         "platform_admin",
         "superadmin",
+        "workspace_developer",
         "tenant_developer",
         "tenant_viewer",
-        "workspace_developer",
-        "workspace_viewer"
+        "workspace_viewer",
+        "workspace_operator",
+        "workspace_auditor",
+        "workspace_service_account"
       ],
       "authRequired": true,
       "consoleDelegationMode": null,
@@ -4306,6 +4329,7 @@
       ],
       "qosBurst": 30,
       "rateLimitClass": "data-read",
+      "requiredAction": "flow.read",
       "requiredHeaders": [
         "X-API-Version",
         "X-Correlation-Id"
@@ -4335,10 +4359,13 @@
         "workspace_admin",
         "platform_admin",
         "superadmin",
+        "workspace_developer",
         "tenant_developer",
         "tenant_viewer",
-        "workspace_developer",
-        "workspace_viewer"
+        "workspace_viewer",
+        "workspace_operator",
+        "workspace_auditor",
+        "workspace_service_account"
       ],
       "authRequired": true,
       "consoleDelegationMode": null,
@@ -4394,6 +4421,7 @@
       ],
       "qosBurst": 30,
       "rateLimitClass": "data-read",
+      "requiredAction": "flow.read",
       "requiredHeaders": [
         "X-API-Version",
         "X-Correlation-Id"

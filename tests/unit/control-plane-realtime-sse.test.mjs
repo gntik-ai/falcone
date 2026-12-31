@@ -44,7 +44,7 @@ test('streams change events as SSE, tenant identity passed through, and tears do
   closed = false;
   const controller = new AbortController();
   const res = await fetch(`${base}${path}`, {
-    headers: { 'x-tenant-id': 'ten-a', 'x-workspace-id': 'ws1' },
+    headers: { 'x-tenant-id': 'ten-a', 'x-workspace-id': 'ws1', 'x-actor-roles': 'workspace_viewer' },
     signal: controller.signal
   });
   assert.equal(res.status, 200);

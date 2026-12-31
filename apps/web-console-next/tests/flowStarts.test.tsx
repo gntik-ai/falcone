@@ -47,7 +47,7 @@ for (const [locale, copy] of [['en', en.starts], ['es', es.starts]] as const) {
   await i18n.changeLanguage(locale); writable = false; render(<Editor />)
   expect(screen.getByText(copy.readonly)).toBeVisible()
   expect(within(screen.getByRole('region', { name: copy.title })).queryByRole('button')).toBeNull()
-  expect(screen.getByRole('textbox', { name: copy.schedule })).toBeDisabled()
+  expect(screen.queryByRole('textbox', { name: copy.schedule })).toBeNull()
  })
  test(`YAML aliases are named and left untouched in ${locale}`, async () => {
   await i18n.changeLanguage(locale)

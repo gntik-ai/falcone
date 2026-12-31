@@ -32,6 +32,7 @@ import { createFlowExecutor, createFlowStore } from '../../apps/control-plane-ex
 
 const authHeaders = {
   'content-type': 'application/json',
+  'x-actor-roles': 'workspace_admin',
   'x-tenant-id': 'ten_bbx_schema',
   'x-workspace-id': 'ws_bbx_schema',
   'x-auth-subject': 'admin-schema',

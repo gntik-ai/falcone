@@ -209,7 +209,7 @@ pgTest('Management requires authentication and scope; rotation discloses once an
   }
   assert.equal((await fetch(f.base(0) + '/v1/flows/workspaces/workspace/flows')).status, 401);
   await assert.rejects(f.hooks[0].manage({ identity: { ...f.identity, tenantId: 'other' }, flowId: 'flow', hookId }), { statusCode: 404 });
-  const access = { 'x-tenant-id': f.identity.tenantId, 'x-auth-subject': 'runner', 'x-actor-roles': 'workspace_viewer' };
+  const access = { 'x-tenant-id': f.identity.tenantId, 'x-auth-subject': 'runner', 'x-workspace-id': 'workspace', 'x-actor-roles': 'workspace_developer' };
   const paused = await f.post(path + '/pause', { headers: access });
   assert.equal(paused.status, 200); assert.equal(paused.body.paused, true);
   assert.equal((await f.post(path + '/resume', { headers: access })).status, 200);

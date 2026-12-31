@@ -549,6 +549,8 @@ signals (`…/signals/{signalName}`).
 ## Approvals
 
 An `approval` node pauses the run until a human approves (or it times out).
+An approver needs access to the workspace.
+
 `approvers` allows at most 20 `user:<name or id>` or `role:<role>` entries. Only a matching
 caller may approve or reject; workspace admins have no override. Omitting it keeps the existing
 workspace decision rule. An empty list allows nobody. The run uses its original published list.
