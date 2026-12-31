@@ -73,7 +73,7 @@ test('example diagnostics identify obsolete fields and nested input fields', () 
 });
 
 for (const { location, document } of taskExamples) {
-  for (const node of tasks(document).filter((node) => ['db.query', 'events.publish', 'http.request'].includes(node.taskType))) {
+  for (const node of tasks(document).filter((node) => ['db.query', 'events.publish', 'http.request'].includes(node.taskType) && node.input?.engine !== 'mongo')) {
     test(`published Flow worker dispatch: ${location} task ${node.id}`, async () => {
       const tenant = { tenantId: 'example-tenant', workspaceId: 'example-workspace' };
       tenant.executionToken = mintExecutionToken(tenant.tenantId, tenant.workspaceId);
@@ -91,7 +91,7 @@ for (const { location, document } of taskExamples) {
         assert.equal(received.identity.tenantId, tenant.tenantId);
       }
       if (node.taskType === 'db.query') {
-        for (const field of ['operation', 'databaseName', 'schemaName', 'tableName', 'filter']) {
+        for (const field of ['operation', 'databaseName', ...(node.input.engine === 'mongo' ? ['collectionName'] : ['schemaName', 'tableName']), 'filter']) {
           assert.deepEqual(received[field], node.input[field], `${location}: task ${node.id}: input.${field}`);
         }
       } else if (node.taskType === 'http.request') {
@@ -105,3 +105,143 @@ for (const { location, document } of taskExamples) {
     });
   }
 }
+
+// Explicit markers distinguish complete flow definitions from inputs and API envelopes.
+const { readGuide, validateExample, validateExampleInput, compileExample, topics } = await import('../support/published-flow-guide.mjs');
+const guidePages = ['docs-site/guide/flows.md', 'docs-site/guide/flow-examples.md'].map(path => {
+  const source = readFileSync(resolve(root, path), 'utf8');
+  return { path, source, ...readGuide(source, path) };
+});
+const guideFlows = new Map(guidePages.flatMap(page => [...page.flows]));
+for (const page of guidePages) {
+  test(`${page.path} has no retired engine name`, () => assert.doesNotMatch(page.source, /Temporal/i));
+  for (const [id, { document, location }] of page.flows) {
+    const expectedUnavailable = id === 'document-query' ? 'NATIVE_MONGO_UNAVAILABLE' : undefined;
+    test(`guide example ${id} validates and checks native availability`, () => validateExample(document, location, guideFlows, expectedUnavailable));
+    test(`guide example ${id} compiles with the native engine`, async () => {
+      const compiled = await compileExample(document, location, guideFlows, expectedUnavailable);
+      assert.match(compiled.compiledPlanHash, /^sha256:[a-f0-9]{64}$/);
+    });
+  }
+  for (const { id, document, location } of page.inputs) {
+    test(`guide input ${id} matches its flow`, () => {
+      assert.ok(page.flows.has(id), `${location}: missing associated flow`);
+      validateExampleInput(page.flows.get(id).document, document, location);
+    });
+  }
+}
+test('document query cannot pass native publication checks without the known refusal', async () => {
+  const { document, location } = guideFlows.get('document-query');
+  assert.throws(() => validateExample(document, location, guideFlows), /MongoDB steps are not available yet/);
+  await assert.rejects(compileExample(document, location, guideFlows), /MongoDB steps are not available yet/);
+  const available = structuredClone(document);
+  available.nodes[0].input.engine = 'postgres';
+  assert.throws(() => validateExample(available, location, guideFlows, 'NATIVE_MONGO_UNAVAILABLE'),
+    /MongoDB availability changed/);
+});
+
+test('all 19 topics have a marked complete flow and input', () => {
+  const page = guidePages.find(page => page.path.endsWith('flow-examples.md'));
+  for (const topic of topics) {
+    assert.ok(page.flows.has(topic), `missing topic: ${topic}`);
+    assert.equal(page.inputs.filter(input => input.id === topic).length, 1, `missing or duplicate input: ${topic}`);
+  }
+  assert.deepEqual([...page.signatures.keys()].sort(), ['curl', 'node']);
+});
+
+test('a broken printed flow, input, or unmarked YAML fails the example checks', async () => {
+  const example = guideFlows.get('pause');
+  const broken = structuredClone(example.document);
+  broken.nodes[0].duration = 'not-a-duration';
+  assert.throws(() => validateExample(broken, 'broken example', guideFlows), /FLW-E008/);
+  await assert.rejects(compileExample(broken, 'broken example', guideFlows));
+  assert.throws(() => validateExampleInput(guideFlows.get('branch').document, { fast: 'yes' }, 'broken input'), /boolean/);
+  assert.throws(() => readGuide('```yaml\nname: unmarked\n```\n', 'flow-examples.md'), /unmarked YAML/);
+});
+
+const { createServer } = await import('node:http');
+const { spawn } = await import('node:child_process');
+const { randomBytes } = await import('node:crypto');
+const { createPublicFlowHooks } = await import('../../apps/control-plane-executor/src/runtime/public-flow-hooks.mjs');
+const { encryptFlowTriggerSecret } = await import('../../apps/control-plane-executor/src/runtime/flow-trigger-secret-crypto.mjs');
+
+function runPrinted(command, args, env) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'], timeout: 15000 });
+    let stdout = '', stderr = '';
+    child.stdout.on('data', data => { stdout += data; });
+    child.stderr.on('data', data => { stderr += data; });
+    child.once('error', reject);
+    child.once('close', code => resolve({ code, stdout, stderr }));
+  });
+}
+
+test('printed curl and Node requests reach the real public-hook verifier', { timeout: 45000 }, async t => {
+  const page = guidePages.find(page => page.path.endsWith('flow-examples.md'));
+  const masterKey = randomBytes(32).toString('base64url');
+  const secret = randomBytes(32).toString('base64url');
+  const row = { ...encryptFlowTriggerSecret(secret, masterKey), tenant_id: 'example-tenant', workspace_id: 'example-workspace',
+    flow_id: '00000000-0000-4000-8000-000000000002', version: 1, created_by: 'example-owner',
+    definition_json: page.flows.get('web-start').document };
+  const deliveries = new Map(), admitted = [], statuses = [];
+  // Only metadata storage and engine start are doubles. Authentication, body parsing,
+  // input validation, and signature verification all run in createPublicFlowHooks.
+  const query = async (sql, values = []) => {
+    if (sql.startsWith('SELECT h.*')) return { rows: [row] };
+    if (sql.includes('pg_try_advisory_lock')) return { rows: [{ locked: true }] };
+    if (sql.startsWith('SELECT * FROM flow_hook_deliveries')) return { rows: deliveries.has(values[1]) ? [deliveries.get(values[1])] : [] };
+    if (sql.startsWith('SELECT count(*)')) return { rows: [{ count: deliveries.size }] };
+    if (sql.startsWith('INSERT INTO flow_hook_deliveries')) {
+      const delivery = { prepared: values[2], execution_id: values[3], created_at: values[4] };
+      deliveries.set(values[1], delivery);
+      return { rows: [delivery] };
+    }
+    if (sql.startsWith('INSERT INTO flow_hook_refusals')) return { rows: [{ attempts: 1, window_start: new Date() }] };
+    if (/^(UPDATE|DELETE|SELECT pg_advisory_unlock)/.test(sql)) return { rows: [] };
+    throw new Error('Unexpected public-hook metadata query');
+  };
+  const hooks = createPublicFlowHooks({ pool: { query, connect: async () => ({ query, release() {} }) }, masterKey,
+    prepare: async request => {
+      admitted.push(request);
+      return { body: {}, workflowId: '00000000-0000-4000-8000-000000000003' };
+    }, send: async () => ({ accepted: true }), accept: async () => {},
+  });
+  const server = createServer(async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    try {
+      const result = await hooks.deliver({ hookId: 'example-hook', headers: request.headers, rawBody: Buffer.concat(chunks), sourceAddress: '127.0.0.1' });
+      statuses.push(202);
+      response.writeHead(202, { 'content-type': 'application/json' }).end(JSON.stringify(result));
+    } catch (error) {
+      statuses.push(error.statusCode ?? 500);
+      response.writeHead(error.statusCode ?? 500, { 'content-type': 'application/json' }).end(JSON.stringify({ code: error.code }));
+    }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
+  const env = { NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1', HOOK_URL: `http://127.0.0.1:${server.address().port}/v1/flow-hooks/example-hook`, HOOK_SECRET: secret };
+  for (const [id, { body }] of page.signatures) {
+    const command = id === 'curl' ? 'bash' : process.execPath;
+    const args = id === 'curl' ? ['-c', body] : ['--input-type=module', '-e', body];
+    const valid = await runPrinted(command, args, env);
+    assert.equal(valid.code, 0, `${id}: ${valid.stderr}`);
+    assert.match(valid.stdout, /00000000-0000-4000-8000-000000000003/);
+    assert.equal(statuses.at(-1), 202);
+    // Run the same printed code with a different secret. No second signing algorithm.
+    const invalid = await runPrinted(command, args, { ...env, HOOK_SECRET: randomBytes(32).toString('base64url') });
+    assert.notEqual(invalid.code, 0, `${id}: the verifier must reject the wrong secret`);
+    assert.equal(statuses.at(-1), 401);
+  }
+  assert.equal(admitted.length, 2);
+  for (const request of admitted) assert.deepEqual(request.input, { message: 'hello' });
+});
+
+test('native compiler fixtures match their recorded upstream bytes', async () => {
+  const { createHash } = await import('node:crypto');
+  const directory = resolve(root, 'tests/fixtures/workflow-rc1-compiler');
+  const provenance = JSON.parse(readFileSync(resolve(directory, 'provenance.json')));
+  for (const [path, digest] of Object.entries(provenance.sha256)) {
+    assert.equal(createHash('sha256').update(readFileSync(resolve(directory, path + '.txt'))).digest('hex'), digest, path);
+  }
+});
