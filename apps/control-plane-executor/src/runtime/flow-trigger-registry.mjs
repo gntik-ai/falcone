@@ -341,6 +341,11 @@ function createPostgresTriggerStore(pool) {
     },
 
     async upsertRegistration({ tenantId, workspaceId, flowId, version, triggerId, triggerType, triggerDef, topicRef, startOffsets, topicIdentity }) {
+      // Persist the default during publication so the next boot has nothing to backfill.
+      await pool.query(`INSERT INTO flow_trigger_pause_state (tenant_id,workspace_id,flow_id,paused)
+        SELECT $1,$2,$3,COALESCE(bool_and(paused),false) FROM flow_trigger_registrations
+        WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3 ON CONFLICT DO NOTHING`,
+      [tenantId, workspaceId, flowId]);
       const res = await pool.query(
         `INSERT INTO flow_trigger_registrations
            (flow_id, version, trigger_id, trigger_type, trigger_def, topic_ref, tenant_id, workspace_id, start_offsets, topic_identity, delivery_identity, paused)
@@ -1181,6 +1186,12 @@ export async function syncNativeSchedules(client, scope, version, triggers, now 
     } catch (error) { throw clientError(error.message, 422, 'FLOW_VALIDATION_FAILED'); }
   }
   const ids = [], counts = new Map();
+  // Persist the default during publication, so startup's legacy pause-state backfill
+  // does not change rows when a current database is restored.
+  if ((triggers ?? []).some(trigger => trigger.kind === 'cron')) {
+    await client.query(`INSERT INTO flow_trigger_pause_state (tenant_id,workspace_id,flow_id,paused)
+      VALUES ($1,$2,$3,false) ON CONFLICT DO NOTHING`, [tenantId, workspaceId, flowId]);
+  }
   const paused = (await client.query('SELECT paused FROM flow_trigger_pause_state WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3', [tenantId, workspaceId, flowId])).rows[0]?.paused === true;
   for (const trigger of triggers ?? []) {
     if (trigger.kind !== 'cron') continue;
