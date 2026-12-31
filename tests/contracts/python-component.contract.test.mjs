@@ -291,8 +291,10 @@ for (const name of ['python', 'javascript', 'typescript', 'go', 'java', 'dotnet'
         await assert.rejects(deployPythonComponent(db, scope, candidate, options), { code: 'HOST_CALL_BUDGET_EXCEEDED' });
       }
       for (const imports of [[...allowance.imports, 'unknown:host/import@0.2.0'],
-        ...(allowance.sourceImports ? [[], [...allowance.sourceImports],
-          [...allowance.sourceImports, ...allowance.httpHelperImports, allowance.sourceImports[0]]] : []),
+        // A profile that lists only what a component uses accepts a shorter plain list.
+        ...(allowance.sourceImports && language.componentPolicy.exactImports ? [[], [...allowance.sourceImports]] : []),
+        ...(allowance.sourceImports ? [[...allowance.sourceImports, ...allowance.httpHelperImports, allowance.sourceImports[0]],
+          [...allowance.sourceImports, ...allowance.httpHelperImports, 'falcone:host/storage@0.2.0']] : []),
         ...(allowance === language.previousAllowance ? [name === 'python' ? [...language.previousAllowance.imports, ...language.allowance.imports] : [...allowance.imports, 'falcone:host/clock@0.2.0']] : [])]) {
         const bad = structuredClone(payload);
         bad.manifest.imports = imports;

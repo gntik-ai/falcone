@@ -12,6 +12,7 @@ import http from 'node:http';
 import { readFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { runInNewContext } from 'node:vm';
 import { join } from 'node:path';
 import { randomUUID, createHash, generateKeyPairSync, sign } from 'node:crypto';
 import pg from 'pg';
@@ -22,6 +23,8 @@ import { buildJobSpec, buildJobConfig } from '../../function-builds/job.mjs';
 import { nativeEligible } from '../../function-builds/mode.mjs';
 import { forwardMigration } from '../../governance-schema.mjs';
 import { createActiveRevisionBinding } from '../../functions-api/revisions/active-binding.mjs';
+import { createRevisionRuntimeReader } from '../../revision-runtime-manifest.mjs';
+import { usesSecretHelper } from '../../function-secret-refs.mjs';
 import { scope as baseScope, source, clock, env as baseEnv, fixture, memoryObjects, readSigningKey } from '../../../../tests/support/python-component.mjs';
 
 const TENANT = 't1';
@@ -84,12 +87,18 @@ async function postResult(url, token, { result, component }) {
   const response = await fetch(url, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: form, redirect: 'manual' });
   return { status: response.status, body: await response.json() };
 }
+// The source builder reports the current Python imports; the fixture's own are the prebuilt ones.
+function pythonBuild(bytes) {
+  const payload = fixture(bytes);
+  payload.manifest.imports = [...languageForBuild('python').allowance.imports];
+  return payload;
+}
 function builderOutput(kube, name, behaviour = 'ok', n = 1) {
   const map = kube.objects.get(`configmaps/fn-builds/${name}`);
   const request = JSON.parse(map.data['request.json']);
   assert.equal(request.version, 1);
   if (behaviour === 'syntax') return { result: { version: 1, status: 'failed', code: 'SYNTAX_ERROR', message: 'invalid syntax', line: 2 } };
-  const input = request.language === 'python' ? fixture(componentFor(n))
+  const input = request.language === 'python' ? pythonBuild(componentFor(n))
     : ['java', 'dotnet'].includes(request.language) ? managedFixture(request.language, componentFor(n))
     : request.language === 'go' ? goFixture(componentFor(n)) : javascriptFixture(request.language, componentFor(n), request.entrypoint);
   return { component: componentFor(n), result: { version: 1, status: 'succeeded', sourceDigest: request.sourceDigest, build: input.build,
@@ -1312,7 +1321,7 @@ for (const environment of [{}, { COLOR: 'blue' }]) {
 }
 
 for (const language of FUNCTION_LANGUAGES) {
-  postgres(`${language.builderLanguage} uploads revision 15 and 17 components with every supported helper combination`, async pool => {
+  postgres(`${language.builderLanguage} uploads revision 17 and 18 components with every supported helper combination`, async pool => {
     const kube = fakeKube();
     const upload = await uploadServer(pool);
     const runner = newRunner(pool, kube);
@@ -1347,3 +1356,222 @@ for (const language of FUNCTION_LANGUAGES) {
     } finally { await upload.close(); }
   });
 }
+
+// ---- Go, Java and .NET capabilities ------------------------------------------------------------------
+const HELPER_SOURCES = {
+  go: 'package main\n\nimport "falcone.local/go-profile/bindings"\n\nfunc Main(params map[string]any) (any, error) {\n\treturn falcone.Secret("db-password")\n}\n',
+  java: 'public class Function {\n    public static Object main(java.util.Map<String, Object> params) {\n        return Falcone.secret("db-password");\n    }\n}\n',
+  dotnet: 'using System.Text.Json.Nodes;\npublic static class Function {\n    public static JsonNode? Main(JsonObject p) => Falcone.Secret("db-password");\n}\n',
+};
+// The HTTP example the console offers for a language, exactly as it is copied.
+const consoleHttpExample = language => runInNewContext(readFileSync(
+  new URL('../../../web-console-next/src/pages/consoleFunctions/InternetSection.tsx', import.meta.url), 'utf8')
+  .match(new RegExp(`^  ${language}: ('(?:[^'\\\\]|\\\\.)*'),$`, 'm'))[1]);
+const HELPER_FORMS = [[false, false], [true, false], [false, true], [true, true]];
+const helperImportList = (allowance, http, secrets) => [...allowance.sourceImports,
+  ...(http ? allowance.httpHelperImports : []), ...(secrets ? allowance.secretsHelperImports : [])];
+
+// Queue one source build and hand back what posts the builder's answer for it.
+async function queuedBuild(pool, kube, upload, language, code, actionName, actionId) {
+  const body = { workspaceId: 'w1', actionName, source: { inlineCode: code }, execution: { runtime: language.runtimeIds[0], entrypoint: language.entryPoint } };
+  const deployed = await FN_HANDLERS.fnDeploy(context(pool, { params: actionId ? { actionId } : {}, body }));
+  assert.equal(deployed.statusCode, 202, JSON.stringify(deployed.body));
+  await newRunner(pool, kube).tick();
+  const name = `fnbuild-${deployed.body.buildId.slice(4)}`;
+  const token = kube.objects.get(`secrets/fn-builds/${name}`).stringData.token;
+  const answer = async output => {
+    const result = await postResult(`${upload.url}/v1/internal/function-builds/${deployed.body.buildId}/result`, token, output);
+    kube.end(name, 'Complete');
+    return result;
+  };
+  return { ...deployed.body, name, answer, output: () => builderOutput(kube, name) };
+}
+const manifestOf = async (pool, functionId) => (await pool.query('SELECT runtime_manifest FROM function_revisions WHERE function_id=$1', [functionId])).rows[0]?.runtime_manifest;
+
+for (const name of ['go', 'java', 'dotnet']) {
+  const language = languageForBuild(name);
+  const fuelOf = helpers => name === 'java' ? (helpers ? 440000000 : 220000000) : language.componentPolicy.fuel ?? 100000000;
+
+  postgres(`${name} uploads every helper form of the new builder with its budgets`, async pool => {
+    const kube = fakeKube();
+    const upload = await uploadServer(pool);
+    try {
+      for (const [http, secrets] of HELPER_FORMS) {
+        const build = await queuedBuild(pool, kube, upload, language, HELPER_SOURCES[name], `${name}-${http}-${secrets}`);
+        const output = build.output();
+        // A plain Java component lists the whole record; a plain Go or .NET one lists what it uses.
+        output.result.manifest.imports = http || secrets || name !== 'java'
+          ? helperImportList(language.allowance, http, secrets) : [...language.allowance.imports];
+        const answer = await build.answer(output);
+        assert.equal(answer.status, 200, JSON.stringify(answer.body));
+        const { budgets } = await manifestOf(pool, build.resourceId);
+        assert.deepEqual([budgets.fuel, budgets.maxHostCalls], [fuelOf(http || secrets), 1024 + (http ? 20 : 0) + (secrets ? 16 : 0)]);
+      }
+    } finally { await upload.close(); }
+  });
+
+  postgres(`${name} refuses one import too many and a helper import with the previous compiler record`, async pool => {
+    const kube = fakeKube();
+    const upload = await uploadServer(pool);
+    try {
+      let sequence = 0;
+      const refused = async (compiler, imports) => {
+        const build = await queuedBuild(pool, kube, upload, language, HELPER_SOURCES[name], `${name}-refused-${++sequence}`);
+        const output = build.output();
+        output.result.build.compiler = structuredClone(compiler);
+        output.result.manifest.imports = imports;
+        const answer = await build.answer(output);
+        assert.deepEqual([answer.status, answer.body.code], [422, 'UNSUPPORTED_IMPORTS'], JSON.stringify(imports));
+        assert.equal(await manifestOf(pool, build.resourceId), undefined);
+      };
+      for (const [http, secrets] of HELPER_FORMS.slice(1)) {
+        await refused(language.allowance.compiler, [...helperImportList(language.allowance, http, secrets), 'falcone:host/storage@0.2.0']);
+        await refused(language.previousAllowance.compiler, helperImportList(language.allowance, http, secrets));
+      }
+      await refused(language.previousAllowance.compiler, ['falcone:host/logging@0.2.0', 'falcone:host/http@0.2.0']);
+    } finally { await upload.close(); }
+  });
+
+  postgres(`${name} ends a helper build of the present builder with one sentence and keeps the running version`, async pool => {
+    const kube = fakeKube();
+    const upload = await uploadServer(pool);
+    try {
+      const first = await queuedBuild(pool, kube, upload, language, language.starterExample, `${name}-early`);
+      assert.equal((await first.answer(first.output())).status, 200);
+      const scope = { tenant_id: TENANT, workspace_id: 'w1', function_id: first.resourceId };
+      const running = (await createActiveRevisionBinding(pool).read(scope)).revision_id;
+      // The refusals builder 7aa3cc0 gives for the first line that names a helper.
+      const lineOf = (code, text) => code.split('\n').findIndex(line => line.includes(text)) + 1;
+      const secret = HELPER_SOURCES[name];
+      const javaStored = ['SYNTAX_ERROR', "The build failed on a line that uses Falcone: check its types, or this installation's builder cannot yet build Java Functions that use Internet access or secrets."];
+      const cases = {
+        go: () => [[secret, { code: 'WASM-PACKAGE-NOT-IN-CATALOGUE', message: 'uncatalogued module is not supported in a Function', line: lineOf(secret, 'bindings') },
+          ['HELPERS_NOT_SUPPORTED', "This installation's builder cannot yet build Go Functions that use Internet access or secrets."]]],
+        java: () => {
+          // The HTTP example declares a Falcone.Response, which javac reports as a missing package.
+          const example = consoleHttpExample('java');
+          return [[secret, { code: 'SYNTAX_ERROR', message: 'Invalid Java source or type', line: lineOf(secret, 'Falcone.') }, javaStored],
+            [example, { code: 'IMPORT_NOT_AVAILABLE', message: 'Not available: An imported package', line: lineOf(example, 'Falcone.Response') }, javaStored]];
+        },
+        dotnet: () => [[secret, { code: 'WASM-UNSUPPORTED-API', message: 'Reserved wrapper identifier is not supported in a Function', line: lineOf(secret, 'Falcone.') },
+          ['HELPERS_NOT_SUPPORTED', "This installation's builder cannot yet build .NET Functions that use Internet access or secrets."]]],
+      }[name]();
+      for (const [code, present, stored] of cases) {
+        for (const [line, expected] of [[present.line, stored], [1, [present.code, present.message]]]) {
+          const build = await queuedBuild(pool, kube, upload, language, code, `${name}-early`, first.resourceId);
+          assert.equal((await build.answer({ result: { version: 1, status: 'failed', ...present, line } })).status, 200);
+          const failed = (await getBuilds(pool, first.resourceId, build.buildId)).body;
+          assert.deepEqual([failed.status, failed.code, failed.message, failed.line], ['failed', ...expected, line]);
+          assert.equal((await createActiveRevisionBinding(pool).read(scope)).revision_id, running);
+        }
+      }
+    } finally { await upload.close(); }
+  });
+}
+
+postgres('a plain Java upload that declares the helper fuel is refused', async pool => {
+  const kube = fakeKube();
+  const upload = await uploadServer(pool);
+  try {
+    const language = languageForBuild('java');
+    const build = await queuedBuild(pool, kube, upload, language, language.starterExample, 'java-greedy');
+    const output = build.output();
+    output.result.manifest.budgets.fuel = 440000000;
+    const answer = await build.answer(output);
+    assert.deepEqual([answer.status, answer.body.code], [422, 'FUEL_BUDGET_EXCEEDED']);
+    assert.equal(await manifestOf(pool, build.resourceId), undefined);
+  } finally { await upload.close(); }
+});
+
+for (const language of FUNCTION_LANGUAGES) postgres(`${language.builderLanguage} accepts a plain upload of the present builder`, async pool => {
+  const kube = fakeKube();
+  const upload = await uploadServer(pool);
+  try {
+    const python = language.builderLanguage === 'python';
+    const build = await queuedBuild(pool, kube, upload, python ? { ...language, entryPoint: 'handle' } : language,
+      python ? source : language.starterExample, 'present-plain');
+    const output = build.output();
+    const { compiler, imports } = language.previousAllowance;
+    if (python) output.result.build.compilerImage = compiler.image;
+    else output.result.build.compiler = structuredClone(compiler);
+    output.result.manifest.imports = ['go', 'dotnet'].includes(language.builderLanguage)
+      ? ['falcone:host/logging@0.2.0', 'falcone:host/cancellation@0.2.0', 'falcone:host/clock@0.2.0', 'wasi:random/random@0.2.0'] : [...imports];
+    const answer = await build.answer(output);
+    assert.equal(answer.status, 200, JSON.stringify(answer.body));
+  } finally { await upload.close(); }
+});
+
+postgres('a version built with revision 15 is still called and rolled back to', async pool => {
+  const language = languageForBuild('go');
+  const kube = fakeKube();
+  const upload = await uploadServer(pool);
+  try {
+    // Revision 15 knew neither the clock nor this record. It is put in place of the previous record only
+    // while the old version is published.
+    const retired = { compiler: { ...structuredClone(language.previousAllowance.compiler), digest: `sha256:${'1'.repeat(64)}` },
+      imports: language.previousAllowance.imports.filter(name => name !== 'falcone:host/clock@0.2.0') };
+    const kept = { compiler: language.previousAllowance.compiler, imports: language.previousAllowance.imports };
+    const publishRetired = async (actionName, actionId, code) => {
+      const build = await queuedBuild(pool, kube, upload, language, code, actionName, actionId);
+      const output = build.output();
+      output.result.build.compiler = structuredClone(retired.compiler);
+      return { ...build, reply: await build.answer(output) };
+    };
+    let first;
+    Object.assign(language.previousAllowance, retired);
+    try { first = await publishRetired('retired', undefined, language.starterExample); }
+    finally { Object.assign(language.previousAllowance, kept); }
+    assert.equal(first.reply.status, 200, JSON.stringify(first.reply.body));
+    const fn = first.resourceId;
+    const scope = { tenant_id: TENANT, workspace_id: 'w1', function_id: fn };
+    const read = async () => (await createActiveRevisionBinding(pool).read(scope)).revision_id;
+    const old = await read();
+    await callBoth(pool, fn, language);
+
+    // The pair is no longer accepted for an upload.
+    const again = await publishRetired('retired-again', undefined, language.starterExample);
+    assert.deepEqual([again.reply.status, again.reply.body.code], [422, 'COMPILER_DIGEST_MISMATCH']);
+
+    const second = await queuedBuild(pool, kube, upload, language, `${language.starterExample}// second\n`, 'retired', fn);
+    const output = second.output();
+    output.component = componentFor(2);
+    Object.assign(output.result.manifest, { artifactDigest: `sha256:${createHash('sha256').update(componentFor(2)).digest('hex')}` });
+    assert.equal((await second.answer(output)).status, 200);
+    assert.notEqual(await read(), old);
+
+    const current = await fakeStore(pool).getFnAction(pool, fn, TENANT);
+    const target = { ...current, version_id: 'fnv_old', version_number: 1, status: 'retained', source_code: language.starterExample, plain_settings: {} };
+    const store = { ...fakeStore(pool),
+      listFnActionVersions: async () => [{ ...current, version_number: 2, status: 'active' }, target],
+      activateFnActionVersion: async (db, _action, version) => {
+        await db.query('UPDATE fn_actions SET source_code=$1 WHERE resource_id=$2', [version.source_code, fn]);
+        return version;
+      },
+    };
+    const rollback = await FN_HANDLERS.fnRollback(context(pool, { store, params: { actionId: fn }, body: { versionId: target.version_id } }));
+    assert.equal(rollback.statusCode, 202, JSON.stringify(rollback.body));
+    await newRunner(pool, kube).tick();
+    const job = `fnbuild-${rollback.body.buildId.slice(4)}`;
+    const answer = await postResult(`${upload.url}/v1/internal/function-builds/${rollback.body.buildId}/result`,
+      kube.objects.get(`secrets/fn-builds/${job}`).stringData.token, builderOutput(kube, job));
+    assert.equal(answer.status, 200, JSON.stringify(answer.body));
+    await callBoth(pool, fn, language);
+    // The retained revision itself stays readable.
+    assert.ok(await createRevisionRuntimeReader(pool)(scope, old));
+  } finally { await upload.close(); }
+});
+
+test('the secret hint follows each language and its case', () => {
+  const cases = {
+    go: { yes: ['v, err := falcone.Secret("a")', 'import f "falcone.local/go-profile/bindings"\nv, err := f.Secret("a")'],
+      no: ['falcone.secret("a")', 'Falcone.Secret("a")', '// falcone.Secret("a")', 's := "falcone.Secret(a)"', 's := `falcone.Secret(a)`'] },
+    java: { yes: ['Falcone.secret("a")', 'import static Falcone.secret;\nString v = secret("a");', 'import static Falcone.*;\nString v = secret("a");'],
+      no: ['falcone.secret("a")', 'Falcone.Secret("a")', '/* Falcone.secret("a") */', 'String s = "Falcone.secret(a)";'] },
+    dotnet: { yes: ['Falcone.Secret("a")', 'using static Falcone;\nvar v = Secret("a");', 'var h = $"Bearer {Falcone.Secret("a")}";'],
+      no: ['Falcone.secret("a")', 'falcone.Secret("a")', '// Falcone.Secret("a")', 'var s = "Falcone.Secret(a)";', 'var s = @"Falcone.Secret(a)";', 'var s = $"Falcone.Secret({1})";'] },
+  };
+  for (const [language, { yes, no }] of Object.entries(cases)) {
+    for (const code of yes) assert.equal(usesSecretHelper(language, code), true, `${language}: ${code}`);
+    for (const code of no) assert.equal(usesSecretHelper(language, code), false, `${language}: ${code}`);
+  }
+});

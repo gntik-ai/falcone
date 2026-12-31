@@ -1,5 +1,5 @@
 {
-  "matrixVersion": "17",
+  "matrixVersion": "18",
   "profiles": {
     "javascript": {
       "id": "javascript-wasi-v1",
@@ -93,8 +93,8 @@
             },
             "baseImage": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
             "architecture": "linux/amd64",
-            "recipeDigest": "sha256:f477acde1090a2ebf82adeb225b6f0fe6fa3c16dbcc8d581241102982523bd06",
-            "digest": "sha256:22c270ae70adedc788307b2a515a6ee4e033db846794add9bb61902509de0ca4"
+            "recipeDigest": "sha256:60b31760d66d2b8cbf1e760d03f82e6590aaec7dd892f38b89b41b3ab29bd7b0",
+            "digest": "sha256:f1c969a6f79f8a2cc190be7cbce79dd18a3c258ffbf85d04f3e2f17e1458061c"
           },
           "sourceImports": [
             "falcone:host/cancellation@0.2.0",
@@ -205,7 +205,8 @@
         "falcone:host/cancellation@0.2.0",
         "falcone:host/progress@0.2.0",
         "falcone:host/invocation-context@0.2.0",
-        "falcone:host/clock@0.2.0"
+        "falcone:host/clock@0.2.0",
+        "falcone:host/secrets@0.2.0"
       ],
       "testedExamples": [
         "json-transform",
@@ -270,9 +271,21 @@
             },
             "baseImage": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
             "architecture": "linux/amd64",
-            "recipeDigest": "sha256:324c493ea802383161a7801f817db114cfdd80671c64f7473c7c77566df8bd83",
-            "digest": "sha256:4ee99b17fc3653f2a874521591ac13d9824d2afcb44fb2c1e9913a1d8b4b42b9"
-          }
+            "recipeDigest": "sha256:67f6c77116b792d654562c2a9b552f38f2e097c8fd1b57d395e41bc77c62e967",
+            "digest": "sha256:7ab877a780425998b1c8f225a4b21bd100abb454caf6f72f3db4d6588f61af21"
+          },
+          "sourceImports": [
+            "falcone:host/logging@0.2.0",
+            "falcone:host/cancellation@0.2.0",
+            "falcone:host/clock@0.2.0",
+            "wasi:random/random@0.2.0"
+          ],
+          "httpHelperImports": [
+            "falcone:host/http@0.2.0"
+          ],
+          "secretsHelperImports": [
+            "falcone:host/secrets@0.2.0"
+          ]
         }
       },
       "toolchainPins": {
@@ -315,7 +328,8 @@
         "falcone:host/cancellation@0.2.0",
         "falcone:host/progress@0.2.0",
         "falcone:host/invocation-context@0.2.0",
-        "falcone:host/clock@0.2.0"
+        "falcone:host/clock@0.2.0",
+        "falcone:host/secrets@0.2.0"
       ],
       "testedExamples": [
         "json-transform",
@@ -404,9 +418,21 @@
             },
             "baseImage": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
             "architecture": "linux/amd64",
-            "recipeDigest": "sha256:507872a231c539d9ec570580bf02f31bfb438245401ef85db0ca27125e979713",
-            "digest": "sha256:a4aad81d920cba2b664562b1b590538e3fedfbfba5517720a94e89358d51082c"
-          }
+            "recipeDigest": "sha256:7d5d991649a8705c71f2db6f67d160b9b575d508f2905bed7baf8cd88735a584",
+            "digest": "sha256:3756effb1af6a63f8dedfdabc80bc9a0131fcacd0efd510d100a31900004f489"
+          },
+          "sourceImports": [
+            "falcone:host/logging@0.2.0",
+            "falcone:host/cancellation@0.2.0",
+            "falcone:host/clock@0.2.0",
+            "wasi:random/random@0.2.0"
+          ],
+          "httpHelperImports": [
+            "falcone:host/http@0.2.0"
+          ],
+          "secretsHelperImports": [
+            "falcone:host/secrets@0.2.0"
+          ]
         }
       },
       "toolchainPins": {
@@ -470,7 +496,8 @@
         "falcone:host/cancellation@0.2.0",
         "falcone:host/progress@0.2.0",
         "falcone:host/invocation-context@0.2.0",
-        "falcone:host/clock@0.2.0"
+        "falcone:host/clock@0.2.0",
+        "falcone:host/secrets@0.2.0"
       ],
       "testedExamples": [
         "json-transform"
@@ -573,9 +600,20 @@
             },
             "baseImage": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
             "architecture": "linux/amd64",
-            "recipeDigest": "sha256:e69e8e894443bba6c32bf742441948ecb03974a5cc81df975764d94613ca5527",
-            "digest": "sha256:6aafb3dd02a6b4b3a3bceb9ffd3aaab6c293e4cf04c5ea77d7759cd3de783059"
-          }
+            "recipeDigest": "sha256:a9ff5c566f9e433317cd36af00b316f12c1311c23d26878d9b72761ec038e87f",
+            "digest": "sha256:afcd1869b0cea5004b65f81462a22ee73d4ef0f97552729dd624cda583d7aed2"
+          },
+          "sourceImports": [
+            "falcone:host/logging@0.2.0",
+            "falcone:host/cancellation@0.2.0",
+            "falcone:host/clock@0.2.0"
+          ],
+          "httpHelperImports": [
+            "falcone:host/http@0.2.0"
+          ],
+          "secretsHelperImports": [
+            "falcone:host/secrets@0.2.0"
+          ]
         }
       }
     }

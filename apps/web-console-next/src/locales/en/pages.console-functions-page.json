@@ -68,7 +68,7 @@
       "SECRET_NOT_FOUND": "The workspace secret \"{name}\" does not exist.",
       "SECRET_TOO_SHORT": "The workspace secret \"{name}\" must be at least 8 characters long.",
       "TOO_MANY_SECRETS": "A Function may name at most 16 secrets; \"{name}\" is one too many.",
-      "SECRETS_NOT_SUPPORTED": "Secrets are available only to Python, JavaScript and TypeScript Functions built from source.",
+      "SECRETS_NOT_SUPPORTED": "Secrets require a Function built from source.",
       "SECRET_UNAVAILABLE": "A secret of this Function can't be read now."
     },
     "queueFull": "This workspace has too many waiting calls. Try again later."
@@ -400,12 +400,12 @@
     "timeoutInvalid": "Enter a time limit from 1 to 60 seconds.",
     "memoryInvalid": "Enter a whole number from 64 to 512 MiB. Effective memory is capped at 256 MiB or the lower installation ceiling.",
     "languages": { "python": "Python", "javascript": "JavaScript", "typescript": "TypeScript", "go": "Go", "java": "Java", "dotnet": ".NET" },
-    "languageNotes": { "go": "Go: standard library only, no network, one source file. The entry point is func Main(params) (result, error) and cannot be renamed. A failed build shows its code, message and source line under Source build. Time is UTC, each reading uses one of the 1024 calls, waiting (sleep, timers) does not work, and previously deployed Functions must be deployed again to get it.", "java": "Java: a subset of Java 21 without Maven libraries, no network, one source file (Function.java). The entry point is Function.main(Map<String, Object>) and cannot be renamed. Time is UTC, each reading uses one of the 1024 calls, waiting (sleep, timers) does not work, and previously deployed Functions must be deployed again to get it.", "dotnet": ".NET: preview build tools, no NuGet packages, no network, one source file (Function.cs). The entry point is Function.Main(JsonObject) and cannot be renamed. Time is UTC, each reading uses one of the 1024 calls, waiting (sleep, timers) does not work, and previously deployed Functions must be deployed again to get it." },
+    "languageNotes": { "go": "Go: standard library only, network access only with falcone.HTTP to allowed host names, one source file. The entry point is func Main(params) (result, error) and cannot be renamed. A failed build shows its code, message and source line under Source build. Time is UTC, each reading uses one of the 1024 calls, waiting (sleep, timers) does not work, and previously deployed Functions must be deployed again to get it.", "java": "Java: a subset of Java 21 without Maven libraries, network access only with Falcone.http to allowed host names, one source file (Function.java). The entry point is Function.main(Map<String, Object>) and cannot be renamed. Time is UTC, each reading uses one of the 1024 calls, waiting (sleep, timers) does not work, and previously deployed Functions must be deployed again to get it.", "dotnet": ".NET: preview build tools, no NuGet packages, network access only with Falcone.Http to allowed host names, one source file (Function.cs). The entry point is Function.Main(JsonObject) and cannot be renamed. Time is UTC, each reading uses one of the 1024 calls, waiting (sleep, timers) does not work, and previously deployed Functions must be deployed again to get it." },
     "typescriptNotChecked": "TypeScript is not type-checked.",
     "settingsAfterCreation": "After creating a native Python Function, edit it to add plain settings and configure native limits. Saving settings starts another build.",
     "warningTitle": "Accepted with a warning",
     "warnings": {
-      "NO_SECRET_NAMED": "The source calls falcone.secret, but the Function names no workspace secret, so that call will fail."
+      "NO_SECRET_NAMED": "The source calls {call}, but the Function names no workspace secret, so that call will fail."
     }
   },
   "status": {
@@ -487,16 +487,13 @@
     "restricted": "You do not have permission to see the secrets of this workspace.",
     "failed": "The workspace secrets could not be loaded.",
     "retry": "Retry",
-    "example": "Example",
-    "unavailable": "Secrets are not available yet for this language.",
-    "remove": "Remove the chosen secrets to deploy in this language."
+    "example": "Example"
   },
   "internet": {
     "failure": "{code}: {explanation}",
-    "remove": "Remove all host names before deploying in this language.",
     "misconfigured": "The installation domain is missing or invalid. Contact the administrator to enable outside calls.",
     "disabled": "This installation does not allow outside calls.",
-    "unsupported": "Internet access requires a Python, JavaScript or TypeScript Function built from source.",
+    "unsupported": "Internet access requires a Function built from source.",
     "invalid": "Use at most 10 unique lower-case exact public host names allowed by the installation, without ports or paths. Refused entry: {entry}",
     "title": "Internet access",
     "help": "Only HTTPS on port 443 to public addresses works. Access belongs to this version; changing it requires deployment.",
@@ -506,7 +503,6 @@
     "limits": "Each call: at most 10 seconds and 1 MiB. At most 20 calls per attempt.",
     "behavior": "No User-Agent is added automatically. Redirects are returned and are not followed. Refused, failed and timed-out calls show only their code.",
     "example": "HTTP example",
-    "unavailable": "Internet access is not available yet for Go, Java and .NET.",
     "errors": {
       "HTTP_DENIED": "This address is not allowed. Check the version’s named hosts and use HTTPS on port 443 to a public address.",
       "HTTP_TIMEOUT": "The outside call took too long. Its outcome may be unknown.",
