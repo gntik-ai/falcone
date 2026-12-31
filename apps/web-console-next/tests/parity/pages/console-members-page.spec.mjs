@@ -138,11 +138,14 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
     test('workspace access actions', async ({ parity: p }, info) => {
       await open(p); await ready(p); const c = copy(p);
       await p.page.getByRole('button', { name: c.giveWorkspaceAccessNamed.replace('{user}', 'alice') }).click();
+      await expect(p.page.getByRole('dialog')).toBeInViewport({ ratio: 1 });
+      await expect(action(p, 'saveWorkspaceAccess')).toBeInViewport({ ratio: 1 });
       await check.assertAccessibility(p); await screenshot(p, info, 'members-workspace-access-grant');
       await p.page.getByRole('form', { name: c.giveWorkspaceAccess, exact: true }).getByRole('combobox', { name: c.workspace, exact: true }).click();
       await p.page.getByRole('option', { name: workspace.displayName, exact: true }).click();
       await action(p, 'saveWorkspaceAccess').click();
-      await expect(p.page.getByRole('status').filter({ hasText: c.workspaceAccessSaved })).toContainText(c.signInAgain);
+      await expect(p.page.getByRole('region', { name: c.notifications }).getByRole('dialog')).toContainText(c.workspaceAccessSavedNamed.replace('{user}', 'alice').replace('{workspace}', workspace.displayName).replace('{role}', c.workspaceRoles.workspace_developer));
+      await expect(p.page.getByRole('region', { name: c.notifications }).getByRole('dialog')).toContainText(c.sessionRefreshNotice);
       expect(p.network.requests).toContainEqual({ method: 'PUT', path: endpoints.membersGrantWorkspaceAccess.path, body: { workspaceId: workspace.workspaceId, role: 'workspace_developer' } });
       await p.page.getByRole('button', { name: c.removeWorkspaceAccessNamed.replace('{user}', 'bob') }).click();
       await expect(p.page.getByText(c.removeWorkspaceAccessConfirm.replace('{user}', 'bob'), { exact: true })).toBeVisible();
