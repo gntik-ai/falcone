@@ -33,11 +33,13 @@ for (const [locale, copy] of [['en', en.starts], ['es', es.starts]] as const) {
  test(`Signed address secret is shown once and rotation needs confirmation in ${locale}`, async () => {
   await i18n.changeLanguage(locale)
   state.changeHook.mockResolvedValue({ secret: 'generated-in-response' })
-  render(<PublishedStarts workspaceId="Beta" flowId="f1" publishedVersion={1} publishedHooks={[{ triggerId: 'address1', address: '/v1/flow-hooks/address1', secret: 'disclosed-in-response' }]} />)
+  const view = render(<PublishedStarts workspaceId="Beta" flowId="f1" publishedVersion={1} publishedHooks={[{ triggerId: 'address1', address: '/v1/flow-hooks/address1', secret: 'disclosed-in-response' }]} />)
   await screen.findAllByRole('button', { name: copy.newSecret })
   expect(screen.getByText(copy.secretOnce)).toBeVisible()
   expect(screen.getByText('disclosed-in-response')).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: copy.dismiss }))
+  expect(screen.queryByText('disclosed-in-response')).toBeNull()
+  view.rerender(<PublishedStarts workspaceId="Beta" flowId="f1" publishedVersion={1} publishedHooks={[{ triggerId: 'address1', address: '/v1/flow-hooks/address1', secret: 'disclosed-in-response' }]} />)
   expect(screen.queryByText('disclosed-in-response')).toBeNull()
   fireEvent.click(screen.getAllByRole('button', { name: copy.newSecret })[0])
   const dialog = await screen.findByRole('alertdialog')
@@ -46,6 +48,41 @@ for (const [locale, copy] of [['en', en.starts], ['es', es.starts]] as const) {
   fireEvent.click(within(dialog).getByRole('button', { name: copy.confirm }))
   expect(await screen.findByText('generated-in-response')).toBeVisible()
   expect(state.changeHook).toHaveBeenCalledWith('Beta', 'f1', 'hook1', 'rotate-secret')
+ })
+ test(`Dismissing a newly committed secret before passive effects persists in ${locale}`, async () => {
+  await i18n.changeLanguage(locale)
+  let resolveHooks!: (value: Awaited<ReturnType<typeof getHooks>>) => void
+  vi.mocked(getHooks).mockImplementationOnce(() => new Promise(resolve => { resolveHooks = resolve }))
+  const view = render(<PublishedStarts workspaceId="Beta" flowId="f1" publishedVersion={1} publishedHooks={[{ triggerId: 'address1', address: '/v1/flow-hooks/address1', secret: 'disclosed-in-response' }]} />)
+  let dismissed = false
+  const observer = new MutationObserver(() => {
+   const row = Array.from(view.container.querySelectorAll('li')).find(item => item.textContent?.includes('address1'))
+   const dismiss = row && within(row).queryByRole('button', { name: copy.dismiss })
+   if (dismiss) {
+    observer.disconnect()
+    dismissed = true
+    dismiss.click()
+   }
+  })
+  observer.observe(view.container, { childList: true, subtree: true })
+  try {
+   resolveHooks({ items: [{ hookId: 'hook1', triggerId: 'address1', address: '/v1/flow-hooks/address1', paused: false }] })
+   await new Promise(resolve => setTimeout(resolve, 50))
+   await act(async () => {})
+   expect(dismissed).toBe(true)
+   expect(screen.queryByText('disclosed-in-response')).toBeNull()
+  } finally { observer.disconnect() }
+ })
+ test(`An existing row shows a newly disclosed secret in ${locale}`, async () => {
+  await i18n.changeLanguage(locale)
+  const view = render(<PublishedStarts workspaceId="Beta" flowId="f1" publishedVersion={1} />)
+  await screen.findAllByRole('button', { name: copy.newSecret })
+  view.rerender(<PublishedStarts workspaceId="Beta" flowId="f1" publishedVersion={1} publishedHooks={[{ triggerId: 'address1', address: '/v1/flow-hooks/address1', secret: 'newly-disclosed' }]} />)
+  expect(screen.getByText('newly-disclosed')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: copy.dismiss }))
+  expect(screen.queryByText('newly-disclosed')).toBeNull()
+  view.rerender(<PublishedStarts workspaceId="Beta" flowId="f1" publishedVersion={1} publishedHooks={[{ triggerId: 'address1', address: '/v1/flow-hooks/address1', secret: 'another-disclosure' }]} />)
+  expect(screen.getByText('another-disclosure')).toBeVisible()
  })
  test(`Published starts expose settings but no buttons to readers in ${locale}`, async () => {
   await i18n.changeLanguage(locale); state.writable = false

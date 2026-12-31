@@ -1,4 +1,5 @@
 {
+  "deleteStep": "Eliminar paso",
   "deleteInUse": "Otros flujos publicados usan este flujo: {users}",
   "flows": "Flujos",
   "title": "Diseñador de flujos",
@@ -62,7 +63,7 @@
   "selectNode": "Seleccionar nodo {id}",
   "nodeNamed": "{type}: {name}",
   "edgeNamed": "Conexión de {source} a {target}",
-  "nodeDescription": "Pulsa Intro o Espacio para editar, flechas para mover y Escape para deseleccionar.",
+  "nodeDescription": "Pulsa Intro o Espacio para editar, flechas para mover, Supr o Retroceso para eliminar y Escape para deseleccionar.",
   "edgeDescription": "Pulsa Supr para eliminar esta conexión.",
   "controls": { "ariaLabel": "Controles del lienzo" },
   "handle": { "ariaLabel": "Punto de conexión" },

@@ -27,6 +27,16 @@ import './page.css'
 
 type DesignerNode = Node<FlowCanvasNodeData>
 
+function definitionSnapshot(definition: FlowDefinition): string {
+  // Compare the same canvas projection, including generated layout for older drafts.
+  const projected = nodesToDefinition(definition, definitionToNodes(definition), definitionToEdges(definition))
+  return JSON.stringify(projected, (_key, value) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
+      : value
+  )
+}
+
 function emptyDefinition(name: string): FlowDefinition {
   return { apiVersion: 'v1.0', name, nodes: [] }
 }
@@ -82,7 +92,8 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
   const [consoleOpen, setConsoleOpen] = useState(true)
   const operation = useRef(false)
   const pendingFocus = useRef<string | null>(null)
-  const { screenToFlowPosition } = useReactFlow()
+  const { screenToFlowPosition, deleteElements } = useReactFlow()
+  const savedDefinition = useRef<string>('')
   const flowStore = useStoreApi()
   const canvasRef = useRef<HTMLDivElement | null>(null)
 
@@ -121,6 +132,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
 
   const resetFromRecord = useCallback((loaded: FlowDefinitionRecord) => {
     const definition = normalizeDefinition(loaded.definition, loaded.name || loaded.flowId)
+    savedDefinition.current = definitionSnapshot(definition)
     setStartDrafts({})
     setRecord(loaded)
     setPublishedVersion(loaded.publishedVersion ?? null)
@@ -192,7 +204,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
       setNodes(definitionToNodes(definition) as DesignerNode[])
       setEdges(definitionToEdges(definition) as Edge[])
       setServerErrors([])
-      setDirty(true)
+      setDirty(definitionSnapshot(definition) !== savedDefinition.current)
       return true
     } catch {
       return false
@@ -472,6 +484,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
     setLoadError(null)
     try {
       const saved = await updateFlowDraft(workspaceId, flowId, { definition: definitionToSave, definitionYaml: serializeFlowToYaml(definitionToSave, yamlText) })
+      savedDefinition.current = definitionSnapshot(normalizeDefinition(saved.definition, saved.name || saved.flowId))
       setRecord(saved)
       setServerErrors([])
       setDirty(false)
@@ -564,8 +577,26 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
   const renderCanvasSurface = <section ref={canvasRef} className="designer-canvas relative min-w-0 flex-1" aria-label={t('canvas')} onDragOver={onDragOver} onDrop={onDrop} onKeyDownCapture={canvasKey}>
     <ReactFlow colorMode={theme === 'light' ? 'light' : 'dark'} nodes={decoratedNodes} edges={edges.map((edge) => ({ ...edge, ariaLabel: t('edgeNamed', { source: edge.source, target: edge.target }), label: edge.data?.kind === 'default' ? t('defaultConnection') : edge.label }))} nodeTypes={flowNodeTypes}
       onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect} onConnectEnd={onConnectEnd} isValidConnection={isValidConnection}
+      onDelete={({ nodes: deletedNodes, edges: deletedEdges }) => {
+        const deletedIds = new Set(deletedNodes.map(node => node.id))
+        const remainingEdges = edges.filter(edge => !deletedIds.has(edge.source) && !deletedIds.has(edge.target) && !deletedEdges.some(deleted => deleted.id === edge.id))
+        setNodes(current => {
+          const remainingNodes = current.filter(node => !deletedIds.has(node.id))
+          const rebuilt = nodesToDefinition(baseDefinition, remainingNodes as FlowCanvasNode[], remainingEdges as FlowCanvasEdge[])
+          return remainingNodes.map((node, index) => ({ ...node, data: { ...node.data, dsl: rebuilt.nodes[index] } }))
+        })
+        if (viewMode !== 'side-by-side') return
+        setYamlText(text => {
+          try {
+            const definition = parseYamlToFlow(text)
+            const remainingNodes = definitionToNodes(definition).filter(node => !deletedNodes.some(deleted => deleted.id === node.id))
+            const remainingEdges = definitionToEdges(definition).filter(edge => !deletedIds.has(edge.source) && !deletedIds.has(edge.target) && !deletedEdges.some(deleted => deleted.id === edge.id))
+            return serializeFlowToYaml(nodesToDefinition(definition, remainingNodes, remainingEdges), text)
+          } catch { return text }
+        })
+      }}
       onNodeClick={(_event, node) => { selectNode(node.id); setInspectorOpen(true) }} ariaLabelConfig={ariaLabelConfig}
-      fitView={true} proOptions={{ hideAttribution: true }}>
+      deleteKeyCode={['Backspace', 'Delete']} fitView={true} proOptions={{ hideAttribution: true }}>
       <Background gap={16} /><Controls />
     </ReactFlow>
     {nodes.length === 0 && <div className="pointer-events-none absolute inset-x-0 top-8"><EmptyState icon={undefined} title={t('emptyCanvas')} description={t('emptyCanvasDescription')} primaryAction={null} secondaryAction={null} titleAs="h2" bordered={false} className="min-w-0" /></div>}
@@ -591,7 +622,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
     paletteOpen={paletteOpen} defaultPaletteOpen={true} onPaletteOpenChange={setPaletteOpen} paletteLabel={t('palette')}
     palette={<FlowPalette workspaceId={workspaceId} onCatalogLoaded={setTaskTypes} onInsert={onInsert} />}
     inspectorOpen={inspectorOpen} defaultInspectorOpen={true} onInspectorOpenChange={setInspectorOpen} inspectorLabel={t('inspector')}
-    inspector={selectedNode && viewMode !== 'yaml' ? <div onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); const id = selectedNode.id; setNodes((current) => current.map((node) => ({ ...node, selected: false }))); requestAnimationFrame(() => focusNode(id)) } }}><NodePropertyPanel workspaceId={workspaceId} key={selectedNode.id} node={selectedNode} taskTypes={taskTypes} stepIds={nodes.map((node) => node.id)} onChangeDsl={onChangeDsl} /></div> : settingsDefinition ? <><FlowSettings workspaceId={workspaceId} definition={settingsDefinition} taskTypes={taskTypes} onChange={(definition) => { if (viewMode !== 'canvas') setYamlText(previous => serializeFlowToYaml(definition, previous)); else setRecord(current => current ? { ...current, definition } : current); setServerErrors([]); setDirty(true) }} /><div className="p-3"><TriggerPanel drafts={startDrafts} onDraftsChange={setStartDrafts} workspaceId={workspaceId} flowId={flowId} definition={settingsDefinition} nativeFlow={record?.nativeFlow ?? false} yaml={yamlText} errors={serverErrors} onChange={definition => { if (viewMode !== 'canvas') setYamlText(previous => serializeFlowToYaml(definition, previous)); else setRecord(current => current ? { ...current, definition } : current); setServerErrors([]); setDirty(true) }} /></div></> : <Text variant="body" tone="muted">{t('inspectorEmpty')}</Text>}
+    inspector={selectedNode && viewMode !== 'yaml' ? <div onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); const id = selectedNode.id; setNodes((current) => current.map((node) => ({ ...node, selected: false }))); requestAnimationFrame(() => focusNode(id)) } }}><NodePropertyPanel workspaceId={workspaceId} key={selectedNode.id} node={selectedNode} taskTypes={taskTypes} stepIds={nodes.map((node) => node.id)} onChangeDsl={onChangeDsl} /><div className="p-3"><Button variant="secondary" onClick={() => void deleteElements({ nodes: [{ id: selectedNode.id }] })}>{t('deleteStep')}</Button></div></div> : settingsDefinition ? <><FlowSettings workspaceId={workspaceId} definition={settingsDefinition} taskTypes={taskTypes} onChange={(definition) => { if (viewMode !== 'canvas') setYamlText(previous => serializeFlowToYaml(definition, previous)); else setRecord(current => current ? { ...current, definition } : current); setServerErrors([]); setDirty(true) }} /><div className="p-3"><TriggerPanel drafts={startDrafts} onDraftsChange={setStartDrafts} workspaceId={workspaceId} flowId={flowId} definition={settingsDefinition} nativeFlow={record?.nativeFlow ?? false} yaml={yamlText} errors={serverErrors} onChange={definition => { if (viewMode !== 'canvas') setYamlText(previous => serializeFlowToYaml(definition, previous)); else setRecord(current => current ? { ...current, definition } : current); setServerErrors([]); setDirty(true) }} /></div></> : <Text variant="body" tone="muted">{t('inspectorEmpty')}</Text>}
     console={allProblems.length ? <FlowProblemsPanel problems={allProblems} onSelectNode={selectNode} /> : null} consoleLabel={t('problems', { count: allProblems.length })} consoleActions={null}
     consoleOpen={consoleOpen} defaultConsoleOpen={true} onConsoleOpenChange={setConsoleOpen}
     header={<div className="min-w-0 w-full space-y-3">
