@@ -21,7 +21,7 @@ import { isSourceBuildTester, preparationEnabled, sourceBuildEnabled } from './f
 import { buildOut, changeFunction, getBuild, listBuilds, queueBuild, servingRevisionId, sourceDigestOf, supersedeBuilds } from './function-builds/store.mjs';
 import { activePreparer, publishPrebuilt, servingState, servingVersionRestorable } from './function-builds/preparer.mjs';
 import { withFunctionSecretLock } from './function-secret-lock.mjs';
-import { normalizeFunctionSecretRefs, normalizeNativeSecretRefs, functionSecretRefs, secretValueLongEnough, usesSecretHelper,
+import { normalizeFunctionSecretRefs, normalizeNativeSecretRefs, functionSecretRefs, secretValueLongEnough, usesSecretHelper, secretHelperCall,
   MAX_FUNCTION_SECRETS, MIN_SECRET_VALUE_CHARS } from './function-secret-refs.mjs';
 import * as store from './tenant-store.mjs';
 import { acceptBackgroundCall, activeBackgroundRunner } from './function-background.mjs';
@@ -135,7 +135,7 @@ async function resolveDeclaredFunctionSecrets(ctx, tenantId, workspaceId, refs) 
 // for the worker to redact. Refusals carry the name, never anything of the value.
 async function checkNativeSecrets(ctx, ws, language, refs) {
   if (!language || !readsSecrets(language)) {
-    return err(400, 'SECRETS_NOT_SUPPORTED', 'Workspace secrets are available to Python, JavaScript and TypeScript Functions built from source.');
+    return err(400, 'SECRETS_NOT_SUPPORTED', 'Workspace secrets require a Function built from source.');
   }
   if (refs.length > MAX_FUNCTION_SECRETS) {
     return err(400, 'TOO_MANY_SECRETS', `A Function may name at most ${MAX_FUNCTION_SECRETS} secrets; "${refs[MAX_FUNCTION_SECRETS].name}" is one too many.`);
@@ -742,7 +742,7 @@ async function fnDeploy(ctx) {
   const buildSource = registerNative && sourceBuildEnabled(ctx.env ?? process.env);
   const language = languageForRuntime(runtime);
   if (allowedHosts.length && (!buildSource || !Array.isArray(language?.allowance.httpHelperImports))) {
-    return err(400, 'HTTP_NOT_SUPPORTED', 'Internet access is available to Python, JavaScript and TypeScript Functions built from source.');
+    return err(400, 'HTTP_NOT_SUPPORTED', 'Internet access requires a Function built from source.');
   }
   const fixedEntryPoint = buildSource && language.fixedEntryPoint ? language.entryPoint : null;
   if (fixedEntryPoint && (b.execution?.entrypoint ?? fixedEntryPoint) !== fixedEntryPoint) {
@@ -848,7 +848,7 @@ async function fnDeploy(ctx) {
     resourceId: rec.resource_id, status: 'accepted', acceptedAt: new Date().toISOString(),
     ...(buildId ? { buildId } : {}),
     ...(buildSource && !secretRefs.length && readsSecrets(language) && usesSecretHelper(language.builderLanguage, code)
-      ? { warnings: [{ code: 'NO_SECRET_NAMED', message: 'The source calls falcone.secret, but the Function names no workspace secret, so that call will fail.' }] } : {})
+      ? { warnings: [{ code: 'NO_SECRET_NAMED', message: `The source calls ${secretHelperCall(language.builderLanguage)}, but the Function names no workspace secret, so that call will fail.` }] } : {})
   }, rec, hostChanges(existing?.allowed_hosts, allowedHosts));
 }
 

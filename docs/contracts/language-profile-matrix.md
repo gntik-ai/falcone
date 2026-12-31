@@ -597,3 +597,21 @@ Administrator approval of revision 17 and updated matrix_version and matrix_sha2
 Owner and mirror SHA-256:
 `b7c136d0df21b59244cb8a2f4d7328490e6850925dbf7950dbfbcfedc3f726d3`. Schema SHA-256:
 `3266af9040d84319aba5790400cbdde422dca7c9bd740903e5477286a67385bd`.
+
+### RC 1 Go, Java and .NET HTTP and secrets (revision 18, issue #566)
+
+Revision 18 adds `sourceImports`, `httpHelperImports` and `secretsHelperImports` to
+these three disabled non-production build allowances. Plain sources keep the exact
+revision-17 `imports` lists. Helper sources use the narrow source list plus only
+the helpers they reference: logging, cancellation and clock, with WASI randomness
+for Go/.NET; HTTP and secrets are conditional. Each profile's `allowedInterfaces`
+adds secrets. Java decides usage from the tenant Java source, before adding its
+trusted bridge, and reuses the JavaScript helper. All four shared compiler recipe
+identities are refreshed. Neither source-build eligibility nor qualification is
+enabled. The matrix and worker mirror remain byte-identical; historical revisions
+remain valid. [Builder documentation](../../worker/function-builder/README.md#go-java-and-net-capabilities-rc-1-issue-566)
+records the API, budgets, qualification and approval-only staging deployment.
+
+Owner and mirror SHA-256:
+`0c05ee67279aee873c1ce1f58cfdb1c9089bf59c93ee42d2da4bcbe32433125c`. Schema SHA-256:
+`6b8d568136aede13c41e219a953b3040f9f04eef0518b6125552f5638f10065f`.

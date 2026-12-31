@@ -133,13 +133,16 @@ TypeScript, `os.Getenv` in Go, `System.getenv` in Java, or
 
 ## Workspace secrets
 
-A native Python, JavaScript or TypeScript Function built from source may name at
+A native Function built from source, in any of the six languages, may name at
 most 16 secrets of its workspace in `execution.secrets`. Each must exist and be at
 least 8 characters long, otherwise the deployment is refused with HTTP 400 and the
 name. The version stores names only, and a rollback restores its list. Each name is
 one capability grant of the revision and one allowed capability of the call's
-execution credential. The source reads a value with `falcone.secret("name")`
-(Python needs `import falcone`). Native secrets are told apart by name only: two
+execution credential. The source reads a value with `falcone.secret("name")` in
+Python (which needs `import falcone`), JavaScript and TypeScript,
+`falcone.Secret("name")` in Go (imported from `falcone.local/go-profile/bindings`),
+`Falcone.secret("name")` in Java and `Falcone.Secret("name")` in .NET. Without source
+builds a native Function cannot name secrets (`SECRETS_NOT_SUPPORTED`). Native secrets are told apart by name only: two
 names that would share an environment variable (`api-key`, `api_key`) or take a
 reserved one (`node-options`) are accepted, and the alias the API reports for them
 is made unique.
@@ -186,7 +189,8 @@ OpenBao, `NATIVE_EXECUTION_KEY_ID`, `NATIVE_EXECUTION_KEY_PATH` and
 - a NetworkPolicy that admits only the Functions pool pods to that port, and the
   matching pool egress.
 
-The builder and worker must include the secret helper (language matrix revision 15).
+The builder and worker must include the secret helper (language matrix revision 15;
+revision 18 for Go, Java and .NET).
 
 `execution.limits.timeoutMs` accepts 1000–60000 and `memoryMb` accepts 64–512.
 Installation ceilings are `FUNCTIONS_NATIVE_MAX_TIMEOUT_MS` (default 60000) and

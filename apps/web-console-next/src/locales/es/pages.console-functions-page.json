@@ -68,7 +68,7 @@
       "SECRET_NOT_FOUND": "El secreto «{name}» del espacio de trabajo no existe.",
       "SECRET_TOO_SHORT": "El secreto «{name}» del espacio de trabajo debe tener al menos 8 caracteres.",
       "TOO_MANY_SECRETS": "Una función puede nombrar como máximo 16 secretos; «{name}» sobra.",
-      "SECRETS_NOT_SUPPORTED": "Los secretos solo están disponibles para funciones Python, JavaScript y TypeScript compiladas desde el código.",
+      "SECRETS_NOT_SUPPORTED": "Los secretos requieren una función compilada desde el código fuente.",
       "SECRET_UNAVAILABLE": "Ahora no se puede leer un secreto de esta función."
     },
     "queueFull": "Este espacio de trabajo tiene demasiadas llamadas en espera. Inténtelo más tarde."
@@ -400,12 +400,12 @@
     "timeoutInvalid": "Introduce un límite de tiempo de 1 a 60 segundos.",
     "memoryInvalid": "Introduce un número entero de 64 a 512 MiB. La memoria efectiva se limita a 256 MiB o al límite inferior de la instalación.",
     "languages": { "python": "Python", "javascript": "JavaScript", "typescript": "TypeScript", "go": "Go", "java": "Java", "dotnet": ".NET" },
-    "languageNotes": { "go": "Go: solo biblioteca estándar, sin red, un único archivo de código. El punto de entrada es func Main(params) (result, error) y no se puede renombrar. Una compilación fallida muestra su código, mensaje y línea del código fuente en Compilación del código. La hora es UTC, cada lectura consume una de las 1024 llamadas, las esperas (sleep, temporizadores) no funcionan y las Functions ya desplegadas deben desplegarse de nuevo para obtenerla.", "java": "Java: un subconjunto de Java 21 sin bibliotecas Maven, sin red, un único archivo de código (Function.java). El punto de entrada es Function.main(Map<String, Object>) y no se puede renombrar. La hora es UTC, cada lectura consume una de las 1024 llamadas, las esperas (sleep, temporizadores) no funcionan y las Functions ya desplegadas deben desplegarse de nuevo para obtenerla.", "dotnet": ".NET: herramientas de compilación preliminares, sin paquetes NuGet, sin red, un único archivo de código (Function.cs). El punto de entrada es Function.Main(JsonObject) y no se puede renombrar. La hora es UTC, cada lectura consume una de las 1024 llamadas, las esperas (sleep, temporizadores) no funcionan y las Functions ya desplegadas deben desplegarse de nuevo para obtenerla." },
+    "languageNotes": { "go": "Go: solo biblioteca estándar, red solo con falcone.HTTP hacia los hosts permitidos, un único archivo de código. El punto de entrada es func Main(params) (result, error) y no se puede renombrar. Una compilación fallida muestra su código, mensaje y línea del código fuente en Compilación del código. La hora es UTC, cada lectura consume una de las 1024 llamadas, las esperas (sleep, temporizadores) no funcionan y las Functions ya desplegadas deben desplegarse de nuevo para obtenerla.", "java": "Java: un subconjunto de Java 21 sin bibliotecas Maven, red solo con Falcone.http hacia los hosts permitidos, un único archivo de código (Function.java). El punto de entrada es Function.main(Map<String, Object>) y no se puede renombrar. La hora es UTC, cada lectura consume una de las 1024 llamadas, las esperas (sleep, temporizadores) no funcionan y las Functions ya desplegadas deben desplegarse de nuevo para obtenerla.", "dotnet": ".NET: herramientas de compilación preliminares, sin paquetes NuGet, red solo con Falcone.Http hacia los hosts permitidos, un único archivo de código (Function.cs). El punto de entrada es Function.Main(JsonObject) y no se puede renombrar. La hora es UTC, cada lectura consume una de las 1024 llamadas, las esperas (sleep, temporizadores) no funcionan y las Functions ya desplegadas deben desplegarse de nuevo para obtenerla." },
     "typescriptNotChecked": "TypeScript no comprueba los tipos.",
     "settingsAfterCreation": "Después de crear una Function nativa de Python, edítala para añadir ajustes simples y configurar los límites nativos. Guardar los ajustes inicia otra compilación.",
     "warningTitle": "Aceptado con una advertencia",
     "warnings": {
-      "NO_SECRET_NAMED": "El código llama a falcone.secret, pero la función no nombra ningún secreto del espacio de trabajo, así que esa llamada fallará."
+      "NO_SECRET_NAMED": "El código llama a {call}, pero la función no nombra ningún secreto del espacio de trabajo, así que esa llamada fallará."
     }
   },
   "status": {
@@ -487,16 +487,13 @@
     "restricted": "No tienes permiso para ver los secretos de este espacio de trabajo.",
     "failed": "No se pudieron cargar los secretos del espacio de trabajo.",
     "retry": "Reintentar",
-    "example": "Ejemplo",
-    "unavailable": "Los secretos todavía no están disponibles para este lenguaje.",
-    "remove": "Quita los secretos elegidos para desplegar en este lenguaje."
+    "example": "Ejemplo"
   },
   "internet": {
     "failure": "{code}: {explanation}",
-    "remove": "Elimina todos los nombres de host antes de desplegar en este lenguaje.",
     "misconfigured": "El dominio de la instalación falta o no es válido. Contacta con el administrador para habilitar las llamadas externas.",
     "disabled": "Esta instalación no permite llamadas externas.",
-    "unsupported": "El acceso a Internet requiere una Function de Python, JavaScript o TypeScript compilada desde código fuente.",
+    "unsupported": "El acceso a Internet requiere una Function compilada desde código fuente.",
     "invalid": "Usa como máximo 10 nombres de host públicos exactos, únicos y en minúsculas permitidos por la instalación, sin puertos ni rutas. Entrada rechazada: {entry}",
     "title": "Acceso a Internet",
     "help": "Solo funciona HTTPS en el puerto 443 a direcciones públicas. El acceso pertenece a esta versión; cambiarlo requiere un despliegue.",
@@ -506,7 +503,6 @@
     "limits": "Cada llamada: como máximo 10 segundos y 1 MiB. Como máximo 20 llamadas por intento.",
     "behavior": "No se añade User-Agent automáticamente. Las redirecciones se devuelven y no se siguen. Las llamadas denegadas, fallidas o agotadas solo muestran su código.",
     "example": "Ejemplo HTTP",
-    "unavailable": "El acceso a Internet aún no está disponible para Go, Java y .NET.",
     "errors": {
       "HTTP_DENIED": "Esta dirección no está permitida. Comprueba los hosts de la versión y usa HTTPS en el puerto 443 a una dirección pública.",
       "HTTP_TIMEOUT": "La llamada externa tardó demasiado. Su resultado puede ser desconocido.",

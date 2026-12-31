@@ -70,8 +70,52 @@ export function secretNamesOfGrants(grants) {
   return [...new Set((Array.isArray(grants) ? grants : []).map(grant => grant?.secretRef?.name).filter(Boolean))];
 }
 
+// A light reading of Go, Java and C# source for hints: comments and the text of literals are blanked,
+// line breaks stay, and the code inside C# interpolation holes stays. It is not a parser.
+const COMMENT = String.raw`\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)`;
+const QUOTED = String.raw`"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'`;
+const LITERALS = {
+  go: [String.raw`\x60[^\x60]*\x60`, QUOTED],
+  java: [String.raw`"""[\s\S]*?"""`, QUOTED],
+  dotnet: [String.raw`(\$+)?("{3,})[\s\S]*?\2`, String.raw`(?:\$@|@\$|@)"(?:""|[^"])*"`,
+    String.raw`\$"(?:\\.|\{\{|\{(?:[^{}"\n]|"(?:\\.|[^"\\\n])*")*\}|[^"\\{\n])*"`, QUOTED],
+};
+const blank = text => text.replace(/[^\n]/g, ' ');
+
+export function sourceWithoutText(language, source, { keepStrings = false } = {}) {
+  const pattern = new RegExp([COMMENT, ...LITERALS[language]].join('|'), 'g');
+  return source.replace(pattern, token => {
+    if (token.startsWith('//') || token.startsWith('/*')) return blank(token);
+    if (keepStrings) return token;
+    // An interpolated C# string calls what its holes name.
+    if (language === 'dotnet' && /^(?:\$|@\$)/.test(token)) {
+      const holes = token.replaceAll('{{', '').match(/\{(?:[^{}"]|"(?:\\.|[^"\\])*")*\}/g) ?? [];
+      return `${holes.map(hole => sourceWithoutText(language, hole)).join(' ')}${'\n'.repeat(token.split('\n').length - 1)}`;
+    }
+    return blank(token);
+  });
+}
+
+const SECRET_HELPER_CALLS = { go: 'falcone.Secret', java: 'Falcone.secret', dotnet: 'Falcone.Secret' };
+export const secretHelperCall = language => SECRET_HELPER_CALLS[language] ?? 'falcone.secret';
+
 // Does the source call the secret helper? Only a hint for a deployment warning.
 export function usesSecretHelper(language, source) {
+  if (language === 'go') {
+    const code = sourceWithoutText(language, source);
+    // The package name, or the alias its one fixed import path is given.
+    const imports = sourceWithoutText(language, source, { keepStrings: true });
+    const aliases = ['falcone', ...[...imports.matchAll(/(?:^|[\s(;])([A-Za-z_]\w*)[ \t]+"falcone\.local\/go-profile\/bindings"/g)]
+      .map(match => match[1]).filter(alias => alias !== 'import')];
+    return aliases.some(alias => new RegExp(`(?<![\\w.])${alias}\\s*\\.\\s*Secret\\s*\\(`).test(code));
+  }
+  if (language === 'java' || language === 'dotnet') {
+    const code = sourceWithoutText(language, source);
+    const name = language === 'java' ? 'secret' : 'Secret';
+    const staticImport = language === 'java' ? /\bimport\s+static\s+Falcone\s*\.\s*(?:secret|\*)\s*;/ : /\busing\s+static\s+(?:global::)?Falcone\s*;/;
+    return new RegExp(`\\bFalcone\\s*\\.\\s*${name}\\s*\\(`).test(code)
+      || (staticImport.test(code) && new RegExp(`(?<![\\w.])${name}\\s*\\(`).test(code));
+  }
   if (language === 'python') {
     return /\bfalcone\s*\.\s*secret\s*\(/.test(source)
       || /^\s*from\s+falcone\s+import\s+[^\n#]*\bsecret\b/m.test(source)
