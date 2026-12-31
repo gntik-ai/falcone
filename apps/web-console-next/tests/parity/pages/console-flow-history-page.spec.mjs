@@ -100,6 +100,15 @@ for (const locale of ['es', 'en']) for (const width of [360, 768, 1280]) {
       expect(calls(parity).at(-1).path).toBe(cursorPath);
       await button(parity, 'previous').click(); await ready(parity);
       expect(calls(parity).at(-1).path).toBe(historyPath);
+      await surface(parity).getByRole('combobox', { name: copy(parity).statusLabel, exact: true }).click();
+      await expect(parity.page.getByRole('option')).toHaveText([
+        copy(parity).anyStatus, ...['Running', 'Completed', 'Failed', 'Canceled', 'Terminated'].map(status => copy(parity).status[status]),
+      ]);
+      await parity.page.keyboard.press('Escape');
+      await surface(parity).getByLabel(copy(parity).version, { exact: true }).fill('abc');
+      await expect(surface(parity).getByText(copy(parity).invalidVersion, { exact: true })).toBeVisible();
+      expect(calls(parity)).toHaveLength(4);
+      await ready(parity);
       const fields = { flowVersion: '2', status: 'Failed', triggerType: 'webhook', startedAfter: '2026-01-01T08:15', startedBefore: '2026-01-02T09:20' };
       await surface(parity).getByLabel(copy(parity).version, { exact: true }).fill(fields.flowVersion);
       await expect.poll(() => calls(parity).length).toBe(5);

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useParams } from 'react-router-dom'
-import { EmptyState, Field, FieldLabel, I18nProvider, Input, Link, LiveAnnouncer, Page, SimpleSelect, StatusTag, Text, Toolbar, ToolbarButton, useAnnounce } from '@gntik-ai/ui'
+import { EmptyState, Field, FieldError, FieldLabel, I18nProvider, Input, Link, LiveAnnouncer, Page, SimpleSelect, StatusTag, Text, Toolbar, ToolbarButton, useAnnounce } from '@gntik-ai/ui'
 import { DataTable, ErrorPanel, InlineCallout, NoAccessEmpty, NoResultsEmpty, NotFoundEmpty, PageHeader, PageToolbar, TableSkeleton, type DataTableColumn } from '@gntik-ai/blocks'
 import type { ApiError } from '@in-falcone/console-api/http'
 import { useConsoleContext } from '../shell/context'
@@ -18,7 +18,7 @@ import './consoleFlowHistory/page.css'
 i18n.addResourceBundle('es', 'pages.console-flow-history-page', es)
 i18n.addResourceBundle('en', 'pages.console-flow-history-page', en)
 const statusTones = { Running: 'info', Completed: 'success', Failed: 'destructive', Canceled: 'neutral', Terminated: 'neutral', TimedOut: 'warning' } as const
-const filterStatuses = Object.keys(statusTones)
+const filterStatuses = ['Running', 'Completed', 'Failed', 'Canceled', 'Terminated'] as const
 const runStatusTones = { ...statusTones, Cancelled: 'neutral', unknown: 'neutral' } as const
 const triggers = ['manual', 'cron', 'webhook', 'platform_event', 'unknown'] as const
 const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring'
@@ -47,6 +47,8 @@ function History({ workspaceId, flowId }: { workspaceId: string; flowId: string 
   const request = useRef<{ key: string; promise: Promise<{ page: ExecutionPage; name: string }> } | null>(null)
   const flowRequest = useRef<ReturnType<typeof getFlow> | null>(null)
   const version = useRef<HTMLInputElement>(null)
+  const [versionInput, setVersionInput] = useState('')
+  const invalidVersion = versionInput !== '' && !/^\d+$/.test(versionInput)
   const busy = result.key !== key
   const data = result.data
   const error = busy ? null : result.error
@@ -71,7 +73,7 @@ function History({ workspaceId, flowId }: { workspaceId: string; flowId: string 
   }, [workspaceId, flowId, key])
   useEffect(() => { if (error) announce(t('errorTitle')) }, [error, announce, t])
   const change = (name: keyof ExecutionFilters, value: string) => setQuery((current) => ({ filters: { ...current.filters, [name]: value }, tokens: [], attempt: 0 }))
-  const clear = () => { setQuery({ filters: emptyFilters, tokens: [], attempt: 0 }); version.current?.focus() }
+  const clear = () => { setVersionInput(''); setQuery({ filters: emptyFilters, tokens: [], attempt: 0 }); version.current?.focus() }
   const link = (href: string, label: string) => <Link href={href} tone="primary" underline="always" external={false} externalLabel="" className={focus}>{label}</Link>
   const hidden = 'hidden sm:table-cell'
   const columns: DataTableColumn<ExecutionSummary>[] = [
@@ -102,7 +104,7 @@ function History({ workspaceId, flowId }: { workspaceId: string; flowId: string 
     </section>}
     <PageToolbar search="" defaultSearch="" onSearchChange={undefined} searchLabel={t('filters')} searchPlaceholder={t('filters')} views={[]} view="" defaultView="" onViewChange={undefined} primaryAction={null} aria-label={t('filters')} className="console-flow-history-toolbar min-w-0"
       filters={<div className="grid w-full min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        <Field invalid={false}><FieldLabel htmlFor="flow-version">{t('version')}</FieldLabel><Input ref={version} id="flow-version" value={query.filters.flowVersion} onChange={(event) => change('flowVersion', event.target.value)} placeholder={t('anyVersion')} type="text" className="w-full min-w-0" /></Field>
+        <Field invalid={invalidVersion}><FieldLabel htmlFor="flow-version">{t('version')}</FieldLabel><Input ref={version} id="flow-version" value={versionInput} onChange={(event) => { const value = event.target.value; setVersionInput(value); if (value === '' || /^\d+$/.test(value)) change('flowVersion', value) }} aria-invalid={invalidVersion} aria-describedby={invalidVersion ? 'flow-version-error' : undefined} inputMode="numeric" placeholder={t('anyVersion')} type="text" className="w-full min-w-0" />{invalidVersion && <FieldError id="flow-version-error" match={true}>{t('invalidVersion')}</FieldError>}</Field>
         <Field invalid={false}><FieldLabel htmlFor="flow-status">{t('statusLabel')}</FieldLabel><SimpleSelect id="flow-status" value={query.filters.status} defaultValue="" onValueChange={(value) => change('status', value ?? '')} placeholder={t('anyStatus')} clearable={false} size="md" className="w-full min-w-0"
           items={[{ value: '', label: t('anyStatus') }, ...filterStatuses.map((value) => ({ value, label: t(`status.${value}`) }))]} /></Field>
         <Field invalid={false}><FieldLabel htmlFor="flow-trigger">{t('triggerLabel')}</FieldLabel><SimpleSelect id="flow-trigger" value={query.filters.triggerType} defaultValue="" onValueChange={(value) => change('triggerType', value ?? '')} placeholder={t('anyTrigger')} clearable={false} size="md" className="w-full min-w-0"

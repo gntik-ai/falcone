@@ -4,6 +4,7 @@
   "actions": "Actions",
   "filters": "History filters",
   "version": "Version",
+  "invalidVersion": "Enter a whole number.",
   "anyVersion": "any",
   "statusLabel": "Status",
   "anyStatus": "Any status",
