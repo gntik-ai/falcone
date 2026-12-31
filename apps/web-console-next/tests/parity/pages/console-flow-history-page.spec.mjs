@@ -76,12 +76,12 @@ for (const locale of ['es', 'en']) for (const width of [360, 768, 1280]) {
       await expect(heading(parity, 'title')).toBeVisible();
       const table = surface(parity).getByRole('table', { name: copy(parity).caption, exact: true });
       await expect(table.getByRole('row')).toHaveCount(2);
-      await expect(table.getByTitle(executionId)).toHaveText(executionId.slice(0, 32) + '…');
+      await expect(table.getByTitle(executionId)).toHaveText('…' + executionId.slice(-32));
       await expect(table.getByText(copy(parity).status.Completed, { exact: true })).toHaveCount(1);
       await expect(table.getByText(copy(parity).trigger.manual, { exact: true })).toHaveCount(1);
-      await expect(table.getByText('2026-01-01T00:00:00Z', { exact: true })).toHaveCount(1);
+      await expect(table.getByText(new Date('2026-01-01T00:00:00Z').toLocaleString(locale), { exact: true })).toHaveCount(1);
       await expect(table.getByRole('link')).toHaveAttribute('href', `/console/flows/f1/runs/${encodeURIComponent(executionId)}`);
-      await expect(surface(parity).getByText(locale === 'es' ? '1 ejecuciones' : '1 executions', { exact: true })).toBeVisible();
+      await expect(surface(parity).getByText(locale === 'es' ? '1 ejecución' : '1 execution', { exact: true })).toBeVisible();
       expect(calls(parity)).toEqual([{ method: 'GET', path: historyPath, body: undefined }]);
       await select(parity, 'triggerLabel', copy(parity).trigger.cron);
       await ready(parity, 'synthetic-run-page2');

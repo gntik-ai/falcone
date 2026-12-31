@@ -70,13 +70,13 @@ test.each(['es', 'en'] as const)('renders the legacy fields, links and localized
   expect(screen.getByRole('heading', { name: copy.title })).toBeVisible()
   const table = screen.getByRole('table', { name: copy.caption })
   const row = within(table).getAllByRole('row')[1]
-  expect(row).toHaveTextContent(executionId.slice(0, 32) + '…')
+  expect(row).toHaveTextContent('…' + executionId.slice(-32))
   expect(row).toHaveTextContent(copy.status.Completed)
   expect(row).toHaveTextContent(copy.trigger.manual)
-  expect(row).toHaveTextContent('2026-01-01T00:00:00Z')
+  expect(row).toHaveTextContent(new Date('2026-01-01T00:00:00Z').toLocaleString(locale))
   expect(within(row).getByRole('link', { name: i18n.t('openExecution', { ns: 'pages.console-flow-history-page', id: executionId }) })).toHaveAttribute('href', `/console/flows/f1/runs/${encodeURIComponent(executionId)}`)
   for (const name of [copy.version, copy.statusLabel, copy.triggerLabel, copy.startedAfter, copy.startedBefore]) expect(screen.getByLabelText(name)).toBeVisible()
-  expect(screen.getByText(locale === 'es' ? '1 ejecuciones' : '1 executions')).toBeVisible()
+  expect(screen.getByText(locale === 'es' ? '1 ejecución' : '1 execution')).toBeVisible()
   expect(document.documentElement.lang).toBe(locale)
 })
 

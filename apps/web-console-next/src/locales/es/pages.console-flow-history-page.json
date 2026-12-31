@@ -29,7 +29,7 @@
     "unknown": "Desconocido"
   },
   "execution": "Ejecución",
-  "executionId": "{id}…",
+  "executionId": "…{id}",
   "started": "Inicio",
   "caption": "Historial de ejecuciones del flujo",
   "open": "Abrir detalles",
@@ -38,7 +38,7 @@
   "previous": "Anterior",
   "next": "Siguiente",
   "paging": "Páginas del historial",
-  "count": "{count} ejecuciones",
+  "count": "{count, plural, one {# ejecución} other {# ejecuciones}}",
   "loadingCount": "Cargando…",
   "loading": "Cargando historial",
   "triggerTitle": "Ejecución solicitada.",

@@ -29,7 +29,7 @@
     "unknown": "Unknown"
   },
   "execution": "Execution",
-  "executionId": "{id}…",
+  "executionId": "…{id}",
   "started": "Start",
   "caption": "Flow execution history",
   "open": "Open details",
@@ -38,7 +38,7 @@
   "previous": "Previous",
   "next": "Next",
   "paging": "History pages",
-  "count": "{count} executions",
+  "count": "{count, plural, one {# execution} other {# executions}}",
   "loadingCount": "Loading…",
   "loading": "Loading history",
   "triggerTitle": "Execution requested.",
