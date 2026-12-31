@@ -61,7 +61,7 @@ export function NewTable({ path, schema, close, created, opener }: { path: strin
   }
 
   return <Dialog open={open} modal={true} disablePointerDismissal={true} onOpenChange={(next, event) => { if (busy) event.cancel(); else setOpen(next) }} onOpenChangeComplete={(next) => { if (!next) close() }}>
-    <DialogContent size="md" presentation="responsive" showClose={true} closeLabel={t('close')} container={undefined} keepMounted={false} initialFocus={true} finalFocus={() => opener?.isConnected ? opener : document.getElementById('pg-heading')} className="min-w-0 max-w-full wrap-anywhere" data-testid="pg-new-table">
+    <DialogContent size="md" presentation="responsive" showClose={true} closeLabel={t('close')} container={undefined} keepMounted={false} initialFocus={true} finalFocus={() => opener?.isConnected ? opener : document.getElementById('pg-heading')} className="min-w-0 wrap-anywhere" data-testid="pg-new-table">
       <DialogHeader><DialogTitle>{t('newTable')}</DialogTitle><DialogDescription>{t('newTableDescription', { schema })}</DialogDescription></DialogHeader>
       <form noValidate onSubmit={(event) => void submit(event)} className="contents">
         <DialogBody className="min-w-0 space-y-4">

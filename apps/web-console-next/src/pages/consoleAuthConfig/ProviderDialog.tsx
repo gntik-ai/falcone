@@ -88,7 +88,7 @@ export function ProviderDialog({ tenantId, provider, aliases, returnFocus, onClo
   return <Dialog open={open} modal={true} disablePointerDismissal={busy}
     onOpenChange={(next, details) => { if (!next && inFlight.current) { details.cancel(); return } setOpen(next) }}
     onOpenChangeComplete={(next) => { if (!next) onClose() }}>
-    <DialogContent size="md" presentation="responsive" showClose={false} closeLabel={t('close')} finalFocus={() => returnFocus() ?? true} className="min-w-0 max-w-full wrap-anywhere">
+    <DialogContent size="md" presentation="responsive" showClose={false} closeLabel={t('close')} finalFocus={() => returnFocus() ?? true} className="min-w-0 wrap-anywhere">
       <DialogHeader>
         <DialogTitle>{t(editing ? 'dialogEditTitle' : 'dialogCreateTitle')}</DialogTitle>
         <DialogDescription>{t('dialogDescription')}</DialogDescription>

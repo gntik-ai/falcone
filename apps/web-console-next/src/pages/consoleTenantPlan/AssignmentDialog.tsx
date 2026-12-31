@@ -110,7 +110,7 @@ export function AssignmentDialog({ tenantId, currentPlanId, plans, trigger, onBu
   return <Dialog open={open} modal={true} disablePointerDismissal={busy}
     onOpenChange={(next, event) => { if (!next && inFlight.current) { event.cancel(); return } setOpen(next) }}
     onOpenChangeComplete={(next) => { if (!next) onClose() }}>
-    <DialogContent size="md" presentation="responsive" showClose={false} closeLabel={t('dialog.close')} finalFocus={() => trigger.current} className="min-w-0 max-w-full wrap-anywhere">
+    <DialogContent size="md" presentation="responsive" showClose={false} closeLabel={t('dialog.close')} finalFocus={() => trigger.current} className="min-w-0 wrap-anywhere">
       <DialogHeader><DialogTitle>{t('dialog.title', { tenantId })}</DialogTitle></DialogHeader>
       <form onSubmit={submit} noValidate>
         <DialogBody className="space-y-4">

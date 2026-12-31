@@ -190,7 +190,7 @@ export function Applications({ workspaceId }: { workspaceId: string | null }) {
       </>}
     </section>}
     {confirm && <AlertDialog open={confirm.open} onOpenChange={(next) => { if (!next && inFlight.current) return; setConfirm((current) => current && { ...current, open: next }) }} onOpenChangeComplete={(next) => { if (!next) setConfirm(null) }}>
-      <AlertDialogContent size="md" container={undefined} finalFocus={returnFocus} className="min-w-0 max-w-full wrap-anywhere">
+      <AlertDialogContent size="md" container={undefined} finalFocus={returnFocus} className="min-w-0 wrap-anywhere">
         <AlertDialogHeader tone="destructive" icon={undefined}>
           <AlertDialogTitle>{t(confirm.value.kind === 'delete' ? 'confirm.deleteTitle' : 'confirm.detachTitle')}</AlertDialogTitle>
           <AlertDialogDescription>{confirm.value.kind === 'delete' ? t('confirm.deleteDescription', { name: confirm.value.application.displayName || confirm.value.application.slug }) : t('confirm.detachDescription', { name: confirm.value.provider.alias || confirm.value.provider.displayName || confirm.value.provider.providerId })}</AlertDialogDescription>

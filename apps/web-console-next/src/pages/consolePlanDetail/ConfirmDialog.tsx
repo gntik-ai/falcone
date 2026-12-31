@@ -39,7 +39,7 @@ export function ConfirmDialog({ kind, open, plan, description, action, busy, fai
   const nameMatches = !needsName || typed === plan.displayName
   const confirmDisabled = busy || blocked || !nameMatches
   return <AlertDialog open={open} onOpenChange={(next) => { if (!next && !busy) onClose() }} onOpenChangeComplete={(next) => { if (!next) onClosed() }}>
-    <AlertDialogContent size="md" container={undefined} finalFocus={() => finalFocus() ?? true} className="min-w-0 max-w-full wrap-anywhere">
+    <AlertDialogContent size="md" container={undefined} finalFocus={() => finalFocus() ?? true} className="min-w-0 wrap-anywhere">
       <AlertDialogHeader tone={destructive ? 'destructive' : 'warning'} icon={undefined}>
         <AlertDialogTitle>{t(`dialog.${kind}Title`)}</AlertDialogTitle>
         <AlertDialogDescription>{description}</AlertDialogDescription>
