@@ -150,7 +150,10 @@ must fit in 65,536 bytes; omitted parameters are represented as null. The pod
 retains its disk-backed `/work` mount and all #948 hardening. Runtime Jobs use
 five seconds of termination grace and `FallbackToLogsOnError`.
 
-Configure Temporal retryPolicy timeouts with heartbeat from 30 through 120
+The native flow worker does not support this legacy large-task activity. The following
+timeout and identity rules describe the legacy adapter only.
+
+For the legacy large-task activity, configure retryPolicy timeouts with heartbeat from 30 through 120
 seconds, startToClose at least maxDurationSeconds + 600 seconds, and a set
 scheduleToClose no greater than claimRetentionSeconds - 86400 seconds. Violations
 raise non-retryable `LARGE_TASK_TIMEOUTS_INVALID` before any API call. The activity
@@ -160,7 +163,7 @@ the worker's maximum heartbeat throttle interval is ten seconds.
 ## Lifecycle, claims and generations
 
 The base name is `lt-` followed by 16 hex characters of SHA256 over a JSON array
-of workflowId, runId, activityId and the first scheduledTimestampMs. Temporal
+of workflowId, runId, activityId and the first scheduledTimestampMs. The legacy activity adapter
 preserves that timestamp across retries; another execution of the same node has
 a distinct activity identity. A generation's Job is `<base>-g<n>`.
 

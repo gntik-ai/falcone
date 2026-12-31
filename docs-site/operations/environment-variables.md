@@ -89,21 +89,33 @@ There is **no replica set** — FerretDB v2 has no change streams, so realtime/C
 | `KAFKA_BROKERS` | — | Comma-separated brokers; events executor is enabled only when set |
 | `FN_BACKEND` | — | Set to `off` to disable the functions executor |
 
-## Flows (Temporal) *(Preview)*
+## Flows (native engine) *(Preview)*
 
-The Flows API is registered **only when `TEMPORAL_ADDRESS` is set** (the executor is the sole Temporal client).
+Set `FLOWS_NATIVE_ALPHA=true` to enable the executor Flows API and native routing.
+Configure the native endpoint and signing identity together. An endpoint alone does not enable
+the Flows executor. See the
+[architecture](/architecture/flows) and [runbook](/architecture/flows-runbook) for deployment prerequisites.
 
 When Flows is enabled, catalog quotas are always enforced in-process. Quota denials and
 evaluator failures return `429 QUOTA_EXCEEDED` with the affected dimension.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `TEMPORAL_ADDRESS` | — | Temporal frontend `host:port`; **enables Flows** when set |
-| `TEMPORAL_NAMESPACE` | `falcone-flows` | Shared Temporal namespace |
-| `TEMPORAL_TASK_QUEUE` | `flows-main` | Worker task queue |
+| `FLOWS_NATIVE_ALPHA` | disabled unless `true` | Enables the Flows executor and native backend routing. |
+| `FLOWS_NATIVE_URL` | — | Native engine base URL; TLS is required except for loopback development. |
+| `FLOWS_NATIVE_ISSUER` | — | Issuer of signed engine identity assertions. |
+| `FLOWS_NATIVE_AUDIENCE` | — | Engine audience for those assertions. |
+| `FLOWS_NATIVE_CALLER` | — | Caller identity authorized by the engine. |
+| `FLOWS_NATIVE_KEY_ID` | — | Identifier of the signing key trusted by the engine; not the key bytes. |
+| `FLOWS_NATIVE_PRIVATE_KEY_FILE` | — | Path to the mounted Ed25519 private key; never put key contents in values or logs. |
+| `FLOWS_NATIVE_PLANS` | `[]` | JSON array of preconfigured tenant/workspace/flow/version plan bindings, including compiled plan hashes and optional flow references. |
 | `FLOW_AUDIT_TOPIC` | `falcone.audit.flow-lifecycle` | Kafka topic for flow lifecycle audit (best-effort) |
 | `FLOW_TRIGGER_SECRET_KEY` | — | Master key for per-trigger webhook signing secrets |
 | `FLOWS_ENABLED` | — | Set to `false` to keep the Flows API but suppress the monitoring SSE endpoint |
+
+Sources: `apps/control-plane-executor/src/runtime/workflow-backend.mjs`
+(`workflowBackendFromEnv`, `createNativeWorkflowBackend`) and `src/runtime/main.mjs`
+(executor and audit-relay enablement).
 
 ## MCP server hosting *(Preview)*
 
