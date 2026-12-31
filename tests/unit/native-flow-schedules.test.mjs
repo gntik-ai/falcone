@@ -6,7 +6,7 @@ import pg from 'pg';
 import { createControlPlaneServer } from '../../apps/control-plane-executor/src/runtime/server.mjs';
 import { createFlowStore, createFlowExecutor } from '../../apps/control-plane-executor/src/runtime/flow-executor.mjs';
 import { createNativeWorkflowBackend, createWorkflowBackend, createNativeRunStore, createBackendLocator } from '../../apps/control-plane-executor/src/runtime/workflow-backend.mjs';
-import { createNativeScheduleRunner, createNativeScheduleGateway, createFlowTriggerRegistry, wireFlowTriggers } from '../../apps/control-plane-executor/src/runtime/flow-trigger-registry.mjs';
+import { createNativeScheduleRunner, createNativeScheduleGateway, createFlowTriggerRegistry, createTriggerStore, wireFlowTriggers } from '../../apps/control-plane-executor/src/runtime/flow-trigger-registry.mjs';
 import { httpIdempotencyContext } from '../../packages/internal-contracts/src/http-idempotency.mjs';
 import { nextFlowCron, parseFlowCron, flowCatchupMs } from '../../packages/internal-contracts/src/flow-cron.mjs';
 import { purgeWorkspace } from '../../apps/control-plane/tenant-store.mjs';
@@ -131,6 +131,37 @@ test('Native cron coalesces missing civil minutes and runs repeated civil minute
   assert.equal(nextFlowCron('30 2 * * *', 'Europe/Madrid', '2027-03-28T00:59:00Z').toISOString(), '2027-03-28T01:00:00.000Z');
   assert.equal(nextFlowCron('30 2 * * *', 'Europe/Madrid', '2027-10-31T00:00:00Z').toISOString(), '2027-10-31T00:30:00.000Z');
   assert.equal(nextFlowCron('30 2 * * *', 'Europe/Madrid', '2027-10-31T00:30:00Z').toISOString(), '2027-11-01T01:30:00.000Z');
+});
+
+test('Publishing persists default pause state before startup migrations run again', { skip: !databaseUrl }, async t => {
+  const f = await fixture(t);
+  await f.publish('active');
+  await f.publish('paused');
+  await f.gateway.pauseSchedule({ scheduleId: `${f.identity.tenantId}:Beta:paused` });
+  const snapshot = async () => (await f.pools[0].query('SELECT * FROM flow_trigger_pause_state ORDER BY flow_id')).rows;
+  const before = await snapshot();
+  assert.deepEqual(before.map(row => [row.flow_id, row.paused]), [['active', false], ['paused', true]]);
+  await f.store.ensureSchema();
+  assert.deepEqual(await snapshot(), before, 'startup does not backfill rows for current publications');
+  await f.publish('paused');
+  assert.deepEqual(await snapshot(), before, 'republishing preserves the explicit pause');
+});
+
+test('Event publication persists pause state before startup backfill and preserves explicit pauses', { skip: !databaseUrl }, async t => {
+  const f = await fixture(t);
+  const store = createTriggerStore({ pool: f.pools[0] });
+  const registration = { ...f.identity, flowId: 'event', version: 1, triggerId: 'event:orders',
+    triggerType: 'platform_event', triggerDef: { kind: 'platform-event', topic: 'orders' } };
+  await store.upsertRegistration(registration);
+  const snapshot = async () => (await f.pools[0].query('SELECT * FROM flow_trigger_pause_state ORDER BY flow_id')).rows;
+  const before = await snapshot();
+  assert.deepEqual(before.map(row => [row.flow_id, row.paused]), [['event', false]]);
+  await store.ensureSchema();
+  assert.deepEqual(await snapshot(), before);
+  await store.pauseEvents({ ...f.identity, flowId: 'event', paused: true });
+  await store.upsertRegistration({ ...registration, version: 2 });
+  assert.equal((await snapshot())[0].paused, true);
+  assert.equal((await store.listEventRegistrations({ ...f.identity, flowId: 'event' }))[0].paused, true);
 });
 
 test('Two PostgreSQL runners start six due flows once and bind credentials and cron audit', { skip: !databaseUrl }, async t => {

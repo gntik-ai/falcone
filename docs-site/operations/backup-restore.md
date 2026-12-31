@@ -121,3 +121,119 @@ scripts/system-changes/make-all-services-core/restore-kv.sh \
 - Couple every backup containing `webhook_signing_secrets` with the matching current/recovery Secret
   identity and protected custody version. The generic KV archive is secret-bearing recovery custody,
   not audit evidence, and does not replace the PostgreSQL backup.
+
+## Flows and Functions
+
+Treat the following as one recovery set with a recorded backup time. Preserve tenant and workspace
+IDs; copying only the visible flow definitions or Function source omits the durable execution state.
+
+| Resource | Restore together |
+| --- | --- |
+| Control-plane PostgreSQL (`DB_URL`) | Workspaces, Functions, version history, backend selections, active revision bindings, builds, preparations, settings, secret names and allowed hosts, calls, results, and waiting background inputs |
+| Executor metadata PostgreSQL (`CONTROL_DB_URL`, falling back to its data DSN) | Flow definitions and versions, trigger registrations and pause state, native schedules and occurrences, public webhook addresses and deliveries, event delivery state, native run mappings, execution credentials, and audit outbox |
+| Workflow engine database | The engine's own durable runs and pending work; use its backup procedure and align its recovery point with Falcone's |
+| Private Function artifact bucket (`FUNCTIONS_NATIVE_ARTIFACT_BUCKET`) | Every component and its signature, provenance and supporting objects, retaining object keys and bytes; configure the copy to use a separate bucket |
+| Workspace secret store | OpenBao KV v2 at `{mount}/data/falcone/workspace-secrets/{tenantId}/{workspaceId}/{name}`, including KV metadata and versions; the mount is `BAO_KV_MOUNT` (legacy `VAULT_KV_MOUNT`), default `secret` |
+| Flow trigger key (`FLOW_TRIGGER_SECRET_KEY`) | The same key that encrypted the restored per-trigger signing secrets; a different key cannot authenticate an existing webhook |
+| Control-plane master key (`WEBHOOK_SIGNING_KEY`, `WEBHOOK_SIGNING_KEY_ID`) | The matching key material and identity, including recovery custody from the webhook lifecycle runbook; this key also derives the key encrypting waiting Function inputs |
+
+Retain the Function artifact signing and verification key configuration, including
+`FUNCTIONS_NATIVE_SIGNING_KEY_ID` and the protected key mounted at
+`FUNCTIONS_NATIVE_SIGNING_KEY_PATH` when operator component signing is used. Retain the trusted
+public keys and identities used between Falcone, the Function pool and the workflow engine.
+Do not export secret values into a run report. Missing workspace secret values must produce
+`SECRET_NOT_FOUND` or `SECRET_UNAVAILABLE`; an empty replacement is not a recovery strategy.
+Tenant data buckets, workspace databases and Kafka data needed by the workload are also part of
+its recovery set. An artifact bucket backup does not include them.
+
+### Backups made before the revision validator correction
+
+Start the corrected control plane once before taking a new backup. Its startup migration 126
+updates `falcone_revision_schema_valid(jsonb,jsonb)` to retain its defining schema's search path.
+Older dumps contain a validator whose recursive calls fail during `pg_restore` with
+`function falcone_revision_schema_valid(jsonb, jsonb) does not exist`.
+
+For an older custom-format dump, keep all services stopped and restore into a new empty database.
+Restore pre-data first, then capture the validator's schema in its function configuration before
+loading rows and constraints. For the standard `public` schema, with PostgreSQL connection
+variables pointing to the copy and `DUMP` pointing to the archive:
+
+```sh
+pg_restore --exit-on-error --section=pre-data --dbname="$PGDATABASE" "$DUMP"
+psql --set=ON_ERROR_STOP=1 --dbname="$PGDATABASE" <<'SQL'
+SET search_path TO public;
+ALTER FUNCTION public.falcone_revision_schema_valid(jsonb,jsonb) SET search_path FROM CURRENT;
+SQL
+pg_restore --exit-on-error --section=data --dbname="$PGDATABASE" "$DUMP"
+pg_restore --exit-on-error --section=post-data --dbname="$PGDATABASE" "$DUMP"
+```
+
+If the installation uses a different schema, substitute that schema in both SQL statements.
+This preserves the old function body while fixing its recursive lookup. The restore-copy test
+exercises this procedure with an older-function dump and compares every application row.
+Continue with the isolated recovery order below before starting services.
+
+### Restore order and inspection without execution
+
+1. Isolate the copy from live ingress, event producers, original buckets, secret stores, engine
+   endpoints and outbound workload destinations. Keep the control plane, executor and engine
+   workers stopped. Stopping only the engine workers is insufficient: the control plane starts
+   background Function calls, and the executor starts schedule and event recovery when they boot.
+2. Restore the control-plane and executor databases into empty, separate targets, then the engine
+   database using the engine's procedure. Restore required database roles and grants as well.
+3. Copy the bucket objects into a separate bucket and check their digests. Restore the matching
+   workspace secret paths and protected key material. Point the copy's configuration at these
+   targets; never let an inspection copy fall back to the original stores.
+4. Before starting either Falcone service, pause starts in the copied database. For native flows,
+   use an administrative connection to the executor metadata database while all services are
+   stopped, and commit the following transaction. Preserve the original pause states separately
+   if the copy will later resume service.
+
+   ```sql
+   BEGIN;
+   INSERT INTO flow_trigger_pause_state (tenant_id, workspace_id, flow_id, paused)
+   SELECT tenant_id, workspace_id, flow_id, true FROM flow_definitions
+   ON CONFLICT (tenant_id, workspace_id, flow_id) DO UPDATE SET paused = true;
+   UPDATE flow_schedules SET paused = true;
+   UPDATE flow_trigger_registrations SET paused = true;
+   UPDATE flow_public_hooks SET paused = true;
+   COMMIT;
+   ```
+
+   For Temporal-backed flows, also pause the restored schedules in Temporal before the executor
+   can connect. Keep event consumption and webhook ingress disabled. Pausing new starts does not
+   cancel already admitted deliveries or background Function calls. For inspection with **no
+   execution**, leave both Falcone services and engine workers stopped and inspect database rows
+   and bucket objects through read-only administrative tools. There is no general read-only
+   control-plane startup switch that makes its HTTP API safe for this purpose.
+5. For a recovery intended to execute work, verify the isolated dependencies and restore the
+   desired pause states, then start the control plane and executor. They can immediately dispatch
+   work. Start the engine's workers afterwards. Re-enable ingress and events only after checking
+   the recovered state and deciding which external effects can safely repeat.
+
+### Work that can happen again
+
+Work performed after the backup is absent from the copy. Replaying a webhook, an event or a
+schedule can repeat an external side effect even if it succeeded on the original installation.
+Use workload-level idempotency at external destinations; database restoration cannot undo those
+side effects. Schedule recovery is bounded by each trigger's catch-up window and durable occurrence
+identity; a paused schedule should not start work.
+
+A background Function call still recorded as accepted can be dispatched from the copy once if its
+waiting input can be decrypted and it is within the ten-minute waiting limit. Older accepted calls
+end as not started and are not sent. A call recorded as running whose claim expires ends as
+`result_unknown` and is not sent again: its external effects may already have occurred. Review that
+outcome before deciding to make a new call. A backup taken before an original call was sent can
+still contain an accepted row, so restoring it can repeat effects performed after that backup.
+
+The dedicated database test command is `pnpm test:restore-copy`, gated by
+`RESTORE_COPY_TEST_DATABASE_URL`. It requires a real PostgreSQL server and `pg_dump` and `pg_restore`
+clients at least as new as that server. Without the variable it skips; with it, an absent or older
+client fails explicitly. Do not treat a skipped run as restore evidence.
+
+The test uses real PostgreSQL, dump/restore clients, HTTP domain handlers and recovery runners.
+Object storage and OpenBao use repository fakes. Engine admission and status, HTTP identity,
+builder Jobs with synthetic components, Function worker execution and token issuance are doubles.
+It verifies persisted state, artifact digests and dispatch recovery; it does not certify execution
+of guest code or restoration of the engine's own database, which is covered in falcone-workflow.
+This covers the RC 1 recovery portion of #2082 and #1998; both issues remain open.

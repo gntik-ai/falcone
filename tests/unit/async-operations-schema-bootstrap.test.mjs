@@ -7,12 +7,16 @@
  * acceptance guard, not only the optional black-box slice.
  */
 import test from 'node:test';
+import { readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import pg from 'pg';
 import assert from 'node:assert/strict';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
   GOVERNANCE_MIGRATIONS,
+  forwardMigration,
   applyGovernanceSchema,
 } from '../../apps/control-plane/governance-schema.mjs';
 import { main as asyncOperationQueryAction } from '../../packages/provisioning-orchestrator/src/actions/async-operation-query.mjs';
@@ -126,4 +130,30 @@ test('fix-736-03: async-operation-query list returns 200 against the boot-create
     total: 0,
     pagination: { limit: 20, offset: 0 },
   });
+});
+
+
+test('Startup retry mapping seeds retain global defaults and operator edits on PostgreSQL', {
+  skip: !process.env.DATABASE_URL,
+}, async () => {
+  const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  const schema = `retry_seed_${randomUUID().replaceAll('-', '')}`;
+  await client.connect();
+  try {
+    await client.query(`CREATE SCHEMA ${schema}`);
+    await client.query(`SET search_path TO ${schema},public`);
+    const migration = async name => client.query(forwardMigration(await readFile(resolve(REPO_ROOT,
+      `packages/provisioning-orchestrator/src/migrations/${name}.sql`), 'utf8')));
+    await migration('073-async-operation-tables');
+    await migration('078-retry-semantics-intervention');
+    await client.query("UPDATE failure_code_mappings SET description='Operator override' WHERE error_code='HTTP_500'");
+    const snapshot = () => client.query('SELECT * FROM failure_code_mappings ORDER BY error_code,mapping_id');
+    const before = (await snapshot()).rows;
+    assert.equal(before.length, 5);
+    await migration('078-retry-semantics-intervention');
+    assert.deepEqual((await snapshot()).rows, before, 'boot neither adds defaults nor rewrites operator changes');
+  } finally {
+    await client.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+    await client.end();
+  }
 });
