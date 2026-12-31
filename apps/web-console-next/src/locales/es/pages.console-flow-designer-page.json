@@ -257,6 +257,8 @@
   "connectionHelp": "Vacío usa la conexión por defecto del área de trabajo.",
   "connectionsFailed": "No se pudieron cargar las conexiones del área de trabajo.",
   "starts": {
+    "loading": "Cargando inicios…",
+    "manualSummary": "A mano",
     "publishedTitle": "Inicios publicados",
     "title": "Cómo se inicia este flujo",
     "manual": "A mano (siempre)",

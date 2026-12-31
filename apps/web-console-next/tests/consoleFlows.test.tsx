@@ -223,7 +223,7 @@ test.each(['en', 'es'] as const)('Flow list shows real starts and explains only 
  })
  open(); await ready()
  expect((await screen.findAllByText(/orders/))[0]).toBeVisible()
- expect(screen.getByText(new URL('/v1/flow-hooks/address1', window.location.origin).href)).toBeVisible()
+ expect(screen.queryByText(new URL('/v1/flow-hooks/address1', window.location.origin).href)).not.toBeInTheDocument()
  expect(screen.getByText(i18n.t('starts.published', { ns: 'pages.console-flow-designer-page' }))).toBeVisible()
  expect(screen.getAllByRole('region', { name: i18n.t('starts.title', { ns: 'pages.console-flow-designer-page' }) })).toHaveLength(1)
 });

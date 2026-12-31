@@ -1717,7 +1717,7 @@ export function createFlowExecutor({
 
   async function withDraftState(record, identity) {
     const published = await store.getLatestVersion({ tenantId: identity.tenantId, workspaceId: identity.workspaceId, flowId: record.flowId, includeDefinition: true });
-    return { ...record, hasUnpublishedChanges: Boolean(published && !isDeepStrictEqual(withoutPublicationPins(record.definition, record.definition), withoutPublicationPins(published.definition, record.definition))) };
+    return { ...record, publishedTriggerKinds: [...new Set((published?.definition?.triggers ?? []).map(trigger => trigger.kind))], hasUnpublishedChanges: Boolean(published && !isDeepStrictEqual(withoutPublicationPins(record.definition, record.definition), withoutPublicationPins(published.definition, record.definition))) };
   }
 
   async function executeTemporalFlows(params = {}, { nativeFlow = false, acceptNativeDefinition } = {}) {

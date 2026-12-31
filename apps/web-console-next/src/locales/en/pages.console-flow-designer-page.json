@@ -257,6 +257,8 @@
   "connectionHelp": "Empty uses the default connection of the workspace.",
   "connectionsFailed": "The connections of the workspace could not be loaded.",
   "starts": {
+    "loading": "Loading starts…",
+    "manualSummary": "By hand",
     "publishedTitle": "Published starts",
     "title": "How this flow starts",
     "manual": "By hand (always)",
