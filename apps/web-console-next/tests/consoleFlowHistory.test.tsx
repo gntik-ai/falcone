@@ -288,3 +288,24 @@ test('History retries a failed backend lookup before requesting runs', async () 
  expect(lookup).toBe(2)
  expect(screen.getByText('Readable flow')).toBeVisible()
 })
+
+
+test.each(['en', 'es'] as const)('rejects invalid version input without requesting or replacing rows in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'en' ? en : es
+  setup({ [`GET ${path({ flowVersion: '2' })}`]: lastPage })
+  open(); await ready()
+  const input = screen.getByLabelText(copy.version)
+  for (const value of ['abc', '1.5', '-2', '2e3', ' ']) {
+    fireEvent.change(input, { target: { value } })
+    expect(screen.getByText(copy.invalidVersion)).toBeVisible()
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    expect(calls()).toHaveLength(1)
+    expect(screen.getByTitle(executionId)).toBeVisible()
+  }
+  fireEvent.change(input, { target: { value: '2' } })
+  await ready('synthetic-run-page2')
+  expect(screen.queryByText(copy.invalidVersion)).toBeNull()
+  expect(calls().map(({ url }) => url)).toEqual([historyPath, path({ flowVersion: '2' })])
+})

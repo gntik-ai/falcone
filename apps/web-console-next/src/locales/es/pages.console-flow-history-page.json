@@ -4,6 +4,7 @@
   "actions": "Acciones",
   "filters": "Filtros del historial",
   "version": "Versión",
+  "invalidVersion": "Introduce un número entero.",
   "anyVersion": "cualquiera",
   "statusLabel": "Estado",
   "anyStatus": "Cualquier estado",
