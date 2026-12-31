@@ -73,7 +73,7 @@ test('tenant developer signs in from login, opens workspace pages and retains or
   expect((await login).postDataJSON().tenantId).toBe('synthetic-org');
   await expect(page.getByRole('combobox', { name: 'Active organization', exact: true })).toContainText('Synthetic Organization');
   await selectWorkspace(page, workspaces[0]);
-  for (const [path, title] of [['flows', 'Flows'], ['functions', 'Functions: manage'], ['storage', 'Storage / objects']]) {
+  for (const [path, title] of [['flows', 'Flows'], ['functions', 'Functions: manage versions and calls'], ['storage', 'Storage / objects']]) {
     await page.goto(server.url(`console/${path}`));
     await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: /Active workspace$/ })).toContainText(workspaces[0]);

@@ -108,9 +108,9 @@ test.each(['/next', '/preview'])('mobile navigation respects route opt-in under 
     </Route></Routes></I18nProvider>, { basename, route: `${basename}/console/quotas` })
     fireEvent.click(screen.getByRole('button', { name: 'Abrir navegación' }))
     const drawer = await screen.findByRole('dialog')
-    const migrated = within(drawer).getByRole('link', { name: 'Funciones: administrar' })
+    const migrated = within(drawer).getByRole('link', { name: 'Funciones: gestionar versiones y llamadas' })
     expect(migrated).toHaveAttribute('href', `${basename}/console/functions`)
-    expect(within(drawer).getByRole('link', { name: 'Funciones: despliegue rápido' })).toHaveAttribute('href', '/console/functions/data')
+    expect(within(drawer).getByRole('link', { name: 'Funciones: desplegar JSON y probar' })).toHaveAttribute('href', '/console/functions/data')
     expect(within(drawer).getByRole('link', { name: /Flujos/ })).toHaveAttribute('href', `${basename}/console/flows`)
     const documentLocation = window.location.href
     expect(fireEvent.click(migrated)).toBe(false)

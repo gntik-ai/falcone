@@ -1,9 +1,9 @@
 {
-  "title": "Funciones: administrar",
+  "title": "Funciones: gestionar versiones y llamadas",
   "badge": "Funciones",
-  "description": "Inventario, detalle operativo, activaciones, invocación y despliegue del entorno serverless.",
+  "description": "Gestiona aquí el código, las versiones, la reversión, los disparadores y el historial de llamadas de las funciones.",
   "quickPrefix": "Para una prueba directa con JSON sin historial operativo, usa",
-  "quickLink": "Funciones: despliegue rápido",
+  "quickLink": "Funciones: desplegar JSON y probar",
   "sentenceEnd": ".",
   "deploy": "Desplegar función",
   "retry": "Reintentar",
@@ -132,7 +132,7 @@
     "dialogTitle": "Eliminar función",
     "dialogDescription": "Revisa el impacto antes de confirmar la eliminación.",
     "line": "Vas a eliminar {name}.",
-    "impact": "Se eliminarán el registro de la función, su historial de versiones, sus activaciones y el servicio Knative asociado.",
+    "impact": "Se eliminarán el registro de la función, su historial de versiones y sus activaciones.",
     "irreversible": "Esta operación es irreversible.",
     "typed": "Escribe exactamente el nombre del recurso para confirmar.",
     "cancel": "Cancelar",
@@ -144,7 +144,7 @@
     "provisioning": "Las acciones de escritura están deshabilitadas mientras la función termina de aprovisionarse.",
     "degraded": "Las acciones de escritura están deshabilitadas porque el aprovisionamiento de la función está degradado.",
     "suspended": "Las acciones de escritura están deshabilitadas porque la función está suspendida.",
-    "unavailable": "Las acciones de escritura están deshabilitadas porque el runtime de Knative no está disponible.",
+    "unavailable": "Las acciones de escritura están deshabilitadas porque el runtime de funciones no está disponible.",
     "deletion_pending": "Las acciones de escritura están deshabilitadas porque la eliminación de la función está pendiente de limpieza.",
     "disabled": "Las acciones de escritura están deshabilitadas porque el entorno está deshabilitado.",
     "deploying": "Las acciones de escritura están deshabilitadas mientras se despliega la función.",
@@ -513,5 +513,6 @@
       "HTTP_LIMIT": "La llamada superó el límite de tamaño o el límite de 20 llamadas del intento.",
       "HTTP_FAILED": "La llamada externa falló. Su resultado puede ser desconocido."
     }
-  }
+  },
+  "registryLink": "Funciones: registrar metadatos"
 }

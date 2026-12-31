@@ -143,11 +143,13 @@ test('view activations lists the returned window with status and duration', asyn
   expect(button(es.viewActivations)).toHaveFocus(); await waitFor(() => expect(polite()).toContain(es.activationsLoaded))
 })
 
-test('an empty activation window explains itself for the selected function', async () => {
-  setup({ [`GET ${activationsPath}`]: { items: [] } }); open(); await ready(); pick(1)
-  fireEvent.click(button(es.viewActivations))
-  expect(await screen.findByText(es.activationsEmpty)).toBeVisible()
-  expect(screen.getByText(es.activationsEmptyNamed.replace('{name}', 'synthetic-billing'))).toBeVisible()
+test.each(['es', 'en'] as const)('an empty activation window explains itself for the selected function in %s', async (locale) => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'es' ? es : en
+  setup({ [`GET ${activationsPath}`]: { items: [] } }); open(); await screen.findByRole('table', { name: copy.listLegend }); pick(1)
+  fireEvent.click(button(copy.viewActivations))
+  expect(await screen.findByText(copy.activationsEmpty)).toBeVisible()
+  expect(screen.getByText(copy.activationsEmptyNamed.replace('{name}', 'synthetic-billing'))).toBeVisible()
 })
 
 test.each([
@@ -167,7 +169,7 @@ test.each([
 
 test('invoke and activations need a selection', async () => {
   setup(); open(); await ready()
-  fireEvent.click(await screen.findByRole('button', { name: es.invoke })); expect(await screen.findByText(es.selectToInvoke)).toBeVisible()
+  expect(await screen.findByRole('button', { name: es.invoke })).toBeDisabled()
   fireEvent.click(button(es.viewActivations)); expect(await screen.findByText(es.selectForActivations)).toBeVisible()
   expect(calls()).toHaveLength(1)
 })
@@ -261,12 +263,14 @@ test('a missing selected function offers a way back to the list', async () => {
   expect(screen.queryByRole('heading', { name: es.notFound })).toBeNull()
 })
 
-test('the list shows loading, empty, 403, 500 and network states', async () => {
+test.each(['es', 'en'] as const)('loading and no Functions have separate sentences in %s', async (locale) => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'es' ? es : en
   let release!: (response: Response) => void
   setup({ [`GET ${list}`]: () => new Promise<Response>((done) => { release = done }) }); open()
-  expect(await screen.findByLabelText(es.listLoading)).toBeVisible()
+  expect(await screen.findByLabelText(copy.listLoading)).toBeVisible()
   await act(async () => release(Response.json({ items: [] })))
-  expect(await screen.findByText(es.listEmpty)).toBeVisible(); expect(screen.getByText(es.resultEmpty)).toBeVisible(); expect(screen.getByText(es.activationsIdle)).toBeVisible()
+  expect(await screen.findByText(copy.listEmpty)).toBeVisible(); expect(screen.getByText(copy.resultEmpty)).toBeVisible(); expect(screen.getByText(copy.activationsIdle)).toBeVisible()
 })
 
 test('a 403 hides the deploy and invoke panels behind the no-access state', async () => {
@@ -357,4 +361,63 @@ test('a list 403 displays the API reason without retry advice', async () => {
   setup({ [`GET ${list}`]: () => Response.json({ reason: 'workspace access refused' }, { status: 403 }) }); open()
   expect(await screen.findByText('workspace access refused')).toBeVisible()
   expect(screen.queryByRole('button', { name: es.retry })).toBeNull()
+})
+
+test.each(['es', 'en'] as const)('links page choices, requires a running version and distinguishes a missing result in %s', async (locale) => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'es' ? es : en
+  setup({ [`POST ${invokePath}`]: { result: null } }); open()
+  await screen.findByRole('table', { name: copy.listLegend })
+  expect(screen.getByRole('link', { name: copy.registryLink })).toHaveAttribute('href', '/console/functions-registry')
+  expect(screen.getByRole('link', { name: copy.adminLink })).toHaveAttribute('href', '/console/functions')
+  expect(button(copy.invoke)).toBeDisabled()
+  expect(screen.getByText(copy.resultEmptyDescription)).toBeVisible()
+  expect(screen.getByText(copy.activationsIdleDescription)).toBeVisible()
+  pick(1)
+  expect(button(copy.invoke)).toBeEnabled()
+  fireEvent.click(button(copy.invoke))
+  expect(await screen.findByText(copy.resultMissing)).toBeVisible()
+  expect(screen.queryByText(copy.resultEmptyDescription)).toBeNull()
+})
+
+test.each(['es', 'en'] as const)('keeps Invoke disabled when selection has no reported running version in %s', async (locale) => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'es' ? es : en
+  setup({ [`GET ${list}`]: { items: [{ ...actions2.items[0], activeVersionId: undefined, servingRevisionId: undefined }] } })
+  open(); await screen.findByRole('table', { name: copy.listLegend }); pick(0)
+  expect(button(copy.invoke)).toBeDisabled()
+  expect(button(copy.invoke)).toHaveAccessibleDescription(copy.invokeUnavailable)
+  fireEvent.click(button(copy.invoke)); expect(calls()).toHaveLength(1)
+})
+
+
+test.each(['es', 'en'] as const)('shows contract invocation outcomes in %s', async (locale) => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'es' ? es : en
+  let status = 'completed'
+  setup({ [`POST ${invokePath}`]: () => Response.json({ invocationId: `call-${status}`, resourceId: 'synthetic-function-2', status, acceptedAt: '2026-12-30T00:00:00Z' }, { status: 202 }) })
+  open(); await screen.findByRole('table', { name: copy.listLegend }); pick(1)
+  for (const outcome of ['completed', 'failed']) {
+    status = outcome
+    await waitFor(() => expect(button(copy.invoke)).toBeEnabled())
+    fireEvent.click(button(copy.invoke))
+    expect(await screen.findByText(`"call-${outcome}"`)).toBeVisible()
+    expect(screen.getByText(`"${outcome}"`)).toBeVisible()
+    expect(screen.queryByText(copy.resultMissing)).toBeNull()
+  }
+})
+
+test.each(['es', 'en'] as const)('explains selection before invoking with populated and empty lists in %s', async (locale) => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'es' ? es : en
+  for (const items of [actions2.items, []]) {
+    setup({ [`GET ${list}`]: { items } })
+    const view = open()
+    await screen.findByText(items.length ? actions2.items[0].actionName : copy.listEmpty)
+    expect(button(copy.invoke)).toBeDisabled()
+    expect(button(copy.invoke)).toHaveAccessibleDescription(copy.selectToInvoke)
+    expect(screen.getByText(copy.selectToInvoke)).toBeVisible()
+    expect(screen.queryByText(copy.invokeUnavailable)).toBeNull()
+    requests.verify(); view.unmount()
+  }
 })
