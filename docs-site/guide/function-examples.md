@@ -17,8 +17,13 @@ answer differently. These examples send no secret to that website.
 
 For **date**, the result is Unix time in milliseconds read inside the call.
 At the fixed test time `2026-12-31T12:00:00Z`, it is `{"unixMs":1798718400000}`.
-For **failure**, the call fails with the type and message stated below; there is
-no successful result. For **minimal**, the result is `{"hello":"world"}`.
+For **failure**, the call fails and the result is `{"error":"The execution failed."}`.
+The activation has status `failed`, error type `execution_failed` and
+`worker.detail.reason` of `handler_failed`. Open the call's log for the cause:
+`handler error: <type>: <message>` (Go logs the error's text without a type).
+The expected failure lines below show these log lines. The caller does not see
+that message; a Function that wants to tell its caller something returns a normal
+value. For **minimal**, the result is `{"hello":"world"}`.
 HTML comments give the test inputs and expected results beside each source block.
 
 The local test sends all 36 examples through this repository's deployment
@@ -90,7 +95,7 @@ def main(params):
 
 ### Python: failure
 
-Expected failure: `ValueError: Example failure`.
+Expected failure: log line `handler error: ValueError: Example failure`.
 
 <!-- function-example {"language":"python","kind":"failure","input":{},"logs":[],"error":"ValueError: Example failure"} -->
 
@@ -155,7 +160,7 @@ export function main(params) {
 
 ### JavaScript: failure
 
-Expected failure: `Error: Example failure`.
+Expected failure: log line `handler error: Error: Example failure`.
 
 <!-- function-example {"language":"javascript","kind":"failure","input":{},"logs":[],"error":"Error: Example failure"} -->
 
@@ -221,7 +226,7 @@ export function main(params: Record<string, unknown>) {
 
 ### TypeScript: failure
 
-Expected failure: `Error: Example failure`.
+Expected failure: log line `handler error: Error: Example failure`.
 
 <!-- function-example {"language":"typescript","kind":"failure","input":{},"logs":[],"error":"Error: Example failure"} -->
 
@@ -308,7 +313,7 @@ func Main(params map[string]any) (any, error) {
 
 ### Go: failure
 
-Expected failure: `Example failure`.
+Expected failure: log line `handler error: Example failure`.
 
 <!-- function-example {"language":"go","kind":"failure","input":{},"logs":[],"error":"Example failure"} -->
 
@@ -393,7 +398,7 @@ public class Function {
 
 ### Java: failure
 
-Expected failure: `java.lang.IllegalStateException: Example failure`.
+Expected failure: log line `handler error: java.lang.IllegalStateException: Example failure`.
 
 <!-- function-example {"language":"java","kind":"failure","input":{},"logs":[],"error":"java.lang.IllegalStateException: Example failure"} -->
 
@@ -477,7 +482,7 @@ public static class Function {
 
 ### .NET (C#): failure
 
-Expected failure: `InvalidOperationException: Example failure`.
+Expected failure: log line `handler error: InvalidOperationException: Example failure`.
 
 <!-- function-example {"language":"dotnet","kind":"failure","input":{},"logs":[],"error":"InvalidOperationException: Example failure"} -->
 

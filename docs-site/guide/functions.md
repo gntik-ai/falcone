@@ -139,9 +139,13 @@ that address plus `/logs`. Access follows the workspace and activation policy.
 Use `print`, `console.log`, Go's standard output, `System.out.println` or
 `Console.WriteLine`. Output during module initialization is discarded. Call logs
 are limited to 200 lines and 16 KiB, followed by `Further log output omitted`.
-A thrown exception or returned Go error fails the call. The result records the
-error; it does not become an ordinary successful JSON value. User failures,
-timeouts, platform failures and admission refusals have distinct outcomes. Keep
+A thrown exception or returned Go error fails the call. The result is
+`{"error":"The execution failed."}`. The activation has status `failed`, error type
+`execution_failed` and `worker.detail.reason` of `handler_failed`. Open the call's
+log for the cause: `handler error: <type>: <message>` (Go logs the error's text
+without a type). The caller does not see that message; a Function that wants to
+tell its caller something returns a normal value. User failures, timeouts,
+platform failures and admission refusals have distinct outcomes. Keep
 the worker error code when reporting a failure. Never log a secret.
 
 ## Settings and secrets
