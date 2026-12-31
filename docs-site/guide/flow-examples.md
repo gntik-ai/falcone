@@ -545,14 +545,25 @@ nodes:
 
 Accept a signed JSON request from outside Falcone.
 
-**Before you start:** Publish this flow through the API described in [Flows](./flows#make-a-flow). The console does not show the hook address or secret. Read `address` and the secret shown once from `triggers.webhooks[]` in the publication response. With a separate trigger registry, read `triggers.publicWebhooks[]` instead. Export the secret as `HOOK_SECRET` in your shell; do not put it in a file.
+**Before you start:** In the console designer, use the flow below, then choose
+**Publish**. To set this start without YAML, use **How this flow starts** →
+**Add start** → **Over a signed address**, with `example-hook` as the **Address name**.
+See [Set the start in the console](./flows#set-the-start-in-the-console).
+Copy the address and secret from the window before **Hide secret**. Later,
+**Copy address** under **Published starts** copies a full URL; use it as `HOOK_URL`.
+If you lose the secret, choose **New secret**, then **Replace secret**. Copy the new
+secret before **Hide secret**; the previous secret works for ten more minutes.
+Export the secret as `HOOK_SECRET` in your shell; do not put it in a file.
 
-If you already published in the console, get the address with
+Alternatively, publish through the API described in [Flows](./flows#make-a-flow).
+Read `address` and the secret shown once from `triggers.webhooks[]` in the publication
+response. With a separate trigger registry, read `triggers.publicWebhooks[]` instead.
+To manage an address through the API after publishing in the console, get it with
 `GET /v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks`, then get a new secret with
 `POST /v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks/{hookId}/rotate-secret`.
 Save the new secret when it is returned.
 
-The returned address is a path, `/v1/flow-hooks/{hookId}`. Set `API` to the console/API
+The API returns the address as a path, `/v1/flow-hooks/{hookId}`. Set `API` to the console/API
 hostname from [Flows](./flows#sign-in-and-get-a-token), without a trailing slash.
 Export the returned path as `HOOK_ADDRESS`, then build the full URL:
 

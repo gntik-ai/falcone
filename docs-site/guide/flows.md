@@ -361,8 +361,41 @@ Listing a code in `nonRetryableErrors` forces it to stop even if it would otherw
 
 ## Starts
 
-Start manually from the console or API. Declare other starts in YAML under
-`triggers[]`; publishing a version makes them live. See [complete examples](./flow-examples).
+Start manually from the console or API. Set other starts in the console, or write
+YAML under `triggers[]`. See [complete examples](./flow-examples).
+
+### Set the start in the console
+
+In the designer, open **How this flow starts** and choose **Add start**:
+
+- **On a schedule**: choose a preset from **Schedule choices**, or choose
+  **Free cron text** and enter a **Cron expression**. Set **Time zone**, then choose
+  **Preview planned times** to read the **Next five planned times**.
+- **Over a signed address**: enter an **Address name**. The address exists after
+  publishing.
+- **On an event of this workspace**: choose a **Workspace topic**. Use
+  **Add field match** to add up to five matches, entering a **Field** and a
+  **Match value (JSON)** for each. Text needs JSON quotes, for example `"paid"`.
+
+Starts use the published version. Choose **Publish** after every change to apply it.
+After publishing, a window shows each new signed address and its secret once.
+Copy both before choosing **Hide secret**. Later, **Copy address** under
+**Published starts** copies the full URL, including the console's origin.
+If you lose the secret, choose **New secret**, then **Replace secret**, and copy
+its replacement before **Hide secret**. The previous secret works for ten more minutes.
+
+### Published starts
+
+On the flow's page, **Published starts** shows whether each start is **Active** or
+**Paused**, and its **Last run** with a link and status when available. Schedules
+also show the **Next planned run**; event starts show the topic they wait for.
+**Pause** and **Resume** on a schedule or event affect all schedules and events of
+this flow together. Each signed address has its own **Pause** and **Resume**.
+
+### Write starts in YAML
+
+As a second way, declare starts under `triggers[]` in YAML and publish the version.
+The following sections describe these fields.
 
 ### Schedule
 
@@ -376,7 +409,7 @@ a repeated time runs once. Schedules are durable and scoped to the workspace.
 
 Declare `kind: webhook` and a `path` in `triggers`.
 
-Publish webhook flows through the API. The console does not show hook addresses or secrets.
+Publish in the console as described above, or through the API.
 The API returns `triggers.webhooks[]` with a random public `address` path and a
 per-trigger `secret`, shown once. When a separate trigger registry is configured, public-hook
 disclosures are in `triggers.publicWebhooks[]`;
@@ -387,7 +420,7 @@ with the HMAC computed over the raw body without a timestamp prefix. Save each r
 across published versions; removing the trigger or flow removes the address.
 The address is a relative path, `/v1/flow-hooks/{hookId}`. Build the full URL by
 joining `$API` from the sign-in section (without a trailing slash) and the returned address.
-If you already published in the console, get the address with
+To manage an address through the API after publishing in the console, get it with
 `GET /v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks`, then get a new secret with
 `POST /v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks/{hookId}/rotate-secret`.
 Save that secret when it is returned.
@@ -501,10 +534,14 @@ status as the run progresses: `scheduled`, `started`, `retrying`, `completed`, `
 `skipped`, `waiting-approval`. Because a browser `EventSource` cannot send headers, the SSE route
 accepts your low-privilege anon key as `?apikey=`.
 
-**Run history** lists a flow's executions with filters on
-**`flowVersion`**, **`status`**, and **`triggerType`** (cron / webhook / platform-event /
-manual), paged by continuation token. The filters can only *narrow* — the tenant/workspace
-boundary is always injected server-side and cannot be widened.
+Open **Execution history** to find a flow's runs. For native flows, use **Trigger**
+to filter by what started the run: **Manual**, **Scheduled**, **Webhook**,
+**Platform event**, or **Unknown**. Filter by **Version**, **Started after**, and
+**Started before**, or choose **Status**: **Running**, **Completed**, **Failed**,
+**Canceled**, or **Terminated**. Use **Previous** and **Next** to move between pages.
+The API uses `flowVersion` and `StartTime` query terms, `status`, `triggerType`, and
+continuation tokens. Filters only narrow the results; the server always enforces
+the tenant and workspace boundary.
 
 For a running execution, the API supports cancellation (`…/cancellations`) and
 signals (`…/signals/{signalName}`).
