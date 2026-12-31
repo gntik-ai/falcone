@@ -14,9 +14,9 @@ type EditState = { id: string; json: string; target: Target; trigger: HTMLElemen
 type Notice = { scope: 'page' | 'edit'; message: string } | null
 type Row = { key: string; row: PgRow }
 
-// The busy flag lives in the page, above this component, so a database, schema or table change can never
-// remount the editor into a non-busy state (legacy keeps the same guard). Mutations capture their target when they start.
-export function PostgresDataEditor({ target, mutations, onBack }: { target: Target; mutations: Mutations; onBack: () => void }) {
+// The editor stays mounted while the target is retyped, preserving drafts and pending outcomes.
+// Mutations capture their target when they start; the page owns their shared busy flag.
+export function PostgresDataEditor({ target, ready, mutations, keys, onBack }: { target: Target; ready: boolean; mutations: Mutations; keys: ReturnType<typeof useKeys>; onBack: () => void }) {
   const { t, i18n } = useCopy(), announce = useAnnounce(), toast = useToast()
   const { workspaceId, databaseName, schemaName, tableName } = target
   const targetKey = `${workspaceId}|${databaseName}|${schemaName}|${tableName}`
@@ -26,7 +26,6 @@ export function PostgresDataEditor({ target, mutations, onBack }: { target: Targ
   const [pageSize, setPageSize] = useState(25), [pager, setPager] = useState<Pager>({ key: targetKey, cursor: undefined, stack: [] })
   const [newRowJson, setNewRowJson] = useState('{}'), [edit, setEdit] = useState<EditState | null>(null), [notice, setNotice] = useState<Notice>(null)
   const [deleting, setDeleting] = useState<{ id: string; trigger: HTMLElement | null } | null>(null)
-  const keys = useKeys(workspaceId)
   const rowsHeading = useRef<HTMLDivElement>(null), insertButton = useRef<HTMLButtonElement>(null), editArea = useRef<HTMLTextAreaElement>(null)
   const token = useRef(0), mounted = useRef(true), lastEdit = useRef<EditState | null>(null), deleted = useRef(false)
   if (edit) lastEdit.current = edit
@@ -40,6 +39,7 @@ export function PostgresDataEditor({ target, mutations, onBack }: { target: Targ
 
   const loadRows = useCallback(async (silent = false): Promise<void> => {
     const mine = ++token.current
+    if (!ready) return
     if (!silent) {
       setRowsState({ status: 'loading', rows: [], count: null, next: undefined, failure: null })
       feedback.current.announce(feedback.current.t('rows.loading'), 'polite')
@@ -51,11 +51,10 @@ export function PostgresDataEditor({ target, mutations, onBack }: { target: Targ
       // Rows from before a failure are cleared, never shown as fresh.
       if (mounted.current && mine === token.current) setRowsState({ status: 'error', rows: [], count: null, next: undefined, failure: failureOf(cause) })
     }
-  }, [stable, pageSize, page.cursor, filters])
+  }, [stable, ready, pageSize, page.cursor, filters])
   const reloadRef = useRef(loadRows)
   useLayoutEffect(() => { reloadRef.current = loadRows }, [loadRows])
-  const reloadKeys = keys.reload
-  useEffect(() => { void loadRows(); void reloadKeys() }, [loadRows, reloadKeys])
+  useEffect(() => { void loadRows(); return () => { token.current++ } }, [loadRows])
 
   const resetPager = () => setPager({ key: targetKey, cursor: undefined, stack: [] })
   function addFilter() {
@@ -147,9 +146,10 @@ export function PostgresDataEditor({ target, mutations, onBack }: { target: Targ
   const callout = (scope: 'page' | 'edit') => notice?.scope === scope && <div className="min-w-0"><InlineCallout tone="destructive" title={t('errorTitle')} labels={{ title: t('errorTitle') }} description={notice.message} actions={[]} icon={undefined} dismissible={false} open={true} onDismiss={undefined} className="min-w-0" /></div>
   const opLabel = (op: string) => t(`operators.${op}`)
 
-  return <section aria-label={t('editorLabel')} className="min-w-0 space-y-6" data-testid="pgdata-editor">
-    <div data-pgdata-target="" className="min-w-0"><Heading title={`${schemaName}.${tableName}`} /></div>
+  return <section aria-label={t('editorLabel')} className="min-w-0 space-y-6" data-testid={ready ? 'pgdata-editor' : undefined}>
     {callout('page')}
+    {ready && <>
+    <div data-pgdata-target="" className="min-w-0"><Heading title={`${schemaName}.${tableName}`} /></div>
     <section aria-label={t('filters.title')} className="min-w-0 space-y-4">
       <Heading title={t('filters.title')} />
       {filters.length > 0 && <ul className="flex flex-wrap gap-2" aria-label={t('filters.active')}>{filters.map((filter, index) => <li key={`${filter.columnName}-${filter.operator}-${index}`}>
@@ -178,7 +178,8 @@ export function PostgresDataEditor({ target, mutations, onBack }: { target: Targ
       <Field invalid={false} disabled={false} className="min-w-0"><FieldLabel htmlFor="new-row-json">{t('insert.label')}</FieldLabel>
         <Textarea id="new-row-json" value={newRowJson} onChange={(event) => setNewRowJson(event.target.value)} invalid={false} disabled={false} rows={6} resize="vertical" size="md" className="min-w-0 font-mono" /></Field>
     </FormSection>
-    <KeyPanel target={stable} keys={keys} reload={keys.reload} onError={(text) => setNotice(text === null ? null : { scope: 'page', message: text })} />
+    </>}
+    <div hidden={!ready}><KeyPanel target={stable} keys={keys} reload={keys.reload} onError={(text) => setNotice(text === null ? null : { scope: 'page', message: text })} /></div>
     <Drawer open={edit != null} side="right" onOpenChange={(next) => { if (!next && !mutations.active()) setEdit(null) }}>
       <DrawerContent size="md" showClose={false} closeLabel={t('close')} container={undefined} initialFocus={() => editArea.current} finalFocus={() => lastEdit.current?.trigger?.isConnected ? lastEdit.current.trigger : true} className="min-w-0 max-w-full" data-testid="pgdata-drawer">
         <DrawerHeader><DrawerTitle className="break-all">{t('editDrawer.title', { id: shown?.id ?? '' })}</DrawerTitle><DrawerDescription>{t('editDrawer.description')}</DrawerDescription></DrawerHeader>

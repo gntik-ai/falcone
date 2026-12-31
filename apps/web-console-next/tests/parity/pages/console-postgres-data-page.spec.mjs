@@ -60,11 +60,11 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) test.de
   test('action', async ({ parity: p }) => {
     test.setTimeout(180000);
     await ready(p, h);
-    // Filters send column=op.value, split in lists, and reset the cursor; keys reload with every rows reload.
+    // Filters send column=op.value, split in lists, and reset the cursor without reloading workspace keys.
     h.reset(); await field(p, 'filters.column').fill('id'); await p.page.getByRole('combobox', { name: text(p, 'filters.operator'), exact: true }).click(); await p.page.getByRole('option', { name: 'in', exact: true }).click();
     await field(p, 'filters.valueList').fill('a, b'); await button(p, 'filters.add').click(); await expect(p.page.getByText(text(p, 'rows.empty'), { exact: true })).toBeVisible();
-    expect(h.calls.map(({ method, path }) => `${method} ${path}`).sort()).toEqual([`GET ${h.urls.rows({ filters: [['id', 'in.(a,b)']] })}`, `GET ${h.paths.keys}`].sort());
-    h.reset(); await p.page.getByRole('button', { name: new RegExp(`^${text(p, 'filters.remove').split('{filter}')[0]}`) }).click(); await loaded(p); expect(h.calls.map(({ method }) => method)).toEqual(['GET', 'GET']);
+    expect(h.calls.map(({ method, path }) => `${method} ${path}`).sort()).toEqual([`GET ${h.urls.rows({ filters: [['id', 'in.(a,b)']] })}`].sort());
+    h.reset(); await p.page.getByRole('button', { name: new RegExp(`^${text(p, 'filters.remove').split('{filter}')[0]}`) }).click(); await loaded(p); expect(h.calls.map(({ method }) => method)).toEqual(['GET']);
     // The pager sends page[size] and page[after].
     h.reset(); await button(p, 'pager.next').click(); await expect(rowsTable(p).getByText('acc_26', { exact: true })).toBeVisible(); expect(h.calls.map(({ path }) => path)).toContain(h.urls.rows({ after: 'c1' }));
     await button(p, 'pager.previous').click(); await loaded(p);

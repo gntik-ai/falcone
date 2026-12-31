@@ -30,7 +30,7 @@ test('renders fixture columns, the localized count and revoke only on active key
   expect(within(keys).getByText('syn_anon_01…')).toBeVisible(); expect(within(keys).getByText('syn_svc_01…')).toBeVisible(); expect(within(keys).getAllByRole('button', { name: /^Revocar/ })).toHaveLength(1)
   expect(within(keys).getByRole('button', { name: 'Revocar clave syn_anon_01' })).toBeVisible()
 })
-test('filters send column=op.value, split in lists, reset the cursor and reload keys with every rows reload', async () => {
+test('filters send column=op.value, split in lists, reset the cursor without reloading workspace keys', async () => {
   server = setup({ [`GET ${rowsUrl({ filters: [['id', 'in.(a,b)']] })}`]: fixtures['pg-rows-empty'], [`GET ${rowsUrl({ after: 'c1' })}`]: fixtures['pg-rows-page2'], [`GET ${rowsUrl({ after: 'c1', filters: [['id', 'in.(a,b)']] })}`]: fixtures['pg-rows-empty'] })
   open(); await enterTarget(); await loaded(); fireEvent.click(button('Añadir filtro')); await settle(); expect(count(rowsUrl())).toBe(1)
   click('Siguiente'); await screen.findByText('acc_26'); expect(button('Anterior')).toBeEnabled()
@@ -39,8 +39,8 @@ test('filters send column=op.value, split in lists, reset the cursor and reload 
   const filtered = rowsUrl({ filters: [['id', 'in.(a,b)']] })
   expect(count(filtered)).toBe(1); expect(calls(server).some((call) => call.path.includes('page%5Bafter%5D=c1') && call.path.includes('id='))).toBe(false)
   expect(button('Anterior')).toBeDisabled(); expect(screen.getByText('id in a,b')).toBeVisible()
-  expect(count(keysPath)).toBe(3); expect(screen.getByLabelText('Columna')).toHaveValue('')
-  fireEvent.click(screen.getByRole('button', { name: /^Quitar filtro/ })); await screen.findByText('acc_01'); expect(count(keysPath)).toBe(4); expect(screen.queryByText('id in a,b')).toBeNull()
+  expect(count(keysPath)).toBe(1); expect(screen.getByLabelText('Columna')).toHaveValue('')
+  fireEvent.click(screen.getByRole('button', { name: /^Quitar filtro/ })); await screen.findByText('acc_01'); expect(count(keysPath)).toBe(1); expect(screen.queryByText('id in a,b')).toBeNull()
 })
 test('the pager sends page[size] and page[after], previous restores the first page and size changes reset the cursor', async () => {
   server = setup({ [`GET ${rowsUrl({ after: 'c1' })}`]: fixtures['pg-rows-page2'], [`GET ${rowsUrl({ size: 50 })}`]: fixtures['pg-rows-page1'] })
@@ -151,7 +151,7 @@ test('a network failure clears the previous rows instead of showing them as fres
 test('rows loading shows a skeleton while the request is pending and announces once', async () => {
   let release!: (response: Response) => void
   server = setup({ [`GET ${rowsUrl()}`]: () => new Promise<Response>((resolve) => { release = resolve }) }); open(); await enterTarget()
-  expect(screen.getByTestId('pgdata-rows')).toHaveAttribute('aria-busy', 'true'); expect(screen.queryByRole('table', { name: 'Filas de la tabla' })).toBeNull()
+  expect(await screen.findByTestId('pgdata-rows')).toHaveAttribute('aria-busy', 'true'); expect(screen.queryByRole('table', { name: 'Filas de la tabla' })).toBeNull()
   await act(async () => release(Response.json(fixtures['pg-rows-page1']))); await screen.findByText('acc_01'); expect(screen.getByTestId('pgdata-rows')).toHaveAttribute('aria-busy', 'false')
 })
 test('a late response for a previous target never replaces the current rows', async () => {
