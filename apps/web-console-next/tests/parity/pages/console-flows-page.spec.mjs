@@ -17,6 +17,13 @@ const initialCalls = [
 ];
 const writable = (role) => ['superadmin', 'tenant_owner', 'workspace_admin'].includes(role);
 async function ready(parity) { await expect(surface(parity).getByTitle(flowRows.items[0].name, { exact: true })).toBeVisible(); }
+async function assertRunDenied(parity) {
+  for (const [key, name] of [['runNamed', 'Synthetic published flow'], ['runDisabled', 'Synthetic draft flow']]) {
+    await expect(surface(parity).getByRole('button', { name: copy(parity)[key].replace('{name}', name), exact: true })).toHaveCount(0);
+  }
+  await expect(surface(parity).getByText(copy(parity).runDenied, { exact: true })).toHaveCount(2);
+  expect(calls(parity).filter(({ method, path }) => method === 'POST' && path === triggerPath)).toHaveLength(0);
+}
 async function confirm(parity) {
   const name = parity.locale === 'es' ? 'Ejecutar ahora Synthetic published flow' : 'Run now Synthetic published flow';
   await surface(parity).getByRole('button', { name, exact: true }).click();
@@ -59,7 +66,8 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
       await expect(table.locator('time').first()).toHaveAttribute('datetime', '2026-06-30T12:00:00.000Z');
       await expect(table.locator('time').nth(1)).toHaveAttribute('datetime', '2026-01-01T00:00:00.000Z');
       await expect(table.getByRole('group', { name: copy(parity).rowActions.replace('{name}', 'Synthetic published flow'), exact: true })).toBeVisible();
-      await expect(table.getByRole('button', { name: copy(parity).runDisabled.replace('{name}', 'Synthetic draft flow'), exact: true })).toBeDisabled();
+      if (writable(role)) await expect(table.getByRole('button', { name: copy(parity).runDisabled.replace('{name}', 'Synthetic draft flow'), exact: true })).toBeDisabled();
+      else await assertRunDenied(parity);
       expect(calls(parity)).toEqual(initialCalls);
       if (!writable(role)) { await expect(surface(parity).getByTestId('flows-read-only-indicator')).toBeVisible(); await expect(surface(parity).getByLabel(copy(parity).newName, { exact: true })).toHaveCount(0); }
       await check.assertLocale(parity);
@@ -72,8 +80,12 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
       expect(calls(parity)).toEqual(initialCalls);
       await check.assertRuntimeHealth(parity);
     });
-    for (const action of ['list', 'create', 'run-now']) test(`${action} repeated 401 stays on flows after refresh`, async ({ parity }) => {
+    for (const action of ['list', 'create', 'run-now']) test(action === 'run-now' && !writable(role) ? 'run-now is unavailable to viewers' : `${action} repeated 401 stays on flows after refresh`, async ({ parity }) => {
       if (action === 'create' && !writable(role)) return;
+      if (action === 'run-now' && !writable(role)) {
+        await parity.open(manifest.route); await ready(parity);
+        await assertRunDenied(parity); await check.assertRuntimeHealth(parity); return;
+      }
       const endpoint = action === 'list' ? 'flows.list' : action === 'create' ? 'flows.post' : 'flows.schedule.trigger';
       const path = action === 'run-now' ? triggerPath : flowsPath;
       const method = action === 'list' ? 'GET' : 'POST';
@@ -106,9 +118,11 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
       parity.page.on('request', (request) => { if (request.isNavigationRequest() && request.frame() === parity.page.mainFrame()) documents++; });
       await history.click(); await expect(parity.page.getByTestId('console-flow-history-page')).toBeVisible(); expect(documents).toBe(0);
       await parity.open(manifest.route); await ready(parity); const before = documents;
-      await confirm(parity); await expect(surface(parity).getByRole('link', { name: copy(parity).viewRun, exact: true })).toHaveAttribute('href', '/console/flows/f1/runs/synthetic-execution');
-      expect(documents).toBe(before);
-      expect(calls(parity).filter(({ method, path }) => method === 'POST' && path === triggerPath)).toEqual([{ method: 'POST', path: triggerPath, body: {} }]);
+      if (writable(role)) {
+        await confirm(parity); await expect(surface(parity).getByRole('link', { name: copy(parity).viewRun, exact: true })).toHaveAttribute('href', '/console/flows/f1/runs/synthetic-execution');
+        expect(documents).toBe(before);
+        expect(calls(parity).filter(({ method, path }) => method === 'POST' && path === triggerPath)).toEqual([{ method: 'POST', path: triggerPath, body: {} }]);
+      } else await assertRunDenied(parity);
       if (writable(role)) {
         await parity.open(manifest.route, { 'flows.list': 'empty' });
         await button(parity, 'emptyAction').click(); await expect(surface(parity).getByLabel(copy(parity).newName, { exact: true })).toBeFocused();
@@ -145,20 +159,22 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
     });
     test('accessibility', async ({ parity }) => {
       await parity.open(manifest.route); await ready(parity);
-      const run = surface(parity).getByRole('button', { name: copy(parity).runNamed.replace('{name}', 'Synthetic published flow'), exact: true });
-      await run.focus(); await parity.page.keyboard.press('Enter');
-      const dialog = parity.page.getByRole('alertdialog');
-      await expect(dialog).toBeVisible();
-      // Visibility includes the kit's opening frame; axe needs the settled surface.
-      await expect(dialog).not.toHaveAttribute('data-starting-style', '');
-      await expect(dialog).toHaveCSS('opacity', '1');
-      await dialog.evaluate(async (popup) => {
-        await Promise.all(popup.getAnimations({ subtree: true }).map((animation) => animation.finished));
-      });
-      await check.assertAccessibility(parity);
-      await dialog.getByRole('button', { name: copy(parity).cancel, exact: true }).click(); await expect(run).toBeFocused();
-      const draft = surface(parity).getByRole('button', { name: copy(parity).runDisabled.replace('{name}', 'Synthetic draft flow'), exact: true });
-      const described = await draft.getAttribute('aria-describedby'); await expect(parity.page.locator(`[id="${described}"]`)).toHaveText(copy(parity).disabledReason);
+      if (writable(role)) {
+        const run = surface(parity).getByRole('button', { name: copy(parity).runNamed.replace('{name}', 'Synthetic published flow'), exact: true });
+        await run.focus(); await parity.page.keyboard.press('Enter');
+        const dialog = parity.page.getByRole('alertdialog');
+        await expect(dialog).toBeVisible();
+        // Visibility includes the kit's opening frame; axe needs the settled surface.
+        await expect(dialog).not.toHaveAttribute('data-starting-style', '');
+        await expect(dialog).toHaveCSS('opacity', '1');
+        await dialog.evaluate(async (popup) => {
+          await Promise.all(popup.getAnimations({ subtree: true }).map((animation) => animation.finished));
+        });
+        await check.assertAccessibility(parity);
+        await dialog.getByRole('button', { name: copy(parity).cancel, exact: true }).click(); await expect(run).toBeFocused();
+        const draft = surface(parity).getByRole('button', { name: copy(parity).runDisabled.replace('{name}', 'Synthetic draft flow'), exact: true });
+        const described = await draft.getAttribute('aria-describedby'); await expect(parity.page.locator(`[id="${described}"]`)).toHaveText(copy(parity).disabledReason);
+      } else await assertRunDenied(parity);
       await check.assertAccessibility(parity); await check.assertLocale(parity);
     });
     test('kit-conformance', async ({ parity }) => {
@@ -166,10 +182,13 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
       await expect(surface(parity).getByRole('searchbox')).toHaveCount(0); await check.assertLocale(parity);
     });
     test('runtime-health', async ({ parity }) => {
-      await parity.open(manifest.route, { 'flows.schedule.trigger': '500' }); await ready(parity); await confirm(parity);
-      await expect(surface(parity).getByTestId('flow-run-now-error')).toHaveText(copy(parity).errors.server);
-      await expect(parity.page.locator('[aria-live="assertive"], [role="alert"]').filter({ hasText: copy(parity).errors.server })).toContainText(copy(parity).errors.server);
-      expect(new URL(parity.page.url()).pathname).toMatch(/\/console\/flows$/);
+      await parity.open(manifest.route, { 'flows.schedule.trigger': '500' }); await ready(parity);
+      if (writable(role)) {
+        await confirm(parity);
+        await expect(surface(parity).getByTestId('flow-run-now-error')).toHaveText(copy(parity).errors.server);
+        await expect(parity.page.locator('[aria-live="assertive"], [role="alert"]').filter({ hasText: copy(parity).errors.server })).toContainText(copy(parity).errors.server);
+        expect(new URL(parity.page.url()).pathname).toMatch(/\/console\/flows$/);
+      } else await assertRunDenied(parity);
       if (writable(role)) for (const variant of ['403', '404', '409', '429', '500', 'network']) {
         await parity.open(manifest.route, { 'flows.post': variant }); await ready(parity);
         await surface(parity).getByLabel(copy(parity).newName, { exact: true }).fill('Keep this name'); await button(parity, 'create').click();
