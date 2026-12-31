@@ -8,8 +8,8 @@ import { Action, DataGrid, FailureView, Heading, Loading, NoRows } from './parts
 
 export type KeysState = { status: 'loading' | 'ready' | 'error'; items: ApiKeyRecord[]; failure: Failure | null }
 
-// Keys are listed on every effect-driven rows reload, as legacy does (PostgresDataEditor.tsx:147-150).
-export function useKeys(workspaceId: string) {
+// Key loading depends on the workspace, independently of the current table and rows query.
+export function useKeys(workspaceId: string, enabled: boolean) {
   const [state, setState] = useState<KeysState>({ status: 'loading', items: [], failure: null })
   const token = useRef(0), live = useRef(true)
   useEffect(() => { live.current = true; return () => { live.current = false } }, [])
@@ -23,6 +23,17 @@ export function useKeys(workspaceId: string) {
       if (live.current && mine === token.current) setState({ status: 'error', items: [], failure: failureOf(cause) })
     }
   }, [workspaceId])
+  const loadedWorkspace = useRef('')
+  useEffect(() => {
+    // Invalidate in-flight reads when the workspace changes, even before a target is ready.
+    return () => { token.current++; loadedWorkspace.current = '' }
+  }, [workspaceId])
+  useEffect(() => {
+    if (enabled && workspaceId && loadedWorkspace.current !== workspaceId) {
+      loadedWorkspace.current = workspaceId
+      void reload()
+    }
+  }, [enabled, workspaceId, reload])
   return { state, reload }
 }
 

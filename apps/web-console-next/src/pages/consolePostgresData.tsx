@@ -1,9 +1,10 @@
-import { Fragment, useCallback, useLayoutEffect, useRef, useState, type ComponentProps } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from 'react'
 import { Badge, EmptyState, Field, FieldLabel, I18nProvider, Link, LiveAnnouncer, Page, SimpleSelect, Text, ToastProvider, useHasLiveAnnouncer } from '@gntik-ai/ui'
 import { PageHeader, PageToolbar } from '@gntik-ai/blocks'
 import { useConsoleContext } from '../shell/context'
 import { usePermissions } from '../shell/permissions'
 import { PostgresDataEditor, type Mutations } from './consolePostgresData/Editor'
+import { useKeys } from './consolePostgresData/Keys'
 import { focusRing, useCopy } from './consolePostgresData/copy'
 import { Empty, FailureView, Heading, Loading, Prompt, TextField } from './consolePostgresData/parts'
 import { LocalizedToaster } from './consolePostgresData/Toaster'
@@ -34,16 +35,28 @@ export default function ConsolePostgresDataPage() {
   }, [])
   const mutations: Mutations = { busy, active: () => pending.current > 0, track }
   const workspaceId = context.activeWorkspaceId
-  const ready = database.trim() !== '' && table.trim() !== ''
+  const [selection, setSelection] = useState({ database: '', schema: 'public', table: '' })
+  const [settled, setSettled] = useState(false)
+  useEffect(() => {
+    if (!database.trim() || !table.trim()) return
+    const timer = setTimeout(() => {
+      setSelection({ database: database.trim(), schema: schema.trim() || 'public', table: table.trim() })
+      setSettled(true)
+    }, 500)
+    return () => clearTimeout(timer)
+  }, [database, schema, table])
+  const ready = settled && selection.database !== '' && selection.table !== '' && database.trim() === selection.database && (schema.trim() || 'public') === selection.schema && table.trim() === selection.table
+  const keys = useKeys(workspaceId ?? '', ready)
   useLayoutEffect(() => { if (focusDb.current) { focusDb.current = false; dbInput.current?.focus() } }, [database, table])
-  function back() { focusDb.current = true; setDatabase(''); setSchema('public'); setTable('') }
+  function back() { focusDb.current = true; setDatabase(''); setSchema('public'); setTable(''); setSettled(false); setSelection({ database: '', schema: 'public', table: '' }) }
   const fields = <div className="grid w-full min-w-0 gap-x-4 gap-y-5 sm:grid-cols-3">
     {([['pg-db', 'fields.database', 'placeholders.database', database, setDatabase], ['pg-schema', 'fields.schema', 'placeholders.schema', schema, setSchema], ['pg-table', 'fields.table', 'placeholders.table', table, setTable]] as const).map(([id, label, placeholder, value, set]) =>
-      <TextField key={id} id={id} label={t(label)} placeholder={t(placeholder)} value={value} onChange={set} inputRef={id === 'pg-db' ? dbInput : undefined} />)}
+      <TextField key={id} id={id} label={t(label)} placeholder={t(placeholder)} value={value} onChange={(next) => { setSettled(false); set(next) }} inputRef={id === 'pg-db' ? dbInput : undefined} />)}
   </div>
   const body = !workspaceId ? <WorkspaceGate /> : <>
     <PageToolbar search="" defaultSearch="" onSearchChange={undefined} searchLabel={t('targetLabel')} searchPlaceholder={t('targetLabel')} views={[]} view="" defaultView="" onViewChange={undefined} primaryAction={null} aria-label={t('targetLabel')} className="pgdata-toolbar min-w-0" filters={fields} />
-    {ready ? <PostgresDataEditor target={{ workspaceId, databaseName: database.trim(), schemaName: schema.trim() || 'public', tableName: table.trim() }} mutations={mutations} onBack={back} /> : <Prompt title={t('prompt')} />}
+    {!ready && <Prompt title={t('prompt')} />}
+    {selection.database && selection.table ? <PostgresDataEditor ready={ready} target={{ workspaceId, databaseName: selection.database, schemaName: selection.schema, tableName: selection.table }} mutations={mutations} keys={keys} onBack={back} /> : null}
   </>
   return <I18nProvider locale={i18n.language} messages={{ 'common.close': t('close'), 'common.cancel': t('cancel'), 'common.loading': t('rows.loading'), 'common.copy': t('keys.copy'), 'common.copied': t('keys.copied'), 'common.copyFailed': t('copyFailed') }}><Announcer><ToastProvider timeout={5000} limit={3} toastManager={undefined}>
     <Page width="wide" title={null} description={null} actions={null} actionBar={null} actionBarLabel={t('title')} className="pgdata min-w-0 space-y-6 wrap-anywhere" data-testid="postgres-data-page"
