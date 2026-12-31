@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Field, FieldLabel, Input, Tabs, TabsList, TabsPanel, TabsTab, Text, Timestamp, useAnnounce } from '@gntik-ai/ui'
 import { StatusTimeline } from '@gntik-ai/blocks'
+import { usePermissions } from '../../shell/permissions'
 import type { StorageState } from './useStorage'
 import { bytes, focus, focusRing, useCopy } from './copy'
 import { Action, Details, Empty, FailurePanel, Heading, Loading, Table, TextField } from './States'
@@ -10,6 +11,8 @@ export function Detail({ state: s }: { state: StorageState }) {
   const { t, i18n } = useCopy()
   const uploadRef = useRef<HTMLInputElement>(null)
   const announce = useAnnounce()
+  const { can } = usePermissions()
+  const canUpload = can('bucket.write')
   useEffect(() => { if (s.appended > 0) announce(t('appended', { count: s.appended }), 'polite') }, [s.appended, s.objects.data?.items.length, announce, t])
   useEffect(() => { if (s.showUpload) uploadRef.current?.focus() }, [s.showUpload])
   const bucket = s.bucket
@@ -39,7 +42,7 @@ export function Detail({ state: s }: { state: StorageState }) {
       </TabsList>
       <TabsPanel value="objects" className="min-w-0 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2"><div id="storage-objects-heading" tabIndex={-1} className={focusRing}><Heading title={t('objects')} description={t('objectsDescription')} level="h3" /></div>
-          <Action id="storage-upload-trigger" aria-expanded={s.showUpload} aria-controls="storage-upload-form" onClick={() => s.setShowUpload(!s.showUpload)}>{t(s.showUpload ? 'close' : 'uploadObject')}</Action></div>
+          {canUpload && <Action id="storage-upload-trigger" aria-expanded={s.showUpload} aria-controls="storage-upload-form" onClick={() => s.setShowUpload(!s.showUpload)}>{t(s.showUpload ? 'close' : 'uploadObject')}</Action>}</div>
         {s.showUpload && <form id="storage-upload-form" data-testid="storage-upload" className="min-w-0 space-y-4 rounded-lg border border-border p-4" aria-busy={s.mutations.upload.busy} onSubmit={(event) => { event.preventDefault(); if (!s.mutations.upload.failure) void s.perform('upload') }}>
           {s.mutations.upload.failure && <FailurePanel section="upload" failure={s.mutations.upload.failure} retry={() => { void s.perform('upload', true) }} busy={s.mutations.upload.busy} autoFocus={true} close={() => { s.dismiss('upload'); queueMicrotask(() => focus('storage-upload-submit')) }} back={backBuckets} backLabel={t('backBuckets')} />}
           <TextField id="storage-upload-key" label={t('uploadKey')} help={t('uploadKeyHelp')} placeholder={t('uploadKeyPlaceholder')} value={s.key} onChange={s.setKey} busy={s.mutations.upload.busy} inputRef={uploadRef} />
@@ -61,7 +64,7 @@ export function Detail({ state: s }: { state: StorageState }) {
             { id: 'type', header: t('contentType'), sortable: false, cell: (row) => value(row.contentType) },
             { id: 'modified', header: t('lastModifiedAt'), sortable: false, cell: (row) => date(row.timestamps?.lastModifiedAt) },
             { id: 'etag', header: t('etag'), sortable: false, cell: (row) => value(row.etag) },
-          ]} /> : <Empty title={t('noObjects')} description={t('noObjectsDescription')} action={<Action onClick={() => s.setShowUpload(true)}>{t('uploadFirst')}</Action>} />}
+          ]} /> : <Empty title={t('noObjects')} description={t('noObjectsDescription')} action={canUpload ? <Action onClick={() => s.setShowUpload(true)}>{t('uploadFirst')}</Action> : undefined} />}
           {cursor && <Action busy={s.objects.busy} onClick={() => { void s.loadObjects(bucket, cursor) }}>{t(s.objects.busy ? 'loading' : 'next')}</Action>}
         </>}
         {s.objectKey && <section className="min-w-0 space-y-4" aria-label={t('metadata')}>
@@ -77,7 +80,7 @@ export function Detail({ state: s }: { state: StorageState }) {
         </section>}
       </TabsPanel>
       <TabsPanel value="presigned" className="min-w-0 space-y-4"><Heading title={t('presigned')} description={t('presignDescription')} level="h3" />
-        {!s.objectKey ? <Text as="p" variant="body" tone="muted">{t('selectObject')}</Text> : <>
+        {!can('bucket.read') ? <Text as="p" variant="body" tone="muted">{t('presignDenied')}</Text> : !s.objectKey ? <Text as="p" variant="body" tone="muted">{t('selectObject')}</Text> : <>
           <Text as="p" variant="body" tone="default">{t('selectedObject', { key: s.objectKey })}</Text>
           <Action busy={s.presigned.busy} onClick={() => { void s.generate() }}>{t(s.presigned.busy ? 'generating' : 'generate')}</Action>
           {s.presigned.failure ? <FailurePanel section="presign" failure={s.presigned.failure} busy={s.presigned.busy} retry={() => { void s.generate() }} back={backObjects} backLabel={t('backObjects')} /> : s.presigned.busy && <Loading label={t('loading')} />}

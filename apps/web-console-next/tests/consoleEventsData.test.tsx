@@ -11,7 +11,9 @@ import es from '../src/locales/es/pages.console-events-data-page.json'
 import en from '../src/locales/en/pages.console-events-data-page.json'
 const context = vi.hoisted(() => ({ value: {} as Record<string, unknown>, roles: ['superadmin'] }))
 vi.mock('../src/shell/context', () => ({ useConsoleContext: () => context.value }))
-vi.mock('../src/shell/permissions', () => ({ usePermissions: () => getConsolePermissions(context.roles) }))
+vi.mock('../src/shell/permissions', () => ({ usePermissions: () => getConsolePermissions(context.roles, {
+  identity: { tenantId: 't1', workspaceIds: ['ws-1'] }, workspace: { id: 'ws-1', tenant_id: 't1' }
+}) }))
 const list = '/v1/events/workspaces/ws-1/topics', publish = `${list}/synthetic-orders/publish`, consume = `${list}/synthetic-orders/messages?maxMessages=10`
 let requests: ReturnType<typeof strictFetch>
 const setup = (routes: Record<string, unknown> = {}) => { requests = strictFetch({ [`GET ${list}`]: topics, ...routes }) }
@@ -95,19 +97,29 @@ test.each(['publish', 'consume', 'create'] as const)('%s locks operations but al
   expect(calls()).toHaveLength(op === 'create' ? 3 : 2)
 })
 test.each(['tenant_developer', 'tenant_viewer', 'workspace_viewer', 'platform_operator', 'platform_team'])('%s sees read-only copy and can consume without write panels', async (role) => {
-  login([role]); setup({ [`GET ${consume}`]: { items: [], status: 'empty' } }); open(); await ready()
+  login([role]); context.roles = [role]; setup({ [`GET ${consume}`]: { items: [], status: 'empty' } }); open(); await ready()
   expect(screen.getByText(es.readDescription)).toBeVisible(); expect(screen.getAllByText(es.readBadge).length).toBeGreaterThan(0); expect(screen.getByText(es.readNote)).toBeVisible()
   expect(screen.queryByRole('textbox')).toBeNull(); expect(screen.queryByRole('button', { name: es.create })).toBeNull()
   pick(); click(es.consume); await screen.findByText(es.noMessages)
 })
-test.each(['superadmin', 'platform_admin', 'tenant_owner', 'tenant_admin', 'workspace_owner', 'workspace_admin'])('%s sees the legacy structural-write controls', async (role) => {
-  login([role]); setup(); open(); await ready()
+test.each(['superadmin', 'platform_admin', 'tenant_owner', 'tenant_admin'])('%s sees the legacy structural-write controls', async (role) => {
+  login([role]); context.roles = [role]; setup(); open(); await ready()
   expect(screen.getByText(es.description)).toBeVisible()
   expect(screen.getByText(es.writeBadge)).toBeVisible()
   expect(screen.getByRole('textbox', { name: es.newTopic })).toBeVisible()
   expect(screen.getByRole('textbox', { name: jsonLabel })).toBeVisible()
   expect(screen.queryByText(es.readNote)).toBeNull()
   expect(calls()).toEqual([{ method: 'GET', path: list, body: undefined }])
+})
+// #2397: the model gives these roles topic.admin but not topic.publish, and the API refuses the publish.
+test.each(['workspace_owner', 'workspace_admin'])('%s creates topics and is not offered publishing', async (role) => {
+  login([role]); context.roles = [role]; setup(); open(); await ready()
+  expect(screen.getByText(es.manageDescription)).toBeVisible()
+  expect(screen.getByText(es.manageNote)).toBeVisible()
+  expect(screen.getByText(es.writeBadge)).toBeVisible()
+  expect(screen.getByRole('textbox', { name: es.newTopic })).toBeVisible()
+  expect(screen.queryByRole('textbox', { name: jsonLabel })).toBeNull()
+  expect(document.getElementById('events-publish-button')).toBeNull()
 })
 test('empty topics, before poll, empty poll and timeout preserve the legacy states', async () => {
   setup({ [`GET ${list}`]: { items: [] } }); const view = open(); await screen.findByText(es.empty); view.unmount()
@@ -176,4 +188,13 @@ test('an operation 500 keeps earlier messages, announces the failure and preserv
   await screen.findByText('synthetic-error'); expect(screen.getByText(es.errorTitle)).toBeVisible()
   expect(screen.getByRole('tree', { name: es.messageValue.replace('{index}', '1') })).toBeVisible(); expect(screen.getByRole('textbox', { name: jsonLabel })).toHaveValue('{"keep":true}')
   await waitFor(() => expect(document.querySelector('[data-live-announcer="assertive"]')).toHaveTextContent(es.errorTitle))
+})
+
+// #2397: a role with topic.publish in the workspace publishes, without the structural controls.
+test('a workspace developer is offered publishing but not topic creation', async () => {
+  login(['tenant_developer', 'workspace_developer']); context.roles = ['tenant_developer', 'workspace_developer']
+  setup({ [`POST ${publish}`]: { offset: 4 } }); open(); await ready(); pick(); type(jsonLabel, '{}'); click(es.publish)
+  await expectSuccess(es.published.replace('{topic}', 'synthetic-orders'))
+  expect(document.getElementById('events-create-button')).toBeNull()
+  expect(screen.getByText(es.publishBadge)).toBeVisible()
 })

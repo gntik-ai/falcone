@@ -9,6 +9,7 @@
 import pg from 'pg';
 import * as store from './tenant-store.mjs';
 import { canManageTenant } from './tenant-scope.mjs';
+import { can } from './model-authz.mjs';
 import { canAccessWorkspace, isPlatformIdentity, WORKSPACE_ACTIONS } from './workspace-authz.mjs';
 import { withPostgresSsl } from './transport-security.mjs';
 
@@ -18,19 +19,26 @@ const err = (statusCode, code, message) => ({ statusCode, body: { code, message 
 const coll = (items) => ({ items, page: { total: items.length } });
 const D = (s) => decodeURIComponent(s);
 
+// Who may browse a mapped database: a caller with `database.read` (or `database.admin`) in its
+// workspace, a tenant owner/admin of its tenant, or the platform. Listing and opening share this rule.
+function canBrowseDatabase(identity, row) {
+  if (!canAccessWorkspace(identity, row, WORKSPACE_ACTIONS.database)) return false;
+  const scope = { tenantId: row?.tenant_id, workspaceId: row?.workspace_id };
+  return canManageTenant(identity, row?.tenant_id)
+    || can(identity, 'database.read', scope) || can(identity, 'database.admin', scope);
+}
+
 // Tenant-scope guard for the by-name database browse routes (route auth is only
 // `authenticated`, so any verified caller reaches these). A database is owned by
 // the tenant recorded in `workspace_databases`; the platform control DB
 // `in_falcone` (and any unmapped system DB) has no such row. Mirrors the P0
 // browse fixes (ISO-MONGO/ISO-EVENTS): platform callers (superadmin/internal) may
-// browse any DB; a tenant caller may browse ONLY a DB its tenant owns; everything
-// else 404s with NO existence leak. (#551 ISO-PG-META)
+// browse any DB; a tenant caller may browse ONLY a DB its tenant owns and
+// canBrowseDatabase grants; everything else 404s with NO existence leak. (#551 ISO-PG-META)
 async function assertDbScope(ctx) {
   const db = D(ctx.params.db);
   const map = await (ctx.store ?? store).databaseWorkspaceMap(ctx.pool);
-  const owningTenant = map[db]?.tenant_id ?? null;
-  if (!canAccessWorkspace(ctx.identity, map[db], WORKSPACE_ACTIONS.database)
-    || !canManageTenant(ctx?.identity, owningTenant)) {
+  if (!canBrowseDatabase(ctx.identity, map[db])) {
     return err(404, 'PG_DATABASE_NOT_FOUND', `database ${db} not found`);
   }
   return null;
@@ -58,8 +66,8 @@ async function withDb(database, fn, injectedClient = null) {
 async function pgListDatabases(ctx) {
   const map = await (ctx.store ?? store).databaseWorkspaceMap(ctx.pool);
   const platform = isPlatformIdentity(ctx.identity);
-  const allowed = new Set(Object.entries(map).filter(([, row]) => canAccessWorkspace(ctx.identity, row,
-    WORKSPACE_ACTIONS.database)).map(([name]) => name));
+  const allowed = new Set(Object.entries(map).filter(([, row]) => canBrowseDatabase(ctx.identity, row))
+    .map(([name]) => name));
   if (!platform && allowed.size === 0) return ok(200, coll([]));
   const { rows } = await ctx.pool.query(
     `SELECT d.datname, r.rolname AS owner

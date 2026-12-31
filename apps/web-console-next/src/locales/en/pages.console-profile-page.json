@@ -33,6 +33,7 @@
       "workspace_owner": "Workspace owner",
       "workspace_admin": "Workspace administrator",
       "tenant_developer": "Developer · read-only",
+      "workspace_developer": "Workspace developer",
       "tenant_viewer": "Viewer · read-only",
       "none": "No assigned role",
       "unknown": "Role without recognized write permissions"

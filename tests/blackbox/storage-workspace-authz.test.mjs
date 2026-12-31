@@ -104,7 +104,7 @@ test('unbound tenant-realm service accounts cannot read even their own workspace
   assert.equal(calls.length, 0, 'empty bucket list must not call S3');
 });
 
-test('workspace-bound service accounts read only their workspace buckets and cannot write', async t => {
+test('workspace-bound service accounts stay in their workspace, upload with bucket.write and cannot delete', async t => {
   const calls = fakeS3(t);
   const caller = { actorType: 'tenant_member', roles: ['workspace_service_account'],
     workspaceId: 'ws2', workspaceIds: ['ws2'], isServiceAccount: true, tenantId: TENANT };
@@ -121,14 +121,14 @@ test('workspace-bound service accounts read only their workspace buckets and can
   const listing = await STORAGE_HANDLERS.storageListBuckets(context(caller));
   assert.equal(listing.statusCode, 200);
   assert.deepEqual(listing.body.items.map(item => item.resourceId), ['bucket-prod']);
-  for (const handler of ['storagePutObject', 'storageDeleteObject']) {
-    const before = calls.length;
-    const ctx = context(caller); ctx.body = { contentBase64: PAYLOAD.toString('base64') };
-    const denied = await STORAGE_HANDLERS[handler](ctx);
-    assert.equal(denied.statusCode, 403, handler);
-    assert.equal(denied.body.code, 'FORBIDDEN');
-    assert.equal(calls.length, before, 'deny writes before S3');
-  }
+  // #2397: the model grants this role bucket.write, so PUT is allowed; DELETE is unchanged.
+  const upload = context(caller); upload.body = { contentBase64: PAYLOAD.toString('base64') };
+  assert.equal((await STORAGE_HANDLERS.storagePutObject(upload)).statusCode, 201);
+  const beforeDelete = calls.length;
+  const deletion = await STORAGE_HANDLERS.storageDeleteObject(context(caller));
+  assert.equal(deletion.statusCode, 403);
+  assert.equal(deletion.body.code, 'FORBIDDEN');
+  assert.equal(calls.length, beforeDelete, 'deny delete before S3');
   const otherTenant = { ...caller, tenantId: 'another-tenant' };
   const before = calls.length;
   for (const handler of ['storageGetObject', 'storageObjectMetadata', 'storageListObjects']) {
@@ -312,8 +312,9 @@ test('object-key validation still precedes database, authorization and S3', asyn
 
 test('workspace read grants do not widen PUT or DELETE structural authority', async (t) => {
   const calls = fakeS3(t);
+  // #2397: PUT follows bucket.write, which the model grants workspace_developer; DELETE is unchanged.
   for (const role of ['tenant_viewer', 'tenant_developer', 'workspace_viewer', 'workspace_developer', 'workspace_admin']) {
-    for (const handler of ['storagePutObject', 'storageDeleteObject']) {
+    for (const handler of role === 'workspace_developer' ? ['storageDeleteObject'] : ['storagePutObject', 'storageDeleteObject']) {
       const result = await STORAGE_HANDLERS[handler](context(identity(role, ['ws2'])));
       assert.equal(result.statusCode, 403);
       assert.equal(result.body.code, 'FORBIDDEN');

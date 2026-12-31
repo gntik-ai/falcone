@@ -7,7 +7,7 @@ import { getConsolePermissions } from '@in-falcone/console-api/permissions'
 i18n.addResourceBundle('es', 'pages.console-members-page', es)
 i18n.addResourceBundle('en', 'pages.console-members-page', en)
 export const useCopy = () => useTranslation('pages.console-members-page')
-const roleOrder = ['superadmin', 'platform_admin', 'platform_operator', 'platform_team', 'tenant_owner', 'tenant_admin', 'workspace_owner', 'workspace_admin', 'tenant_developer', 'tenant_viewer']
+const roleOrder = ['superadmin', 'platform_admin', 'platform_operator', 'platform_team', 'tenant_owner', 'tenant_admin', 'workspace_owner', 'workspace_admin', 'workspace_developer', 'tenant_developer', 'tenant_viewer']
 export function roleKey(roles: string[]) { return roleOrder.find((role) => roles.includes(role)) ?? (roles.length ? 'unknown' : 'none') }
 export function reasonKey(roles: string[]) {
   const permissions = getConsolePermissions(roles)

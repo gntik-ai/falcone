@@ -3,7 +3,7 @@ import { usePermissions } from '../../shell/permissions'
 
 // The shared permissions module returns Spanish role labels and deny reasons. The page shows its own
 // localized copy instead and keeps only the decision (can) from the shared module.
-const ROLE_ORDER = ['superadmin', 'platform_admin', 'platform_operator', 'platform_team', 'tenant_owner', 'tenant_admin', 'workspace_owner', 'workspace_admin', 'tenant_developer', 'tenant_viewer'] as const
+const ROLE_ORDER = ['superadmin', 'platform_admin', 'platform_operator', 'platform_team', 'tenant_owner', 'tenant_admin', 'workspace_owner', 'workspace_admin', 'workspace_developer', 'tenant_developer', 'tenant_viewer'] as const
 const READ_ONLY_REASONS = new Set(['tenant_developer', 'tenant_viewer'])
 
 export function useRoleCopy() {

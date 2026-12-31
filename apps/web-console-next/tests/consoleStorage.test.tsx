@@ -4,7 +4,7 @@ import { changeLocale } from '../src/i18n'
 import { reconcileCreate } from '../src/pages/consoleStorage/api'
 import frozenSnippets from './frozen-legacy/storage-snippets.json'
 import { storageSnippets } from '../src/pages/consoleStorage/snippets'
-import { click, create, element, fail, open, ready, remove, selectBucket, selectObject, set, setContext, setup, upload } from './consoleStorage-support'
+import { click, create, element, fail, open, ready, remove, selectBucket, selectObject, set, setContext, setRoles, setup, upload } from './consoleStorage-support'
 import { bucket, bucketsPath, createPath, deletePath, exportPath, metadataPath, mockBuckets, mockUsage, objectsPath, presignPath, uploadPath, usagePath } from './parity/pages/console-storage-page.manifest'
 let server: ReturnType<typeof setup>
 afterEach(() => server?.verify())
@@ -163,4 +163,15 @@ for (const kind of ['tenant', 'workspace']) test(`${kind} context switch with an
   expect(screen.queryByRole('alertdialog')).toBeNull(); expect(screen.queryByTestId('storage-failure-create')).toBeNull(); expect(screen.queryByTestId('storage-presigned-result')).toBeNull()
   expect(screen.queryByLabelText('Nombre del bucket (opcional)')).toBeNull(); expect(screen.queryByLabelText('Archivo')).toBeNull(); expect(document.getElementById('storage-heading')).toHaveFocus()
   expect(writes()).toEqual(before); expect(writes().some(({ method }) => method === 'DELETE' || method === 'PUT')).toBe(false)
+})
+
+// #2397: the page offers what the workspace role allows.
+for (const [role, canUpload, canPresign] of [['workspace_developer', true, true], ['workspace_viewer', false, true], ['tenant_developer', false, false]] as const) test(`${role} is offered only its storage actions`, async () => {
+  server = setup(); setRoles([role]); open(); await selectObject()
+  expect(screen.queryByRole('button', { name: 'Subir objeto' }) !== null).toBe(canUpload)
+  expect(screen.queryByRole('button', { name: 'Nuevo bucket' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Eliminar media-assets' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Exportar media-assets' })).toBeNull()
+  fireEvent.click(screen.getByRole('tab', { name: 'URLs prefirmadas' }))
+  expect(screen.queryByRole('button', { name: 'Generar URL de descarga prefirmada' }) !== null).toBe(canPresign)
 })

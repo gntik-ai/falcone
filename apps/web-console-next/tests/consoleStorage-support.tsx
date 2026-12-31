@@ -1,6 +1,7 @@
 import { configure, render, screen, fireEvent, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { vi } from 'vitest'
+import { getConsolePermissions } from '@in-falcone/console-api/permissions'
 import ConsoleStoragePage from '../src/pages/consoleStorage'
 import { strictFetch, login } from './shell-support'
 import { bucket, bucketsPath, createPath, deletePath, endpoints, exportPath, manifestBody, metadataPath, mockBuckets, mockObjectMetadata, mockObjects, mockUsage, nextPath, objectsPath, page2, presignPath, presigned, uploadPath, usagePath } from './parity/pages/console-storage-page.manifest'
@@ -9,10 +10,17 @@ import { bucket, bucketsPath, createPath, deletePath, endpoints, exportPath, man
 process.env.DEBUG_PRINT_LIMIT = '0'
 configure({ asyncUtilTimeout: 5000 })
 const context = vi.hoisted(() => ({ value: {} as Record<string, unknown> }))
+// The page offers writes by role; these behaviour tests run as a role that has all of them.
+const permissions = vi.hoisted(() => ({ roles: ['superadmin'] }))
+export const setRoles = (roles: string[]) => { permissions.roles = roles }
+vi.mock('../src/shell/permissions', () => ({ usePermissions: () => getConsolePermissions(permissions.roles, {
+  identity: { tenantId: 'synthetic-tenant', workspaceIds: ['synthetic-workspace'] },
+  workspace: { id: 'synthetic-workspace', tenant_id: 'synthetic-tenant' }
+}) }))
 vi.mock('../src/shell/context', () => ({ useConsoleContext: () => context.value }))
 export const setContext = (patch: Record<string, unknown> = {}) => { context.value = { activeTenantId: 'synthetic-tenant', activeWorkspaceId: 'synthetic-workspace', tenants: [], workspaces: [], selectWorkspace: vi.fn(), loading: false, error: null, ...patch } }
 export function setup(extra: Record<string, unknown> = {}) {
-  login(['tenant_viewer'], ['synthetic-tenant']); setContext()
+  login(['tenant_viewer'], ['synthetic-tenant']); setContext(); setRoles(['superadmin'])
   return strictFetch({ [`GET ${bucketsPath}`]: mockBuckets(), [`GET ${usagePath}`]: mockUsage(), [`GET ${objectsPath}`]: mockObjects(), [`GET ${nextPath}`]: page2, [`GET ${metadataPath}`]: mockObjectMetadata(), [`POST ${presignPath}`]: presigned, [`POST ${createPath}`]: { bucket }, [`PUT ${uploadPath}`]: { objectKey: 'hello.txt', sizeBytes: 5 }, [`POST ${exportPath}`]: manifestBody, [`DELETE ${deletePath}`]: {}, ...extra })
 }
 export const element = () => <MemoryRouter><ConsoleStoragePage /></MemoryRouter>

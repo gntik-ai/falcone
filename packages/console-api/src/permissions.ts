@@ -38,6 +38,10 @@ export type PermissionAction =
   | 'tenant.audit.read'
   | 'flow.approval.decide'
   | 'flow.run'
+  | WorkspaceDataAction
+
+/** Bucket and topic affordances. `bucket.manage` is deleting or exporting a whole bucket. */
+export type WorkspaceDataAction = 'bucket.read' | 'bucket.write' | 'bucket.admin' | 'bucket.manage' | 'topic.publish'
 
 export type ConsoleRoleTone = 'read-only' | 'write-capable' | 'unknown'
 
@@ -63,6 +67,7 @@ const ROLE_CATALOG: RoleCatalogEntry[] = [
   { id: 'tenant_admin', label: 'Administrador', tone: 'write-capable', reason: null },
   { id: 'workspace_owner', label: 'Propietario de área de trabajo', tone: 'write-capable', reason: null },
   { id: 'workspace_admin', label: 'Administrador de área de trabajo', tone: 'write-capable', reason: null },
+  { id: 'workspace_developer', label: 'Developer de área de trabajo', tone: 'write-capable', reason: null },
   {
     id: 'tenant_developer',
     label: 'Developer · solo lectura',
@@ -130,7 +135,7 @@ const FUNCTION_INVOKE_ROLES = new Set(['workspace_owner', 'workspace_admin', 'wo
 
 // Coarse action allow-lists and explicit Function role gates. Function capabilities additionally
 // enforce the API workspace scope in canPerformFunctionAction.
-const ACTION_ALLOWED_ROLES: Record<PermissionAction, Set<string>> = {
+const ACTION_ALLOWED_ROLES: Record<Exclude<PermissionAction, WorkspaceDataAction>, Set<string>> = {
   'function.invoke': FUNCTION_INVOKE_ROLES,
   'function.deploy': FUNCTION_MUTATION_ROLES,
   'function.update': FUNCTION_MUTATION_ROLES,
@@ -201,7 +206,7 @@ function resolveHighestRole(roles: readonly string[]): RoleCatalogEntry | null {
   return null
 }
 
-function isActionAllowed(roles: readonly string[], action: PermissionAction): boolean {
+function isActionAllowed(roles: readonly string[], action: Exclude<PermissionAction, WorkspaceDataAction>): boolean {
   // Realm configuration uses an explicit server role gate.
   if (action === 'tenant.auth-config.manage' || action === 'flow.run') return roles.some((role) => ACTION_ALLOWED_ROLES[action].has(role))
   if (roles.some((role) => PLATFORM_BYPASS_ROLES.has(role))) {
@@ -230,6 +235,7 @@ export function getConsolePermissions(roles: readonly string[] | null | undefine
       const operation = action === 'workspace.functions.invoke' ? 'invoke' : action.slice('function.'.length)
       return canPerformFunctionAction({ ...functionScope.identity, roles: roleList }, functionScope.workspace, operation as 'deploy' | 'update' | 'delete' | 'rollback' | 'invoke')
     }
+    if (isWorkspaceDataAction(action)) return canPerformWorkspaceDataAction({ ...functionScope?.identity, roles: roleList }, functionScope?.workspace, action)
     return isActionAllowed(roleList, action)
   }
 
@@ -290,4 +296,22 @@ export function canPerformFunctionAction(identity: FunctionIdentity | null | und
         && (scope === 'platform' ? entry.role === 'platform_admin' : scope === 'tenant' || bound)
       || scope === 'tenant' && bound
     )))
+}
+
+const WORKSPACE_DATA_ACTIONS: ReadonlySet<string> = new Set<WorkspaceDataAction>(['bucket.read', 'bucket.write', 'bucket.admin', 'bucket.manage', 'topic.publish'])
+const isWorkspaceDataAction = (action: PermissionAction): action is WorkspaceDataAction => WORKSPACE_DATA_ACTIONS.has(action)
+
+/** Mirrors the API gates of the bucket and topic routes: the model's workspace roles in a bound
+ *  workspace, the tenant's owner/administrator, or a superadmin (`platform_admin` is one to the API). */
+export function canPerformWorkspaceDataAction(identity: FunctionIdentity, workspace: FunctionWorkspace | undefined, action: WorkspaceDataAction): boolean {
+  const roles: readonly string[] = Array.isArray(identity.roles) ? identity.roles : []
+  if (roles.includes('superadmin') || roles.includes('platform_admin')) return true
+  if (!workspace?.id || !workspace.tenant_id || identity.tenantId !== workspace.tenant_id) return false
+  if (roles.some((role) => role === 'tenant_owner' || role === 'tenant_admin')) return true
+  // Deleting and exporting a bucket stay with tenant administration.
+  if (action === 'bucket.manage') return false
+  if (!identity.workspaceIds?.includes(workspace.id)) return false
+  const granting: string[] = action === 'bucket.read' ? ['bucket.read', 'bucket.admin'] : [action]
+  return model.permission_matrix.workspace.some((entry) =>
+    roles.includes(entry.role) && (entry.allowed_actions as string[]).some((allowed) => granting.includes(allowed)))
 }

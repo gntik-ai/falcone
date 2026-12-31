@@ -99,6 +99,7 @@
   "noCustomMetadata": "This object exposes no custom metadata.",
   "value": "Value",
   "presignDescription": "Generate a temporary, scoped URL to download an object without Falcone credentials. It is limited to this bucket, key and download operation; the TTL is clamped to the platform maximum.",
+  "presignDenied": "Your role in this workspace does not allow creating download links.",
   "selectObject": "Select an object in the Objects tab to generate its download URL.",
   "selectedObject": "Selected object: {key}",
   "generate": "Generate presigned download URL",
