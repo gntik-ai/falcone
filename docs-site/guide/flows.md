@@ -1,25 +1,19 @@
-# Flows (Workflow Engine)
+# Flows
 
-**Flows** let a tenant automate multi-step backend logic — query the database, call a
-function, publish an event, wait for a human approval, branch on a condition — as a single
-**durable** workflow. A flow survives worker crashes and restarts: its state lives in the
-platform's durable execution engine, not in a process. You author a flow as a small **YAML
-DSL** (or visually on a canvas), publish an immutable **version**, and run it manually or from a
-**trigger** (schedule, webhook, or platform event).
+## What a flow is
 
-This page is the developer/tenant guide. For the complete DSL spec with a valid YAML example of
-every node type, task type and trigger see the
-[Workflow DSL Reference](/architecture/workflow-dsl-reference); for how it works internally see
-[Flows Architecture](/architecture/flows); for deploy/operate see the
-[Flows Runbook](/architecture/flows-runbook).
+A flow runs backend steps as one durable job. It can query data, call a Function,
+publish an event, or wait for approval. Falcone's native engine saves its state,
+so a worker restart does not lose the run. Publish a draft to make an immutable
+version. Each run keeps the version it started with.
 
-::: tip Status — Preview
-Flows runs on the native engine and is **Preview** under the platform's
-[not-production-ready](/) posture. It requires the native engine and flow workers to be deployed;
-unsupported DSL constructs are rejected at validation or publication.
-:::
+Flows are Preview and follow the platform's [non-production posture](/).
+See [Flow examples](./flow-examples) for a short flow for every step and start.
+The [DSL reference](/architecture/workflow-dsl-reference) describes the full format.
+The native engine and flow workers must be deployed. Unsupported DSL constructs
+are rejected at validation or publication.
 
-## Before using the API examples
+## Sign in and get a token
 
 Ask your operator for the console and identity hostnames, your tenant ID (also the realm),
 tenant slug, workspace ID, and a tenant account allowed to manage and run flows. Replace the
@@ -60,7 +54,41 @@ export FLOW="<flow ID>"
 export EXEC="<execution ID>"
 ```
 
-## Where flows live
+## Make a flow
+
+In the console, open **Flows** in your workspace and create a flow. Open its
+designer. Use **YAML** to paste a complete flow from [Flow examples](./flow-examples),
+choose **Save draft**, then **Publish**. Use **Execution history** to find runs.
+
+A first flow needs no extra resources. It pauses for one second, then completes:
+
+```yaml example=guide-pause
+apiVersion: v1.0
+name: First flow
+nodes:
+  - id: pause
+    type: wait
+    duration: PT1S
+```
+
+Input to try:
+
+```json example-input=guide-pause
+{}
+```
+
+For the API, save an example as `flow.yaml`. Create, validate and publish it:
+
+```bash
+curl -sS -X POST "$API/v1/flows/workspaces/$WS/flows" -H "$H" \
+  -H 'content-type: application/json' \
+  --data "$(jq -Rs '{name: "Example", definition_yaml: .}' < flow.yaml)"
+# Set FLOW to the flowId returned above.
+curl -sS -X POST "$API/v1/flows/workspaces/$WS/flows/$FLOW/validate" -H "$H"
+curl -sS -X POST "$API/v1/flows/workspaces/$WS/flows/$FLOW/versions" -H "$H"
+```
+
+### Where flows live
 
 Everything is scoped to a **workspace** inside your tenant. The API family is rooted at
 `/v1/flows/workspaces/{workspaceId}/…` (`deploy/gateway-config/public-route-catalog.json`).
@@ -82,26 +110,26 @@ credential — never from a client-supplied header.
 | Public webhook delivery | `POST /v1/flow-hooks/{hookId}` | HMAC signature |
 | Manage webhook addresses | `GET .../flows/{flowId}/webhooks` · `POST …/{hookId}/pause` · `…/resume` · `…/rotate-secret` | `data_access` |
 
-## Designing on the canvas
+### Designing on the canvas
 
 The console flow **designer** (`apps/web-console-next/src/pages/consoleFlowDesigner.tsx`,
-`components/flows/**`) is a node graph. Drag node types from the **palette** (populated from the
+`consoleFlowDesigner/`) is a node graph. Drag node types from the **palette** (populated from the
 `GET .../task-types` catalog), connect them, and fill each node's property panel. The designer
-distinguishes the seven node types — `sequence`, `parallel`, `task`, `branch`, `wait`,
-`approval`, `sub-flow` — and renders task inputs from the catalog schema, so a `db.query` task
+distinguishes the node types — `sequence`, `parallel`, `task`, `branch`, `wait`,
+`approval`, `map`, `sub-flow` — and renders task inputs from the catalog schema, so a `db.query` task
 shows the engine/operation/table fields and an `http.request` task shows the URL/method fields.
 
 The canvas position/layout of each node is stored under a free-form `canvasMetadata` block in the
 definition. It **round-trips verbatim and is ignored for execution** — moving a node never changes
 behaviour (`flow-definition.json` `canvasMetadata`).
 
-## YAML editing with schema autocomplete
+### YAML editing with schema autocomplete
 
 A flow is, at heart, a YAML document. The console's **YAML editor**
-(`components/flows/FlowYamlEditor.tsx`, Monaco + `monaco-yaml`) gives you schema-driven
+(`consoleFlowDesigner/FlowYamlEditor.tsx`, Monaco + `monaco-yaml`) gives you schema-driven
 autocomplete and on-the-fly validation: every keystroke runs the same `FLW-E…` semantic rules
-the server enforces, anchoring each diagnostic to the offending line, and the **Save** button is
-disabled while the document is invalid.
+the server enforces, anchoring each diagnostic to the offending line. **Publish** is disabled
+while validation errors remain. **Save draft** is disabled only while saving or publishing.
 
 > [!NOTE]
 > **Comment policy.** While you edit YAML directly, your comments stay in the editor buffer for
@@ -111,22 +139,26 @@ disabled while the document is invalid.
 > always last (`apps/web-console-next/src/pages/consoleFlowDesigner/yaml-serialiser.ts`). Keep anything you must
 > preserve inside fields (`description`, node `name`), not in `#` comments.
 
-## The flow document
+## Steps
+
+### The flow document
 
 A flow document has a fixed shape (schema: `packages/internal-contracts/src/flow-definition.json`,
-`apiVersion: v1.0`):
+`apiVersion: v1.0` or `v1.1`):
 
 | Field | Required | Purpose |
 | --- | --- | --- |
-| `apiVersion` | yes | DSL version — `v1.0` |
+| `apiVersion` | yes | DSL version — `v1.0` or `v1.1`; `map` needs `v1.1` |
 | `name` | yes | Human name |
 | `description` | no | Free text |
 | `inputs` | no | Typed input parameters: `{ <name>: { type, required?, default?, description? } }` (`type` ∈ `string`/`number`/`boolean`/`object`/`array`) |
 | `triggers` | no | Cron / webhook / platform-event declarations (below) |
 | `nodes` | yes (≥1) | The node graph — the **first node is the entry point** |
+| `timeout` | no | Run time limit, such as `PT1H` |
+| `onFailure` | no | One task to run after failure; it can read `${error}` |
 | `canvasMetadata` | no | Editor layout; ignored for execution |
 
-### Node types
+### Step types
 
 | `type` | Required fields | Behaviour |
 | --- | --- | --- |
@@ -136,18 +168,19 @@ A flow document has a fixed shape (schema: `packages/internal-contracts/src/flow
 | `branch` | `arms[]` | Evaluate each arm's `when` (CEL) in order; route to the first truthy arm's `next`, else `default` |
 | `wait` | `duration` | Durable timer for an ISO-8601 duration, then `next` |
 | `approval` | — | Block until a human approval signal (optionally `timeout`), then `next` |
-| `sub-flow` | `flowId`, `flowVersion` | Run another published flow as a child, then `next` |
+| `map` | `collection`, `maxItems`, `maxConcurrency`, `failurePolicy`, `body` | Run a task or child flow for each item; use `v1.1` |
+| `sub-flow` | `flowId` | Run another published flow as a child, then `next`; publication pins the latest version if `flowVersion` is omitted |
 
 Every node has a unique `id` (your stable handle — it is also how the node shows up in
 monitoring). A `branch` needs **at least two arms, or one arm plus a `default`**.
 
-## Task-type reference
+### Task types
 
 Task nodes invoke first-party **activities**. The catalog is fixed
 (`apps/workflow-worker/src/activities/`); each task's input/output schema below is the
 authoritative contract the palette and validator use.
 
-### `db.query` — relational / document query
+#### `db.query` — relational / document query
 
 Runs a PostgreSQL or MongoDB data operation **as your tenant**, under the same RLS / workspace
 scoping as the data API.
@@ -155,6 +188,7 @@ scoping as the data API.
 - **Input:** `engine` (`postgres`|`mongo`, required), `operation` (required), plus
   `databaseName`, `schemaName`, `tableName` / `collectionName`, `rowId` / `documentId`, `filter`,
   `values` / `payload`, `page`.
+- Use `operation: list` to read rows or documents. `query` is not a data API operation.
 - **Output:** `{ status: "success", result }`.
 
 MongoDB queries support literal operations `list`, `get`, `insert`, `update`,
@@ -165,38 +199,40 @@ deletions and `$set`/`$unset` updates can retry; upserts need a fixed `documentI
 Other updates fail with `MONGO_OUTCOME_UNKNOWN` after an uncertain outcome.
 These steps require a configured document database.
 
-### `storage.put` — upload an object
+#### `storage.put` — upload an object
 
 - **Input:** `bucketId`, `objectKey`, `body` (base64), `contentType?` (all but `contentType` required).
 - **Output:** `{ status: "success", objectKey, etag }`.
 
-### `storage.get` — download an object
+#### `storage.get` — download an object
 
 - **Input:** `bucketId`, `objectKey` (required).
 - **Output:** `{ status: "success", objectKey, body (base64), contentType }`.
 
-### `functions.invoke` — call a serverless function
+#### `functions.invoke` — call a serverless function
 
 - **Input:** `actionId` (required), `params?`.
 - **Output:** `{ status: "success", activationId, result }`.
 
-### `events.publish` — publish to the event bus
+#### `events.publish` — publish to the event bus
 
 - **Input:** `topic`, `messages[]` (`{ key?, value }`) (required). The topic is scoped to your
   workspace; an empty `messages` array fails immediately.
 - **Output:** `{ status: "success", topic, published }`.
 
-### `http.request` — outbound HTTP/HTTPS
+#### `http.request` — outbound HTTP/HTTPS
 
 Calls a caller-supplied URL with an **SSRF guard** (it resolves and pins the target IP and blocks
 internal addresses, so a flow cannot be used to reach cluster-internal services). It never
 forwards your platform credentials and strips `authorization`/`cookie`/`x-api-key` headers.
 
-- **Input:** `url` (required), `method?`, `headers?`, `body?`, `timeoutMs?` (≤30000),
-  `maxResponseBytes?` (≤10 MiB).
+- **Input:** `url` (required), `method?`, `headers?`, `body?`, `timeoutMs?` (default 10000; maximum 30000),
+  `maxResponseBytes?` (≤10 MiB). The task output must still fit within 1 MiB,
+  including the response body and headers. A larger `maxResponseBytes` cannot bypass
+  this output limit.
 - **Output:** `{ status: "success", httpStatus, body, headers }`.
 
-### `email.send` — send email
+#### `email.send` — send email
 
 Sends one plain-text message through the mail server configured for the installation
 (Beta, non-production; native workflow worker only). Where no mail server is configured the step
@@ -206,30 +242,94 @@ is not available, and it never silently succeeds.
   breaks), `body?` (plain text, ≤256 KiB). `from` is refused: the sender is set by the platform.
 - **Output:** `{ status: "success", messageId }`.
 
-A message is never sent twice: when it is unclear whether the server accepted it, the step fails
-without a retry.
+When it is unclear whether the server accepted a message, the step fails without
+a retry. Starting a new run can send another message.
 
 > [!IMPORTANT]
-> **Payload limits.** Each activity's serialized input and output are capped at **2 MiB**;
-> exceeding either fails the task with `PAYLOAD_TOO_LARGE` (non-retryable). Keep task inputs and
-> outputs small — pass identifiers, not large blobs.
+> **Payload limits.** Each task's evaluated input, including `functions.invoke`,
+> is capped at **1 MiB** (`INVALID_EXPRESSION`,
+> engine `packages/engine/src/graph/task.ts`). The engine checks this before
+> calling the worker. A literal input above 1 MiB is refused at publication.
+> Serialized task output is capped at **1 MiB** (`OUTPUT_TOO_LARGE`,
+> `apps/workflow-worker/src/native-worker-runtime.mjs`). These failures are
+> non-retryable. Keep task inputs and outputs small — pass identifiers, not large blobs.
 
-## CEL expressions
+#### `llm.complete` — get an AI answer
+
+Use `model`, `connectionId`, and either `prompt` or `messages`. Create an AI
+connection first. The result includes `content`, `usage`, `model` and `finishReason`.
+
+### Loops, child flows and failure steps
+
+A `map` needs `v1.1`. Set a collection, item limit and parallel item limit.
+Its body is one task or child flow. `failurePolicy.mode: continue` collects item
+errors; `fail-fast` stops on the first failure. The run inspector folds item results
+into at most 200 rows. During execution it shows observed counts or “Running”.
+The final output supplies the total.
+
+Publish a child in the same workspace before its parent. A child counts toward
+workspace run quotas. Open its parent run to find the child, including a child
+waiting for approval. RC 1 does not list children in their own flow's run history.
+The parent and child views link to each other.
+
+A published version that uses another flow prevents that flow from being deleted.
+The refusal names the flows that use it (`409 FLOW_IN_USE`).
+Every published version retains its child references, even after a newer version
+removes them. Published versions cannot be removed. Reciprocal references across
+versions can therefore make both flows undeletable.
+
+`onFailure` is one task. It receives `${error}` from the failed run. `timeout`
+sets the run time limit. See the [examples](./flow-examples) for both.
+
+### CEL expressions
 
 `branch` arm conditions (`when`) are **CEL** (Common Expression Language) boolean expressions,
-evaluated against the run's accumulated state. After a task runs, its output is stored in state
-under the **task's node id**, so a downstream branch can read it:
+evaluated against the run's accumulated state. Read a task's output with
+`nodes.<id>.output.<field>` and a declared input with `input.<name>`.
+For example, use `nodes.checkStock.output.status == "success" && input.amount > 1000`.
+Task templates use `${input.amount}`; loop bodies can read `${item}` and `${index}`.
+A whole template preserves the value's type.
 
-```yaml
-- id: decide
-  type: branch
-  arms:
-    - when: 'checkStock.status == "success" && amount > 1000'
-      next: approveLarge
-  default: notify
+This flow reads a public page, then branches on that task's status and the input.
+It needs outbound HTTPS access to `example.org`.
+
+```yaml example=guide-output-branch
+apiVersion: v1.0
+name: Branch on task output
+inputs:
+  amount:
+    type: number
+    required: true
+nodes:
+  - id: checkStock
+    type: task
+    taskType: http.request
+    input:
+      url: https://example.org
+      method: GET
+    next: choose
+  - id: choose
+    type: branch
+    arms:
+      - when: nodes.checkStock.output.status == "success" && input.amount > 1000
+        next: large
+    default: small
+  - id: large
+    type: wait
+    duration: PT2S
+  - id: small
+    type: wait
+    duration: PT1S
 ```
 
-Here `checkStock` is the id of an upstream task and `amount` is a declared flow input.
+Input to try:
+
+```json example-input=guide-output-branch
+{"amount": 4200}
+```
+
+Expected result: After the request succeeds, only `large` runs. With `amount: 100`,
+only `small` runs. A failed request fails the run before the branch.
 
 > [!WARNING]
 > CEL has two rules that trip people up, both enforced by the validator (`FLW-E005`):
@@ -240,14 +340,14 @@ Here `checkStock` is the id of an upstream task and `amount` is a declared flow 
 > Useful built-ins: `has(x.field)`, `size(list)`, comparison/logical operators (`==`, `!=`,
 > `>`, `&&`, `||`), `x != null`.
 
-## Retry policies
+### Retry policies
 
 Any `task` node may carry a `retryPolicy`. The fields map directly onto the engine's activity
 retry/timeout options:
 
 | DSL field | Meaning |
 | --- | --- |
-| `maxAttempts` | Maximum attempts (≥1) |
+| `maxAttempts` | Maximum attempts (1–20) |
 | `backoffCoefficient` | Exponential backoff multiplier (≥1) |
 | `initialInterval` | ISO-8601 duration for the first retry wait (e.g. `PT1S`) |
 | `maximumInterval` | ISO-8601 cap on the retry wait (e.g. `PT30S`) |
@@ -259,30 +359,25 @@ block, payload too large) are **non-retryable** and stop immediately; transient 
 timeout, HTTP 429/502/503/504, broker unavailable) are **retryable** and honour your backoff.
 Listing a code in `nonRetryableErrors` forces it to stop even if it would otherwise retry.
 
-## Triggers
+## Starts
 
-Declare triggers in the document's `triggers[]`. They become live when you **publish** a version.
+Start manually from the console or API. Declare other starts in YAML under
+`triggers[]`; publishing a version makes them live. See [complete examples](./flow-examples).
 
-### Cron
+### Schedule
 
-```yaml
-triggers:
-  - kind: cron
-    schedule: "0 * * * *"   # POSIX cron, 5 fields for native schedules (validated by FLW-E007)
-```
-
-The platform creates a durable schedule scoped to your workspace; the default overlap policy is
-**skip** (no overlapping runs) with a 1-minute catch-up window.
+Use `kind: cron` and a five-field POSIX `schedule`. Set `options.timezone` to an
+IANA zone (default `UTC`). Only `options.overlap: skip` is supported.
+`options.catchupWindow` defaults to `1m` and allows at most `1h`. A missed time
+outside that window is skipped. A missing civil time runs at the next valid minute;
+a repeated time runs once. Schedules are durable and scoped to the workspace.
 
 ### Webhook (with HMAC signing)
 
-```yaml
-triggers:
-  - kind: webhook
-    path: orders-created
-```
+Declare `kind: webhook` and a `path` in `triggers`.
 
-Publishing a flow returns `triggers.webhooks[]` with a random public `address` and a
+Publish webhook flows through the API. The console does not show hook addresses or secrets.
+The API returns `triggers.webhooks[]` with a random public `address` path and a
 per-trigger `secret`, shown once. When a separate trigger registry is configured, public-hook
 disclosures are in `triggers.publicWebhooks[]`;
 `triggers.webhooks[]` retains the separate legacy route secrets, refreshed on each publication,
@@ -290,6 +385,12 @@ for the authenticated `POST /v1/flows/workspaces/{workspaceId}/triggers/webhooks
 That legacy route continues to use `x-platform-webhook-signature: sha256=<hex>`,
 with the HMAC computed over the raw body without a timestamp prefix. Save each route's secret securely. The public address and its secret stay the same
 across published versions; removing the trigger or flow removes the address.
+The address is a relative path, `/v1/flow-hooks/{hookId}`. Build the full URL by
+joining `$API` from the sign-in section (without a trailing slash) and the returned address.
+If you already published in the console, get the address with
+`GET /v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks`, then get a new secret with
+`POST /v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks/{hookId}/rotate-secret`.
+Save that secret when it is returned.
 
 Send `POST /v1/flow-hooks/{hookId}` from outside Falcone without a sign-in. Tenant, workspace,
 and flow are resolved from the stored hook; caller-supplied identity headers cannot change them.
@@ -336,38 +437,19 @@ from logs and audit events.
 
 ### Platform event
 
-```yaml
-triggers:
-  - kind: platform-event
-    topic: beta-events
-    filter:
-      kind: order.created
-      paid: true
-```
-
-`topic` names an existing Events topic in the same workspace; `eventType` is its legacy alias.
+Declare `kind: platform-event`. `topic` names an existing Events topic in the same workspace; `eventType` is its legacy alias.
 Publication refuses foreign, physical and internal topics. An optional `filter` matches at most
 five top-level JSON fields exactly, including their types. Omit it to match every message.
-Executors use one Kafka consumer group per installation
+Event starts use one Kafka consumer group per installation
 (`FLOW_TRIGGER_CONSUMER_GROUP`, default `flows-trigger-consumer`). Native triggers remain in
 Falcone; no trigger is registered in the workflow engine. Registration changes are discovered
 every ten seconds without restarting. Keep the group name identical across executor replicas.
 
 Publication records each partition's next offset. Older messages never start the flow, even if
 another trigger already consumes that topic. Each matching message starts at most one run per
-trigger, using the trigger, topic, partition and offset as its idempotency identity. The input is:
-
-```json
-{
-  "event": {
-    "topic": "evt.Beta.beta-events",
-    "key": "order-1",
-    "headers": {},
-    "value": { "kind": "order.created", "paid": true },
-    "timestamp": "1798588800000"
-  }
-}
-```
+trigger, using the trigger, topic, partition and offset as its idempotency identity.
+The input is an object with `event.topic`, `event.key`, `event.headers`, `event.value` and
+`event.timestamp`. For a complete input, see [Event start](./flow-examples#event-start-with-a-filter).
 
 Falcone declares the optional `event` object input in the definition sent to the native engine;
 the stored definition stays as written. Read message fields with `${input.event.value.<field>}`.
@@ -398,7 +480,7 @@ existing event-triggered flows once, including before starting them manually: ol
 versions may use a sequence form that cannot accept event input. Boot does not backfill missing event registrations.
 Publication captures current topic offsets, so earlier messages never start runs.
 
-## Running and monitoring
+## Look at a run
 
 Start a run manually:
 
@@ -406,29 +488,28 @@ Start a run manually:
 curl -sX POST \
   $API/v1/flows/workspaces/$WS/flows/$FLOW/executions \
   -H "$H" -H 'content-type: application/json' \
-  -d '{"version": 3, "input": {"orderId": "o-123", "amount": 4200}}'
-# → { "executionId": "...", "status": "Running", "version": 3 }
+  -d '{"version": 1, "input": {}}'
+# → { "executionId": "...", "status": "Running", "version": 1 }
 ```
 
 Omit `version` to run the latest published version. Each run is **pinned** to the version it
 started on; publishing a newer version never changes an in-flight run.
 
 **Live node status** streams over SSE from
-`GET .../executions/{executionId}/events`. The console run view
-(`ConsoleFlowRunPage.tsx`, `flowsMonitoringApi.ts`) subscribes and colours each canvas node by
+`GET .../executions/{executionId}/events`. The console run view subscribes and colours each canvas node by
 status as the run progresses: `scheduled`, `started`, `retrying`, `completed`, `failed`,
 `skipped`, `waiting-approval`. Because a browser `EventSource` cannot send headers, the SSE route
 accepts your low-privilege anon key as `?apikey=`.
 
-**Run history** (`ConsoleFlowHistoryPage.tsx`) lists a flow's executions with filters on
+**Run history** lists a flow's executions with filters on
 **`flowVersion`**, **`status`**, and **`triggerType`** (cron / webhook / platform-event /
 manual), paged by continuation token. The filters can only *narrow* — the tenant/workspace
 boundary is always injected server-side and cannot be widened.
 
-Mid-run controls: **cancel** (`…/cancellations`), **retry** (`…/retries`), and **send a signal**
-(`…/signals/{signalName}`).
+For a running execution, the API supports cancellation (`…/cancellations`) and
+signals (`…/signals/{signalName}`).
 
-## Human approvals
+## Approvals
 
 An `approval` node pauses the run until a human approves (or it times out).
 `approvers` allows at most 20 `user:<name or id>` or `role:<role>` entries. Only a matching
@@ -441,29 +522,33 @@ Service accounts match user entries only; API keys match `user:<key id>` only.
 The waiting run shows the allowed entries and decision buttons only to allowed callers.
 The decision audit records the matched entry as `matchedApprover`.
 
-For example:
-
-```yaml
-- id: approveLarge
-  type: approval
-  approvers:
-    - role:workspace_admin
-  timeout: P1D          # optional ISO-8601; on timeout the run continues
-  next: notify
-```
-
 Approve (or reject) by sending the approval signal to the waiting run:
 
 ```bash
 curl -sX POST \
   $API/v1/flows/workspaces/$WS/flows/$FLOW/executions/$EXEC/signals/human-approval \
   -H "$H" -H 'content-type: application/json' \
-  -d '{"approved": true, "actor": "alice", "nodeId": "approveLarge"}'
+  -d '{"approved": true, "nodeId": "review"}'
 ```
 
-If a `timeout` is set and elapses first, the run resumes anyway with the timeout recorded in state
-(so a later branch can react to it). In the console, a node awaiting approval shows the
+Set `onTimeout: reject` to record a rejection and continue, or `onTimeout: fail`
+to fail the run. The default is `fail`. A rejection continues the run. To choose
+a path after the decision, use a branch with `when: nodes.review.output.approved == true`
+for an approval node named `review`, and a default arm for rejection. In the console, a node awaiting approval shows the
 `waiting-approval` status.
+
+## Repeat and cancel
+
+In the run view, choose **Run again** on any finished run to start a new execution.
+Cancel is available for a running execution. The API controls are:
+
+```bash
+curl -sS -X POST "$API/v1/flows/workspaces/$WS/flows/$FLOW/executions/$EXEC/retries" -H "$H"
+curl -sS -X POST "$API/v1/flows/workspaces/$WS/flows/$FLOW/executions/$EXEC/cancellations" -H "$H"
+```
+
+Retry is a new execution; it does not edit the old history. A task's `retryPolicy`
+controls retries within a run. Keep side effects safe to repeat.
 
 ## Quotas and limits
 
@@ -483,90 +568,33 @@ When a dimension is exhausted the API responds **`429`** with
 before any execution is started). Quota gates are checked *before* the engine is touched, so a
 breach never leaves a half-started run.
 
-## A complete example flow
+| Limit | Value | Source |
+| --- | --- | --- |
+| Event-start chain | 5 starts | `apps/control-plane-executor/src/runtime/flow-event-delivery.mjs` |
+| Event value and full input | 256 KiB each | `apps/control-plane-executor/src/runtime/flow-event-delivery.mjs` |
+| Loop | 200 items, 10 at once | `apps/control-plane-executor/src/runtime/native-flow-definition.mjs` |
+| Child flow depth | 5 | `falcone-workflow/packages/engine/src/graph/types.ts` (`MAX_SUB_FLOW_DEPTH`) |
+| Distinct child references | 100 | `apps/control-plane-executor/src/runtime/native-flow-references.mjs` |
+| Run time limit | 30 days | `packages/internal-contracts/src/flow-native-limits.mjs` |
+| Wait duration | 30 days | engine `packages/engine/src/graph/duration.ts` |
+| Email recipients | 20 | `apps/workflow-worker/src/activities/email-send.mjs` |
+| Task input | 1 MiB | engine `packages/engine/src/graph/task.ts` |
+| Task output | 1 MiB | `apps/workflow-worker/src/native-worker-runtime.mjs` |
 
-This document validates against the published schema **and** the `FLW-E…` semantic validator with
-the real task-type catalog (verified with `flow-definition-validator.mjs`):
-
-```yaml
-apiVersion: v1.0
-name: order-fulfilment
-description: >-
-  On a new-order webhook, look up stock, branch on availability, ask a workspace
-  admin to approve large orders, then publish a fulfilment event. Re-checked
-  hourly by a cron trigger.
-inputs:
-  orderId:
-    type: string
-    required: true
-  amount:
-    type: number
-    required: true
-triggers:
-  - kind: webhook
-    path: orders-created
-  - kind: cron
-    schedule: "0 * * * *"
-nodes:
-  - id: root
-    type: sequence
-    steps:
-      - checkStock
-      - decide
-    next: notify
-  - id: checkStock
-    type: task
-    taskType: db.query
-    input:
-      engine: postgres
-      operation: query
-      schemaName: shop
-      tableName: inventory
-    retryPolicy:
-      maxAttempts: 5
-      backoffCoefficient: 2
-      initialInterval: PT1S
-      maximumInterval: PT30S
-      nonRetryableErrors:
-        - SCHEMA_ERROR
-      timeouts:
-        startToClose: PT1M
-  - id: decide
-    type: branch
-    arms:
-      - when: 'checkStock.status == "success" && amount > 1000'
-        next: approveLarge
-    default: notify
-  - id: approveLarge
-    type: approval
-    approvers:
-      - role:workspace_admin
-    timeout: P1D
-    next: notify
-  - id: notify
-    type: task
-    taskType: events.publish
-    input:
-      topic: order.fulfilled
-      messages:
-        - value:
-            status: fulfilled
-```
-
-Create it, validate it, and publish version 1:
-
-```bash
-# 1) create the draft (definition_yaml is the YAML above)
-curl -sX POST $API/v1/flows/workspaces/$WS/flows -H "$H" \
-  -H 'content-type: application/json' \
-  -d "{\"name\":\"order-fulfilment\",\"definition_yaml\": $(jq -Rs . < flow.yaml)}"
-
-# 2) validate (returns FLW-E errors if any)
-curl -sX POST $API/v1/flows/workspaces/$WS/flows/$FLOW/validate -H "$H"
-
-# 3) publish — registers the webhook + cron triggers and returns the webhook secret ONCE
-curl -sX POST $API/v1/flows/workspaces/$WS/flows/$FLOW/versions -H "$H"
-```
+Task timeouts use `retryPolicy.timeouts.startToClose`, `scheduleToClose` and
+`heartbeat`. There is no single maximum for every task: a Function request has a
+90-second deadline. Requests for MongoDB `db.query`, `storage.put`, `storage.get` and `events.publish`
+have a 55-second deadline in `apps/workflow-worker/src/native-worker-runtime.mjs`.
+PostgreSQL `db.query` uses `REQUEST_TIMEOUT_MS`, a default of 10 seconds,
+in that file. `email.send` has a default timeout of 60 seconds in
+`apps/workflow-worker/src/activities/smtp-client.mjs`.
+`http.request` defaults to 10 seconds; `timeoutMs` can raise it to 30 seconds
+(`apps/workflow-worker/src/activities/http-request.mjs`). `llm.complete` has no fixed request
+deadline there; it follows the task lease and cancellation. A shorter configured
+task timeout can stop a request sooner. The workspace concurrency default of 10 and the
+other quota defaults above come from
+`packages/provisioning-orchestrator/src/migrations/121-flow-quota-dimensions.sql`;
+an installation or plan can change them.
 
 ## Validation error codes
 
@@ -581,77 +609,16 @@ The validator returns stable codes (`FLW-E001`…`FLW-E009`) — the same set in
 | `FLW-E004` | A sub-flow's `flowId` + `flowVersion` must resolve |
 | `FLW-E005` | Expressions must parse (CEL) |
 | `FLW-E006` | `taskType` must be in the catalog |
-| `FLW-E007` | A cron `schedule` must be a valid POSIX cron (5 fields for native schedules) |
+| `FLW-E007` | A cron `schedule` must be a valid POSIX cron (5 fields) |
 | `FLW-E008` | A wait `duration` must be a valid ISO-8601 duration, or one `${...}` expression on the native engine |
 | `FLW-E009` | A branch needs ≥2 arms, or 1 arm + a `default` |
 
-See also: [Flows Architecture](/architecture/flows) · [Flows Runbook](/architecture/flows-runbook).
+Runtime errors include `QUOTA_EXCEEDED` (429), `FLOW_CHAIN_LIMIT`,
+`EVENT_TOO_LARGE`, `INVALID_EXPRESSION` (evaluated task input above 1 MiB),
+`OUTPUT_TOO_LARGE` (task output above 1 MiB), and `CAPABILITY_UNAVAILABLE`.
+`APPROVER_NOT_ALLOWED` (403) refuses an approval; retry
+`APPROVER_IDENTITY_UNAVAILABLE_RETRY` (503) when identity lookup recovers.
+Public hooks use 401 for unknown, paused, expired or incorrectly signed requests,
+400 for invalid input, and 429 with `Retry-After` for admission limits.
 
-Native cron schedules accept `options.timezone` (IANA name, default `UTC`) and
-`options.catchupWindow` (default `1m`, maximum `1h`). Native overlap supports only
-`skip`. A missing civil time runs at the next valid minute; a repeated time runs
-once. The timezone option applies to native schedules.
-
-### Native loops, child flows and failure handling
-
-The native engine supports the following combined definition. Publish the child
-flow in the same workspace first; publication selects and pins its latest
-published version when `flowVersion` is omitted.
-
-```yaml
-apiVersion: v1.1
-name: Process items
-timeout: PT1H
-inputs:
-  items:
-    type: array
-    required: true
-nodes:
-  - id: process
-    type: map
-    collection: ${input.items}
-    maxItems: 200
-    maxConcurrency: 10
-    failurePolicy:
-      mode: continue
-    body:
-      id: child
-      type: sub-flow
-      flowId: child-flow-id
-      input:
-        item: ${item}
-        index: ${index}
-onFailure:
-  id: report
-  type: task
-  taskType: http.request
-  input:
-    url: https://example.invalid/failure
-    method: POST
-    body: ${error}
-```
-
-A loop accepts at most 200 items and runs at most 10 concurrently. Choose
-`continue` to collect item errors or `fail-fast` to stop on the first failure.
-The time limit is an ISO 8601 duration of at most 30 days. The failure step is
-one task and receives the original `error` expression context.
-
-The run inspector keeps item results folded, with at most 200 rows. While a
-loop runs, it shows observed counts or “Running”; the final output supplies the
-total. Child runs have links back to their parent, and the parent step links to
-the child. Child runs count toward workspace run quotas. A published version
-that uses another flow prevents that flow's deletion and identifies its users.
-See the [DSL reference](../architecture/workflow-dsl-reference.md#native-rc-1-flow-controls)
-for the publication and compatibility rules.
-
-### RC 1 child history and reference retention
-
-Child runs are reachable through their parent run. Open the parent first to discover
-child links, including children waiting for approval; child runs do not appear in
-their flow's run history in RC 1.
-
-Deletion checks retain references from every published version, including older
-versions after a newer version removes the reference. Published versions cannot be
-removed. Publishing A using B, then A without B, then B using A can therefore make
-both flows undeletable. Keep this limitation in mind before publishing reciprocal
-references; removing a reference in a later version does not release deletion.
+See [Flows Architecture](/architecture/flows) and [Flows Runbook](/architecture/flows-runbook).
