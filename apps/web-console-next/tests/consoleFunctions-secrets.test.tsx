@@ -94,42 +94,21 @@ for (const [locale, copy] of [['en', en], ['es', es]] as const) {
     expect(screen.getByTestId('functions-secrets')).not.toHaveTextContent('db-password')
   })
 
-  test(`Go, Java and .NET say secrets are not available yet in ${locale}`, async () => {
-    await i18n.changeLanguage(locale)
-    requests = strictFetch({})
-    for (const language of ['go', 'java', 'dotnet']) {
+  for (const [language, call] of [['go', 'falcone.Secret'], ['java', 'Falcone.secret'], ['dotnet', 'Falcone.Secret']] as const) {
+    test(`${language} offers the workspace secrets with its own example in ${locale}`, async () => {
+      await i18n.changeLanguage(locale)
+      requests = strictFetch({ [listPath]: { items: [{ secretName: 'db-password' }], page: { size: 1 } } })
       show({ language })
-      expect(screen.getByText(copy.secretChoice.unavailable)).toBeVisible()
-      cleanup()
-    }
-  })
+      expect(await screen.findByRole('checkbox', { name: 'db-password' })).toBeChecked()
+      expect(screen.getByTestId('functions-secrets')).toHaveTextContent(`${call}("db-password")`)
+    })
+  }
 
-  test(`secrets chosen before switching to an unsupported language can be removed in ${locale}`, async () => {
+  test(`an example names no retained secret to someone who may neither list nor deploy in ${locale}`, async () => {
     await i18n.changeLanguage(locale)
-    requests = strictFetch({ [listPath]: { items: [{ secretName: 'db-password' }], page: { size: 1 } } })
-    const state = { draft }
-    function Switching() {
-      const [current, setDraft] = useState(draft)
-      const [language, setLanguage] = useState('python')
-      state.draft = current
-      const s = { workspaceId: 'ws-1', canMutate: true, writeBlocked: false, draft: current, setDraft } as unknown as Fn
-      return <><button type="button" onClick={() => setLanguage('go')}>switch</button><SecretsSection s={s} language={language} /></>
-    }
-    render(<Switching />)
-    expect(await screen.findByRole('checkbox', { name: 'db-password' })).toBeChecked()
-    fireEvent.click(screen.getByRole('button', { name: 'switch' }))
-    expect(screen.getByText(copy.secretChoice.unavailable)).toBeVisible()
-    expect(screen.getByText(copy.secretChoice.remove)).toBeVisible()
-    fireEvent.click(screen.getByRole('checkbox', { name: 'db-password' }))
-    expect(state.draft.secrets).toEqual([])
-    expect(screen.queryByRole('checkbox')).toBeNull()
-    expect(screen.queryByText(copy.secretChoice.remove)).toBeNull()
-  })
-
-  test(`an unsupported language names no retained secret to someone who may not deploy in ${locale}`, async () => {
-    await i18n.changeLanguage(locale)
-    requests = strictFetch({})
+    requests = strictFetch({ [listPath]: () => Response.json({ code: 'FORBIDDEN' }, { status: 403 }) })
     show({ language: 'go', canMutate: false })
+    expect(await screen.findByText(copy.secretChoice.restricted)).toBeVisible()
     expect(screen.getByTestId('functions-secrets')).not.toHaveTextContent('db-password')
   })
 
@@ -141,7 +120,7 @@ for (const [locale, copy] of [['en', en], ['es', es]] as const) {
   })
 }
 
-test('each of the three source languages has its own example', async () => {
+test('each of Python, JavaScript and TypeScript has its own example', async () => {
   requests = strictFetch({ [listPath]: { items: [], page: { size: 0 } } })
   for (const language of ['python', 'javascript', 'typescript']) {
     show({ language, draft: { ...draft, secrets: [] } })

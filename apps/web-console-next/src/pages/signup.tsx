@@ -71,11 +71,6 @@ export default function SignupPage() {
   useEffect(() => {
     setForm((current) => ({ ...current, tenantId: current.tenantId || queryTenant, workspaceId: current.workspaceId || queryWorkspace }))
   }, [queryTenant, queryWorkspace])
-  useEffect(() => {
-    const previous = document.title
-    document.title = t('documentTitle')
-    return () => { document.title = previous }
-  }, [t])
   // Child summary focus runs first; the legacy first-invalid target wins afterwards.
   useEffect(() => {
     if (attempts && errors.length) controls.current[errors[0]]?.focus()

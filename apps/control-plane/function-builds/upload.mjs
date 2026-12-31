@@ -1,10 +1,11 @@
-import { languageForBuild, helperImports, maxHostCalls, componentLimit } from './languages.mjs';
+import { languageForBuild, helperImports, maxHostCalls, fuelBudget, componentLimit } from './languages.mjs';
 import { createHash } from 'node:crypto';
 import { httpGrants } from '../function-egress.mjs';
 import { secretGrants } from '../function-secret-refs.mjs';
+import { helperBuildRefusal } from './helper-refusal.mjs';
 import { deployPythonComponent } from '../functions-api/revisions/python-component.mjs';
 import { sourceBuildEnabled } from './mode.mjs';
-import { failBuild, getBuildById, lockFunction, tokenMatches } from './store.mjs';
+import { failBuild, getBuildById, lockFunction, sourceDigestOf, tokenMatches } from './store.mjs';
 import { activePreparer, publishBuild } from './preparer.mjs';
 
 export const RESULT_JSON_LIMIT = 1048576;
@@ -44,15 +45,15 @@ export function parseMultipart(body, contentType) {
 }
 
 // Grants, budgets and configuration are Falcone's decision for this Function's own tenant and
-// workspace. Only an exact validated helper import form increases the host-call budget. Each workspace
+// workspace. Only an exact validated helper import form increases the host-call and fuel budgets. Each workspace
 // secret the version names becomes one grant; nothing else is granted for it.
 export function builtFunctionPolicy(row, imports) {
   const language = languageForBuild(row.language);
-  // The record that has the helpers: the present one, or the previous one for its HTTPS helper.
+  // Match the complete helper import form against one revision at a time.
   const helpers = helperImports(language?.allowance, imports) ?? helperImports(language?.previousAllowance, imports);
   const path = `source-builds/${row.tenant_id}/${row.workspace_id}/${row.function_id}`;
   return {
-    budgets: { fuel: language?.componentPolicy.fuel ?? 100000000, timeoutMs: row.timeout_ms ?? 120000, memoryBytes: (row.memory_mb ?? 256) * 1048576, maxHostCalls: maxHostCalls(language, helpers) },
+    budgets: { fuel: fuelBudget(language, helpers), timeoutMs: row.timeout_ms ?? 120000, memoryBytes: (row.memory_mb ?? 256) * 1048576, maxHostCalls: maxHostCalls(language, helpers) },
     grants: [
       { family: 'storage', interface: 'falcone:host/storage@0.2.0', scope: { prefixes: [path] } },
       ...httpGrants(row.allowed_hosts),
@@ -86,9 +87,12 @@ function publishPayload(row, result, bytes) {
     throw refusal(422, 'BUILDER_RESULT_INVALID', 'result.json lacks build or manifest evidence');
   }
   const artifactDigest = digest(bytes);
+  const policy = builtFunctionPolicy(row, result.manifest.imports);
+  // Falcone sets the budgets itself; a builder that declares more fuel than the imports allow is refused.
+  if (language.componentPolicy.helperFuel && result.manifest.budgets?.fuel > policy.budgets.fuel) throw refusal(422, 'FUEL_BUDGET_EXCEEDED');
   return { runtimeMode: 'wasm', profile: language.matrixProfile, componentBase64: bytes.toString('base64'),
     artifactDigest, sourceDigest: row.source_digest, build: result.build,
-    manifest: { ...structuredClone(result.manifest), artifactDigest, ...builtFunctionPolicy(row, result.manifest.imports) } };
+    manifest: { ...structuredClone(result.manifest), artifactDigest, ...policy } };
 }
 
 // POST /v1/internal/function-builds/{buildId}/result — the builder's only door. The caller proves
@@ -125,9 +129,11 @@ export async function fnBuildUpload(ctx, res) {
         && (result.code === 'SETTINGS_NOT_SUPPORTED'
           || typeof result.message === 'string' && result.message.startsWith('Plain settings are not supported for ')
           || result.message === 'Environment settings are only supported for Python by this builder');
+      const source = action?.source_code != null && sourceDigestOf(action.source_code) === row.source_digest ? action.source_code : null;
       await failBuild(client, buildId, settingsUnsupported
         ? { code: 'SETTINGS_NOT_SUPPORTED', message: `This installation's builder does not support plain settings for ${row.language}.` }
-        : { code: String(result.code ?? 'BUILD_FAILED'), message: String(result.message ?? 'The build failed.'), line: result.line });
+        : helperBuildRefusal(row.language, source, result)
+          ?? { code: String(result.code ?? 'BUILD_FAILED'), message: String(result.message ?? 'The build failed.'), line: result.line });
       await client.query('COMMIT');
       return reply(res, 200, { buildId, status: 'failed' });
     }

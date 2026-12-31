@@ -201,17 +201,20 @@ test('activations list the returned window and selecting one requests metadata, 
   expect(section).toHaveTextContent('synthetic-invocation-1'); expect(section).toHaveTextContent('synthetic log line one'); expect(section).toHaveTextContent('synthetic-hello')
 })
 
-test.each([
-  ['truncated', { ...logs, truncated: true }, result, es.activations.logsTruncated],
-  ['no logs', { ...logs, lines: [] }, result, es.activations.logsEmpty],
-  ['no result', logs, { ...result, result: null }, es.activations.resultNone],
-  ['binary', logs, { ...result, contentType: 'application/octet-stream' }, es.activations.resultBinary],
-  ['running without logs or result', null, null, es.activations.logsRunning],
-] as const)('activation states: %s', async (name, logsBody, resultBody, text) => {
+for (const locale of ['es', 'en'] as const) test.each([
+  ['truncated', { ...logs, truncated: true }, result, 'logsTruncated'],
+  ['no logs', { ...logs, lines: [] }, result, 'logsEmpty'],
+  ['missing logs', null, result, 'logsEmpty'],
+  ['no result', logs, { ...result, result: null }, 'resultNone'],
+  ['binary', logs, { ...result, contentType: 'application/octet-stream' }, 'resultBinary'],
+  ['running without logs or result', null, null, 'logsRunning'],
+] as const)(`activation states in ${locale}: %s`, async (name, logsBody, resultBody, key) => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'es' ? es : en
   setup({ [`GET ${activationPath()}`]: name.startsWith('running') ? { ...activationDetail, status: 'running' } : activationDetail, [`GET ${activationPath()}/logs`]: logsBody, [`GET ${activationPath()}/result`]: resultBody })
-  open(); await select(); await openTab('Activaciones'); fireEvent.click((await within_('functions-activations').findAllByRole('radio'))[0])
-  expect(await screen.findByText(text)).toBeVisible()
-  if (name.startsWith('running')) expect(screen.getByText(es.activations.resultRunning)).toBeVisible()
+  open(); await select(); await openTab(copy.tabs.activations); fireEvent.click((await within_('functions-activations').findAllByRole('radio'))[0])
+  expect(await screen.findByText(copy.activations[key])).toBeVisible()
+  if (name.startsWith('running')) expect(screen.getByText(copy.activations.resultRunning)).toBeVisible()
 })
 
 test('an activation 404 shows the unavailable copy and logs 403 shows its own copy while metadata and result render', async () => {
@@ -536,7 +539,7 @@ test('the catalogs carry the exact legacy es copy and the en oracle copy', () =>
     ['errors.activations', 'No se pudo cargar las activaciones.'], ['errors.activation', 'No se pudo cargar la activación.'], ['errors.logs', 'No se pudieron cargar los registros.'], ['errors.result', 'No se pudo cargar el resultado.'],
     ['errors.invoke', 'No se pudo invocar la función.'], ['errors.deploy', 'No se pudo desplegar la función.'], ['errors.rollback', 'No se pudo solicitar la reversión.'], ['errors.delete', 'No se pudo eliminar la función.'],
     ['write.provisioning', 'Las acciones de escritura están deshabilitadas mientras la función termina de aprovisionarse.'], ['write.degraded', 'Las acciones de escritura están deshabilitadas porque el aprovisionamiento de la función está degradado.'],
-    ['write.suspended', 'Las acciones de escritura están deshabilitadas porque la función está suspendida.'], ['write.unavailable', 'Las acciones de escritura están deshabilitadas porque el runtime de Knative no está disponible.'],
+    ['write.suspended', 'Las acciones de escritura están deshabilitadas porque la función está suspendida.'], ['write.unavailable', 'Las acciones de escritura están deshabilitadas porque el runtime de funciones no está disponible.'],
     ['write.deletion_pending', 'Las acciones de escritura están deshabilitadas porque la eliminación de la función está pendiente de limpieza.'],
   ]
   const at = (catalog: unknown, path: string) => path.split('.').reduce<any>((node, key) => node[key], catalog)
@@ -954,4 +957,41 @@ for (const locale of ['en', 'es']) test(`switching native Python to Knative Node
   fireEvent.click(button(copyNow().form.update))
   await screen.findByTestId('functions-deploy-result')
   expect(writes().at(-1)?.body.execution).not.toHaveProperty('environment')
+})
+
+
+test.each([['en', en], ['es', es]] as const)('%s language notes explain clock limits and redeployment', (locale, catalog) => {
+  for (const note of Object.values(catalog.form.languageNotes)) {
+    expect(note).toContain('UTC')
+    expect(note).toContain('1024')
+    expect(note).toContain('sleep')
+    expect(note).toContain(locale === 'en' ? 'deployed again' : 'desplegarse de nuevo')
+    expect(note).not.toMatch(/no real clock|sin reloj real/)
+  }
+})
+
+
+test.each(['es', 'en'] as const)('explains management and links to registration and JSON testing in %s', async (locale) => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'es' ? es : en
+  setup(); open(); await ready()
+  expect(screen.getByText(copy.description)).toBeVisible()
+  for (const [label, path] of [[copy.registryLink, '/console/functions-registry'], [copy.quickLink, '/console/functions/data']]) {
+    const link = screen.getByRole('link', { name: label })
+    expect(link).toHaveAttribute('href', path); link.focus(); expect(link).toHaveFocus()
+  }
+  expect(document.body.textContent).not.toMatch(/knative|openwhisk/i)
+})
+
+
+test.each(['es', 'en'] as const)('management requires a reported running version before Invoke is enabled in %s', async (locale) => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'es' ? es : en
+  setup({ [`GET ${detailPath}`]: { ...action(1, 'synthetic-hello'), activeVersionId: undefined, servingRevisionId: undefined } })
+  open(); await select(); await openTab(copy.tabs.invoke)
+  const invoke = button(copy.invoke.action)
+  expect(invoke).toBeDisabled()
+  expect(document.getElementById('functions-invoke-unavailable')).toHaveTextContent(copy.builds.nothingServes)
+  expect(screen.queryByText(copy.builds.state.building)).toBeNull()
+  fireEvent.click(invoke); expect(writes()).toHaveLength(0)
 })

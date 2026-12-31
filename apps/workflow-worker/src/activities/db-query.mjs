@@ -1,12 +1,9 @@
 import { TaskError } from './task-context.mjs';
 // db.query activity (change: add-flows-activity-catalog / #360).
 //
-// Executes a Postgres or Mongo data-API operation through the EXISTING executor surface
-// (D1: importable Node modules, no network hop) under the executing tenant's identity. The
-// activity NEVER uses a static platform credential or the superuser role: it forwards the
-// tenant-scoped short-lived `flc_service_…` credential (resolved upstream from the
-// TenantContext envelope) into the executor `identity` with `dbRole = "falcone_service"`,
-// so Postgres RLS / Mongo workspace scoping restricts the query to the tenant's own rows.
+// Native MongoDB queries use the authenticated control-plane resource route; the
+// worker never receives MongoDB connection credentials. Legacy injected executors
+// and Postgres retain the tenant-scoped executor identity below.
 //
 // Workspace binding (security, #663): the workspace scoping the query is the
 // execution-token-bound `tenant.workspaceId` (validated by catalog.mjs::dispatchTask). A
@@ -68,6 +65,12 @@ export async function dbQuery(input, deps = {}) {
   let result;
   try {
     if (engine === 'mongo') {
+      if (params.tenantId !== undefined && params.tenantId !== tenant.tenantId) throw toNonRetryable('FORBIDDEN', 'db.query cannot override tenantId');
+      if (typeof deps.nativeResourceStep === 'function') {
+        const output = await deps.nativeResourceStep('mongo.query', params);
+        assertPayloadSize(output, 'output', MAX_OUTPUT_BYTES);
+        return output;
+      }
       if (typeof deps.executeMongoData !== 'function') {
         throw toNonRetryable('CAPABILITY_UNAVAILABLE', 'mongo executor not wired into db.query activity');
       }

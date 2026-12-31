@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { closeCallsOfDeletedFunction } from './function-background-store.mjs';
 import { normalizeFunctionSecretRefs } from './function-secret-refs.mjs';
 import { endSecretAttempt } from './function-secret-attempts.mjs';
 import { createHash, randomUUID } from 'node:crypto';
@@ -252,6 +253,8 @@ export async function ensureSchema(pool) {
   await pool.query(readFileSync(new URL('./migrations/003-function-backend-selection.sql', import.meta.url), 'utf8'));
   await pool.query(readFileSync(new URL('./migrations/004-function-builds.sql', import.meta.url), 'utf8'));
   await pool.query(readFileSync(new URL('./migrations/005-function-builds-cleanup.sql', import.meta.url), 'utf8'));
+  await pool.query(readFileSync(new URL('./migrations/011-function-build-metrics.sql', import.meta.url), 'utf8'));
+  await pool.query(readFileSync(new URL('./migrations/012-function-build-metric-totals.sql', import.meta.url), 'utf8'));
   // Knative-backed functions: the ksvc name (added after the Job-era table).
   await pool.query('ALTER TABLE fn_actions ADD COLUMN IF NOT EXISTS ksvc_name TEXT');
   await pool.query("ALTER TABLE fn_actions ADD COLUMN IF NOT EXISTS secret_refs JSONB NOT NULL DEFAULT '[]'::jsonb");
@@ -307,6 +310,7 @@ export async function ensureSchema(pool) {
   await pool.query("ALTER TABLE fn_activations ADD COLUMN IF NOT EXISTS backend TEXT CHECK (backend IN ('knative','native'))");
   await pool.query(readFileSync(new URL('./migrations/002-activation-acceptance.sql', import.meta.url), 'utf8'));
   await pool.query(readFileSync(new URL('./migrations/006-function-flow-run-index.sql', import.meta.url), 'utf8'));
+  await pool.query(readFileSync(new URL('./migrations/011-function-background-calls.sql', import.meta.url), 'utf8'));
   // Durable runtime cleanup obligations are shared by Knative-backed capabilities. Function
   // outage deletion uses them now; hosted MCP can use the same tenant-scoped/idempotent repository
   // without inventing a second lifecycle queue.
@@ -693,13 +697,17 @@ export async function deleteFnAction(pool, action) {
     // Lock order of every Function change: the Function row first, then builds, then routes.
     await client.query('SELECT 1 FROM fn_actions WHERE resource_id=$1 AND tenant_id=$2 FOR UPDATE',
       [action.resource_id, action.tenant_id]);
+    // Calls still open keep their record: unsent ones end as "not started" here.
+    const kept = await closeCallsOfDeletedFunction(client,
+      { tenantId: action.tenant_id, workspaceId: action.workspace_id, functionId: action.resource_id });
     for (const table of ['activation_dedup', 'activation_outbox']) {
       await client.query(`DELETE FROM ${table} WHERE workspace_id=$1 AND activation_id IN
-        (SELECT activation_id FROM fn_activations WHERE resource_id=$2 AND workspace_id=$1)`,
-      [action.workspace_id, action.resource_id]);
+        (SELECT activation_id FROM fn_activations WHERE resource_id=$2 AND workspace_id=$1)
+        AND activation_id <> ALL($3::text[])`,
+      [action.workspace_id, action.resource_id, kept]);
     }
-    await client.query('DELETE FROM fn_activations WHERE resource_id=$1 AND workspace_id=$2',
-      [action.resource_id, action.workspace_id]);
+    await client.query('DELETE FROM fn_activations WHERE resource_id=$1 AND workspace_id=$2 AND activation_id <> ALL($3::text[])',
+      [action.resource_id, action.workspace_id, kept]);
     const buildScope = [action.tenant_id, action.workspace_id, action.resource_id];
     await client.query(`DELETE FROM function_builds
       WHERE tenant_id=$1 AND workspace_id=$2 AND function_id=$3
@@ -1528,7 +1536,7 @@ export async function purgeWorkspace(pool, workspaceId) {
     // Keep schedule state until the runner settles pending starts and cancels active runs.
     // Removing definitions prevents reconciliation from resurrecting deleted schedules.
     // Child rows first (every workspace-owned table is keyed by workspace_id), then the workspace.
-    for (const t of ['flow_trigger_pause_state', 'flow_event_deliveries', 'flow_event_run_chains', 'flow_trigger_last_runs', 'flow_trigger_registrations', 'flow_public_hooks', 'flow_versions', 'flow_definitions', 'flow_schedule_occurrences', 'flow_schedules', 'activation_dedup', 'activation_outbox', 'fn_activations', 'function_secret_attempts', 'function_builds', 'function_backend_selections', 'fn_action_versions', 'fn_actions', 'workspace_functions', 'workspace_topics',
+    for (const t of ['public.flow_mongo_operations', 'flow_trigger_pause_state', 'flow_event_deliveries', 'flow_event_run_chains', 'flow_trigger_last_runs', 'flow_trigger_registrations', 'flow_public_hooks', 'flow_versions', 'flow_definitions', 'flow_schedule_occurrences', 'flow_schedules', 'function_background_calls', 'activation_dedup', 'activation_outbox', 'fn_activations', 'function_secret_attempts', 'function_builds', 'function_backend_selections', 'fn_action_versions', 'fn_actions', 'workspace_functions', 'workspace_topics',
                      'workspace_buckets', 'workspace_databases', 'workspace_mongo_databases',
                      'workspace_api_keys', 'service_accounts', 'external_applications', 'tenant_invitations']) {
       await del(`DELETE FROM ${t} WHERE workspace_id = $1`, [workspaceId]);
@@ -1547,8 +1555,8 @@ export async function purgeWorkspace(pool, workspaceId) {
 
 // Static identifiers only. Children precede parents; the tenant root is deleted last.
 export const TENANT_PURGE_TABLES = Object.freeze([
-  'activation_dedup', 'activation_outbox', 'fn_activations',
-  'flow_trigger_pause_state', 'flow_event_deliveries', 'flow_event_run_chains', 'flow_trigger_last_runs', 'flow_public_hooks', 'flow_backend_locators', 'flow_start_receipts', 'flow_native_runs', 'flow_versions', 'flow_schedule_occurrences', 'flow_schedule_state', 'flow_schedules', 'flow_trigger_secrets', 'flow_trigger_registrations', 'flow_definitions',
+  'function_background_calls', 'activation_dedup', 'activation_outbox', 'fn_activations',
+  'public.flow_mongo_operations', 'flow_trigger_pause_state', 'flow_event_deliveries', 'flow_event_run_chains', 'flow_trigger_last_runs', 'flow_public_hooks', 'flow_backend_locators', 'flow_start_receipts', 'flow_native_runs', 'flow_versions', 'flow_schedule_occurrences', 'flow_schedule_state', 'flow_schedules', 'flow_trigger_secrets', 'flow_trigger_registrations', 'flow_definitions',
   'tenant_plan_quota_impacts', 'tenant_plan_capability_impacts', 'tenant_plan_change_history',
   'tenant_oci_authorizations', 'workspace_sub_quotas', 'quota_overrides', 'billing_usage_records', 'serverless_tenant_quota_policies',
   'workspace_embedding_mappings', 'workspace_embedding_providers', 'workspace_llm_usage',

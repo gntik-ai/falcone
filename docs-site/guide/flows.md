@@ -14,8 +14,9 @@ every node type, task type and trigger see the
 [Flows Runbook](/architecture/flows-runbook).
 
 ::: tip Status — Preview
-Flows is functionally complete and runs end-to-end on the Temporal-backed engine, but is **Preview**
-under the platform's [not-production-ready](/) posture and requires Temporal to be deployed.
+Flows runs on the native engine and is **Preview** under the platform's
+[not-production-ready](/) posture. It requires the native engine and flow workers to be deployed;
+unsupported DSL constructs are rejected at validation or publication.
 :::
 
 ## Before using the API examples
@@ -156,6 +157,14 @@ scoping as the data API.
   `values` / `payload`, `page`.
 - **Output:** `{ status: "success", result }`.
 
+MongoDB queries support literal operations `list`, `get`, `insert`, `update`,
+`replace` and `delete`, with document API fields and answers. Filters and documents
+can contain expressions; the verified run fixes the tenant and workspace. Inserts
+without `_id` get a stable id per run, step and loop item. Reads, replacements,
+deletions and `$set`/`$unset` updates can retry; upserts need a fixed `documentId`.
+Other updates fail with `MONGO_OUTCOME_UNKNOWN` after an uncertain outcome.
+These steps require a configured document database.
+
 ### `storage.put` — upload an object
 
 - **Input:** `bucketId`, `objectKey`, `body` (base64), `contentType?` (all but `contentType` required).
@@ -259,7 +268,7 @@ Declare triggers in the document's `triggers[]`. They become live when you **pub
 ```yaml
 triggers:
   - kind: cron
-    schedule: "0 * * * *"   # POSIX cron, 5 fields for native schedules (Temporal also accepts 6) (validated by FLW-E007)
+    schedule: "0 * * * *"   # POSIX cron, 5 fields for native schedules (validated by FLW-E007)
 ```
 
 The platform creates a durable schedule scoped to your workspace; the default overlap policy is
@@ -274,10 +283,10 @@ triggers:
 ```
 
 Publishing a flow returns `triggers.webhooks[]` with a random public `address` and a
-per-trigger `secret`, shown once. With a Temporal trigger registry these public-hook disclosures
-are in `triggers.publicWebhooks[]`; `triggers.webhooks[]` retains the separate legacy route
-secrets, refreshed on each publication, for the authenticated
-`POST /v1/flows/workspaces/{workspaceId}/triggers/webhooks/{triggerId}` route.
+per-trigger `secret`, shown once. When a separate trigger registry is configured, public-hook
+disclosures are in `triggers.publicWebhooks[]`;
+`triggers.webhooks[]` retains the separate legacy route secrets, refreshed on each publication,
+for the authenticated `POST /v1/flows/workspaces/{workspaceId}/triggers/webhooks/{triggerId}` route.
 That legacy route continues to use `x-platform-webhook-signature: sha256=<hex>`,
 with the HMAC computed over the raw body without a timestamp prefix. Save each route's secret securely. The public address and its secret stay the same
 across published versions; removing the trigger or flow removes the address.
@@ -339,7 +348,7 @@ triggers:
 `topic` names an existing Events topic in the same workspace; `eventType` is its legacy alias.
 Publication refuses foreign, physical and internal topics. An optional `filter` matches at most
 five top-level JSON fields exactly, including their types. Omit it to match every message.
-Native and Temporal executors use one Kafka consumer group per installation
+Executors use one Kafka consumer group per installation
 (`FLOW_TRIGGER_CONSUMER_GROUP`, default `flows-trigger-consumer`). Native triggers remain in
 Falcone; no trigger is registered in the workflow engine. Registration changes are discovered
 every ten seconds without restarting. Keep the group name identical across executor replicas.
@@ -572,7 +581,7 @@ The validator returns stable codes (`FLW-E001`…`FLW-E009`) — the same set in
 | `FLW-E004` | A sub-flow's `flowId` + `flowVersion` must resolve |
 | `FLW-E005` | Expressions must parse (CEL) |
 | `FLW-E006` | `taskType` must be in the catalog |
-| `FLW-E007` | A cron `schedule` must be a valid POSIX cron (5 fields for native schedules (Temporal also accepts 6)) |
+| `FLW-E007` | A cron `schedule` must be a valid POSIX cron (5 fields for native schedules) |
 | `FLW-E008` | A wait `duration` must be a valid ISO-8601 duration, or one `${...}` expression on the native engine |
 | `FLW-E009` | A branch needs ≥2 arms, or 1 arm + a `default` |
 
@@ -581,7 +590,7 @@ See also: [Flows Architecture](/architecture/flows) · [Flows Runbook](/architec
 Native cron schedules accept `options.timezone` (IANA name, default `UTC`) and
 `options.catchupWindow` (default `1m`, maximum `1h`). Native overlap supports only
 `skip`. A missing civil time runs at the next valid minute; a repeated time runs
-once. Temporal flows reject the native-only timezone option.
+once. The timezone option applies to native schedules.
 
 ### Native loops, child flows and failure handling
 

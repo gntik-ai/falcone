@@ -89,6 +89,8 @@ export interface FunctionVersion {
   timestamps?: { createdAt?: string; updatedAt?: string }
 }
 export interface VersionCollection { items: FunctionVersion[]; page?: { size?: number; nextCursor?: string } }
+// A background call (responseMode "accepted") is not over while it has one of these states.
+export const isOpenCall = (status?: string | null) => status === 'accepted' || status === 'running'
 export interface ActivationCollection { items: FunctionActivation[]; page?: { total?: number; after?: string } }
 export interface ActivationLog { activationId: string; lines: string[]; truncated: boolean; policy?: ActivationPolicy }
 export interface ActivationResult { activationId: string; status: string; result?: unknown; contentType?: string; policy?: ActivationPolicy }

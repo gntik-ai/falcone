@@ -1,3 +1,4 @@
+import { renderMetrics } from '../../apps/control-plane-executor/src/runtime/metrics-registry.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID, generateKeyPairSync } from 'node:crypto';
@@ -7,7 +8,7 @@ import Ajv from 'ajv';
 import { createControlPlaneServer } from '../../apps/control-plane-executor/src/runtime/server.mjs';
 import { createFlowStore, createFlowExecutor } from '../../apps/control-plane-executor/src/runtime/flow-executor.mjs';
 import { createNativeWorkflowBackend, createWorkflowBackend, createNativeRunStore, createBackendLocator } from '../../apps/control-plane-executor/src/runtime/workflow-backend.mjs';
-import { createNativeScheduleRunner, createNativeScheduleGateway, createFlowTriggerRegistry, wireFlowTriggers } from '../../apps/control-plane-executor/src/runtime/flow-trigger-registry.mjs';
+import { createNativeScheduleRunner, createNativeScheduleGateway, createFlowTriggerRegistry, createTriggerStore, wireFlowTriggers } from '../../apps/control-plane-executor/src/runtime/flow-trigger-registry.mjs';
 import { httpIdempotencyContext } from '../../packages/internal-contracts/src/http-idempotency.mjs';
 import { nextFlowCron, parseFlowCron, flowCatchupMs } from '../../packages/internal-contracts/src/flow-cron.mjs';
 import { purgeWorkspace } from '../../apps/control-plane/tenant-store.mjs';
@@ -132,6 +133,37 @@ test('Native cron coalesces missing civil minutes and runs repeated civil minute
   assert.equal(nextFlowCron('30 2 * * *', 'Europe/Madrid', '2027-03-28T00:59:00Z').toISOString(), '2027-03-28T01:00:00.000Z');
   assert.equal(nextFlowCron('30 2 * * *', 'Europe/Madrid', '2027-10-31T00:00:00Z').toISOString(), '2027-10-31T00:30:00.000Z');
   assert.equal(nextFlowCron('30 2 * * *', 'Europe/Madrid', '2027-10-31T00:30:00Z').toISOString(), '2027-11-01T01:30:00.000Z');
+});
+
+test('Publishing persists default pause state before startup migrations run again', { skip: !databaseUrl }, async t => {
+  const f = await fixture(t);
+  await f.publish('active');
+  await f.publish('paused');
+  await f.gateway.pauseSchedule({ scheduleId: `${f.identity.tenantId}:Beta:paused` });
+  const snapshot = async () => (await f.pools[0].query('SELECT * FROM flow_trigger_pause_state ORDER BY flow_id')).rows;
+  const before = await snapshot();
+  assert.deepEqual(before.map(row => [row.flow_id, row.paused]), [['active', false], ['paused', true]]);
+  await f.store.ensureSchema();
+  assert.deepEqual(await snapshot(), before, 'startup does not backfill rows for current publications');
+  await f.publish('paused');
+  assert.deepEqual(await snapshot(), before, 'republishing preserves the explicit pause');
+});
+
+test('Event publication persists pause state before startup backfill and preserves explicit pauses', { skip: !databaseUrl }, async t => {
+  const f = await fixture(t);
+  const store = createTriggerStore({ pool: f.pools[0] });
+  const registration = { ...f.identity, flowId: 'event', version: 1, triggerId: 'event:orders',
+    triggerType: 'platform_event', triggerDef: { kind: 'platform-event', topic: 'orders' } };
+  await store.upsertRegistration(registration);
+  const snapshot = async () => (await f.pools[0].query('SELECT * FROM flow_trigger_pause_state ORDER BY flow_id')).rows;
+  const before = await snapshot();
+  assert.deepEqual(before.map(row => [row.flow_id, row.paused]), [['event', false]]);
+  await store.ensureSchema();
+  assert.deepEqual(await snapshot(), before);
+  await store.pauseEvents({ ...f.identity, flowId: 'event', paused: true });
+  await store.upsertRegistration({ ...registration, version: 2 });
+  assert.equal((await snapshot())[0].paused, true);
+  assert.equal((await store.listEventRegistrations({ ...f.identity, flowId: 'event' }))[0].paused, true);
 });
 
 test('Two PostgreSQL runners start six due flows once and bind credentials and cron audit', { skip: !databaseUrl }, async t => {
@@ -712,4 +744,44 @@ test('Native publication pins do not count as draft edits, including nested sub-
   assert.equal((await read()).hasUnpublishedChanges, false);
   await f.store.updateDefinition({ ...f.identity, flowId: 'parent', changes: { definition: { ...draft, nodes: [{ ...draft.nodes[0], body: { ...draft.nodes[0].body, flowVersion: '2' } }] } } });
   assert.equal((await read()).hasUnpublishedChanges, true);
+});
+
+
+test('scheduled metrics count accepted and skipped occurrences once across two runners', { skip: !databaseUrl }, async t => {
+  const metric = key => Number(renderMetrics().split('\n').find(line => line.startsWith(key + ' '))?.split(' ').at(-1) ?? 0);
+  const starts = 'falcone_flow_runs_started_total{start_type="cron"}';
+  const skipped = 'falcone_flow_starts_rejected_total{start_type="cron",reason="overlap"}';
+  const startsBefore = metric(starts), skippedBefore = metric(skipped);
+  const f = await fixture(t); await f.publish(); await f.due();
+  f.at('2026-12-29T00:01:07Z'); await f.tick(); await f.tick();
+  assert.equal(metric(starts), startsBefore + 1);
+  assert.equal(metric('falcone_flow_scheduled_start_delay_seconds'), 7);
+  f.at('2026-12-29T00:02:00Z'); await f.tick(); await f.tick();
+  assert.equal(metric(skipped), skippedBefore + 1);
+  assert.equal(metric(starts), startsBefore + 1);
+  f.finish(); await f.tick();
+  f.at('2026-12-29T00:02:15Z');
+  await f.executor.executeFlows({ operation: 'trigger_schedule', identity: f.identity, flowId: 'flow' });
+  assert.equal(metric('falcone_flow_scheduled_start_delay_seconds'), 7);
+});
+
+test('Ad hoc schedule preparation and overlap refusals count once', { skip: !databaseUrl }, async t => {
+  const f = await fixture(t); await f.publish();
+  const trigger = () => f.executor.executeFlows({ operation: 'trigger_schedule', identity: f.identity, flowId: 'flow' });
+  const snapshot = () => new Map(renderMetrics().split('\n').filter(line => line.startsWith('falcone_flow_starts_rejected_total{')).map(line => {
+    const [key, value] = line.split(' '); return [key, Number(value)];
+  }));
+  async function check(code, reason) {
+    const before = snapshot();
+    await assert.rejects(trigger(), error => error.code === code);
+    const key = `falcone_flow_starts_rejected_total{start_type="cron",reason="${reason}"}`;
+    for (const [series, value] of snapshot()) assert.equal(value, (before.get(series) ?? 0) + (series === key ? 1 : 0));
+    assert.equal(snapshot().get(key), (before.get(key) ?? 0) + 1);
+  }
+  for (const [code, reason] of [['QUOTA_EXCEEDED', 'quota'], ['INVALID_INPUT', 'invalid_input'], ['INVALID_WORKFLOW_REQUEST', 'refused']]) {
+    f.rejectPrepare(Object.assign(new Error('Preparation refused'), { code, statusCode: 422 }));
+    await check(code, reason);
+  }
+  f.rejectPrepare(null); await trigger();
+  await check('SCHEDULE_RUN_ACTIVE', 'overlap');
 });

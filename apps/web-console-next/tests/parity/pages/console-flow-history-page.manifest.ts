@@ -15,7 +15,7 @@ export function historyResponse(variant: string): EndpointResponse {
   return { status: 200, body: ['empty', 'filtered-empty'].includes(variant) ? { items: [], nextPageToken: null } : ['page2-last', 'filtered-failed'].includes(variant) ? lastPage : firstPage, ...(variant === 'loading' ? { delayMs: 1500 } : {}) }
 }
 export const historyEndpoints: Record<string, PageEndpoint> = {
-  'flows.get': { method: 'GET', path: historyPath.replace(/\/executions$/, ''), fixtures: { success: { status: 200, body: { flowId: 'f1', name: 'Synthetic flow', nativeFlow: false, definition: { apiVersion: 'v1.0', name: 'Synthetic flow', nodes: [] } } } } },
+  'flows.definition': { method: 'GET', path: historyPath.replace(/\/executions$/, ''), fixtures: { success: { status: 200, body: { flowId: 'f1', name: 'Synthetic readable flow', nativeFlow: false, definition: { apiVersion: 'v1.0', name: 'Synthetic readable flow', nodes: [] } } } } },
   'flows.executions': { method: 'GET', path: historyPath, fixtures: Object.fromEntries(['success', ...historyVariants].map((variant) => [variant, historyResponse(variant)])) },
 }
 // Approved deliberate differences from legacy, all bounded to presentation.

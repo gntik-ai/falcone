@@ -8,6 +8,6 @@ export function javascriptFixture(language = 'javascript', bytes, entrypoint = '
   payload.build = { profile: profile.id, language, engine: allowance.engine, compiler: structuredClone(allowance.compiler),
     wasmtimeVersion: profile.wasmtimeVersion, entryPoint: allowance.entryPoint, typeChecked: false, wasmTools: '1.240.0',
     wrapper: { originalEntryPoint: entrypoint, digest: hash('wrapper') } };
-  Object.assign(payload.manifest, { languageProfile: { name: 'javascript', version: profile.toolchainVersion }, wasiVersion: profile.wasiVersion });
+  Object.assign(payload.manifest, { imports: [...allowance.imports], languageProfile: { name: 'javascript', version: profile.toolchainVersion }, wasiVersion: profile.wasiVersion });
   return payload;
 }

@@ -226,4 +226,11 @@ test.each(['en', 'es'] as const)('Flow list shows real starts and explains only 
  expect(screen.getByText(new URL('/v1/flow-hooks/address1', window.location.origin).href)).toBeVisible()
  expect(screen.getByText(i18n.t('starts.published', { ns: 'pages.console-flow-designer-page' }))).toBeVisible()
  expect(screen.getAllByRole('region', { name: i18n.t('starts.title', { ns: 'pages.console-flow-designer-page' }) })).toHaveLength(1)
+});
+
+test('the flows description uses the workspace display name', async () => {
+  context.value.workspaces = [{ workspaceId: 'synthetic-workspace', displayName: 'Readable workspace' }]
+  setup(); open(); await ready()
+  expect(screen.getByText(es.description.replace('{workspaceId}', 'Readable workspace'))).toBeVisible()
+  expect(screen.queryByText(es.description.replace('{workspaceId}', 'synthetic-workspace'))).toBeNull()
 })

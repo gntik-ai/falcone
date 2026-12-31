@@ -6,6 +6,7 @@ const required: Record<string, string[]> = {
   'FLW-E004': ['flowId', 'flowVersion'], 'FLW-E005': ['expression', 'engine'],
   'FLW-E006': ['taskType'], 'FLW-E007': ['schedule'], 'FLW-E008': ['duration', 'nodeId'], 'FLW-E009': ['nodeId'],
   NATIVE_MONGO_UNAVAILABLE: ['nodeId'],
+  UNSUPPORTED_OPERATION: ['nodeId'],
   INVALID_APPROVERS: ['stepName'],
   WEBHOOK_PATH_DUPLICATE: [],
 }

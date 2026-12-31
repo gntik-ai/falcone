@@ -88,6 +88,7 @@
   "empty": "No results",
   "loading": "Loading…",
   "invitations": "Invitations",
+  "invitationAddressPrivacy": "Invited email addresses are not stored and cannot be displayed.",
   "invitation": "Invitation",
   "role": "Role",
   "workspace": "Workspace",
@@ -184,5 +185,11 @@
   "removeWorkspaceAccessConfirm": "Remove workspace access from {user}?",
   "confirmRemoval": "Confirm removal",
   "saveWorkspaceAccess": "Save workspace access",
-  "selectWorkspace": "Select workspace"
+  "selectWorkspace": "Select workspace",
+  "roleDescriptions": {
+    "uma_authorization": "Authorization services",
+    "offline_access": "Offline access",
+    "workspace_service_account": "Workspace service account",
+    "defaultRoles": "Default organization roles"
+  }
 }

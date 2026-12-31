@@ -161,3 +161,10 @@ apply to other properties or revisions.
 [Internet access 1.8.0](internet-access.v1.8.md) documents
 `execution.allowedHosts`, version grants, installation switches and HTTP failures
 for #2385. `openapi.v1.8.yaml` adds the host list without changing earlier revisions.
+
+## Background calls
+
+Issue #2435 extends the source family without a new contract revision here: activation states `accepted`,
+`completed`, `not_started` and `result_unknown`, the `accepted` acknowledgement status, and the `409`, `429`
+(with `Retry-After`) and `503` answers of an accepted call. The frozen v1 comparison removes these additions
+in `loadFrozenV1Inventory()`.

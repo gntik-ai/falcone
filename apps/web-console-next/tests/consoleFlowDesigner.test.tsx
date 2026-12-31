@@ -311,13 +311,21 @@ test('publish 422 merges structured node errors and safe flow-level Problems wit
 test.each((['es', 'en'] as const).flatMap((locale) => (['save', 'publish'] as const).map((action) => [locale, action] as const)))('a refused mongo step is explained at that step in %s on %s', async (locale, action) => {
   await i18n.changeLanguage(locale)
   const copy = locale === 'es' ? es : en
-  const refusal = () => Response.json({ code: 'FLOW_VALIDATION_FAILED', errors: [{ code: 'NATIVE_MONGO_UNAVAILABLE', nodeId: 'task', message: 'MongoDB steps are not available yet', params: { nodeId: 'task' } }] }, { status: 422 })
+  const refusal = () => Response.json({ code: 'FLOW_VALIDATION_FAILED', errors: [{ code: 'NATIVE_MONGO_UNAVAILABLE', nodeId: 'task', message: 'This installation has no document database', params: { nodeId: 'task' } }] }, { status: 422 })
   setup({ [action === 'save' ? `PATCH ${flowPath}` : `POST ${versionPath}`]: refusal }); open(); await ready()
   fireEvent.click(screen.getByTestId(action === 'save' ? 'save-draft-button' : 'publish-button'))
   const sentence = copy.validationParams.NATIVE_MONGO_UNAVAILABLE.replace('{nodeId}', 'task')
   expect(await screen.findByTestId('flow-problems-panel')).toHaveTextContent(sentence)
   expect(screen.getByTestId('flow-node-error-badge')).toBeVisible()
   expect(document.querySelector('.react-flow__node[data-id="task"]')).toHaveAttribute('aria-description', expect.stringContaining(sentence))
+})
+
+test.each(['es', 'en'] as const)('unsupported document operations have a localized step explanation in %s', async (locale) => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'es' ? es : en
+  setup({ [`POST ${versionPath}`]: () => Response.json({ code: 'FLOW_VALIDATION_FAILED', errors: [{ code: 'UNSUPPORTED_OPERATION', nodeId: 'task', message: 'Backend diagnostics', params: { nodeId: 'task' } }] }, { status: 422 }) }); open(); await ready()
+  fireEvent.click(screen.getByTestId('publish-button'))
+  expect(await screen.findByTestId('flow-problems-panel')).toHaveTextContent(copy.validationParams.UNSUPPORTED_OPERATION.replace('{nodeId}', 'task'))
 })
 
 test('invalid YAML prevents PATCH and canvas switching and shows the degradation banner', async () => {

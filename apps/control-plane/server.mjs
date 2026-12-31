@@ -40,7 +40,7 @@ import { resolveWebhookKeyBeforeServing, sanitizedWebhookBootstrapError } from '
 import { setWebhookKeyContext } from './webhook-handlers.mjs';
 import { tenantIdentitiesEnabled } from './storage-handlers.mjs';
 import { cleanupLegacyWorkspaceIdentities } from './seaweedfs-identity.mjs';
-import { recordHttp, recordKnativeDependencyEvent, renderMetrics, setHttpRouteTemplates, METRICS_CONTENT_TYPE } from './metrics-registry.mjs';
+import { configureFunctionBuildMetrics, recordHttp, recordKnativeDependencyEvent, renderMetrics, setHttpRouteTemplates, METRICS_CONTENT_TYPE } from './metrics-registry.mjs';
 import { recordRouteAudit, recordRouteDenial, validateRouteAuditCoverage } from './audit-writer.mjs';
 import { recordAuditEvent } from './audit-store.mjs';
 import { withPostgresSsl } from './transport-security.mjs';
@@ -57,6 +57,7 @@ import {
 import { createRuntimeCleanupRepository, recoverFunctionCleanupObligations } from './runtime-cleanup-repository.mjs';
 import { deleteKnativeService } from './function-executor.mjs';
 import { secretBackendHealth } from './fn-handlers.mjs';
+import { createBackgroundRunner, setActiveBackgroundRunner } from './function-background.mjs';
 import { flowFunctionInvocationSettings } from './flow-function-invoke.mjs';
 import { startSecretGrantServer } from './function-secret-grant.mjs';
 import { getSharedVaultStore } from './vault-secrets.mjs';
@@ -85,11 +86,13 @@ const knativeRuntime = createKnativeRuntimeSource({ env: process.env });
 let functionCleanupTimer = null;
 let buildRunner = null; // source builds (non-production beta): created at startup only when the switch is fully on
 let preparer = null; // takes successful builds into service; same switch
+let backgroundRunner = null; // runs the calls accepted with responseMode "accepted"
 let secretGrantServer = null; // internal only: the Functions pool reads workspace secrets here
 
 const pool = DB_URL
   ? new Pool(withPostgresSsl({ connectionString: DB_URL, max: 12 }))
   : new Pool(withPostgresSsl({ max: 12 }));
+configureFunctionBuildMetrics(pool);
 // Always provide the aggregate teardown boundary. Without a live runtime adapter it fails closed
 // and returns 202, preventing destructive registry purges during an outage.
 const runtimeTeardownCoordinator = createRuntimeTeardownCoordinator({ store: tenantStore, runtime: createProductionRuntimeAdapter({ knativeRuntime }) });
@@ -321,7 +324,11 @@ async function loadHandler(route) {
 // the actions' multi-statement transactions (BEGIN/INSERT/COMMIT) run on one
 // connection. Released by the caller after the handler resolves.
 // ---- request handler -------------------------------------------------------
-const server = http.createServer(async (req, res) => {
+const server = http.createServer({
+  // Outlive the proxies' 60-second idle timeout to avoid connection reuse races and POST 502s.
+  keepAliveTimeout: 75_000,
+  headersTimeout: 80_000,
+}, async (req, res) => {
   const method = (req.method ?? 'GET').toUpperCase();
   // Prometheus scrape endpoint (no auth) — this process's HTTP metrics (#499).
   if (method === 'GET' && (req.url === '/metrics' || req.url === '/metrics/')) {
@@ -354,7 +361,7 @@ const server = http.createServer(async (req, res) => {
     if (!matched) return sendJson(res, 404, { code: 'NO_ROUTE', message: `No action mapped for ${method} ${path}` });
     if (matched.route.localHandler === 'functionBackendSelection' && process.env.FUNCTIONS_NATIVE_ALPHA !== 'true') return sendJson(res, 404, { code: 'NO_ROUTE' });
     // Off (not configured, or not non-production) is indistinguishable from an unmapped path.
-    if (['flowAiCompletion', 'fnFlowInvoke', 'flowStoragePut', 'flowStorageGet', 'flowEventsPublish'].includes(matched.route.localHandler) && !flowFunctionInvocationSettings()) return sendJson(res, 404, { code: 'NO_ROUTE', message: `No action mapped for ${method} ${path}` });
+    if (['flowAiCompletion', 'fnFlowInvoke', 'flowStoragePut', 'flowStorageGet', 'flowEventsPublish', 'flowMongoQuery'].includes(matched.route.localHandler) && !flowFunctionInvocationSettings()) return sendJson(res, 404, { code: 'NO_ROUTE', message: `No action mapped for ${method} ${path}` });
     route = matched.route;
     metric.route = route.path;
     routeParams = matched.params;
@@ -397,7 +404,9 @@ const server = http.createServer(async (req, res) => {
 
     const query = Object.fromEntries(parsed.searchParams.entries());
     const rawBody = await readBody(req, route.bodyLimit === 'python-component' ? PYTHON_DEPLOY_BODY_LIMIT : (route.localHandler === 'fnDeploy' && process.env.FUNCTIONS_NATIVE_ALPHA === 'true' ? PYTHON_DEPLOY_BODY_LIMIT : 8e6));
-    idempotency = await reserveHttpRequest({ pool, key: headers['idempotency-key'], method, url: parsed.href, rawBody, identity, route });
+    // A background call keeps its key with the call (per workspace and Function, issue #2435).
+    idempotency = isBackgroundInvocation(route, rawBody) ? null
+      : await reserveHttpRequest({ pool, key: headers['idempotency-key'], method, url: parsed.href, rawBody, identity, route });
     if (idempotency?.response) {
       const replay = idempotency.response;
       return sendJson(res, replay.statusCode, replay.body, replay.headers);
@@ -535,6 +544,12 @@ const server = http.createServer(async (req, res) => {
     sendJson(res, statusCode, envelope);
   }
 });
+
+function isBackgroundInvocation(route, rawBody) {
+  if (route.localHandler !== 'fnInvoke' || !rawBody.length) return false;
+  const parsed = normalizeJsonBody(rawBody);
+  return parsed.ok && parsed.body.responseMode === 'accepted';
+}
 
 export async function bootstrapControlPlane() {
   // A wrong Functions pools file stops the start before anything is touched or bound.
@@ -681,11 +696,24 @@ export async function bootstrapControlPlane() {
       buildRunner.start();
     }).catch(() => console.warn('[control-plane] source builds are enabled but the in-cluster client is unavailable'));
   }
+  // Takes up the calls a previous process left, and those of new requests.
+  backgroundRunner = createBackgroundRunner({ pool, context: { env: process.env, knativeRuntime },
+    log: (...args) => console.warn('[control-plane]', ...args) });
+  setActiveBackgroundRunner(backgroundRunner);
+  backgroundRunner.start();
   functionCleanupTimer = setInterval(recoverCleanup, 30_000);
   functionCleanupTimer.unref();
 }
 
 export { server, loadRoutes };
+
+export function closeControlPlaneServer() {
+  // Responses finishing during shutdown must not start another 75-second idle wait.
+  server.keepAliveTimeout = 1;
+  return server.listening
+    ? new Promise((resolve) => server.close(resolve))
+    : Promise.resolve();
+}
 
 // Importing the dispatcher for an embedded caller does not start the process. The runnable
 // entry point still completes every required database/runtime gate before binding the port.
@@ -700,10 +728,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       buildRunner?.stop();
       preparer?.stop();
       secretGrantServer?.close();
-      const closeServer = server.listening
-        ? new Promise((resolve) => server.close(resolve))
-        : Promise.resolve();
-      closeServer
+      const closeServer = closeControlPlaneServer();
+      // Calls in flight get a moment to be recorded; what is cut off ends as "result unknown".
+      Promise.all([closeServer, backgroundRunner?.stop(20_000)])
         .then(() => closePools(
           webhookSchemaPool,
           webhookRuntimePool,

@@ -1,9 +1,9 @@
 {
-  "title": "Functions: manage",
+  "title": "Functions: manage versions and calls",
   "badge": "Functions",
-  "description": "Inventory, operational detail, activations, invocation and deployment for the serverless environment.",
+  "description": "Manage Function code, versions, rollback, triggers and call history here.",
   "quickPrefix": "For a direct JSON test without operational history, use",
-  "quickLink": "Functions: quick deploy",
+  "quickLink": "Functions: deploy JSON and test",
   "sentenceEnd": ".",
   "deploy": "Deploy function",
   "retry": "Retry",
@@ -68,9 +68,10 @@
       "SECRET_NOT_FOUND": "The workspace secret \"{name}\" does not exist.",
       "SECRET_TOO_SHORT": "The workspace secret \"{name}\" must be at least 8 characters long.",
       "TOO_MANY_SECRETS": "A Function may name at most 16 secrets; \"{name}\" is one too many.",
-      "SECRETS_NOT_SUPPORTED": "Secrets are available only to Python, JavaScript and TypeScript Functions built from source.",
+      "SECRETS_NOT_SUPPORTED": "Secrets require a Function built from source.",
       "SECRET_UNAVAILABLE": "A secret of this Function can't be read now."
-    }
+    },
+    "queueFull": "This workspace has too many waiting calls. Try again later."
   },
   "noAccess": {
     "inventory": "You do not have access to the functions in this workspace",
@@ -131,7 +132,7 @@
     "dialogTitle": "Delete function",
     "dialogDescription": "Review the impact before confirming the deletion.",
     "line": "You are about to delete {name}.",
-    "impact": "The function record, its version history, its activations and the associated Knative service will be deleted.",
+    "impact": "The function record, its version history and its activations will be deleted.",
     "irreversible": "This operation is irreversible.",
     "typed": "Type the exact name of the resource to confirm.",
     "cancel": "Cancel",
@@ -143,11 +144,11 @@
     "provisioning": "Write actions are disabled while the function finishes provisioning.",
     "degraded": "Write actions are disabled because the function provisioning is degraded.",
     "suspended": "Write actions are disabled because the function is suspended.",
-    "unavailable": "Write actions are disabled because the Knative runtime is unavailable.",
+    "unavailable": "Write actions are disabled because the Function runtime is unavailable.",
     "deletion_pending": "Write actions are disabled because the function deletion is pending cleanup.",
     "disabled": "Write actions are disabled because the runtime is disabled.",
     "deploying": "Write actions are disabled while the function is deploying.",
-    "roleRequired": "Requires workspace_owner, workspace_admin or workspace_developer bound to this workspace. Ask a tenant owner or administrator to grant you one of these workspace roles."
+    "roleRequired": "Requires workspace_owner, workspace_admin or workspace_developer bound to this workspace. Ask an organization owner or administrator to grant you one of these workspace roles."
   },
   "fields": {
     "yes": "Yes",
@@ -295,7 +296,20 @@
     "platformError": "Platform error",
     "refused": "Call refused",
     "timeout": "Time limit exceeded",
-    "line": "Line"
+    "line": "Line",
+    "notStarted": "The call was not started",
+    "resultUnknown": "The result of the call is unknown",
+    "reason": {
+      "POOL_FULL_TIMEOUT": "The Functions pool had no free capacity within 10 minutes.",
+      "VERSION_START_TIMEOUT": "The version of the Function did not finish starting within 10 minutes.",
+      "UNAVAILABLE_TIMEOUT": "What runs the Function could not be reached within 10 minutes.",
+      "INPUT_KEY_CHANGED": "The key that protects the waiting input changed, so the call could not be sent.",
+      "QUEUE_TIMEOUT": "The call could not be sent within 10 minutes.",
+      "FUNCTION_DELETED": "The Function was deleted before the call was sent.",
+      "VERSION_REPLACED": "The version this call was accepted with is no longer deployed.",
+      "SECRET_UNAVAILABLE": "A secret of the Function could not be read, so the Function did not run.",
+      "RESULT_UNKNOWN": "The call may have been sent, but no answer was recorded. It is not sent again."
+    }
   },
   "log": {
     "levelFilter": "Filter by level",
@@ -339,7 +353,7 @@
     "viewActivation": "View activation",
     "inlineResult": "Invocation result",
     "inlineLogs": "Invocation logs",
-    "denied": "Requires workspace_owner, workspace_admin, workspace_developer, workspace_operator, service_account, workspace_service_account or developer_external with access to this workspace. Ask a tenant owner or administrator to grant the workspace role and access.",
+    "denied": "Requires workspace_owner, workspace_admin, workspace_developer, workspace_operator, service_account, workspace_service_account or developer_external with access to this workspace. Ask an organization owner or administrator to grant the workspace role and access.",
     "selectFirst": "Select a function from the inventory to invoke it."
   },
   "form": {
@@ -386,12 +400,12 @@
     "timeoutInvalid": "Enter a time limit from 1 to 60 seconds.",
     "memoryInvalid": "Enter a whole number from 64 to 512 MiB. Effective memory is capped at 256 MiB or the lower installation ceiling.",
     "languages": { "python": "Python", "javascript": "JavaScript", "typescript": "TypeScript", "go": "Go", "java": "Java", "dotnet": ".NET" },
-    "languageNotes": { "go": "Go: standard library only, no network, no real clock, one source file. The entry point is func Main(params) (result, error) and cannot be renamed. A failed build shows its code, message and source line under Source build.", "java": "Java: a subset of Java 21 without Maven libraries, no network, no real clock, one source file (Function.java). The entry point is Function.main(Map<String, Object>) and cannot be renamed.", "dotnet": ".NET: preview build tools, no NuGet packages, no network, no real clock, one source file (Function.cs). The entry point is Function.Main(JsonObject) and cannot be renamed." },
+    "languageNotes": { "go": "Go: standard library only, network access only with falcone.HTTP to allowed host names, one source file. The entry point is func Main(params) (result, error) and cannot be renamed. A failed build shows its code, message and source line under Source build. Time is UTC, each reading uses one of the 1024 calls, waiting (sleep, timers) does not work, and previously deployed Functions must be deployed again to get it.", "java": "Java: a subset of Java 21 without Maven libraries, network access only with Falcone.http to allowed host names, one source file (Function.java). The entry point is Function.main(Map<String, Object>) and cannot be renamed. Time is UTC, each reading uses one of the 1024 calls, waiting (sleep, timers) does not work, and previously deployed Functions must be deployed again to get it.", "dotnet": ".NET: preview build tools, no NuGet packages, network access only with Falcone.Http to allowed host names, one source file (Function.cs). The entry point is Function.Main(JsonObject) and cannot be renamed. Time is UTC, each reading uses one of the 1024 calls, waiting (sleep, timers) does not work, and previously deployed Functions must be deployed again to get it." },
     "typescriptNotChecked": "TypeScript is not type-checked.",
     "settingsAfterCreation": "After creating a native Python Function, edit it to add plain settings and configure native limits. Saving settings starts another build.",
     "warningTitle": "Accepted with a warning",
     "warnings": {
-      "NO_SECRET_NAMED": "The source calls falcone.secret, but the Function names no workspace secret, so that call will fail."
+      "NO_SECRET_NAMED": "The source calls {call}, but the Function names no workspace secret, so that call will fail."
     }
   },
   "status": {
@@ -421,7 +435,9 @@
     "unavailable": "Unavailable",
     "deletion_pending": "Deletion pending",
     "disabled": "Disabled",
-    "refused": "Refused"
+    "refused": "Refused",
+    "not_started": "Not started",
+    "result_unknown": "Result unknown"
   },
   "toast": {
     "deployed": "Deploy request accepted.",
@@ -471,16 +487,13 @@
     "restricted": "You do not have permission to see the secrets of this workspace.",
     "failed": "The workspace secrets could not be loaded.",
     "retry": "Retry",
-    "example": "Example",
-    "unavailable": "Secrets are not available yet for this language.",
-    "remove": "Remove the chosen secrets to deploy in this language."
+    "example": "Example"
   },
   "internet": {
     "failure": "{code}: {explanation}",
-    "remove": "Remove all host names before deploying in this language.",
     "misconfigured": "The installation domain is missing or invalid. Contact the administrator to enable outside calls.",
     "disabled": "This installation does not allow outside calls.",
-    "unsupported": "Internet access requires a Python, JavaScript or TypeScript Function built from source.",
+    "unsupported": "Internet access requires a Function built from source.",
     "invalid": "Use at most 10 unique lower-case exact public host names allowed by the installation, without ports or paths. Refused entry: {entry}",
     "title": "Internet access",
     "help": "Only HTTPS on port 443 to public addresses works. Access belongs to this version; changing it requires deployment.",
@@ -490,12 +503,12 @@
     "limits": "Each call: at most 10 seconds and 1 MiB. At most 20 calls per attempt.",
     "behavior": "No User-Agent is added automatically. Redirects are returned and are not followed. Refused, failed and timed-out calls show only their code.",
     "example": "HTTP example",
-    "unavailable": "Internet access is not available yet for Go, Java and .NET.",
     "errors": {
       "HTTP_DENIED": "This address is not allowed. Check the version’s named hosts and use HTTPS on port 443 to a public address.",
       "HTTP_TIMEOUT": "The outside call took too long. Its outcome may be unknown.",
       "HTTP_LIMIT": "The call exceeded the size limit or the attempt’s 20-call limit.",
       "HTTP_FAILED": "The outside call failed. Its outcome may be unknown."
     }
-  }
+  },
+  "registryLink": "Functions: register metadata"
 }

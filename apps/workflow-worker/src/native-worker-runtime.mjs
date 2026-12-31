@@ -1,3 +1,4 @@
+import { canRepeatMongoQuery, MONGO_UNAVAILABLE_MESSAGE } from '../../../packages/internal-contracts/src/flow-mongo.mjs';
 import { createHash, createPrivateKey, randomUUID, sign } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -15,7 +16,7 @@ export const NATIVE_TASK_TYPES = Object.freeze(['http.request', 'db.query', 'sto
 const text = value => typeof value === 'string' && value.trim().length > 0;
 const identity = task => Object.fromEntries(['runId', 'operationId', 'attemptId', 'fencingToken', 'expectedRevision'].map(k => [k, task[k]]));
 const scopeKey = scope => JSON.stringify([scope.tenantId, scope.workspaceId]);
-const fail = (code, retryable = false) => new TaskError(code, code, retryable);
+const fail = (code, retryable = false) => new TaskError(code, code === 'NATIVE_MONGO_UNAVAILABLE' ? MONGO_UNAVAILABLE_MESSAGE : code, retryable);
 // Start admission may bind routing and the credential this long after the engine accepts a run
 // (the window of docs/contracts/flow-function-invocation.md).
 const METADATA_WAIT_MS = 15000;
@@ -172,8 +173,11 @@ export function createAiCompletionInvoker(config, assertion, scope, task, signal
 export function createResourceStepClient(config, assertion, scope, task, signal, fetchImpl = fetch) {
   return async (type, params) => {
     if (!config.invokeOrigin) throw fail('RESOURCE_STEP_DISABLED');
-    const body = JSON.stringify({ operationId: task.operationId, attemptId: task.attemptId, params });
-    const unknown = () => fail(`${type.replace('.', '_').toUpperCase()}_OUTCOME_UNKNOWN`, type !== 'events.publish');
+    const mongo = type === 'mongo.query';
+    const attempt = task.attempt ?? Number(task.fencingToken ?? 1);
+    const repeatable = mongo ? canRepeatMongoQuery(params) : type !== 'events.publish';
+    const unknown = () => fail(mongo ? 'MONGO_OUTCOME_UNKNOWN' : `${type.replace('.', '_').toUpperCase()}_OUTCOME_UNKNOWN`, repeatable);
+    const body = JSON.stringify({ operationId: task.operationId, attemptId: task.attemptId, params, ...(mongo ? { attempt: Number.isSafeInteger(attempt) && attempt > 0 ? attempt : 1 } : {}) });
     let response, result;
     try {
       const deadline = AbortSignal.timeout(55000);
@@ -187,7 +191,7 @@ export function createResourceStepClient(config, assertion, scope, task, signal,
     } catch { throw unknown(); }
     if (response.status >= 500 && typeof result?.retryable !== 'boolean') throw unknown();
     if (response.status !== 200) throw fail(typeof result?.code === 'string' && /^[A-Z][A-Z0-9_]{0,80}$/.test(result.code) ? result.code : 'RESOURCE_STEP_FAILED', result?.retryable === true);
-    if (result?.status !== 'success' || (type === 'storage.get' && typeof result.body !== 'string')
+    if (result?.status !== 'success' || (mongo && (!result.result || typeof result.result !== 'object')) || (type === 'storage.get' && typeof result.body !== 'string')
       || (type === 'storage.put' && typeof result.objectKey !== 'string')
       || (type === 'events.publish' && (!Number.isSafeInteger(result.published) || typeof result.topic !== 'string'))) throw unknown();
     return result;
@@ -227,7 +231,7 @@ export async function executeNativeTask({ scope, task, engine, store, deps = {},
   // abort even if a dependency ignores the signal; late outcomes are never reported.
   const failureReport = (code, retryable) => {
     log(JSON.stringify({ event: 'native_worker_task_failed', code, runId: task.runId, operationId: task.operationId, attemptId: task.attemptId, ...scope }));
-    return { code, message: code, reason: code, retryable };
+    return { code, message: code === 'NATIVE_MONGO_UNAVAILABLE' ? MONGO_UNAVAILABLE_MESSAGE : code, reason: code, retryable };
   };
   const report = async (operation, body) => {
     let pause = 250;

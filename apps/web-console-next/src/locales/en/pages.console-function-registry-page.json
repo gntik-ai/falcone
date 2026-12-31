@@ -1,6 +1,6 @@
 {
-  "title": "Functions: registry",
-  "description": "Register serverless functions for the active workspace. Execution is enabled when the OpenWhisk data plane is deployed (pending_data_plane status).",
+  "title": "Functions: register metadata",
+  "description": "Register Function metadata here before deploying executable code on the other pages.",
   "activeWorkspace": "Active workspace",
   "noWorkspace": "No workspace selected",
   "register": "Register function",
@@ -21,7 +21,7 @@
   "listErrorDescription": "Retry to load functions.",
   "registerError": "Could not register the function.",
   "registerErrorDescription": "Retry with the form values.",
-  "retry": "Retry",
+  "retry": "Try again",
   "retrying": "Retrying…",
   "requestId": "Request ID",
   "copyRequestId": "Copy request ID",
@@ -58,5 +58,21 @@
   "deleteForbidden": "You do not have permission to delete this function.",
   "deleteMissing": "This function no longer exists.",
   "deleteError": "The function could not be deleted. Try again.",
-  "registrationScope": "Registration adds a registry entry. Deploying a Function also requires workspace_owner, workspace_admin or workspace_developer bound to the workspace. Ask a tenant owner or administrator to grant that workspace role."
+  "registrationScope": "Registration adds a registry entry. Deploying a Function also requires workspace_owner, workspace_admin or workspace_developer bound to the workspace. Ask an organization owner or administrator to grant that workspace role.",
+  "statusLabels": {
+    "registered": "Registered",
+    "accepted": "Accepted",
+    "pending_data_plane": "Awaiting deployment",
+    "provisioning": "Provisioning",
+    "ready": "Ready",
+    "active": "Active",
+    "failed": "Failed",
+    "error": "Error",
+    "deployed": "Deployed",
+    "pending": "Pending",
+    "disabled": "Disabled",
+    "deleting": "Deleting"
+  },
+  "manageLink": "Functions: manage versions and calls",
+  "quickLink": "Functions: deploy JSON and test"
 }

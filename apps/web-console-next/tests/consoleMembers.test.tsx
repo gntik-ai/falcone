@@ -290,3 +290,44 @@ test('workspace administrators cannot see workspace access actions', async () =>
   expect(screen.queryByRole('button', { name: es.giveWorkspaceAccessNamed.replace('{user}', users[0].username) })).toBeNull()
   expect(calls().some(({ path }) => path === `/v1/tenants/${tenantId}/users?max=100`)).toBe(false)
 })
+
+test.each(['en', 'es'] as const)('never renders unresolved role placeholders or offers internal roles in %s', async (locale) => {
+  await i18n.changeLanguage(locale)
+  const c = locale === 'en' ? en : es
+  const internal = ['uma_authorization', 'offline_access', 'workspace_service_account', 'default-roles-synthetic-realm']
+  setup({ [`GET ${rolesGet}`]: collection([
+    ...roles.filter((role) => !role.roleName.startsWith('default-roles')),
+    ...internal.map((roleName) => ({ roleName, description: roleName.startsWith('default-roles') ? '${role_default-roles}' : roleName === 'offline_access' ? '${role_offline-access}' : '${role_' + roleName + '}' })),
+    { roleName: 'custom-role', description: '${unresolved_custom_role}' },
+    { roleName: 'custom-description', description: 'Custom description with {literal braces}' },
+  ]) })
+  vi.mocked(useConsoleContext).mockReturnValue({ ...context(), workspaces: [workspace] })
+  open(); await screen.findByRole('table', { name: c.rolesTable })
+  expect(document.body.textContent).not.toContain('${')
+  expect(screen.getByText('Custom description with {literal braces}')).toBeVisible()
+  expect(screen.getAllByText(c.noDescription).length).toBeGreaterThan(0)
+  expect(screen.getByRole('table', { name: c.invitations })).toHaveTextContent(workspace.displayName)
+  expect(screen.getByText(c.invitationAddressPrivacy)).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: c.create }))
+  fireEvent.click(screen.getByRole('combobox', { name: c.initialRole }))
+  await screen.findByRole('option', { name: 'tenant_developer' })
+  for (const name of internal) expect(screen.queryByRole('option', { name })).toBeNull()
+  expect(document.body.textContent).not.toContain('${')
+})
+
+
+test('invitation steps show the workspace name while submitting its identifier', async () => {
+  vi.mocked(useConsoleContext).mockReturnValue({ ...context(), workspaces: [workspace] })
+  setup(); open(); await openInvite()
+  expect(screen.getByRole('textbox', { name: es.workspace })).toHaveValue(workspace.displayName)
+  next(); fireEvent.change(screen.getByRole('textbox', { name: new RegExp(es.email) }), { target: { value: 'guest@example.test' } })
+  await waitFor(() => expect(calls().filter(({ path }) => path.startsWith('/v1/metrics/'))).toHaveLength(4))
+  await act(async () => { await Promise.resolve() }); next()
+  fireEvent.click(screen.getByRole('combobox', { name: es.role }))
+  const option = await screen.findByRole('option', { name: es.workspaceRoles.workspace_developer })
+  fireEvent.pointerDown(option); fireEvent.click(option); next()
+  expect(screen.getByTestId('members-invite')).toHaveTextContent(workspace.displayName)
+  fireEvent.click(screen.getByRole('button', { name: es.finish }))
+  await waitFor(() => expect(writes()).toHaveLength(1))
+  expect(writes()[0].body).toMatchObject({ workspaceId, email: 'guest@example.test', role: 'workspace_developer' })
+})

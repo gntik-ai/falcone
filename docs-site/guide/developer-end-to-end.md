@@ -32,7 +32,7 @@ export OWNER_PASSWORD="<tenant user password>"
 
 Use the **console** hostname for `/v1/...` requests: its API proxy forwards them to the gateway.
 The operator must configure issuer trust for the identity hostname and have Knative Serving
-available before you deploy a function. See the [installation guide](/guide/installation#choose-a-guide)
+available for the Knative Function used in this walkthrough. See the [installation guide](/guide/installation#choose-a-guide)
 and the [public surface configuration](/operations/helm-configuration#public-surface).
 
 ## 1. Get a tenant-scoped token
@@ -82,7 +82,11 @@ Expected output shape:
 
 ## 2. Deploy a function
 
-The function runtime expects Node.js source that defines `main(params)`. The generated OpenAPI
+This walkthrough uses the older Knative Node.js runtime and its `main(params, context)`
+interface. For native source builds in all six languages, settings, secrets, HTTPS,
+limits and version preparation, see the [Functions guide](/guide/functions).
+Native JavaScript uses `export function main(params)` and has no context argument.
+The generated OpenAPI
 route for governed functions is `POST /v1/functions/actions`.
 
 ```bash
@@ -176,6 +180,27 @@ Expected output shape:
   "acceptedAt": "..."
 }
 ```
+
+### Run a call in the background
+
+With `"responseMode": "accepted"` the call is written first and answered at once with `202`, an
+`invocationId` and `"status": "accepted"`. Without a written record there is no `202`. A request with
+`wait_for_result`, or without `responseMode`, waits for the Function as above.
+
+Follow the call at the activation addresses below. Its states are `accepted`, `running`, `completed`,
+`failed`, `not_started` and `result_unknown`; the result answers `"status": "pending"` until the call
+ends.
+
+- A call waits while the Functions pool is full or a version is starting, for at most 10 minutes; then
+  it is `not_started` with the reason. It runs the version it was accepted with.
+- A call that may have been sent and has no answer, for example after a control plane restart, is
+  `result_unknown`. It is never sent a second time by itself.
+- A workspace holds at most 1,000 unfinished calls; above that the answer is `429` with `Retry-After`. A call keeps its place until it ends.
+- For 24 hours the same `idempotency-key` for the same Function answers with the first
+  `invocationId`; with another input it answers `409`.
+- The input of an open call is stored encrypted with a key derived from the installation's webhook
+  signing key and removed when the call ends. Changing that key ends calls still waiting as
+  `not_started`.
 
 Fetch the result:
 
@@ -343,7 +368,8 @@ do not establish ingress or issuer/JWKS trust; making them work is a separate de
 For local diagnosis through direct service endpoints, use the following operator-only setup.
 These endpoints bypass the public-hostname path above.
 
-Functions and hosted MCP servers are Knative Services at runtime. For the kind path, install the
+The older Functions used in this walkthrough and hosted MCP servers are Knative Services at runtime.
+Native Functions run on the Functions worker pool and do not require a Knative Service. For the kind path, install the
 repo-provided Knative Serving + Kourier manifests before deploying a function:
 
 ```bash

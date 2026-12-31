@@ -43,13 +43,13 @@ beforeEach(() => {
 })
 afterEach(() => requests?.verify())
 
-test.each(['es', 'en'] as const)('renders every raw data value and kit fields in %s', async (locale) => {
+test.each(['es', 'en'] as const)('renders translated statuses and kit fields in %s', async (locale) => {
   await i18n.changeLanguage(locale); setup(); open(); await ready(); const copy = locale === 'es' ? es : en
   expect(screen.getByRole('heading', { name: copy.title })).toBeVisible()
   expect(screen.getByText('Synthetic Workspace')).toBeVisible()
   for (const fn of functionRows.items) {
     const row = screen.getByText(fn.name).closest('tr')!
-    for (const value of [fn.runtime, fn.handler ?? 'main', fn.status, fn.runtime_status]) expect(row).toHaveTextContent(value)
+    for (const value of [fn.runtime, fn.handler ?? 'main', ...[fn.status, fn.runtime_status].map((status) => copy.statusLabels[status as keyof typeof copy.statusLabels] ?? status.replace(/_/g, ' '))]) expect(row).toHaveTextContent(value)
   }
   for (const label of [copy.name, copy.runtime, copy.handler]) expect(field(label).parentElement).toHaveClass('border-border', 'rounded-md')
   expect(screen.queryByText('Deployments')).toBeNull()
@@ -129,7 +129,7 @@ test.each(['initial', 'retry'])('standalone %s loading enables submission only f
 for (const locale of ['es', 'en'] as const) test.each(['list-empty', 'list-403', 'list-404', 'list-500', 'list-network', 'list-pending'])(`renders %s in ${locale} with recovery and no stale list`, async (variant) => {
   await i18n.changeLanguage(locale); const copy = locale === 'es' ? es : en, fixture = functionFixtures[variant]
   setup({ [`GET ${functionsPath}`]: () => { if (variant === 'list-pending') return new Promise<Response>(() => {}); if (fixture.network) throw new TypeError('Synthetic network failure'); return Response.json(fixture.body, { status: fixture.status ?? 200 }) } }); open()
-  if (variant === 'list-pending') await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeVisible())
+  if (variant === 'list-pending') { await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeVisible()); expect(within(screen.getByRole('status', { name: copy.loading })).getByText(copy.loading, { selector: 'p' })).toBeVisible() }
   else if (variant === 'list-empty') { expect(await screen.findByText(copy.empty)).toBeVisible(); expect(field(copy.name)).toBeVisible() }
   else {
     await screen.findByRole('heading', { name: variant === 'list-403' ? copy.noAccess : variant === 'list-404' ? copy.notFound : copy.listError })
@@ -202,7 +202,7 @@ test('encodes workspace identifiers and registers for any authenticated role', a
 test('Spanish interface copy has no English labels, untranslated keys or kit samples', async () => {
   setup(); open(); await ready()
   const page = screen.getByTestId('console-function-registry-page')
-  const forbidden = Object.entries(en).filter(([key, value]) => value !== es[key as keyof typeof es] && !value.includes('{')).map(([, value]) => value)
+  const forbidden = Object.entries(en).filter(([key, value]) => value !== es[key as keyof typeof es] && typeof value === 'string' && !value.includes('{')).map(([, value]) => value)
   const values = [...page.querySelectorAll('*')].flatMap((element) => [
     ...['aria-label', 'title', 'placeholder'].map((attribute) => element.getAttribute(attribute) ?? ''),
     ...[...element.childNodes].filter((child) => child.nodeType === Node.TEXT_NODE).map((child) => child.textContent?.trim() ?? ''),
@@ -212,7 +212,7 @@ test('Spanish interface copy has no English labels, untranslated keys or kit sam
   expect(Object.keys(es).sort()).toEqual(Object.keys(en).sort())
 })
 
-test.each(['es', 'en'] as const)('explains registration scope and displays a registration 403 reason without retry in %s', async (locale) => {
+test.each(['es', 'en'] as const)('explains registration scope and displays a registration 403 reason with an explicit retry in %s', async (locale) => {
   await i18n.changeLanguage(locale)
   const copy = locale === 'es' ? es : en
   const reason = 'registration is forbidden by workspace policy'
@@ -222,7 +222,10 @@ test.each(['es', 'en'] as const)('explains registration scope and displays a reg
   change(copy.name, 'synthetic-new')
   fireEvent.submit(field(copy.name).closest('form')!)
   expect(await screen.findByText(reason)).toBeVisible()
-  expect(screen.queryByRole('button', { name: copy.retry })).toBeNull()
+  const retry = screen.getByRole('button', { name: copy.retry })
+  expect(retry).toHaveFocus(); fireEvent.click(retry)
+  await waitFor(() => expect(calls().filter(({ method }) => method === 'POST')).toHaveLength(2))
+  expect(field(copy.name)).toHaveValue('synthetic-new')
   expect(screen.queryByText(copy.registerErrorDescription)).toBeNull()
 })
 
@@ -230,4 +233,34 @@ test('a registry list 403 displays the API message without retry advice', async 
   setup({ [`GET ${functionsPath}`]: () => Response.json({ message: 'registry access refused' }, { status: 403 }) }); open()
   expect(await screen.findByText('registry access refused')).toBeVisible()
   expect(screen.queryByRole('button', { name: es.retry })).toBeNull()
+})
+
+test.each(['es', 'en'] as const)('explains page choices and retries the failed registration snapshot exactly once in %s', async (locale) => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'es' ? es : en
+  let attempts = 0
+  setup({ [`POST ${functionsPath}`]: () => ++attempts === 1
+    ? Response.json({ message: 'Registration temporarily rejected', reason: 'REGISTRATION_BUSY' }, { status: 503 })
+    : Response.json(functionFixtures['register-accepted'].body) })
+  open(); await ready()
+  expect(screen.getByText(copy.description)).toBeVisible()
+  for (const [label, path] of [[copy.manageLink, '/console/functions'], [copy.quickLink, '/console/functions/data']]) {
+    const link = screen.getByRole('link', { name: label })
+    expect(link).toHaveAttribute('href', path); link.focus(); expect(link).toHaveFocus()
+  }
+  const entered = [[copy.name, ' billing '], [copy.runtime, ' python:3.12 '], [copy.handler, ' run ']]
+  for (const [label, value] of entered) change(label, value)
+  fireEvent.submit(field(copy.name).closest('form')!)
+  expect(await screen.findByText('REGISTRATION_BUSY')).toBeVisible()
+  for (const [label, value] of entered) expect(field(label)).toHaveValue(value)
+  const retry = screen.getByRole('button', { name: copy.retry })
+  expect(retry).toHaveFocus()
+  // Editing after failure must not change the request offered by Try again.
+  change(copy.handler, 'other')
+  fireEvent.click(retry); fireEvent.click(retry)
+  await waitFor(() => expect(field(copy.name)).toHaveValue(''))
+  expect(calls().filter(({ method }) => method === 'POST').map(({ body }) => body)).toEqual([
+    { name: 'billing', runtime: 'python:3.12', handler: 'run' },
+    { name: 'billing', runtime: 'python:3.12', handler: 'run' },
+  ])
 })

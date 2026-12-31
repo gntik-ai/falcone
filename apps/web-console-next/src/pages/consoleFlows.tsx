@@ -240,8 +240,8 @@ function LocalizedToaster() {
 
 export default function ConsoleFlowsPage() {
   const { t, i18n: language } = useCopy()
-  const { activeWorkspaceId } = useConsoleContext()
-  const description = activeWorkspaceId ? t('description', { workspaceId: activeWorkspaceId }) : ''
+  const { activeWorkspaceId, workspaces } = useConsoleContext()
+  const description = activeWorkspaceId ? t('description', { workspaceId: workspaces.find((item) => item.workspaceId === activeWorkspaceId)?.displayName ?? activeWorkspaceId }) : ''
   return <I18nProvider locale={language.language}><LiveAnnouncer><ToastProvider timeout={5000} limit={1} toastManager={undefined}>
     <Page width="wide" title={null} description={null} actions={null} actionBar={null} actionBarLabel={t('actions')} className="console-flows min-w-0 space-y-4 wrap-anywhere" data-testid="console-flows-page"
       header={<div className="space-y-2"><Badge tone="neutral" variant="outline" size="sm" shape="rounded" dot={false} onRemove={undefined} removeLabel="">{t('title')}</Badge><PageHeader as="div" wrapTitle={true} title={t('title')} description={description} breadcrumbs={[]} status="" statuses={{}} meta={[]} tabs={null} actions={[]} labels={{ title: t('title'), description, moreActions: t('actions'), sections: t('actions') }} /></div>}>

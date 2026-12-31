@@ -1,3 +1,4 @@
+import { usePublishFlowName } from '../shell/useFlowName'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router-dom'
@@ -28,6 +29,7 @@ function RunView({ workspaceId, flowId, executionId }: { workspaceId: string; fl
   const announce = useAnnounce()
   const layout = useRef<HTMLDivElement>(null)
   const [record, setRecord] = useState<FlowDefinitionRecord | null>(null)
+  usePublishFlowName(workspaceId, flowId, record?.name)
   const [detail, setDetail] = useState<ExecutionDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [failure, setFailure] = useState<Failure | null>(null)

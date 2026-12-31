@@ -5,13 +5,13 @@ The web console exposes three Functions destinations. They must stay grouped in 
 
 | Route | Navigation label and page title | Purpose |
 | --- | --- | --- |
-| `/console/functions-registry` | `Funciones: registro` | Register legacy workspace function rows while the data plane is pending. |
-| `/console/functions` | `Funciones: administrar` | Manage the full serverless lifecycle: inventory, detail, versions, activations, triggers, deploy, invoke, and rollback. |
-| `/console/functions/data` | `Funciones: despliegue rápido` | Use the thin JSON deploy/invoke/activation probe over the functions executor. |
+| `/console/functions-registry` | `Funciones: registrar metadatos` | Register workspace Function metadata; use management to deploy code and inspect calls. |
+| `/console/functions` | `Funciones: gestionar versiones y llamadas` | Manage the full serverless lifecycle: inventory, detail, versions, activations, triggers, deploy, invoke, and rollback. |
+| `/console/functions/data` | `Funciones: desplegar JSON y probar` | Use the thin JSON deploy/invoke/activation probe over the functions executor. |
 
 The quick-deploy route is intentionally narrow. It is useful for a fast JSON-shaped deploy and
 invoke loop, but version history, rollback, trigger inspection, and richer operational detail belong
-on `Funciones: administrar`. Each page should signpost the other when the user's task likely belongs
+on `Funciones: gestionar versiones y llamadas`. Each page should signpost the other when the user's task likely belongs
 there.
 
 ## Sidebar grouping

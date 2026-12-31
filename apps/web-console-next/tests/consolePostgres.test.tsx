@@ -23,7 +23,7 @@ async function activate(kind: keyof typeof paths) {
 }
 for (const locale of ['es', 'en'] as const) test(`inventory context and exact first read in ${locale}`, async () => {
   server = setup(); await changeLocale(locale); open(); await ready()
-  expect(screen.getAllByText('postgres_owner')[0]).toBeVisible(); expect(screen.getAllByText('Schema Per Tenant')[0]).toBeVisible()
+  expect(screen.getAllByText('postgres_owner')[0]).toBeVisible(); expect(screen.getAllByText(locale === 'es' ? 'Esquema por organización' : 'Schema Per Organization')[0]).toBeVisible()
   expect(screen.getByText('Tenant Alpha')).toBeVisible(); expect(screen.getByText('Workspace Alpha')).toBeVisible()
   expect(calls()).toEqual([{ method: 'GET', path: pageUrl(paths.databases), body: undefined }])
   expect(screen.queryByRole('button', { name: locale === 'es' ? 'Siguiente' : 'Next' })).toBeNull()
@@ -33,7 +33,7 @@ test('legacy database, schema and table drilldown retains every detail value and
   for (const value of ['id', 'uuid', 'NOT NULL', 'gen_random_uuid()']) expect(screen.getByText(value)).toBeVisible()
   tab('Índices'); expect(await screen.findByText('accounts_pkey')).toBeVisible(); expect(screen.getByText('btree')).toBeVisible(); expect(screen.getByText('Único')).toBeVisible(); expect(screen.getByText('email')).toBeVisible()
   tab('Políticas'); expect(screen.getByText('accounts_select_policy')).toBeVisible(); expect(screen.getByText('Permissive')).toBeVisible(); expect(screen.getByText('SELECT')).toBeVisible(); expect(screen.getByText('tenant_user')).toBeVisible()
-  tab('Seguridad'); for (const value of ['RLS habilitado', 'Tenant Scoped', 'Review Required']) expect(screen.getByText(value)).toBeVisible()
+  tab('Seguridad'); for (const value of ['RLS habilitado', 'Ámbito de organización', 'Review Required']) expect(screen.getByText(value)).toBeVisible()
   expect(calls().map(({ path }) => path)).toEqual(keys.map((kind) => kind === 'security' ? paths[kind] : pageUrl(paths[kind])))
   expect(count(paths.security)).toBe(1)
 })

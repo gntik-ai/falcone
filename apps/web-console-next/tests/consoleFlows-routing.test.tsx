@@ -28,6 +28,7 @@ function setup(roles = ['superadmin'], variant = 'success', action = 'GET') {
     [`GET ${flowsPath}`]: () => action === 'GET' && (variant === 'repeat' || ++attempts === 1) && variant !== 'success' ? Response.json({}, { status: 401 }) : Response.json(flowRows),
     [`POST ${flowsPath}`]: () => action === 'POST' && (variant === 'repeat' || ++attempts === 1) && variant !== 'success' ? Response.json({}, { status: 401 }) : Response.json({ flowId: 'created/1' }),
     [`POST ${triggerPath}`]: () => action === 'RUN' ? Response.json({ code: 'UNAUTHENTICATED', message: 'Missing tenant identity' }, { status: 401 }) : Response.json({ executionId: 'synthetic-execution' }), [`GET ${historyPath}`]: firstPage,
+    [`GET ${historyPath.replace('/executions', '')}`]: { flowId: 'f1', name: 'Synthetic published flow' },
     'POST /v1/auth/login-sessions/synthetic-session/refresh': () => variant === 'rejected' ? Response.json({}, { status: 401 }) : Response.json(fresh),
     'GET /v1/auth/signups/policy': buildConsoleSignupPolicyFixture(),
   }); return { initial, fresh }

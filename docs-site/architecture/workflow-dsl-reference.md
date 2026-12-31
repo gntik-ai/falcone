@@ -3,18 +3,19 @@
 The complete reference for the **Flow Definition DSL** — the versioned document a tenant authors
 (YAML in the console editor, JSON over the API) to define a [Flow](/guide/flows). The contract is
 the JSON Schema `packages/internal-contracts/src/flow-definition.json` (`apiVersion: v1.0`), shared
-by the console editors, the control-plane validate endpoint, and the Temporal interpreter worker.
+by the console editors and the control-plane validate endpoint. The executor translates supported
+constructs into a graph for the native engine and flow worker.
 Structural rules are enforced by the schema; semantic rules carry stable `FLW-E…` codes from the
 companion validator (`flow-definition-validator.mjs`).
 
 For the narrative guide see [Flows](/guide/flows); for operations see the
-[Flows Runbook](/architecture/flows-runbook); for the decision record see
-[ADR-11](/architecture/adrs#adr-11-temporal-for-the-durable-workflow-flows-engine).
+[Flows Runbook](/architecture/flows-runbook); for the historical decision record see
+[ADR-11](/architecture/adrs).
 
 ::: tip Status — Preview
-Flows is functionally complete (DSL, interpreter, triggers, console designer) and runs end-to-end on
-the Temporal-backed engine, but is **Preview** under the platform's not-production-ready posture and
-requires Temporal to be deployed. `email.send` needs a configured mail server (see below).
+Flows runs on the native engine and is **Preview** under the platform's not-production-ready
+posture. It requires the native engine and flow workers to be deployed; unsupported constructs
+are rejected at validation or publication. `email.send` needs a configured mail server (see below).
 :::
 
 ## Document shape
@@ -184,7 +185,7 @@ Blocks until a human approval signal (optionally with a `timeout`), then `next`.
 - `fail` (the default): the run **fails** with `APPROVAL_TIMEOUT`.
 - `reject`: the step is rejected (no decider) and the run goes on to `next`.
 
-Only the native engine has this rule. A run that would use the previous (Temporal) engine is
+Only the native engine has this rule. A run that would use the previous engine is
 refused when the definition sets `onTimeout`, with either value
 (`422 APPROVAL_ON_TIMEOUT_UNSUPPORTED`; scheduled and sub-flow runs fail with the same code).
 

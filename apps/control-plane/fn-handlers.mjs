@@ -1,3 +1,4 @@
+import { recordFunctionCall } from './metrics-registry.mjs';
 import { normalizeFunctionHosts, hostChanges, httpGrants } from './function-egress.mjs';
 import { FUNCTION_LANGUAGES, languageForRuntime, readsSecrets } from './function-builds/languages.mjs';
 import { readSelection } from './functions-api/backend-selection/index.mjs';
@@ -20,10 +21,12 @@ import { isSourceBuildTester, preparationEnabled, sourceBuildEnabled } from './f
 import { buildOut, changeFunction, getBuild, listBuilds, queueBuild, servingRevisionId, sourceDigestOf, supersedeBuilds } from './function-builds/store.mjs';
 import { activePreparer, publishPrebuilt, servingState, servingVersionRestorable } from './function-builds/preparer.mjs';
 import { withFunctionSecretLock } from './function-secret-lock.mjs';
-import { normalizeFunctionSecretRefs, normalizeNativeSecretRefs, functionSecretRefs, secretValueLongEnough, usesSecretHelper,
+import { normalizeFunctionSecretRefs, normalizeNativeSecretRefs, functionSecretRefs, secretValueLongEnough, usesSecretHelper, secretHelperCall,
   MAX_FUNCTION_SECRETS, MIN_SECRET_VALUE_CHARS } from './function-secret-refs.mjs';
 import * as store from './tenant-store.mjs';
-import { deployKnativeService, deleteKnativeService, readKnativeDefinition, invokeKnative, waitKsvcReady, ksvcNameForWorkspace, ksvcHost, isReservedFunctionEnvName, pruneInlineFunctionRevisions } from './function-executor.mjs';
+import { acceptBackgroundCall, activeBackgroundRunner } from './function-background.mjs';
+import { invalidIdempotencyKeyResponse } from '../../packages/internal-contracts/src/http-idempotency.mjs';
+import { deployKnativeService, deleteKnativeService, readKnativeDefinition, invokeKnative, waitKsvcReady, ksvcNameForWorkspace, ksvcHost, isReservedFunctionEnvName, pruneInlineFunctionRevisions, resolveKnativeRevision } from './function-executor.mjs';
 import { getSharedVaultStore, vaultStoreHealthSnapshot } from './vault-secrets.mjs';
 import { canManageTenant } from './tenant-scope.mjs';
 import { canAccessWorkspace, WORKSPACE_ACTIONS } from './workspace-authz.mjs';
@@ -132,7 +135,7 @@ async function resolveDeclaredFunctionSecrets(ctx, tenantId, workspaceId, refs) 
 // for the worker to redact. Refusals carry the name, never anything of the value.
 async function checkNativeSecrets(ctx, ws, language, refs) {
   if (!language || !readsSecrets(language)) {
-    return err(400, 'SECRETS_NOT_SUPPORTED', 'Workspace secrets are available to Python, JavaScript and TypeScript Functions built from source.');
+    return err(400, 'SECRETS_NOT_SUPPORTED', 'Workspace secrets require a Function built from source.');
   }
   if (refs.length > MAX_FUNCTION_SECRETS) {
     return err(400, 'TOO_MANY_SECRETS', `A Function may name at most ${MAX_FUNCTION_SECRETS} secrets; "${refs[MAX_FUNCTION_SECRETS].name}" is one too many.`);
@@ -411,11 +414,16 @@ function functionDependencyGate(ctx, operation, scope, requiresKnative = true) {
   return null;
 }
 
+// A background call keeps its own states: accepted, running, completed, failed, not_started, result_unknown.
+const OPEN_CALL_STATES = new Set(['accepted', 'running']);
+
 function activationOut(r) {
   return {
     activationId: r.activation_id, resourceId: r.resource_id,
-    status: r.status === 'success' ? 'succeeded' : r.call_metadata?.outcome === 'refused' ? 'refused' : 'failed',
-    startedAt: r.started_at, finishedAt: r.finished_at, durationMs: r.duration_ms ?? 0,
+    status: r.payload?.background ? r.status
+      : r.status === 'success' ? 'succeeded' : r.call_metadata?.outcome === 'refused' ? 'refused' : 'failed',
+    startedAt: r.started_at, ...(r.payload?.background && !r.finished_at ? {} : { finishedAt: r.finished_at }),
+    durationMs: r.duration_ms ?? 0,
     triggerKind: 'manual', statusCode: r.status_code ?? undefined,
     ...r.call_metadata,
     ...(r.payload?.flow ? { caller: { kind: 'flow_run', id: null, ...(r.payload.flow.flowId ? { flowId: r.payload.flow.flowId } : {}),
@@ -734,7 +742,7 @@ async function fnDeploy(ctx) {
   const buildSource = registerNative && sourceBuildEnabled(ctx.env ?? process.env);
   const language = languageForRuntime(runtime);
   if (allowedHosts.length && (!buildSource || !Array.isArray(language?.allowance.httpHelperImports))) {
-    return err(400, 'HTTP_NOT_SUPPORTED', 'Internet access is available to Python, JavaScript and TypeScript Functions built from source.');
+    return err(400, 'HTTP_NOT_SUPPORTED', 'Internet access requires a Function built from source.');
   }
   const fixedEntryPoint = buildSource && language.fixedEntryPoint ? language.entryPoint : null;
   if (fixedEntryPoint && (b.execution?.entrypoint ?? fixedEntryPoint) !== fixedEntryPoint) {
@@ -840,7 +848,7 @@ async function fnDeploy(ctx) {
     resourceId: rec.resource_id, status: 'accepted', acceptedAt: new Date().toISOString(),
     ...(buildId ? { buildId } : {}),
     ...(buildSource && !secretRefs.length && readsSecrets(language) && usesSecretHelper(language.builderLanguage, code)
-      ? { warnings: [{ code: 'NO_SECRET_NAMED', message: 'The source calls falcone.secret, but the Function names no workspace secret, so that call will fail.' }] } : {})
+      ? { warnings: [{ code: 'NO_SECRET_NAMED', message: `The source calls ${secretHelperCall(language.builderLanguage)}, but the Function names no workspace secret, so that call will fail.` }] } : {})
   }, rec, hostChanges(existing?.allowed_hosts, allowedHosts));
 }
 
@@ -986,16 +994,15 @@ async function recordNativeRefusal(ctx, st, row, refusal, caller = nativeCallCal
   return refusal;
 }
 
-// Runs a Function whose caller has ALREADY been authorized for it: pin, native or Knative
-// dispatch, time limit and activation record. Shared by the public invoke route and the flow-run
-// route; `caller` is decided by the control plane and `payload` is stored on the activation.
-// Knative always receives `caller`, in signed claims; a native Function only with `nativeCaller`.
-export async function runAuthorizedFunction(ctx, r, { params, caller, payload, nativeCaller = false }) {
-  const st = ctx.store ?? store;
-  const callCaller = payload?.flow ? { kind: 'flow_run', id: payload.flow.runId, ...payload.flow }
-    : { ...nativeCallCaller({ ...ctx.identity, ...caller }), id: caller?.principal ?? ctx.identity?.sub ?? null };
+async function admissionRefusal(ctx, st, r, callCaller, payload, callStarted, refusal) {
+  if (nativeFunctionRuntime(ctx, r.runtime)) recordFunctionCall({ outcome: 'refused' }, (Date.now() - callStarted) / 1000);
+  return { refusal: await recordNativeRefusal(ctx, st, r, refusal, callCaller, payload) };
+}
+
+// The checks before a call of an authorized Function: the pinned version and what must be there to run it.
+async function admitFunctionCall(ctx, st, r, callCaller, payload, callStarted = Date.now()) {
   const pinned = await pinSynchronousInvoke(ctx, r);
-  if (pinned.refusal) return { refusal: await recordNativeRefusal(ctx, st, r, pinned.refusal, callCaller, payload) };
+  if (pinned.refusal) return admissionRefusal(ctx, st, r, callCaller, payload, callStarted, pinned.refusal);
   const awaitingNativeRevision = pinned.backend !== 'native' && !r.ksvc_name && nativeFunctionRuntime(ctx, r.runtime);
   const dependencyError = functionDependencyGate(ctx, 'invoke', {
     tenantId: r.tenant_id, workspaceId: r.workspace_id, resourceId: r.resource_id,
@@ -1006,15 +1013,30 @@ export async function runAuthorizedFunction(ctx, r, { params, caller, payload, n
     const scope = { tenantId: r.tenant_id, workspaceId: r.workspace_id, functionId: r.resource_id };
     const served = await functionsPoolFor(ctx.env ?? process.env, scope);
     const refusalKind = !served ? 'pool' : await servingRevisionId(ctx.pool, scope) ? 'revision' : 'unbuilt';
-    return { refusal: await recordNativeRefusal(ctx, st, r, invokeRefusal(ctx, r, refusalKind), callCaller, payload) };
+    return admissionRefusal(ctx, st, r, callCaller, payload, callStarted, invokeRefusal(ctx, r, refusalKind));
   }
+  return { pinned };
+}
+
+// Runs a Function whose caller has ALREADY been authorized for it: pin, native or Knative
+// dispatch, time limit and activation record. Shared by the public invoke route and the flow-run
+// route; `caller` is decided by the control plane and `payload` is stored on the activation.
+// Knative always receives `caller`, in signed claims; a native Function only with `nativeCaller`.
+export async function runAuthorizedFunction(ctx, r, { params, caller, payload, nativeCaller = false }) {
+  const st = ctx.store ?? store;
+  const callCaller = payload?.flow ? { kind: 'flow_run', id: payload.flow.runId, ...payload.flow }
+    : { ...nativeCallCaller({ ...ctx.identity, ...caller }), id: caller?.principal ?? ctx.identity?.sub ?? null };
+  const callStarted = Date.now();
+
+  const { pinned, refusal } = await admitFunctionCall(ctx, st, r, callCaller, payload, callStarted);
+  if (refusal) return { refusal };
   const startedAt = new Date().toISOString();
   let activationId;
   let run;
   if (pinned.backend === 'native') {
     activationId = `act_${randomUUID().slice(0, 12)}`;
     const native = await dispatchPinnedNative(ctx, r, pinned, activationId);
-    if (native.refusal) return { refusal: await recordNativeRefusal(ctx, st, r, native.refusal, callCaller, payload) };
+    if (native.refusal) return admissionRefusal(ctx, st, r, callCaller, payload, callStarted, native.refusal);
     run = await native.invoke(params, nativeCaller ? caller : undefined);
     if (run.revisionStarting) return { refusal: await recordNativeRefusal(ctx, st, r, {
       ...invokeRefusal(ctx, r, 'starting'), headers: { 'Retry-After': '2' },
@@ -1045,6 +1067,48 @@ export async function runAuthorizedFunction(ctx, r, { params, caller, payload, n
   return { activationId, run, startedAt, backend: pinned.backend };
 }
 
+// responseMode "accepted": the call is written first and answered with 202; a control plane runs it
+// afterwards. Without a written record there is no 202 and no invocationId.
+async function acceptInvocation(ctx, st, r, caller) {
+  const idempotencyKey = ctx.req?.headers?.['idempotency-key'];
+  const invalidKey = invalidIdempotencyKeyResponse('POST', idempotencyKey);
+  if (invalidKey) return invalidKey;
+  const callCaller = { ...nativeCallCaller({ ...ctx.identity, ...caller }), id: caller.principal };
+  let outcome;
+  try {
+    outcome = await acceptBackgroundCall({ pool: ctx.pool, env: ctx.env ?? process.env, fn: r,
+      input: invocationInput(ctx.body), caller: callCaller, idempotencyKey, maxWaiting: ctx.maxWaitingCalls,
+      admit: async () => {
+        const { pinned, refusal } = await admitFunctionCall(ctx, st, r, callCaller);
+        if (refusal) return { refusal };
+        if (pinned.backend === 'native') {
+          const { pool: _pool, ...version } = pinned;
+          return { invocation: { backend: 'native', pinned: version }, revisionId: pinned.snapshot.revision.revision_id };
+        }
+        if (!r.ksvc_name) return { refusal: err(409, 'FUNCTION_NOT_DEPLOYED', 'function has no Knative service (redeploy it)') };
+        const revision = await resolveKnativeRevision(r.ksvc_name, { tenantId: r.tenant_id,
+          functionResourceId: r.resource_id, source: r.source_code, request: ctx.functionKubernetesRequest });
+        if (!revision) return { refusal: err(503, 'FUNCTION_VERSION_UNRESOLVED',
+          'The deployed version of the Function could not be determined, so the call was not accepted. Try again.') };
+        // The time limit belongs to the version: a later redeployment does not change it for this call.
+        return { invocation: { backend: 'knative', revision, timeoutMs: r.timeout_ms, caller } };
+      } });
+  } catch (error) {
+    console.warn('Unable to record a background call', { code: error.code ?? 'ACCEPTANCE_FAILED' });
+    return err(503, 'INVOCATION_NOT_RECORDED', 'The call could not be recorded and was not accepted. Try again.');
+  }
+  if (outcome.refusal) return outcome.refusal;
+  if (outcome.conflict) return err(409, 'IDEMPOTENCY_KEY_CONFLICT', 'This idempotency key was already used with another input.');
+  if (outcome.full) {
+    return { ...err(429, 'FUNCTION_QUEUE_FULL', 'This workspace has too many waiting calls. Try again later.'),
+      headers: { 'Retry-After': '30' } };
+  }
+  (ctx.backgroundRunner ?? activeBackgroundRunner())?.kick();
+  const { activationId, acceptedAt } = outcome.accepted ?? outcome.replayed;
+  return { ...auditedFunctionOk(202, { invocationId: activationId, resourceId: r.resource_id, status: 'accepted', acceptedAt }, r),
+    ...(outcome.replayed ? { headers: { 'X-Idempotency-Replayed': 'true' } } : {}) };
+}
+
 // POST /v1/functions/actions/{actionId}/invocations  — REAL execution
 async function fnInvoke(ctx) {
   const st = ctx.store ?? store;
@@ -1061,6 +1125,7 @@ async function fnInvoke(ctx) {
     actorType: ctx.identity?.actorType ?? null,
     roles: ctx.identity?.roles ?? [],
   };
+  if (ctx.body?.responseMode === 'accepted') return acceptInvocation(ctx, st, r, caller);
   const outcome = await runAuthorizedFunction(ctx, r, { params: invocationInput(ctx.body), caller });
   if (outcome.refusal) return outcome.refusal;
   const { activationId, run, startedAt } = outcome;
@@ -1123,32 +1188,41 @@ async function fnActivations(ctx) {
   }
   return ok(200, { items: items.map(activationOut), page });
 }
+// One activation the caller may read, or null. A call that was open when its Function was deleted is
+// still found by its id, under the access rules of the workspace it was made in.
+async function readableActivation(ctx) {
+  const st = ctx.store ?? store;
+  let action = await st.getFnAction(ctx.pool, ctx.params.actionId, callerTenantId(ctx.identity));
+  if (action && !functionVisible(ctx, action, 'read')) return null;
+  if (!action) {
+    if (typeof ctx.pool?.query !== 'function') return null;
+    const kept = (await ctx.pool.query(`SELECT tenant_id, workspace_id, function_id AS resource_id FROM function_background_calls
+      WHERE activation_id=$1 AND function_id=$2`, [ctx.params.activationId, ctx.params.actionId])).rows?.[0];
+    if (!kept || !functionVisible(ctx, kept, 'read')) return null;
+    action = kept;
+  }
+  const r = await st.getFnActivation(ctx.pool, ctx.params.activationId, action);
+  return r && r.resource_id === action.resource_id ? r : null;
+}
 // GET /v1/functions/actions/{actionId}/activations/{activationId}
 async function fnActivation(ctx) {
-  const st = ctx.store ?? store;
-  const action = await st.getFnAction(ctx.pool, ctx.params.actionId, callerTenantId(ctx.identity));
-  if (!functionVisible(ctx, action, 'read')) return err(404, 'ACTIVATION_NOT_FOUND', 'activation not found');
-  const r = await st.getFnActivation(ctx.pool, ctx.params.activationId, action);
-  if (!r || r.resource_id !== action.resource_id) return err(404, 'ACTIVATION_NOT_FOUND', 'activation not found');
+  const r = await readableActivation(ctx);
+  if (!r) return err(404, 'ACTIVATION_NOT_FOUND', 'activation not found');
   return ok(200, activationOut(r));
 }
 // GET .../activations/{activationId}/logs
 async function fnActivationLogs(ctx) {
-  const st = ctx.store ?? store;
-  const action = await st.getFnAction(ctx.pool, ctx.params.actionId, callerTenantId(ctx.identity));
-  if (!functionVisible(ctx, action, 'read')) return err(404, 'ACTIVATION_NOT_FOUND', 'activation not found');
-  const r = await st.getFnActivation(ctx.pool, ctx.params.activationId, action);
-  if (!r || r.resource_id !== action.resource_id) return err(404, 'ACTIVATION_NOT_FOUND', 'activation not found');
+  const r = await readableActivation(ctx);
+  if (!r) return err(404, 'ACTIVATION_NOT_FOUND', 'activation not found');
   return ok(200, { activationId: r.activation_id, lines: Array.isArray(r.logs) ? r.logs : [], truncated: false, policy: activationPolicyOut() });
 }
 // GET .../activations/{activationId}/result
 async function fnActivationResult(ctx) {
-  const st = ctx.store ?? store;
-  const action = await st.getFnAction(ctx.pool, ctx.params.actionId, callerTenantId(ctx.identity));
-  if (!functionVisible(ctx, action, 'read')) return err(404, 'ACTIVATION_NOT_FOUND', 'activation not found');
-  const r = await st.getFnActivation(ctx.pool, ctx.params.activationId, action);
-  if (!r || r.resource_id !== action.resource_id) return err(404, 'ACTIVATION_NOT_FOUND', 'activation not found');
-  return ok(200, { activationId: r.activation_id, status: 'available', result: r.result ?? {}, contentType: 'application/json', policy: activationPolicyOut() });
+  const r = await readableActivation(ctx);
+  if (!r) return err(404, 'ACTIVATION_NOT_FOUND', 'activation not found');
+  const pending = r.payload?.background && OPEN_CALL_STATES.has(r.status);
+  return ok(200, { activationId: r.activation_id, ...(pending ? { status: 'pending' } : { status: 'available', result: r.result ?? {} }),
+    contentType: 'application/json', policy: activationPolicyOut() });
 }
 async function fnActivationRerun(ctx) {
   const st = ctx.store ?? store;

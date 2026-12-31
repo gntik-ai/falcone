@@ -12,7 +12,7 @@ export function CreateUser({ tenantId, roles, onCreated }: { tenantId: string; r
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [denied, setDenied] = useState(false)
   const locked = useRef(false), active = useRef(true), username = useRef<HTMLInputElement>(null)
   useLayoutEffect(() => { active.current = true; username.current?.focus(); return () => { active.current = false } }, [])
-  const assignable = roles.map((role) => role.roleName).filter((name) => name && !name.startsWith('default-roles'))
+  const assignable = roles.map((role) => role.roleName).filter((name) => name && !name.startsWith('default-roles') && !['uma_authorization', 'offline_access', 'workspace_service_account'].includes(name))
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (locked.current || !data.username.trim() || !data.password.trim()) return

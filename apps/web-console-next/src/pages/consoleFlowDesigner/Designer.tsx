@@ -1,3 +1,4 @@
+import { usePublishFlowName } from '../../shell/useFlowName'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { applyEdgeChanges, applyNodeChanges, Background, Controls, ReactFlow, useReactFlow, useStoreApi, type Connection, type EdgeChange, type IsValidConnection, type Edge, type Node, type NodeChange, type AriaLabelConfig, type OnConnectEnd } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
@@ -86,6 +87,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
   const canvasRef = useRef<HTMLDivElement | null>(null)
 
   const [record, setRecord] = useState<FlowDefinitionRecord | null>(null)
+  usePublishFlowName(workspaceId, flowId, record?.name)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [nodes, setNodes] = useState<DesignerNode[]>([])

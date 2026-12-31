@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next'
 import { I18nProvider, Page, StatusTag, Tabs, TabsList, TabsTab, TabsPanel, Table, TableHeader, TableHead, TableBody, TableRow, TableCell, EmptyState, type StatusDefinition } from '@gntik-ai/ui'
 import { PageHeader, DescriptionListCard, StatusTimeline, NotFoundEmpty, FirstRunEmpty, ErrorPanel, TableSkeleton, ListSkeleton, InlineCallout, PaginationFooter } from '@gntik-ai/blocks'
 import i18n from '../i18n'
+import { useConsoleContext } from '../shell/context'
+import { useUserNames } from './consoleFlowRun/useUserNames'
 import es from '../locales/es/operationDetail.json'
 import en from '../locales/en/operationDetail.json'
 import { useOperationQuery, type OperationDetailResponse, type OperationLogsResponse, type OperationResultResponse, type OperationStatus, type QueryError } from './operationDetail/query'
@@ -51,6 +53,8 @@ function QuerySection({ name, query, children, loading }: {
 function OperationDetail({ operationId }: { operationId?: string }) {
   const { t, i18n: language } = useTranslation('operationDetail')
   const locale = language.language
+  const { workspaces, tenants } = useConsoleContext()
+  const userNames = useUserNames(true)
   const navigate = useNavigate()
   const [tab, setTab] = useState('logs')
   const [offset, setOffset] = useState(0)
@@ -76,6 +80,13 @@ function OperationDetail({ operationId }: { operationId?: string }) {
   const statuses = Object.fromEntries(Object.entries(statusTones).map(([status, tone]) => [status, { label: t(`status.${status}`), tone }])) as Record<OperationStatus, StatusDefinition>
   const levels = Object.fromEntries(Object.entries(levelTones).map(([level, tone]) => [level, { label: t(`level.${level}`), tone }])) as Record<string, StatusDefinition>
   const data = detail.data
+  const metadataValue = (key: 'operationType' | 'actorId' | 'workspaceId' | 'tenantId' | 'createdAt' | 'updatedAt' | 'correlationId' | 'sagaId') => {
+    if (!data) return t('missing')
+    if (key === 'actorId') return userNames.get(data.actorId) ?? data.actorId
+    if (key === 'workspaceId') return workspaces.find((item) => item.workspaceId === data.workspaceId)?.displayName ?? data.workspaceId ?? t('missing')
+    if (key === 'tenantId') return tenants.find((item) => item.tenantId === data.tenantId)?.displayName ?? data.tenantId ?? t('missing')
+    return key.endsWith('At') ? date(data[key] as string) : data[key] ?? t('missing')
+  }
   const notFound = !operationId || detail.error?.status === 404 || (!detail.isLoading && !detail.error && !data?.operationId)
   const header = <PageHeader as="div" title={<span className="block whitespace-normal wrap-anywhere">{t('title')}</span>} description={t('description')} breadcrumbs={null}
     status={data?.status ?? ''} statuses={statuses} meta={[]} actions={[]} tabs={null}
@@ -98,8 +109,8 @@ function OperationDetail({ operationId }: { operationId?: string }) {
         onEdit={undefined} onCopy={undefined} editLabel={t('edit')}
         labels={{ title: t('metadata'), description: t('metadataDescription'), edit: t('edit'), copy: (label) => t('copy', { label }), copied: (label) => t('copiedLabel', { label }), copiedToClipboard: t('copied') }}
         items={(['operationType', 'actorId', 'workspaceId', 'tenantId', 'createdAt', 'updatedAt', 'correlationId', 'sagaId'] as const).map((key) => ({
-          id: key, label: t(key), value: key.endsWith('At') ? date(data[key]) : data[key] ?? t('missing'),
-          render: <span className="block whitespace-normal wrap-anywhere">{key.endsWith('At') ? date(data[key]) : data[key] ?? t('missing')}</span>,
+          id: key, label: t(key), value: metadataValue(key),
+          render: <span className="block whitespace-normal wrap-anywhere">{metadataValue(key)}</span>,
           mono: false, copyable: ['correlationId', 'sagaId'].includes(key) && Boolean(data[key]), copyValue: data[key] ?? '',
         }))} />}
     </QuerySection>

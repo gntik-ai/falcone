@@ -261,8 +261,11 @@ scenario('a deployment names at most 16 existing secrets of at least 8 character
     assert.ok(refused.body.message.includes(`"${named}"`));
     assert.ok(!JSON.stringify(refused.body).includes('seven77'));
   }
-  const go = await deploy({ secrets: ['db-password'], runtime: 'go:1.26', code: languageForBuild('go').starterExample, name: 'go-reader' });
-  assert.deepEqual([go.statusCode, go.body.code], [400, 'SECRETS_NOT_SUPPORTED'], JSON.stringify(go.body));
+  const unbuilt = await FN_HANDLERS.fnDeploy(context({ env: { ...env, FUNCTIONS_SOURCE_BUILD: 'off' }, params: {},
+    body: { workspaceId: 'w1', actionName: 'unbuilt-reader', source: { inlineCode: SOURCE },
+      execution: { runtime: 'python:3.12', secrets: ['db-password'] } } }));
+  assert.deepEqual([unbuilt.statusCode, unbuilt.body.code, unbuilt.body.message],
+    [400, 'SECRETS_NOT_SUPPORTED', 'Workspace secrets require a Function built from source.'], JSON.stringify(unbuilt.body));
   assert.equal(await count(pool, 'fn_actions'), 0);
   assert.equal(await count(pool, 'function_builds'), 0);
 });
@@ -327,7 +330,7 @@ scenario('each name is one grant of the revision and one capability of the crede
   assert.ok(claims.exp - claims.iat <= 300);
   assert.deepEqual(claims.allowed_capabilities.map(grant => grant.secretRef?.name).filter(Boolean), ['api-key', 'db-password']);
   assert.equal(claims.allowed_capabilities.length, projection.grants.length);
-  assert.equal(projection.budgets.max_host_calls, 217);
+  assert.equal(projection.budgets.max_host_calls, 1040);
 
   const versions = (await pool.query('SELECT version_id, version_number, secret_refs FROM fn_action_versions WHERE resource_id=$1 ORDER BY version_number', [fn])).rows;
   assert.deepEqual(versions.map(v => v.secret_refs.map(ref => ref.name)), [['db-password'], ['api-key', 'db-password']]);
@@ -823,9 +826,12 @@ scenario('host declarations require deploy authorization and invalid lists save 
     assert.equal(result.body.code, 'HTTP_HOST_NOT_ALLOWED');
   }
   for (const runtime of ['go:1.26', 'java:21', 'dotnet:10']) {
-    const result = await deploy({ hosts: ['api.example.com'], runtime });
-    assert.equal(result.statusCode, 400);
-    assert.equal(result.body.code, 'HTTP_NOT_SUPPORTED');
+    const unbuilt = await FN_HANDLERS.fnDeploy(context({ env: { ...env, FUNCTIONS_SOURCE_BUILD: 'off' }, params: {},
+      body: { workspaceId: 'w1', actionName: 'unbuilt', source: { inlineCode: SOURCE }, execution: { runtime, allowedHosts: ['api.example.com'] } } }));
+    const prebuilt = await FN_HANDLERS.fnDeploy(context({ params: {},
+      body: { workspaceId: 'w1', actionName: 'prebuilt', prebuiltComponent: {}, execution: { runtime, allowedHosts: ['api.example.com'] } } }));
+    for (const result of [unbuilt, prebuilt]) assert.deepEqual([result.statusCode, result.body.code, result.body.message],
+      [400, 'HTTP_NOT_SUPPORTED', 'Internet access requires a Function built from source.'], JSON.stringify(result.body));
   }
   for (const settings of [{ FUNCTION_EGRESS_ENABLED: 'false' }, { FUNCTION_EGRESS_ALLOWED_HOSTS: 'other.example.com' }]) {
     const result = await FN_HANDLERS.fnDeploy(context({ env: { ...env, ...settings }, params: {},

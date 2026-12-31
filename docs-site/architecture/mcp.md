@@ -10,7 +10,7 @@ tenant-facing guide is [MCP Server Hosting](/guide/mcp); operator procedures are
 
 ## Component map
 
-```
+```text
  console / CLI / agent client                control plane (pure modules)                   runtime
  ───────────────────────────                 ────────────────────────────                   ───────
  console Connect + Playground  ──HTTP──▶ mcp-official-{catalog,server}   ──deploy spec──▶  Knative ksvc
@@ -92,8 +92,8 @@ tenant-scoped (cross-tenant records are filtered out).
 
 `mcp-workflows-tools.mjs` maps a published Flow (ADR-11) to a long-running MCP tool via the **Tasks
 extension**: invoking it starts a durable execution and returns a Task handle keyed by the
-`executionId`; the execution status maps to the MCP Task status. Live-verified against a real
-Temporal dev server.
+`executionId`; the execution status maps to the MCP Task status. Historical spike verification does not establish support on the current native engine;
+verify the integration before enabling it.
 
 ## Runtime wiring
 

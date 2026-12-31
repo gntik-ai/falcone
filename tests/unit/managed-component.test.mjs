@@ -26,7 +26,7 @@ for (const name of ['java', 'dotnet']) {
     assert.equal(language.sourceFile, name === 'java' ? 'Function.java' : 'Function.cs');
     if (name === 'dotnet') assert.equal(language.catalogVersion, language.allowance.compiler.tools.dotnet.version);
     assert.equal(builtFunctionPolicy({ language: name }).budgets.fuel, name === 'java' ? 220000000 : 500000000);
-    assert.equal(builtFunctionPolicy({ language: name }).budgets.maxHostCalls, name === 'java' ? 201 : 1024);
+    assert.equal(builtFunctionPolicy({ language: name }).budgets.maxHostCalls, 1024);
     await admitted(managed(), options());
   });
 

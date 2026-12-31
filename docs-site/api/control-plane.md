@@ -102,8 +102,7 @@ Generated OpenAPI exposes governed function actions:
 | `GET` | `/v1/functions/actions/{resourceId}/versions` | List versions. |
 | `POST` | `/v1/functions/actions/{resourceId}/rollback` | Roll back to a retained version. |
 
-Functions run as Knative Services created at runtime by the control-plane. On OpenShift, that
-requires OpenShift Serverless.
+Functions run on native worker pools; the control plane routes invocations to the configured pools.
 
 ## Data APIs
 
@@ -120,7 +119,7 @@ The older `/v1/collections/{name}/documents` examples are no longer used in this
 
 ## Flows routes
 
-Flows are Preview and are served by the control-plane executor when Temporal is wired.
+Flows are Preview and are served by the control-plane executor when the native workflow backend is configured.
 
 | Method | Path | Purpose |
 | --- | --- | --- |

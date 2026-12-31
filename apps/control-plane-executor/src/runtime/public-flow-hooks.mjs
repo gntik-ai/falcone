@@ -1,4 +1,5 @@
 import { ensureTriggerLastRunSchema, recordTriggerLastRun } from './flow-trigger-last-run.mjs';
+import { recordFlowStartRejected } from './metrics-registry.mjs';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import Ajv from 'ajv';
 import { resolveTriggerSecretKey } from './flow-trigger-registry.mjs';
@@ -187,8 +188,12 @@ export function createPublicFlowHooks({ pool, prepare, send, accept, now = Date.
     }
   }
   async function deliver({ hookId, headers, rawBody, sourceAddress }) {
-    let validatedDeliveryId = null, authenticated = false;
+    let validatedDeliveryId = null, authenticated = false, recorded = false;
+    const record = reason => {
+      if (!recorded) { recordFlowStartRejected('webhook', reason); recorded = true; }
+    };
     const refuseRequest = async (error = invalid()) => {
+      if (authenticated) record(error.statusCode === 400 ? 'invalid_input' : 'quota');
       let rejection = error;
       try { await refuse(sourceAddress ? `peer:${sourceAddress}` : `hook:${hookId}`, error); }
       catch (result) { rejection = result; }
@@ -201,9 +206,10 @@ export function createPublicFlowHooks({ pool, prepare, send, accept, now = Date.
       JOIN flow_definitions d USING (tenant_id,workspace_id,flow_id)
       JOIN flow_versions v ON v.tenant_id=h.tenant_id AND v.workspace_id=h.workspace_id AND v.flow_id=h.flow_id AND v.version=h.version
       WHERE h.hook_id=$1 AND d.published_version=h.version`, [hookId])).rows[0];
-    if (!row || row.paused) return refuseRequest();
+    if (!row) return refuseRequest();
     if (!signed(row, headers, rawBody)) return refuseRequest();
     authenticated = true;
+    if (row.paused) { record('paused'); return refuseRequest(); }
     const suppliedId = headers['x-falcone-delivery'];
     if (!/^application\/json(?:\s*;|$)/i.test(headers['content-type'] ?? '') ||
       (suppliedId !== undefined && (typeof suppliedId !== 'string' || suppliedId.length < 1 || suppliedId.length > 128))) return refuseRequest(badInput());
@@ -212,7 +218,9 @@ export function createPublicFlowHooks({ pool, prepare, send, accept, now = Date.
     let input;
     try { input = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(rawBody)); if (!input || typeof input !== 'object' || Array.isArray(input) || containsNul(input)) throw badInput(); }
     catch { return refuseRequest(badInput()); }
-    const client = await acquire(hookId);
+    let client;
+    try { client = await acquire(hookId); }
+    catch (error) { if (error.statusCode === 429) record('quota'); throw error; }
     // Session lock spans persistence and the engine call. A disconnected pod releases it automatically;
     // its successor sends the durable request with the same engine idempotency key.
     const lock = `flow-hook:${hookId}`;
@@ -222,12 +230,13 @@ export function createPublicFlowHooks({ pool, prepare, send, accept, now = Date.
         JOIN flow_definitions d USING (tenant_id,workspace_id,flow_id)
         JOIN flow_versions v ON v.tenant_id=h.tenant_id AND v.workspace_id=h.workspace_id AND v.flow_id=h.flow_id AND v.version=h.version
         WHERE h.hook_id=$1 AND d.published_version=h.version`, [hookId])).rows[0];
-      if (!current || current.paused || !signed(current, headers, rawBody)) return await refuseRequest();
+      if (!current || !signed(current, headers, rawBody)) { authenticated = false; return await refuseRequest(); }
+      if (current.paused) { record('paused'); return await refuseRequest(); }
       let delivery = (await client.query('SELECT * FROM flow_hook_deliveries WHERE hook_id=$1 AND delivery_id=$2', [hookId, deliveryId])).rows[0];
       if (!delivery) {
         try { validateInput(current.definition_json, input); } catch { return await refuseRequest(badInput()); }
         const window = (await client.query(`SELECT count(*)::int AS count,min(created_at) AS first FROM flow_hook_deliveries WHERE hook_id=$1 AND created_at>$2`, [hookId, new Date(now() - 60000)])).rows[0];
-        if (window.count >= 60) throw limited(+window.first + 60000);
+        if (window.count >= 60) { record('quota'); throw limited(+window.first + 60000); }
         const identity = { tenantId: current.tenant_id, workspaceId: current.workspace_id, actorId: current.created_by, roleName: 'service' };
         const prepared = await prepare({ identity, flowId: row.flow_id, version: current.version, input, triggerType: 'webhook' });
         prepared.body.idempotencyKey = createHash('sha256').update(JSON.stringify([hookId, deliveryId])).digest('hex');
@@ -237,7 +246,7 @@ export function createPublicFlowHooks({ pool, prepare, send, accept, now = Date.
       if (!delivery.accepted) {
         if (!delivery.receipt && +delivery.created_at <= now() - 60000) {
           const window = (await client.query(`SELECT count(*)::int AS count,min(created_at) AS first FROM flow_hook_deliveries WHERE hook_id=$1 AND created_at>$2`, [hookId, new Date(now() - 60000)])).rows[0];
-          if (window.count >= 60) throw limited(+window.first + 60000);
+          if (window.count >= 60) { record('quota'); throw limited(+window.first + 60000); }
           await client.query('UPDATE flow_hook_deliveries SET created_at=$3 WHERE hook_id=$1 AND delivery_id=$2', [hookId, deliveryId, new Date(now())]);
         }
         let receipt = delivery.receipt;

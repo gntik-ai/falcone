@@ -22,10 +22,9 @@ vi.mock('../src/shell/context', () => ({ useConsoleContext: () => context.value 
 vi.mock('../src/shell/permissions', () => ({ usePermissions: () => getConsolePermissions([canCreate ? 'superadmin' : 'tenant_viewer']) }))
 let requests: ReturnType<typeof strictFetch>
 const path = (filters = {}, token?: string) => executionsPath('synthetic-workspace', 'f1', { ...emptyFilters, ...filters }, token)
-const calls = () => requests.mock.mock.calls.filter(([url]) => String(url).includes('/executions')).map(([url, options]) => ({ url: String(url), method: options?.method, body: options?.body }))
+const calls = () => requests.mock.mock.calls.filter(([url]) => String(url).includes('/executions') || !String(url).includes('/flows/f1')).map(([url, options]) => ({ url: String(url), method: options?.method, body: options?.body }))
 function setup(routes: Record<string, unknown> = {}) {
-  requests = strictFetch({
-    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1': { flowId: 'f1', nativeFlow: false }, [`GET ${historyPath}`]: firstPage, ...routes })
+  requests = strictFetch({ [`GET ${historyPath.replace('/executions', '')}`]: { flowId: 'f1', name: 'Readable flow', nativeFlow: false }, [`GET ${historyPath}`]: firstPage, ...routes })
 }
 function open(state?: unknown, route = '/console/flows/f1/runs') {
   return render(<StrictMode><MemoryRouter initialEntries={[{ pathname: route, state }]}><Routes>
@@ -66,6 +65,7 @@ test.each(['before', 'after'])('browser principal overrides survive harness seed
 test.each(['es', 'en'] as const)('renders the legacy fields, links and localized controls in %s without sample copy', async (locale) => {
   await i18n.changeLanguage(locale); setup(); open(); await ready()
   const copy = locale === 'es' ? es : en
+  expect(await screen.findByText('Readable flow')).toBeVisible()
   expect(calls()).toEqual([{ url: historyPath, method: 'GET', body: undefined }])
   expect(screen.getByRole('heading', { name: copy.title })).toBeVisible()
   const table = screen.getByRole('table', { name: copy.caption })
@@ -280,10 +280,11 @@ test.each(['en', 'es'] as const)('native history stays on its engine when Tempor
 
 test('History retries a failed backend lookup before requesting runs', async () => {
  let lookup = 0
- setup({ 'GET /v1/flows/workspaces/synthetic-workspace/flows/f1': () => ++lookup === 1 ? Response.json({ code: 'UNAVAILABLE' }, { status: 500 }) : Response.json({ nativeFlow: false }) })
+ setup({ 'GET /v1/flows/workspaces/synthetic-workspace/flows/f1': () => ++lookup === 1 ? Response.json({ code: 'UNAVAILABLE' }, { status: 500 }) : Response.json({ nativeFlow: false, name: 'Readable flow' }) })
  open(); await screen.findByRole('heading', { name: es.errorTitle })
  expect(calls()).toEqual([])
  fireEvent.click(screen.getByRole('button', { name: es.retry }))
  await ready()
  expect(lookup).toBe(2)
+ expect(screen.getByText('Readable flow')).toBeVisible()
 })

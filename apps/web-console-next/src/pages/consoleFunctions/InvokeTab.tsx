@@ -18,6 +18,8 @@ export function InvokeTab({ s }: { s: Fn }) {
   const latestBuild = s.builds.data?.items[0] ?? s.effective?.latestBuild
   const invalid = invokeOp.validation !== null
   const activationId = invokeOp.data ? s.activationIdFor(invokeOp.data) : null
+  // The answer to an accepted call says "accepted"; the list knows how far the call has come since.
+  const callStatus = s.activations.data?.items.find((item) => item.activationId === invokeOp.data?.invocationId)?.status ?? invokeOp.data?.status
   return <div className="min-w-0 space-y-4" data-testid="functions-invoke">
     <SectionHeader title={t('invoke.title')} description={null} count={undefined} actions={[]} as="h3" bordered={false} headingId={undefined} className="min-w-0" />
     <Field invalid={invalid} disabled={false} className="min-w-0">
@@ -34,7 +36,7 @@ export function InvokeTab({ s }: { s: Fn }) {
       <Button type="button" variant="primary" size="md" loading={false} disabled={!s.selectedId || s.runtimeBlocked || s.invokeUnavailable || !s.canInvoke || invokeOp.busy} iconOnly={false} icon={Play as never} trailingIcon={undefined}
         aria-describedby={!s.canInvoke ? 'functions-invoke-denied' : s.invokeUnavailable ? 'functions-invoke-unavailable' : s.runtimeBlocked ? s.writeReason === 'roleRequired' ? 'functions-invoke-runtime-denied' : WRITE_REASON_ID : undefined} aria-busy={invokeOp.busy} className={focusRing} onClick={() => void s.invoke()}>{invokeOp.busy ? t('invoke.busy') : t('invoke.action')}</Button>
     </div>
-    {s.invokeUnavailable && <Text as="p" variant="body" tone="muted" id="functions-invoke-unavailable"><span className="block">{t(`builds.state.${latestBuild?.status ?? 'building'}`)}</span><span className="block">{t('builds.nothingServes')}</span><span className="block">{latestBuild?.message}</span>{typeof latestBuild?.line === 'number' && <span className="block">{t('builds.line', { line: latestBuild.line })}</span>}</Text>}
+    {s.invokeUnavailable && <Text as="p" variant="body" tone="muted" id="functions-invoke-unavailable">{latestBuild && <span className="block">{t(`builds.state.${latestBuild.status}`)}</span>}<span className="block">{t('builds.nothingServes')}</span><span className="block">{latestBuild?.message}</span>{typeof latestBuild?.line === 'number' && <span className="block">{t('builds.line', { line: latestBuild.line })}</span>}</Text>}
     {s.canInvoke && s.runtimeReason && s.writeReason === 'roleRequired' && <Text as="p" variant="body" tone="muted" id="functions-invoke-runtime-denied">{t(`write.${s.runtimeReason}`)}</Text>}
     {!s.canInvoke && <Text as="p" variant="body" tone="muted" id="functions-invoke-denied">{t('invoke.denied')}</Text>}
     {invokeOp.failure && <div className="min-w-0 space-y-2">
@@ -43,7 +45,7 @@ export function InvokeTab({ s }: { s: Fn }) {
     </div>}
     {invokeOp.data && <div role="status" data-testid="functions-invoke-result" className="min-w-0 space-y-3">
       <Alert tone="success" title={t('invoke.resultTitle')} actions={undefined} icon={undefined} onDismiss={undefined} dismissLabel=""
-        description={<span className="flex flex-wrap items-center gap-2"><FunctionStatus value={invokeOp.data.status} /></span>} />
+        description={<span className="flex flex-wrap items-center gap-2"><FunctionStatus value={callStatus} /></span>} />
       <dl className="grid min-w-0 gap-2 text-sm sm:grid-cols-2">
         <div className="min-w-0 break-words"><dt className="inline font-semibold">{t('invoke.invocationId')}</dt> <dd className="inline font-mono text-xs">{invokeOp.data.invocationId}</dd></div>
         {activationId && <div className="min-w-0 break-words"><dt className="inline font-semibold">{t('invoke.activation')}</dt> <dd className="inline font-mono text-xs">{activationId}</dd></div>}

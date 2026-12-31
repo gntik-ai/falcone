@@ -38,7 +38,7 @@ helm dependency build ../falcone-charts/charts/in-falcone
 | `config` | ConfigMap names, Secret references, and inheritance order. |
 | `bootstrap` | Post-install/post-upgrade reconciliation for gateway routes, Keycloak realm/client/superadmin setup, credentials, lock, and marker ConfigMaps. |
 | `gatewayPolicy` | APISIX route, scope, OIDC, and rate-limit policy. |
-| `apisix`, `keycloak`, `postgresql`, `postgresqlVector`, `documentdb`, `ferretdb`, `kafka`, `seaweedfs`, `observability`, `controlPlane`, `controlPlaneExecutor`, `webConsole`, `workflowWorker`, `temporal`, `mcp`, `eso`, `openbao` | Core components and support systems. |
+| `apisix`, `keycloak`, `postgresql`, `postgresqlVector`, `documentdb`, `ferretdb`, `kafka`, `seaweedfs`, `observability`, `controlPlane`, `controlPlaneExecutor`, `webConsole`, `workflowWorker`, `mcp`, `eso`, `openbao` | Core components and support systems. |
 
 Fresh installs render the full core platform. The chart validation rejects legacy service removal
 patterns such as `<component>.enabled=false` for core services and zero-replica core overrides.
@@ -129,15 +129,13 @@ controlPlane
 controlPlaneExecutor
 webConsole
 workflowWorker
-temporal
 mcp
 eso
 openbao
 ```
 
 The document store is FerretDB over DocumentDB-on-PostgreSQL. Object storage is SeaweedFS. Functions
-run as runtime-created Knative Services using the `FN_RUNTIME_IMAGE` value wired into the
-control-plane. There is no old MongoDB, MinIO, or OpenWhisk component to enable.
+run on native worker pools. Hosted MCP servers still require Knative Serving. There is no old MongoDB, MinIO, or OpenWhisk component to enable.
 
 ## Public surface
 

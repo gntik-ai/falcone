@@ -1,7 +1,7 @@
 import { HttpFailure } from './InternetSection'
 import { CodeBlock, Text } from '@gntik-ai/ui'
 import { DataTable, DescriptionListCard, InlineCallout, LogViewer, SectionHeader, type DataTableColumn, type DescriptionItem } from '@gntik-ai/blocks'
-import type { Failure, FunctionActivation } from './api'
+import { isOpenCall, type Failure, type FunctionActivation } from './api'
 import { describeActivationFailure, formatValue, useCopy } from './copy'
 import { Json } from './DetailTab'
 import { Empty, FailurePanel, FunctionStatus, Loading } from './States'
@@ -45,13 +45,25 @@ function Metadata({ s }: { s: Fn }) {
   return <DescriptionListCard title={t('activations.detailTitle')} description="" items={items} wrap={true} columns={2} titleAs="h4" onEdit={undefined} onCopy={undefined} editLabel="" className="min-w-0" />
 }
 
+// A background call that was never sent, or whose answer was never recorded, and why.
+function Ending({ activation }: { activation: FunctionActivation }) {
+  const { t } = useCopy()
+  const title = t(activation.status === 'not_started' ? 'activations.notStarted' : 'activations.resultUnknown')
+  const type = activation.error?.type ?? ''
+  return <section role="status" aria-label={title}>
+    <Text as="p" variant="body" tone="default">{title}</Text>
+    <Text as="p" variant="body" tone="default" className="break-words">{t(`activations.reason.${type}`, { defaultValue: activation.error?.message ?? '' })}</Text>
+  </section>
+}
+
 function Logs({ s, running }: { s: Fn; running: boolean }) {
   const { t } = useCopy()
   const { logs } = s
   let body
   if (logs.failure) body = <PartFailure s={s} part="logs" section="logs" />
   else if (logs.phase === 'loading') body = <Loading label={t('activations.detailLoading')} rows={2} columns={1} />
-  else if (logs.phase === 'ok' && !logs.data) body = running ? <Text as="p" variant="body" tone="muted">{t('activations.logsRunning')}</Text> : null
+  else if (logs.phase === 'ok' && !logs.data) body = <Text as="p" variant="body" tone="muted">{t(running ? 'activations.logsRunning' : 'activations.logsEmpty')}</Text>
+  else if (logs.data && running && !logs.data.lines?.length) body = <Text as="p" variant="body" tone="muted">{t('activations.logsRunning')}</Text>
   else if (logs.data) {
     const lines = logs.data.lines ?? []
     body = <>
@@ -79,7 +91,7 @@ function ResultBody({ s, running }: { s: Fn; running: boolean }) {
   if (result.phase === 'loading') return <Loading label={t('activations.detailLoading')} rows={2} columns={1} />
   if (result.phase !== 'ok') return null
   const res = result.data
-  if (!res) return <Text as="p" variant="body" tone="muted">{t(running ? 'activations.resultRunning' : 'activations.resultNone')}</Text>
+  if (!res || res.status === 'pending') return <Text as="p" variant="body" tone="muted">{t(running ? 'activations.resultRunning' : 'activations.resultNone')}</Text>
   if ((res.contentType ?? '').includes('octet-stream')) return <Text as="p" variant="body" tone="muted">{t('activations.resultBinary')}</Text>
   if (res.result === null || res.result === undefined) return <Text as="p" variant="body" tone="muted">{t('activations.resultNone')}</Text>
   const httpCode = typeof res.result === 'object' && res.result ? (res.result as Record<string, unknown>).error ?? (res.result as Record<string, unknown>).code : res.result
@@ -109,7 +121,7 @@ export function ActivationsTab({ s }: { s: Fn }) {
     rowActions={undefined} toolbar={null} sort={null} defaultSort={null} manualSorting={true} loading={false} loadingRows={0} emptyState={null} showDensityToggle={false} showColumnMenu={false} showViewSwitcher={false}
     views={[]} defaultViews={[]} hiddenColumns={[]} resizable={false} virtualize={false} groupBy={undefined} showPinMenu={false} className="min-w-0"
     labels={{ scrollRegion: t('activations.caption'), selection: t('activations.selection'), selectRow: (label: string) => label, emptyTitle: t('activations.empty'), emptyDescription: t('activations.empty'), loading: () => t('activations.loading') }} />
-  const running = s.activation.data?.status === 'running'
+  const running = isOpenCall(s.activation.data?.status)
   return <div className="grid min-w-0 gap-6 xl:grid-cols-2" data-testid="functions-activations">
     <section aria-label={t('activations.title')} className="min-w-0 space-y-3">
       <SectionHeader title={t('activations.title')} description={null} count={undefined} actions={[]} as="h3" bordered={false} headingId={undefined} className="min-w-0" />
@@ -120,7 +132,8 @@ export function ActivationsTab({ s }: { s: Fn }) {
         <Metadata s={s} />
         {s.activation.data?.revisionId && <Text as="p" variant="body" tone="default" className="break-all">{t('activations.revisionValue', { revision: s.activation.data.revisionId })}</Text>}
         {s.activation.data?.caller && <Text as="p" variant="body" tone="default" className="break-all">{t('activations.callerValue', { kind: s.activation.data.caller.kind === 'flow_run' ? t('activations.flowRun') : s.activation.data.caller.kind, id: s.activation.data.caller.kind === 'flow_run' ? s.activation.data.caller.runId ?? '' : s.activation.data.caller.id ?? '' })}</Text>}
-        {s.activation.data?.error && <section role="status" aria-label={t(s.activation.data.error.kind === 'user' ? 'activations.userError' : s.activation.data.error.kind === 'refused' ? 'activations.refused' : s.activation.data.error.kind === 'timeout' ? 'activations.timeout' : 'activations.platformError')}>
+        {(s.activation.data?.status === 'not_started' || s.activation.data?.status === 'result_unknown') && <Ending activation={s.activation.data} />}
+        {s.activation.data?.error && s.activation.data.status !== 'not_started' && s.activation.data.status !== 'result_unknown' && <section role="status" aria-label={t(s.activation.data.error.kind === 'user' ? 'activations.userError' : s.activation.data.error.kind === 'refused' ? 'activations.refused' : s.activation.data.error.kind === 'timeout' ? 'activations.timeout' : 'activations.platformError')}>
           <Text as="p" variant="body" tone="default">{t(s.activation.data.error.kind === 'user' ? 'activations.userError' : s.activation.data.error.kind === 'refused' ? 'activations.refused' : s.activation.data.error.kind === 'timeout' ? 'activations.timeout' : 'activations.platformError')}</Text>
           <Text as="p" variant="body" tone="default" className="break-words">{t('activations.errorValue', { type: s.activation.data.error.type ?? '', message: s.activation.data.error.message ?? '' })}{s.activation.data.error.line ? ` (${t('activations.line')}: ${s.activation.data.error.line})` : ''}</Text>
         </section>}

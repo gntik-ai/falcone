@@ -1,4 +1,4 @@
-import { componentProfiles, languageForBuild, languageForRuntime, languageProvenance, previousLanguageProvenance, helperImports, maxHostCalls, componentLimit } from '../../function-builds/languages.mjs';
+import { componentProfiles, languageForBuild, languageForRuntime, languageProvenance, previousLanguageProvenance, helperImports, maxHostCalls, fuelBudget, strayHelperImport, componentLimit } from '../../function-builds/languages.mjs';
 import { nativeAlphaFetchIdentity } from '../../native-alpha-fetch-identity.mjs';
 import { nativeAlphaAllowList } from '../../native-alpha-allowlist.mjs';
 import { sourceBuildEnabled } from '../../function-builds/mode.mjs';
@@ -126,6 +126,12 @@ export async function deployPythonComponent(db, scope, input, { env = process.en
     if (build.componentizePy !== allowance.componentizePy || build.cpython !== allowance.cpython
     || build.wasmtimeVersion !== profile.wasmtimeVersion) refuse('TOOLCHAIN_MISMATCH');
   }
+  // Python's compiler image is unchanged; select one revision by its complete import list.
+  if (!isToolchain && allowSourceBuild && Array.isArray(manifest.imports) && !helperImports(allowance, manifest.imports)
+    && !isDeepStrictEqual([...manifest.imports].sort(), [...allowance.imports].sort())) {
+    allowance = language.previousAllowance;
+    provenance = previousLanguageProvenance;
+  }
   if (build.entryPoint !== allowance.entryPoint) refuse('ENTRY_POINT_MISMATCH');
   if ((isToolchain && build.wrapper === null) || (build.wrapper !== null && (!build.wrapper || typeof build.wrapper.originalEntryPoint !== 'string'
     || !(isToolchain ? /^[A-Za-z_$][A-Za-z0-9_$]*$/ : /^[A-Za-z_]\w*$/).test(build.wrapper.originalEntryPoint) || !/^sha256:[a-f0-9]{64}$/.test(build.wrapper.digest)))) refuse('INVALID_WRAPPER_EVIDENCE');
@@ -135,7 +141,9 @@ export async function deployPythonComponent(db, scope, input, { env = process.en
   if (!helpers && (!Array.isArray(imports) || (isToolchain && !policy.exactImports
     ? new Set(imports).size !== imports.length || imports.some(name => !allowance.imports.includes(name))
     : !isDeepStrictEqual([...imports].sort(), [...allowance.imports].sort())))) refuse('UNSUPPORTED_IMPORTS');
+  if (isToolchain && strayHelperImport(language, allowance, imports)) refuse('UNSUPPORTED_IMPORTS');
   if (allowSourceBuild && manifest.budgets?.maxHostCalls > maxHostCalls(language, helpers)) refuse('HOST_CALL_BUDGET_EXCEEDED');
+  if (allowSourceBuild && policy.helperFuel && manifest.budgets?.fuel > fuelBudget(language, helpers)) refuse('FUEL_BUDGET_EXCEEDED');
   // Only the control plane, from the names of a version it checked, may grant a workspace secret.
   if (!allowSourceBuild && secretNamesOfGrants(manifest.grants).length) refuse('SECRET_GRANT_NOT_ALLOWED');
   if (manifest.engineVersion !== profile.wasmtimeVersion || manifest.wasiVersion !== profile.wasiVersion

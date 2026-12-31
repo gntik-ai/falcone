@@ -1,5 +1,6 @@
 // #2388: an updated Function takes over only when the workers have prepared it. Real PostgreSQL with the
 // real Function store, HTTP worker doubles and a Kubernetes pod-list double.
+import { languageForBuild } from '../../function-builds/languages.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -138,6 +139,8 @@ async function claim(world) {
 }
 async function upload(world, { build, token }, n) {
   const input = fixture(componentOf(n));
+  // The source builder reports the current Python imports; the fixture's own are the prebuilt ones.
+  input.manifest.imports = [...languageForBuild('python').allowance.imports];
   const form = new FormData();
   form.append('result.json', new Blob([JSON.stringify({ version: 1, status: 'succeeded', sourceDigest: build.source_digest,
     build: input.build, manifest: { ...input.manifest, grants: [], effectiveConfiguration: {} } })]), 'result.json');

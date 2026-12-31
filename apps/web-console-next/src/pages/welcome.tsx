@@ -1,4 +1,3 @@
-import { useEffect } from 'react'
 import { AuthLayout, Badge, Button, Card, CardBody, CardHeader, CardTitle, Grid, Link, Logo, Separator, Text } from '@gntik-ai/ui'
 import { PageHeader } from '@gntik-ai/blocks'
 import { ArrowRight, KeyRound } from 'lucide-react'
@@ -14,11 +13,6 @@ i18n.addResourceBundle('en', 'pages.welcome-page', en)
 
 export default function WelcomePage() {
   const { t } = useTranslation('pages.welcome-page')
-  useEffect(() => {
-    const previousTitle = document.title
-    document.title = t('documentTitle')
-    return () => { document.title = previousTitle }
-  }, [t])
   // The shared config has a Spanish default; only an explicit override bypasses translation.
   const recovery = consoleAuthConfig.labels.passwordRecovery === es.recovery
     ? t('recovery') : consoleAuthConfig.labels.passwordRecovery

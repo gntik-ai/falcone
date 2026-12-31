@@ -33,6 +33,7 @@ function Header({ onDeploy, blocked = false }: { onDeploy: (() => void) | null; 
   const { t } = useCopy()
   const description = <span className="block space-y-2">
     <span className="block">{t('description')}</span>
+    <span className="block"><Link render={<RouterLink to="/console/functions-registry" />} underline="always" className={focusRing}>{t('registryLink')}</Link></span>
     <span className="block">{t('quickPrefix')}{' '}<Link render={<RouterLink to="/console/functions/data" />} tone="primary" underline="always" external={false} externalLabel="" className={focusRing}>{t('quickLink')}</Link>{t('sentenceEnd')}</span>
   </span>
   return <div className="flex min-w-0 flex-wrap items-end gap-4"><div className="min-w-0 flex-1"><PageHeader as="div" wrapTitle={true} titleRef={undefined} tab="" defaultTab="" onTabChange={undefined} title={t('title')} description={description} breadcrumbs={[]} status="" statuses={{}} tabs={null}

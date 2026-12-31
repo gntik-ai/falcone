@@ -80,7 +80,7 @@ test('the open mobile navigation drawer has no serious accessibility violations'
 for (const locale of ['es', 'en']) {
   const names = locale === 'es'
     ? { heading: 'Vista general de la consola', open: 'Abrir navegación', region: 'Contexto activo', nav: 'Navegación de consola', account: /^Menú de la cuenta de /, tenant: 'Organización activa', flows: /Flujos/ }
-    : { heading: 'Console overview', open: 'Open navigation', region: 'Active context', nav: 'Console navigation', account: /^Account menu for /, tenant: 'Active tenant', flows: /Flows/ };
+    : { heading: 'Console overview', open: 'Open navigation', region: 'Active context', nav: 'Console navigation', account: /^Account menu for /, tenant: 'Active organization', flows: /Flows/ };
   for (const width of [375, 768, 1280]) {
     test(`the sidebar frame shows nav, context and account menu, with a closing drawer below lg, at ${width}px in ${locale}`, async ({ page }) => {
       const unmatched = await installSession(page);

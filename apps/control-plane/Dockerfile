@@ -47,6 +47,8 @@ COPY apps/control-plane/functions-api/ ./functions-api/
 COPY apps/control-plane/function-builds/ ./function-builds/
 COPY apps/control-plane/oci-authorization.mjs ./
 COPY apps/control-plane/migrations/ ./migrations/
+COPY apps/control-plane/src/admission/ ./src/admission/
+COPY apps/control-plane/src/adapters/ ./src/adapters/
 COPY docs/contracts/serverless/oci-authorization/ /docs/contracts/serverless/oci-authorization/
 COPY apps/control-plane/quota-policy.mjs ./
 COPY docs/contracts/serverless/quota-policy/ /docs/contracts/serverless/quota-policy/
@@ -80,6 +82,7 @@ COPY apps/control-plane/server.mjs apps/control-plane/routes.mjs \
      apps/control-plane/mongo-handlers.mjs apps/control-plane/pg-handlers.mjs \
      apps/control-plane/kafka-handlers.mjs \
      apps/control-plane/fn-handlers.mjs apps/control-plane/function-executor.mjs \
+     apps/control-plane/function-background.mjs apps/control-plane/function-background-store.mjs \
      apps/control-plane/function-secret-lock.mjs apps/control-plane/function-secret-refs.mjs apps/control-plane/function-egress.mjs \
      apps/control-plane/function-secret-attempts.mjs apps/control-plane/function-secret-grant.mjs \
      apps/control-plane/remediate-function-secrets.mjs \
@@ -111,6 +114,7 @@ COPY apps/control-plane/server.mjs apps/control-plane/routes.mjs \
 # services whose actions the route table dispatches to, plus internal-contracts
 # (shared) and apps/control-plane-executor (IAM/console modules). Add more dirs as
 # families are wired.
+COPY packages/observability /repo/packages/observability
 COPY packages/provisioning-orchestrator /repo/packages/provisioning-orchestrator
 COPY packages/internal-contracts        /repo/packages/internal-contracts
 # The flow proof imports the definition store and its lifecycle event builder.

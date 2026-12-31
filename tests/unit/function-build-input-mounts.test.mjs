@@ -69,7 +69,7 @@ for (const name of ['python', 'javascript', 'typescript']) test(`${name} upload 
   const { builtFunctionPolicy } = await import('../../apps/control-plane/function-builds/upload.mjs');
   const language = languageForBuild(name);
   const imports = [...language.allowance.sourceImports, ...language.allowance.httpHelperImports];
-  assert.equal(builtFunctionPolicy({ language: name }, imports).budgets.maxHostCalls, 221);
-  assert.equal(builtFunctionPolicy({ language: name }, language.allowance.imports).budgets.maxHostCalls, 201);
-  assert.equal(builtFunctionPolicy({ language: name }, [...imports, imports[0]]).budgets.maxHostCalls, 201);
+  assert.equal(builtFunctionPolicy({ language: name }, imports).budgets.maxHostCalls, 1044);
+  assert.equal(builtFunctionPolicy({ language: name }, language.allowance.imports).budgets.maxHostCalls, 1024);
+  assert.equal(builtFunctionPolicy({ language: name }, [...imports, imports[0]]).budgets.maxHostCalls, 1024);
 });

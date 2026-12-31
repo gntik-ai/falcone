@@ -33,10 +33,10 @@ test.each(['es', 'en'])('inventory, independent topic reads and every detail fie
   const kpis = screen.getByLabelText(c.kafkaTopics, { selector: 'dl' })
   expect(kpis).toHaveTextContent(c.total); expect(kpis).toHaveTextContent(c.active); expect(kpis).toHaveTextContent(c.provisioning); expect(kpis).toHaveTextContent(c.degraded)
   // The heading can render from inventory before the independent detail request finishes.
-  for (const name of ['evt.ten_alpha.orders.created', '/events/orders', 'res_topic_1', '4096', 'Gzip', 'S3', 'Cg.Ten Alpha.']) expect((await screen.findAllByText(name, { exact: true })).length).toBeGreaterThan(0)
+  for (const name of ['evt.ten_alpha.orders.created', '/events/orders', 'res_topic_1', '4096', 'Gzip', 'S3', 'cg.ten_alpha.']) expect((await screen.findAllByText(name, { exact: true })).length).toBeGreaterThan(0)
   expect(await screen.findByText(c.noStatusHistory)).toBeVisible(); expect(screen.getByRole('meter', { name: c.quotas })).toHaveAttribute('aria-valuenow', '100')
   tab(c.tabs.access); expect(await screen.findByText('svc-orders')).toBeVisible(); expect(screen.getByText('svc-denied')).toBeVisible()
-  tab(c.tabs.metadata); expect(await screen.findByText('Cg-Orders')).toBeVisible(); expect(screen.getByText(/Metadata parcial/)).toBeVisible()
+  tab(c.tabs.metadata); expect(await screen.findByText('cg-orders')).toBeVisible(); expect(screen.getByText(/Metadata parcial/)).toBeVisible()
   expect(pageCalls().map(([path]) => path).sort()).toEqual([paths.inventory, paths.bridge, paths.detail, paths.access, paths.metadata].sort())
   expect(screen.queryByText('Raw backend error')).toBeNull(); expect(screen.queryByRole('searchbox', { name: '' })).toBeNull()
 })
@@ -66,7 +66,7 @@ test.each(['es', 'en'].flatMap((locale) => [false, true].map((empty) => ({ local
   for (const name of [c.partition, c.lagAmount, c.startOffset, c.endOffset, c.inSync]) expect(within(table).getByRole('columnheader', { name })).toBeVisible()
   expect(within(table).queryAllByRole('cell').filter((cell) => cell.textContent?.trim())).toHaveLength(empty ? 0 : 10)
   expect(screen.queryByText(c.thereAreNoTopicsInThisWorkspace)).toBeNull()
-  expect(screen.getByText('Cg-Orders')).toBeVisible()
+  expect(screen.getByText('cg-orders')).toBeVisible()
   expect(callsTo(paths.metadata)).toHaveLength(1)
 })
 test.each(['es', 'en'])('legacy metadata fallbacks retain lag, retention and compaction in %s', async (locale) => {

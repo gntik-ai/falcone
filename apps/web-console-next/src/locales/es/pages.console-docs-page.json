@@ -102,7 +102,7 @@
     "function-curl": "Añade tu token/API key real según la política HTTP expuesta por la función.",
     "function-node-fetch": "Añade tu token/API key real según la política HTTP expuesta por la función.",
     "function-python-requests": "Añade tu token/API key real según la política HTTP expuesta por la función.",
-    "function-list": "Configura tu contexto OpenWhisk con las credenciales del workspace antes de listar acciones.",
+    "function-list": "Usa las credenciales del área de trabajo para listar funciones en el entorno de ejecución nativo.",
     "realtime-js-browser-basic": "Obtén tu access token desde Keycloak antes de abrir la suscripción.",
     "realtime-receive-events": "Autentícate primero y reutiliza la conexión realtime activa.",
     "realtime-unsubscribe": "Usa la misma conexión autenticada del workspace para cancelar la suscripción.",

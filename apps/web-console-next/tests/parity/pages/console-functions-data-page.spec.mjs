@@ -144,7 +144,7 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
       await expect(surface(parity).getByText(`${copy(parity).specPrefix}: ${copy(parity).jsonObjectExpected}`, { exact: true })).toBeVisible();
       await field(parity, 'deploySpecLabel').fill('{"runtime":"nodejs"}'); await button(parity, 'deploy').click();
       await expect(surface(parity).getByText(copy(parity).actionNameRequired, { exact: true })).toBeVisible();
-      await button(parity, 'invoke').click(); await expect(surface(parity).getByText(copy(parity).selectToInvoke, { exact: true })).toBeVisible();
+      await expect(button(parity, 'invoke')).toBeDisabled();
       await button(parity, 'viewActivations').click(); await expect(surface(parity).getByText(copy(parity).selectForActivations, { exact: true })).toBeVisible();
       await radio(parity, billing).check(); await field(parity, 'inputLabel').fill('{'); await button(parity, 'invoke').click();
       await expect(surface(parity).getByText(copy(parity).inputInvalid, { exact: true })).toBeVisible();

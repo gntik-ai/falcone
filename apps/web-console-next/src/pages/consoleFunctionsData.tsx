@@ -166,7 +166,7 @@ function FunctionsConsole({ tenantId, workspaceId }: { tenantId: string; workspa
     timer = setTimeout(poll, 3000)
     return () => { cancelled = true; clearTimeout(timer) }
   }, [selected, selectedBuildStatus, listLoading, reload])
-  const invokeUnavailable = !!selectedFunction && hasNoServingVersion(selectedFunction)
+  const invokeUnavailable = !selectedFunction || hasNoServingVersion(selectedFunction) || !(selectedFunction.servingRevisionId || selectedFunction.activeVersionId || selectedFunction.latestBuild?.previousVersionServing)
   const busy = operation !== null
   const preparation = selectedFunction?.latestBuild?.status === 'preparing'
     ? preparationMessage(selectedFunction.latestBuild, selectedFunction.activeVersionNumber) : null
@@ -227,7 +227,7 @@ function FunctionsConsole({ tenantId, workspaceId }: { tenantId: string; workspa
       try {
         const invocation = await invokeFunction(selected, payload)
         if (!mounted.current) return
-        setInvokeError(null); setResult({ value: (invocation.result ?? invocation) as JsonValue, at: Date.now() })
+        setInvokeError(null); setResult({ value: (invocation.result === undefined ? invocation : invocation.result) as JsonValue, at: Date.now() })
         succeeded('invoked')
       } catch (cause) {
         if (!mounted.current) return
@@ -303,7 +303,7 @@ function FunctionsConsole({ tenantId, workspaceId }: { tenantId: string; workspa
     <div className="min-w-0 space-y-6 xl:col-span-3">
       <div className="grid min-w-0 gap-6 lg:grid-cols-2">
         <section aria-labelledby="functions-data-deploy" className="min-w-0 space-y-3">
-          <SectionHeader title={t('deployTitle')} description={undefined} count={undefined} actions={[]} as="h2" bordered={true} headingId="functions-data-deploy" />
+          <SectionHeader title={t('deployTitle')} description={null} count={undefined} actions={[]} as="h2" bordered={true} headingId="functions-data-deploy" />
           <Field invalid={deployInvalid} className="min-w-0">
             <FieldLabel htmlFor="functions-data-spec">{t('deploySpecLabel')}</FieldLabel>
             <Textarea id="functions-data-spec" value={deploySpec} onChange={(event) => setDeploySpec(event.target.value)} invalid={deployInvalid} disabled={busy} rows={7} resize="vertical" size="md" className="min-w-0 font-mono" />
@@ -318,7 +318,7 @@ function FunctionsConsole({ tenantId, workspaceId }: { tenantId: string; workspa
           <div ref={deployPanel}>{deployError ? <FailurePanel failure={deployError} kind="deploy" retry={() => void deploy(true)} retrying={operation === 'deploy'} /> : null}</div>
         </section>
         <section aria-labelledby="functions-data-invoke" className="min-w-0 space-y-3">
-          <SectionHeader title={t('invokeTitle')} description={undefined} count={undefined} actions={[]} as="h2" bordered={true} headingId="functions-data-invoke" />
+          <SectionHeader title={t('invokeTitle')} description={null} count={undefined} actions={[]} as="h2" bordered={true} headingId="functions-data-invoke" />
           <Field invalid={inputInvalid} className="min-w-0">
             <FieldLabel htmlFor="functions-data-input">{t('inputLabel')}</FieldLabel>
             <Textarea id="functions-data-input" value={input} onChange={(event) => setInput(event.target.value)} invalid={inputInvalid} disabled={busy} rows={5} resize="vertical" size="md" className="min-w-0 font-mono" />
@@ -329,7 +329,7 @@ function FunctionsConsole({ tenantId, workspaceId }: { tenantId: string; workspa
             <Button ref={activationsButton} type="button" variant="secondary" size="md" loading={false} disabled={busy} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} onClick={() => void viewActivations()}>{operation === 'activations' ? t('loadingActivationsButton') : t('viewActivations')}</Button>
             <Button type="button" variant="secondary" size="md" loading={false} disabled={busy} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} onClick={formatInput}>{t('format')}</Button>
           </div>
-          {invokeUnavailable && <Text id="functions-data-invoke-unavailable">{t('invokeUnavailable')}</Text>}
+          {invokeUnavailable && <Text id="functions-data-invoke-unavailable">{t(selectedFunction ? 'invokeUnavailable' : 'selectToInvoke')}</Text>}
           {preparation && <div role="status" data-testid="functions-data-preparing"><Text variant="body" tone="muted">{t(preparation.key, preparation.values)}</Text></div>}
           {failedBuild?.previousVersionServing && failedBuild.message && <div role="status" data-testid="functions-data-build-failed"><Text variant="body" tone="muted">{failedBuild.message}</Text></div>}
           {!canInvoke && <Text id="functions-data-invoke-denied">{t('invokeRoleRequired')}</Text>}
@@ -338,19 +338,19 @@ function FunctionsConsole({ tenantId, workspaceId }: { tenantId: string; workspa
       </div>
       <div className="grid min-w-0 gap-6 lg:grid-cols-2">
         <section aria-labelledby="functions-data-result" className="min-w-0 space-y-3">
-          <SectionHeader title={t('resultTitle')} description={undefined} count={undefined} actions={[]} as="h2" bordered={true} headingId="functions-data-result" />
+          <SectionHeader title={t('resultTitle')} description={null} count={undefined} actions={[]} as="h2" bordered={true} headingId="functions-data-result" />
           <div ref={resultPanel} className="min-w-0 space-y-3">
             {invokeError ? failureView(invokeError, 'invoke', () => void invoke(true), operation === 'invoke') : null}
             {result ? <div className="min-w-0 space-y-2">
               {invokeError ? <Stale label={t('resultStale')} at={result.at} language={language.language} /> : null}
-              {viewer(result.value, t('resultLabel'))}
+              {result.value === null ? <Text>{t('resultMissing')}</Text> : viewer(result.value, t('resultLabel'))}
             </div>
               : invokeError ? null
               : <EmptyState icon={undefined} title={t('resultEmpty')} description={t('resultEmptyDescription')} titleAs="h3" bordered={false} primaryAction={null} secondaryAction={null} className="min-w-0" />}
           </div>
         </section>
         <section aria-labelledby="functions-data-activations" className="min-w-0 space-y-3">
-          <SectionHeader title={t('activationsTitle')} description={undefined} count={undefined} actions={[]} as="h2" bordered={true} headingId="functions-data-activations" />
+          <SectionHeader title={t('activationsTitle')} description={null} count={undefined} actions={[]} as="h2" bordered={true} headingId="functions-data-activations" />
           <div ref={activationsPanel} className="min-w-0 space-y-3">
             {operation === 'activations'
               ? <section aria-busy={true} aria-label={t('activationsLoading')}><div aria-hidden={true}><TableSkeleton rows={3} columns={3} label={t('activationsLoading')} className="min-w-0" /></div><Text variant="body" tone="muted">{t('activationsLoadingDescription')}</Text></section>
@@ -408,7 +408,7 @@ export default function ConsoleFunctionsDataPage() {
   if (context.activeTenantId && context.activeWorkspaceId) body = <FunctionsConsole key={context.activeWorkspaceId} tenantId={context.activeTenantId} workspaceId={context.activeWorkspaceId} />
   else if (context.loading || context.error || context.activeTenantId) body = <WorkspaceGate />
   else body = <EmptyState icon={undefined} role="status" title={t('blockedTitle')} description={t('blockedDescription')} titleAs="h2" bordered={false} primaryAction={null} secondaryAction={null} className="min-w-0" />
-  const description = <>{t('description')} {t('adminPrefix')}{' '}<Link render={<RouterLink to="/console/functions" />} tone="primary" underline="always" external={false} externalLabel="" className={focus}>{t('adminLink')}</Link>{t('sentenceEnd')}</>
+  const description = <>{t('description')}<span className="block"><Link render={<RouterLink to="/console/functions-registry" />} underline="always" className={focus}>{t('registryLink')}</Link></span> {t('adminPrefix')}{' '}<Link render={<RouterLink to="/console/functions" />} tone="primary" underline="always" external={false} externalLabel="" className={focus}>{t('adminLink')}</Link>{t('sentenceEnd')}</>
   return <I18nProvider locale={language.language}><LiveAnnouncer><ToastProvider timeout={5000} limit={1} toastManager={undefined}>
     <Page width="wide" title={null} description={null} actions={null} actionBar={null} actionBarLabel={t('title')} className="functions-data min-w-0 space-y-6 wrap-anywhere" data-testid="console-functions-data-page" header={<PageHeader as="div" wrapTitle={true} title={t('title')} description={description} breadcrumbs={[]} status="" statuses={{}} meta={[{ label: '', value: <Badge tone="neutral" variant="outline" size="sm" shape="rounded" dot={false} onRemove={undefined} removeLabel="">{t('category')}</Badge> }]} tabs={null} actions={[]} labels={{ title: t('title'), description: t('description'), moreActions: t('title'), sections: t('title') }} />}>
       {body}

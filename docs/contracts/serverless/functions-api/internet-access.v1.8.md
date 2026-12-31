@@ -1,12 +1,13 @@
 # Function Internet access (1.8.0)
 
 Deployments accept `execution.allowedHosts`, an array of at most 10 unique exact
-lower-case host names, for Python, JavaScript and TypeScript source builds. An
+lower-case host names, for source builds in all six languages (Python, JavaScript,
+TypeScript, Go, Java and .NET). An
 omitted or empty list permits no Internet destination. Editing the list requires
 the same deployment permission as editing source. Invalid entries return 400
 `HTTP_HOST_NOT_ALLOWED` and name the refused entry; disabled outside calls return
-400 `HTTP_EGRESS_DISABLED` with “This installation does not allow outside calls”; unsupported languages return
-400 `HTTP_NOT_SUPPORTED`. Deployment authorization runs before list validation.
+400 `HTTP_EGRESS_DISABLED` with “This installation does not allow outside calls”; a Function that is not
+built from source, including a prebuilt component, returns 400 `HTTP_NOT_SUPPORTED`. Deployment authorization runs before list validation.
 
 Names have no port, path, wildcard or IP address, contain a dot, and cannot end in
 `.local`, `.internal`, `.svc` or the installation's domain (including the domain
@@ -21,9 +22,20 @@ restores that list and rechecks installation policy before queuing a build.
 Only HTTPS on port 443 to public addresses works. The worker enforces public DNS
 addresses, 10 seconds per call (also bounded by the attempt deadline), 1 MiB and
 20 calls per attempt. Redirects are returned and never followed. No User-Agent
-is added automatically. Source examples appear in the console in both languages.
-Go, Java and .NET do not support the helper yet. Existing builder matrices, helper
-import lists and call budgets are unchanged by this revision.
+is added automatically. The console shows a source example for each of the six
+languages, in English and Spanish.
+
+| Language | Call | Response |
+| --- | --- | --- |
+| Python | `falcone.http(method, url)` | `status`, `headers`, `body` |
+| JavaScript, TypeScript | `falcone.http(method, url)` | `status`, `headers`, `body` |
+| Go | `falcone.HTTP(method, url, headers, body)` from `falcone.local/go-profile/bindings`; returns `(Response, error)` | `Status`, `Headers`, `Body`, `Text()` |
+| Java | `Falcone.http(method, url, headers, body)` | `status`, `headers`, `body`, `text()` |
+| .NET | `Falcone.Http(method, url, headers, body)` | `Status`, `Headers`, `Body`, `Text` |
+
+In Go, Java and .NET the response header map keeps only the last value of a repeated
+header name (`Set-Cookie` included). Go, Java and .NET need a builder of owner matrix
+revision 18; with an earlier builder the build fails and the running version stays active.
 
 A refused, failed or timed-out helper call is explained using its stable code.
 Guest log lines, source locations and the worker error envelope are preserved

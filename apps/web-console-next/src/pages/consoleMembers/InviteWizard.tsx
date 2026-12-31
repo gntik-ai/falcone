@@ -3,12 +3,15 @@ import { Card, Field, FieldLabel, SimpleSelect, Text, WizardLayout, type StepIte
 import { readConsoleShellSession } from '@in-falcone/console-api/session'
 import { getConsolePermissions } from '@in-falcone/console-api/permissions'
 import { invite, membersQuota, failureOf, type InviteData, type Proof } from './api'
+import { useConsoleContext } from '../../shell/context'
 import { useCopy, focusRing, reasonKey } from './copy'
 import { Action, Control, Notice, ProofView } from './ui'
 
 interface InviteProps { tenantId: string; workspaceId: string; onClose: () => void; returnFocusRef: RefObject<HTMLButtonElement | null> }
 export function InviteWizard({ tenantId, workspaceId, onClose, returnFocusRef }: InviteProps) {
   const { t } = useCopy()
+  const { workspaces } = useConsoleContext()
+  const workspaceName = workspaces.find((workspace) => workspace.workspaceId === workspaceId)?.displayName ?? workspaceId
   // Re-read persisted permissions at open, independently of the shell's toolbar snapshot.
   const [roles] = useState(() => readConsoleShellSession()?.principal?.platformRoles ?? [])
   const allowed = getConsolePermissions(roles).can('tenant.members.manage')
@@ -74,11 +77,11 @@ export function InviteWizard({ tenantId, workspaceId, onClose, returnFocusRef }:
     backLabel={t('back')} backDisabled={busy} nextLabel={t('next')} finishLabel={t('finish')} nextDisabled={busy} nextLoading={busy} finishPending={busy} pendingLabel={t('confirming')} exitLabel={t('exit')}
     confirmExit={false} exitTitle={t('exit')} exitDescription={t('inviteHelp')} exitConfirmLabel={t('exit')} exitCancelLabel={t('cancel')} stepsLabel={t('steps')} width="default" mainId="members-invite-main" skipLinkLabel={t('skipStep')} fullScreen={true} className="h-full min-w-0 wrap-anywhere" data-testid="members-invite">
     {!allowed ? <Notice message={t('blocked')} description={t(reasonKey(roles))} /> : proof ? <ProofView tenantId={tenantId} proof={proof} onClose={onClose} closeLabel={t('close')} /> : <div className="min-w-0 space-y-4">
-      {current === 0 && <Field invalid={Boolean(validation)}><FieldLabel required={false}>{t('workspace')}</FieldLabel><Control value={data.workspaceId || t('noWorkspace')} readOnly /></Field>}
+      {current === 0 && <Field invalid={Boolean(validation)}><FieldLabel required={false}>{t('workspace')}</FieldLabel><Control value={workspaceName || t('noWorkspace')} readOnly /></Field>}
       {current === 1 && <><Field invalid={Boolean(validation)}><FieldLabel required>{t('email')}</FieldLabel><Control value={data.email} onValueChange={(email) => setData({ ...data, email })} aria-describedby={validation ? 'invite-validation' : undefined} /></Field>{quota === 'pending' && <Text as="p" variant="body" tone="muted">{t('quotaPending')}</Text>}</>}
       {current === 2 && <SimpleSelect value={data.role} onValueChange={(role) => setData({ ...data, role: role ?? '' })} items={['workspace_viewer', 'workspace_developer', 'workspace_admin'].map((value) => ({ value, label: t(`workspaceRoles.${value}`) }))} label={t('role')} placeholder={t('selectRole')} size="md" disabled={false} clearable={false} clearLabel={t('clear')} onClear={undefined} loadOptions={undefined} loadingText={t('loading')} errorText={t('optionsFailure')} emptyText={t('empty')} className={focusRing} />}
       {validation && <div id="invite-validation"><Notice message={validation} /></div>}
-      {current === 3 && <><h2 className="text-lg font-semibold">{t('summary')}</h2>{[data.workspaceId, data.email, data.role].map((value, index) => <Card key={index} className="min-w-0 space-y-2 p-4"><h3 className="font-medium">{labels[index]}</h3><Text as="p" variant="body" tone="default">{value}</Text><Action disabled={busy} aria-label={t('editNamed', { name: labels[index] })} onClick={() => move(index)}>{t('edit')}</Action></Card>)}</>}
+      {current === 3 && <><h2 className="text-lg font-semibold">{t('summary')}</h2>{[workspaceName, data.email, data.role].map((value, index) => <Card key={index} className="min-w-0 space-y-2 p-4"><h3 className="font-medium">{labels[index]}</h3><Text as="p" variant="body" tone="default">{value}</Text><Action disabled={busy} aria-label={t('editNamed', { name: labels[index] })} onClick={() => move(index)}>{t('edit')}</Action></Card>)}</>}
       {error && <Notice message={error} />}
     </div>}
   </WizardLayout>

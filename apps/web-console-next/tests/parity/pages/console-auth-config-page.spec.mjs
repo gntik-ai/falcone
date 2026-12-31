@@ -217,7 +217,7 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
       parity.page.on('console', (message) => logs.push(message.text()));
       await parity.open('/console/overview');
       if (width < 1024) await parity.page.getByRole('button', { name: locale === 'es' ? 'Abrir navegación' : 'Open navigation', exact: true }).click();
-      const link = parity.page.getByRole('link', { name: locale === 'es' ? 'Autenticación de la organización' : 'Tenant authentication', exact: true }).first();
+      const link = parity.page.getByRole('link', { name: locale === 'es' ? 'Autenticación de la organización' : 'Organization authentication', exact: true }).first();
       await expect(link).toHaveAttribute('href', /\/console\/auth-config$/);
       let documents = 0;
       parity.page.on('request', (request) => { if (request.isNavigationRequest() && request.frame() === parity.page.mainFrame()) documents++; });

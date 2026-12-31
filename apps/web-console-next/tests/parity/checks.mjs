@@ -111,7 +111,7 @@ export async function errorEmpty(parity, manifest) {
 // The tenant picker is the kit select in the ConsoleShell sidebar header, which lives in the navigation drawer below lg.
 export async function chooseTenant(parity, option) {
   const { page, locale } = parity;
-  const picker = page.getByRole('combobox', { name: locale === 'es' ? 'Organización activa' : 'Active tenant', exact: true });
+  const picker = page.getByRole('combobox', { name: locale === 'es' ? 'Organización activa' : 'Active organization', exact: true });
   const inDrawer = await openSidebar(parity);
   await picker.click();
   await page.getByRole('option', { name: option, exact: true }).click();
@@ -123,7 +123,7 @@ export async function chooseTenant(parity, option) {
 // option is chosen in the same task in which it appears, and the sequence is repeated only while the option is not found.
 export async function chooseTenantUnderModal(parity, option) {
   const { page, locale } = parity;
-  const picker = page.locator('aside').getByRole('combobox', { name: locale === 'es' ? 'Organización activa' : 'Active tenant', exact: true, includeHidden: true });
+  const picker = page.locator('aside').getByRole('combobox', { name: locale === 'es' ? 'Organización activa' : 'Active organization', exact: true, includeHidden: true });
   await expect(async () => {
     await picker.evaluate(async (element, name) => {
       const press = (target, types) => { for (const type of types) target.dispatchEvent(new (type.startsWith('pointer') ? PointerEvent : MouseEvent)(type, { bubbles: true, cancelable: true, button: 0 })); };

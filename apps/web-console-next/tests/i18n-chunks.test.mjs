@@ -18,8 +18,8 @@ test('route namespaces are lazy local chunks outside the static entry graph', ()
   const eagerCode = [...eager].map((key) => readFileSync(resolve(dist, manifest[key].file), 'utf8')).join('\n');
   for (const [namespace, spanish, english] of [
     ['welcome', 'Bienvenida', 'Welcome'], ['login', 'Acceso', 'Sign in'],
-    ['recovery', 'Recuperar contraseña', 'Recover password'], ['invitation', 'Aceptar invitación', 'Accept invitation'],
-    ['signup', 'Solicitar acceso', 'Request access'], ['pendingActivation', 'Registro pendiente', 'Registration pending'],
+    ['recovery', 'Recupera el acceso a In Falcone Console', 'Recover access to In Falcone Console'], ['invitation', 'Aceptar invitación', 'Accept invitation'],
+    ['signup', 'Crea tu acceso a In Falcone Console', 'Create your access to In Falcone Console'], ['pendingActivation', 'Tu registro está pendiente de activación', 'Your registration is pending activation'],
     ['overview', 'Vista general de la consola', 'Console overview'],
     ['pendingPage', 'Página pendiente', 'Page pending'], ['settings', 'Ajustes de consola', 'Console settings']
   ]) {

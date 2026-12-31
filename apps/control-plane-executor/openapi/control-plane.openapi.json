@@ -45282,7 +45282,7 @@
                 }
               }
             },
-            "description": "The requested change conflicts with existing OpenWhisk state or an existing governed exposure. FUNCTION_NOT_BUILT: this Function has no built version yet."
+            "description": "The requested change conflicts with existing OpenWhisk state or an existing governed exposure. FUNCTION_NOT_BUILT: this Function has no built version yet. IDEMPOTENCY_KEY_CONFLICT: with responseMode `accepted`, the key was already used with another input."
           },
           "413": {
             "content": {
@@ -45312,7 +45312,15 @@
                 }
               }
             },
-            "description": "Gateway QoS policy rejected the request rate for this route family."
+            "description": "Gateway QoS policy rejected the request rate for this route family. FUNCTION_QUEUE_FULL: with responseMode `accepted`, the workspace already has 1000 waiting calls; see Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again when the queue of the workspace is full.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "431": {
             "content": {
@@ -45352,7 +45360,7 @@
                 }
               }
             },
-            "description": "The selected Knative runtime cannot serve workloads; no invocation or successful activation was attempted. Native worker busy or unreachable after waiting at most 30 seconds within the call deadline: busy / at_capacity, retryable true. A secret of a native Function cannot be read: SECRET_UNAVAILABLE / secret_unavailable, retryable true; no guest code ran.",
+            "description": "The selected Knative runtime cannot serve workloads; no invocation or successful activation was attempted. Native worker busy or unreachable after waiting at most 30 seconds within the call deadline: busy / at_capacity, retryable true. A secret of a native Function cannot be read: SECRET_UNAVAILABLE / secret_unavailable, retryable true; no guest code ran. INVOCATION_NOT_RECORDED: a background call could not be written, so it was not accepted.",
             "headers": {
               "Retry-After": {
                 "description": "One second for a native worker capacity refusal, two for a secret that cannot be read.",
@@ -99151,11 +99159,16 @@
         }
       },
       "FunctionInvocationWriteRequest": {
-        "type": "object",
         "additionalProperties": false,
         "properties": {
+          "idempotencyScope": {
+            "enum": [
+              "request",
+              "payload_digest"
+            ],
+            "type": "string"
+          },
           "parameters": {
-            "type": "object",
             "additionalProperties": {
               "type": [
                 "string",
@@ -99166,177 +99179,88 @@
                 "array",
                 "null"
               ]
-            }
+            },
+            "type": "object"
+          },
+          "responseMode": {
+            "enum": [
+              "accepted",
+              "wait_for_result"
+            ],
+            "type": "string",
+            "description": "`accepted`: the call is recorded, answered at once with its invocationId and run in the background; follow it at the activation addresses. The same Idempotency-Key for the same workspace and Function answers with the first invocationId for 24 hours. `wait_for_result`, and no responseMode: the call is waited for."
           },
           "triggerContext": {
-            "type": "object",
             "additionalProperties": false,
             "properties": {
+              "correlationKey": {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
               "kind": {
-                "type": "string",
                 "enum": [
                   "direct",
                   "http",
                   "kafka",
                   "storage",
                   "cron"
-                ]
-              },
-              "correlationKey": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 255
+                ],
+                "type": "string"
               }
-            }
-          },
-          "responseMode": {
-            "type": "string",
-            "enum": [
-              "accepted",
-              "wait_for_result"
-            ]
-          },
-          "idempotencyScope": {
-            "type": "string",
-            "enum": [
-              "request",
-              "payload_digest"
-            ]
+            },
+            "type": "object"
           }
-        }
+        },
+        "type": "object"
       },
       "FunctionInvocationAccepted": {
-        "type": "object",
         "additionalProperties": false,
+        "properties": {
+          "acceptedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "invocationId": {
+            "pattern": "^(?:act_[0-9a-f]{8}-[0-9a-f]{3}|act_[0-9a-z]{1,64})$",
+            "type": "string"
+          },
+          "resourceId": {
+            "pattern": "^(?:fn_[0-9a-f]{8}-[0-9a-f]{3}|res_[0-9a-z]+)$",
+            "type": "string"
+          },
+          "status": {
+            "description": "`accepted`: the call was recorded and runs in the background (responseMode `accepted`). `completed` or `failed`: the call was waited for.",
+            "enum": [
+              "accepted",
+              "completed",
+              "failed"
+            ],
+            "type": "string"
+          }
+        },
         "required": [
           "invocationId",
           "resourceId",
           "status",
           "acceptedAt"
         ],
-        "properties": {
-          "invocationId": {
-            "type": "string",
-            "pattern": "^(?:act_[0-9a-f]{8}-[0-9a-f]{3}|act_[0-9a-z]{1,64})$"
-          },
-          "resourceId": {
-            "type": "string",
-            "pattern": "^(?:fn_[0-9a-f]{8}-[0-9a-f]{3}|res_[0-9a-z]+)$"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "completed",
-              "failed"
-            ]
-          },
-          "acceptedAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        }
+        "type": "object"
       },
       "FunctionActivation": {
-        "type": "object",
         "additionalProperties": false,
-        "required": [
-          "activationId",
-          "resourceId",
-          "status",
-          "startedAt",
-          "durationMs",
-          "triggerKind"
-        ],
         "properties": {
           "activationId": {
-            "type": "string",
-            "pattern": "^(?:act_[0-9a-f]{8}-[0-9a-f]{3}|act_[0-9a-z]{1,64})$"
-          },
-          "resourceId": {
-            "type": "string",
-            "pattern": "^(?:fn_[0-9a-f]{8}-[0-9a-f]{3}|res_[0-9a-z]+)$"
-          },
-          "invocationId": {
-            "type": "string",
-            "pattern": "^inv_[0-9a-z]+$"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "running",
-              "succeeded",
-              "failed",
-              "timed_out",
-              "cancelled",
-              "refused"
-            ]
-          },
-          "startedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "finishedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "durationMs": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 900000
-          },
-          "memoryMb": {
-            "type": "integer",
-            "minimum": 128,
-            "maximum": 2048
-          },
-          "triggerKind": {
-            "type": "string",
-            "enum": [
-              "manual",
-              "direct",
-              "http",
-              "kafka",
-              "storage",
-              "cron"
-            ]
-          },
-          "statusCode": {
-            "type": "integer",
-            "minimum": 100,
-            "maximum": 599
-          },
-          "revisionId": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "workerStatus": {
-            "type": "string",
-            "enum": [
-              "success",
-              "failure"
-            ]
-          },
-          "outcome": {
-            "type": "string",
-            "enum": [
-              "success",
-              "user",
-              "platform",
-              "timeout",
-              "refused"
-            ]
+            "pattern": "^(?:act_[0-9a-f]{8}-[0-9a-f]{3}|act_[0-9a-z]{1,64})$",
+            "type": "string"
           },
           "caller": {
-            "type": "object",
             "additionalProperties": false,
-            "required": [
-              "kind",
-              "id"
-            ],
             "properties": {
-              "kind": {
+              "attemptId": {
+                "type": "string"
+              },
+              "flowId": {
                 "type": "string"
               },
               "id": {
@@ -99345,46 +99269,138 @@
                   "null"
                 ]
               },
-              "flowId": {
-                "type": "string"
-              },
-              "runId": {
+              "kind": {
                 "type": "string"
               },
               "operationId": {
                 "type": "string"
               },
-              "attemptId": {
+              "runId": {
                 "type": "string"
               }
-            }
+            },
+            "required": [
+              "kind",
+              "id"
+            ],
+            "type": "object"
+          },
+          "durationMs": {
+            "maximum": 900000,
+            "minimum": 0,
+            "type": "integer"
           },
           "error": {
-            "type": [
-              "object",
-              "null"
-            ],
+            "additionalProperties": false,
             "properties": {
               "kind": {
+                "type": "string"
+              },
+              "line": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "message": {
                 "type": "string"
               },
               "type": {
                 "type": "string"
               },
-              "message": {
-                "type": "string"
-              },
-              "line": {
-                "type": "integer",
-                "minimum": 1
-              },
               "worker": {
                 "type": "object"
               }
             },
-            "additionalProperties": false
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "finishedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "invocationId": {
+            "pattern": "^inv_[0-9a-z]+$",
+            "type": "string"
+          },
+          "memoryMb": {
+            "maximum": 2048,
+            "minimum": 128,
+            "type": "integer"
+          },
+          "outcome": {
+            "enum": [
+              "success",
+              "user",
+              "platform",
+              "timeout",
+              "refused"
+            ],
+            "type": "string"
+          },
+          "resourceId": {
+            "pattern": "^(?:fn_[0-9a-f]{8}-[0-9a-f]{3}|res_[0-9a-z]+)$",
+            "type": "string"
+          },
+          "revisionId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "startedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "accepted",
+              "running",
+              "completed",
+              "succeeded",
+              "failed",
+              "timed_out",
+              "cancelled",
+              "refused",
+              "not_started",
+              "result_unknown"
+            ],
+            "type": "string",
+            "description": "A background call is `accepted`, `running`, then `completed`, `failed`, `not_started` or `result_unknown`; it is never sent a second time by itself. A call that was waited for is `succeeded`, `failed` or `refused`."
+          },
+          "statusCode": {
+            "maximum": 599,
+            "minimum": 100,
+            "type": "integer"
+          },
+          "triggerKind": {
+            "enum": [
+              "manual",
+              "direct",
+              "http",
+              "kafka",
+              "storage",
+              "cron"
+            ],
+            "type": "string"
+          },
+          "workerStatus": {
+            "enum": [
+              "success",
+              "failure"
+            ],
+            "type": "string"
           }
-        }
+        },
+        "required": [
+          "activationId",
+          "resourceId",
+          "status",
+          "startedAt",
+          "durationMs",
+          "triggerKind"
+        ],
+        "type": "object"
       },
       "FunctionActivationCollection": {
         "additionalProperties": false,

@@ -10,9 +10,9 @@ import { reconcileOperations, type ReconciliationDelta } from '../src/pages/cons
 import { operations, running, completed, listBody, listResponse, reconciliationBody } from './parity/pages/console-operations.manifest'
 import i18n from '../src/i18n'
 
-const context = vi.hoisted(() => ({ activeTenantId: 'synthetic-tenant' as string | null, activeWorkspaceId: 'synthetic-workspace' as string | null }))
+const context = vi.hoisted(() => ({ workspaces: [{ workspaceId: 'synthetic-workspace', displayName: 'Operations workspace' }], tenants: [] as Array<{ tenantId: string; identityContext?: { consoleUserRealm: string } }>, activeTenantId: 'synthetic-tenant' as string | null, activeWorkspaceId: 'synthetic-workspace' as string | null }))
 vi.mock('../src/shell/context', () => ({ useConsoleContext: () => context }))
-afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); context.activeTenantId = 'synthetic-tenant'; context.activeWorkspaceId = 'synthetic-workspace' })
+afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); context.tenants = []; context.activeTenantId = 'synthetic-tenant'; context.activeWorkspaceId = 'synthetic-workspace' })
 function mockList(rows = operations) {
   return vi.spyOn(transport, 'requestConsoleSessionJson').mockImplementation(async (path, options) => {
     if (path === '/v1/console/session') return {} as never
@@ -345,4 +345,18 @@ test.each(['session', 'reconciliation'])('a completed %s response after unmount 
   const count = request.mock.calls.length
   view.unmount(); release(listResponse([completed])); await flush(2000)
   expect(request).toHaveBeenCalledTimes(count)
+})
+
+
+test('operation rows resolve workspace and actor names with identifier fallbacks', async () => {
+  context.tenants = [{ tenantId: 'synthetic-tenant', identityContext: { consoleUserRealm: 'operations-realm' } }]
+  vi.spyOn(transport, 'requestConsoleSessionJson').mockImplementation(async (path) => {
+    if (path.startsWith('/v1/iam/realms/operations-realm/users')) return { items: [{ userId: 'synthetic-user', username: 'Readable actor' }] } as never
+    return listResponse([operations[0], { ...operations[1], actorId: 'unknown-actor', workspaceId: 'unknown-workspace' }]) as never
+  })
+  open()
+  expect(await screen.findByText('Readable actor')).toBeVisible()
+  expect(screen.getByText('Operations workspace')).toBeVisible()
+  expect(screen.getByText('unknown-actor')).toBeVisible()
+  expect(screen.getByText('unknown-workspace')).toBeVisible()
 })
