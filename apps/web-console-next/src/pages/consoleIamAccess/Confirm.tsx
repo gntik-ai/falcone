@@ -39,7 +39,7 @@ export function ConfirmDialog({ state, onConfirm, onClose, onClosed }: Props) {
   const finalFocus = () => (state.successFocus ? findFocusTarget(state.successFocus) : state.opener) ?? true
   const submit = (event: FormEvent) => { event.preventDefault(); if (matches && !pending) onConfirm() }
   return <AlertDialog open={state.open} onOpenChange={(next, event) => { if (!next && pending) { event.cancel(); return } if (!next) onClose() }} onOpenChangeComplete={(next) => { if (!next) onClosed() }}>
-    <AlertDialogContent size="md" aria-modal="true" container={undefined} initialFocus={() => input.current ?? confirmButton.current ?? true} finalFocus={finalFocus} className="min-w-0 max-w-full wrap-anywhere" data-testid="iam-confirm-dialog">
+    <AlertDialogContent size="md" aria-modal="true" container={undefined} initialFocus={() => input.current ?? confirmButton.current ?? true} finalFocus={finalFocus} className="min-w-0 wrap-anywhere" data-testid="iam-confirm-dialog">
       <AlertDialogHeader tone="destructive" icon={undefined}>
         <AlertDialogTitle>{t(`confirm.${kind}.title`)}</AlertDialogTitle>
         <AlertDialogDescription>{description}</AlertDialogDescription>

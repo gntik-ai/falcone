@@ -92,7 +92,7 @@ export function AdjustDialog({ target, onClose, onAdjusted }: { target: AdjustTa
     onOpenChangeComplete={(next) => { if (!next) onClose() }}>
     <DialogContent ref={panel} aria-modal={true} size="md" presentation="responsive" showClose={false} closeLabel={t('close')}
       initialFocus={() => panel.current} finalFocus={() => Array.from(document.querySelectorAll<HTMLElement>('[data-quota-adjust-trigger]')).find((node) => node.dataset.quotaAdjustTrigger === target.key) ?? null}
-      className="min-w-0 max-w-full wrap-anywhere">
+      className="min-w-0 wrap-anywhere">
       <DialogHeader><DialogTitle>{t('adjustTitle', variables)}</DialogTitle><DialogDescription>{t('adjustDescription')}</DialogDescription></DialogHeader>
       <DialogBody className="space-y-4">
         {saved !== null ? <><Alert tone="success" role="status" title={t('saved')} description={t('savedDescription', variables)} actions={null} icon={undefined} onDismiss={undefined} dismissLabel={t('close')} />

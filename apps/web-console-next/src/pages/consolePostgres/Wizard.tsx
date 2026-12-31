@@ -53,7 +53,7 @@ export function Wizard({ close, opener }: { close: () => void; opener: HTMLEleme
   }
   const summary = [{ id: 'workspace', label: t('workspace'), value: activeWorkspaceId ?? '' }, { id: 'engine', label: t('engine'), value: engine }, { id: 'name', label: t('name'), value: name }, { id: 'config', label: t('initialConfig'), value: items.join(', ') || t('notConfigured') }]
   return <Dialog open={open} modal={true} disablePointerDismissal={true} onOpenChange={(next, event) => { if (busy) event.cancel(); else setOpen(next) }} onOpenChangeComplete={(next) => { if (!next) close() }}>
-    <DialogContent size="md" presentation="responsive" showClose={true} closeLabel={t('close')} container={undefined} keepMounted={false} initialFocus={true} finalFocus={() => opener?.isConnected ? opener : document.getElementById('pg-heading')} className="min-w-0 max-w-full wrap-anywhere" data-testid="pg-wizard">
+    <DialogContent size="md" presentation="responsive" showClose={true} closeLabel={t('close')} container={undefined} keepMounted={false} initialFocus={true} finalFocus={() => opener?.isConnected ? opener : document.getElementById('pg-heading')} className="min-w-0 wrap-anywhere" data-testid="pg-wizard">
       <DialogHeader><DialogTitle>{t('newDatabase')}</DialogTitle><DialogDescription>{t('wizardDescription')}</DialogDescription></DialogHeader>
       <DialogBody className="min-w-0 space-y-4">
         {!allowed ? <Empty title={t('blocked')} description={t(`permissionReasons.${denialKey}`)} /> : <>
