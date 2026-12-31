@@ -31,7 +31,7 @@ function compilerModule(name) {
   modules.set(name, url);
   return url;
 }
-const { compileDefinition } = await import(compilerModule('definitions/index.ts'));
+export const { compileDefinition } = await import(compilerModule('definitions/index.ts'));
 export const { evaluate } = await import(compilerModule('graph/cel.ts'));
 const ajv = new Ajv({ strict: false, allErrors: true });
 ajv.addFormat('uri', value => { try { return Boolean(new URL(value).protocol); } catch { return false; } });

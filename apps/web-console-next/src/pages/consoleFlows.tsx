@@ -67,7 +67,7 @@ function useErrorMessage() {
   }
 }
 function RunNow({ workspaceId, flow }: { workspaceId: string; flow: FlowSummary }) {
-  const { t } = useCopy()
+  const { t, i18n: language } = useCopy()
   const message = useErrorMessage()
   const toast = useToast()
   const reasonId = useId()
@@ -93,8 +93,8 @@ function RunNow({ workspaceId, flow }: { workspaceId: string; flow: FlowSummary 
       setExecutionId(ack.executionId)
     } catch (cause) {
       if (runInput.reject(cause)) return
-      const failure = executionError(cause)
-      const text = failure ? t(failure.key, { step: failure.step }) : message(cause, 'triggerError')
+      const failure = executionError(cause, language.language)
+      const text = failure ? failure.text ?? t(failure.key, { step: failure.step }) : message(cause, 'triggerError')
       setOpen(false); setError(text); toast.add({ title: text, tone: 'destructive', priority: 'high' })
     } finally { inFlight.current = false; setPending(false) }
   }

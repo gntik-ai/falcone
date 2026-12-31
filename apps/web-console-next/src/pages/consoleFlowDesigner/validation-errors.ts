@@ -18,6 +18,13 @@ export function describeFlowValidationError(error: Pick<ValidationError, 'code' 
     const field = error.params?.field
     return formatMessage(typeof field === 'string' && Object.hasOwn(fields, field) ? fields[field] : 'validationUnknown', {}, locale)
   }
+  // One code, one message per reason the native engine would refuse the flow.
+  if (error.code === 'NATIVE_DEFINITION_REJECTED') {
+    const reason = error.params?.reason
+    if (typeof reason !== 'string') return formatMessage('validationUnknown', {}, locale)
+    const message = formatMessage(`nativeRefusal.${reason}`, error.params as Record<string, string>, locale)
+    return message === `nativeRefusal.${reason}` ? formatMessage('validationUnknown', {}, locale) : message
+  }
   if (!Object.hasOwn(required, error.code)) return formatMessage('validationUnknown', {}, locale)
   const params = error.params
   const complete = params && required[error.code].every((name) => typeof params[name] === 'string')

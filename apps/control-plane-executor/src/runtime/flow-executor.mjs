@@ -41,7 +41,7 @@ import {
 import { clientError } from './errors.mjs';
 import { matchApprover, validateDefinitionApprovers } from './approval-policy.mjs';
 import { pinNativeSubFlows, publishedFlowUsers, subFlowReferences } from './native-flow-references.mjs';
-import { assertNativeStepsAvailable } from './native-flow-definition.mjs';
+import { assertNativeStartable, assertNativeStepsAvailable, NATIVE_TASK_TYPES } from './native-flow-definition.mjs';
 // Shared write-capable admin role set + deny predicate (#760). Single source of truth shared with
 // server.mjs's API-key management gate (KEY_MGMT_ADMIN_ROLES) so the two role checks cannot drift.
 // auth-roles.mjs imports nothing from the runtime → no import cycle.
@@ -1423,7 +1423,7 @@ export function createFlowExecutor({
     const result = await runValidation(parsed, { taskTypeCatalog, resolveSubFlow, store, identity, nativeFlow, flowId });
     if (!result.ok) throw validationError(result);
     await validateEventTopics(parsed, identity);
-    if (nativeFlow) assertNativeStepsAvailable(parsed);
+    if (nativeFlow) { assertNativeStartable(parsed); assertNativeStepsAvailable(parsed); }
     return { valid: true };
   }
 
@@ -1433,6 +1433,7 @@ export function createFlowExecutor({
     const result = await runValidation(parsed, { taskTypeCatalog, resolveSubFlow, store, identity, nativeFlow, flowId });
     if (!result.ok) throw validationError(result);
     await validateEventTopics(parsed, identity);
+    if (nativeFlow) assertNativeStartable(parsed);
     if (nativeFlow || process.env.NODE_ENV === 'production') assertHookSecretKey(parsed.triggers);
     // Published-version quota gate (per flow). Usage = current published versions of this flow.
     let currentUsage;
@@ -1742,7 +1743,8 @@ export function createFlowExecutor({
         // are identical for every workspace, but the route is still identity-gated so only an
         // authenticated console session reaches it. The returned ids are exactly the catalog
         // the validate/publish endpoints enforce against.
-        return { items: buildTaskTypeCatalog() };
+        // Where every flow runs natively, offer only what that engine can run.
+        return { items: buildTaskTypeCatalog().filter(type => !nativeFlow || NATIVE_TASK_TYPES.includes(type.id)) };
       case 'get_definition':
         return { ...await withDraftState(await getDefinitionOr404({ identity, flowId }), identity), nativeFlow };
       case 'update_definition': {
