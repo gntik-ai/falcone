@@ -157,6 +157,14 @@ scoping as the data API.
   `values` / `payload`, `page`.
 - **Output:** `{ status: "success", result }`.
 
+MongoDB queries support literal operations `list`, `get`, `insert`, `update`,
+`replace` and `delete`, with document API fields and answers. Filters and documents
+can contain expressions; the verified run fixes the tenant and workspace. Inserts
+without `_id` get a stable id per run, step and loop item. Reads, replacements,
+deletions and `$set`/`$unset` updates can retry; upserts need a fixed `documentId`.
+Other updates fail with `MONGO_OUTCOME_UNKNOWN` after an uncertain outcome.
+These steps require a configured document database.
+
 ### `storage.put` — upload an object
 
 - **Input:** `bucketId`, `objectKey`, `body` (base64), `contentType?` (all but `contentType` required).
