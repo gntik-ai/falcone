@@ -103,7 +103,7 @@ export function FlowProblemsPanel({ problems, onSelectNode }: { problems: FlowPr
   </Table></div>
 }
 export function FlowRunTriggerButton({ workspaceId, flowId, flowName, publishedVersion }: { workspaceId: string; flowId: string; flowName: string; publishedVersion: number | null }) {
-  const { t } = useCopy(), notify = useNotify(), message = useErrorMessage()
+  const { t, i18n } = useCopy(), notify = useNotify(), message = useErrorMessage()
   const [open, setOpen] = useState(false), [pending, setPending] = useState(false), [error, setError] = useState('')
   const trigger = useRef<HTMLButtonElement>(null), inFlight = useRef(false)
   const { can } = usePermissions()
@@ -117,7 +117,7 @@ export function FlowRunTriggerButton({ workspaceId, flowId, flowName, publishedV
     if (!submission) return
     inFlight.current = true; setPending(true); setError(''); setExecutionId('')
     try { const ack = await startFlowExecution(workspaceId, flowId, submission.input); notify(t('runStarted')); setOpen(false); setExecutionId(ack.executionId) }
-    catch (cause) { if (runInput.reject(cause)) return; const failure = executionError(cause); const text = failure ? t(failure.key, { step: failure.step }) : message(cause, 'runError'); setError(text); notify(text, true); setOpen(false) }
+    catch (cause) { if (runInput.reject(cause)) return; const failure = executionError(cause, i18n.language); const text = failure ? failure.text ?? t(failure.key, { step: failure.step }) : message(cause, 'runError'); setError(text); notify(text, true); setOpen(false) }
     finally { setPending(false); inFlight.current = false }
   }
   if (!allowed) return <Text variant="supporting">{t('starts.readonly')}</Text>

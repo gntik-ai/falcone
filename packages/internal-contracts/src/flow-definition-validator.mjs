@@ -65,7 +65,7 @@ export const defaultExpressionEngine = Object.freeze({
 // cel-js parse() omits lexer errors. Its public CST retains token offsets, so check
 // that every gap contains only the lexer's skipped whitespace or line comments.
 // This uses the public entry point and also works in the console browser bundle.
-function hasValidTemplateTokens(source) {
+export function hasValidTemplateTokens(source) {
   const result = celParse(source);
   if (!result.isSuccess) return false;
   const tokens = [];

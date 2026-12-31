@@ -509,6 +509,8 @@ export function createWorkflowBackend({ nativeAlpha = false, temporalAvailable =
         const flowId = params.flowId ?? params.body?.flow_id ?? params.body?.flowId;
         if (!temporalAvailable || await cohort(params.identity, flowId)) return dispatch(params, { nativeFlow: true, acceptNativeDefinition: native?.acceptDefinition });
       }
+      // The task-type list names no flow: it is narrowed only when there is no other engine to run one.
+      if (params.operation === 'list_task_types' && nativeAlpha && !temporalAvailable) return dispatch(params, { nativeFlow: true });
       if (!lifecycle.has(params.operation)) return temporal.execute(params, dispatch);
       const starting = params.operation === 'start_execution';
       const recorded = params.executionId ? await locator.get(params.identity, params.executionId) : null;

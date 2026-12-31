@@ -198,6 +198,13 @@ test.each([422, 503])('run-now handles %s without exposing raw diagnostics or ca
   expect(calls().some(({ path }) => path.includes('/schedule/trigger'))).toBe(false);
 });
 
+test('run-now shows the step and the reason of a refused start', async () => {
+  setup({ [`POST ${triggerPath}`]: () => Response.json({ code: 'NATIVE_DEFINITION_REJECTED', message: 'Unsupported node: storage-get-2', errors: [{ code: 'NATIVE_DEFINITION_REJECTED', nodeId: 'storage-get-2', params: { reason: 'unreachable', nodeId: 'storage-get-2' } }] }, { status: 422 }) });
+  open(); await ready(); await confirm();
+  expect(await screen.findByTestId('flow-run-now-error')).toHaveTextContent('El paso "storage-get-2" no está conectado');
+  expect(screen.getByTestId('flow-run-now-error')).not.toHaveTextContent('storage-get-2.');
+});
+
 test('a flow without a published version cannot start even with a legacy published status', async () => {
   setup({ [`GET ${flowsPath}`]: { items: [{ flowId: 'f1', name: 'Unpublished', status: 'published', publishedVersion: null }] } }); open();
   const button = await screen.findByRole('button', { name: /Ejecutar ahora no disponible/ });
