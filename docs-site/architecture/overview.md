@@ -8,7 +8,7 @@ In Falcone is a **multi-tenant BaaS** assembled from a small set of cooperating 
 
 ## Request lifecycle
 
-```
+```text
                  ┌──────────────────────────────────────────────────────┐
    Browser /     │                  APISIX  (API gateway)                │
    App / CLI ───▶│  • classify credential:  apikey: flc_…  | Bearer JWT  │
@@ -50,7 +50,7 @@ The public route catalog (`deploy/gateway-config/public-route-catalog.json`) tag
 
 The executor's `resolveIdentity()` (`apps/control-plane-executor/src/runtime/server.mjs`) applies a strict order. Each authoritative credential derives the tenant from itself:
 
-```
+```text
 1. API key (apikey: flc_… | Authorization: ApiKey/Bearer flc_… | x-api-key)
       → tenant, workspace, and DB role come from the verified key
       → invalid key  ⇒  401  (never falls back to headers)
@@ -81,20 +81,19 @@ See [Security & Auth](/architecture/security) for the full model.
 Two core capabilities make a tenant's backend consumable by AI agents; both are served by the
 control plane in a fresh install:
 
-```
+```text
    Control Plane
-   ├─ /v1/flows/workspaces/{ws}/…  ──▶  Temporal  ◀──poll──  workflow-worker
-   │  (durable workflow definitions,                          (DslInterpreterWorkflow +
-   │   versions, executions)                                   first-party activity catalog)
+   ├─ /v1/flows/workspaces/{ws}/…  ──▶  native engine  ◀──claim──  native flow worker
+   │  (durable workflow definitions,                          (leased step claims +
+   │   versions, executions)                                   runTask activity execution)
    └─ /v1/mcp/workspaces/{ws}/servers/…  ──▶  mcp-engine  ──▶  Knative ksvc (per-tenant MCP server)
       (create · curate · publish · call · audit)              served over Streamable HTTP, OAuth 2.1
 ```
 
-- **Flows** — a durable [workflow engine](/guide/flows) on Temporal (chart components `temporal` +
-  `workflowWorker`, wired by the chart through `TEMPORAL_ADDRESS`). Tenants author a YAML
-  [DSL](/architecture/workflow-dsl-reference); the control plane stores immutable versions and runs
-  each execution as a Temporal workflow. Isolation is by server-generated workflow ids
-  (`{tenantId}:{workspaceId}:{flowId}:{runUuid}`) prefix-checked on every command.
+- **Flows** — a durable [native workflow engine](/architecture/flows). Tenants author a YAML
+  [DSL](/architecture/workflow-dsl-reference); the executor stores immutable versions and routes
+  runs to the engine. PostgreSQL holds execution state; native flow workers claim steps.
+  Verified tenant and workspace scope is checked on every operation.
 - **MCP server hosting** — the control-plane runtime serves the [MCP](/guide/mcp) management API
   through `mcp-engine` as part of the core install. Instant MCP and the official server are live (Preview);
   custom (BYO-image) hosting and workflows-as-tools are Experimental; per-tenant OAuth 2.1 + per-tool

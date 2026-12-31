@@ -4,7 +4,7 @@ This page describes **every architecture component** of In Falcone — what it d
 
 The canonical release/source map is [`service-catalog.json`](../../service-catalog.json). It lists the six release-published Falcone images (`in-falcone-control-plane`, `in-falcone-control-plane-executor`, `in-falcone-web-console`, `in-falcone-fn-runtime`, `in-falcone-workflow-worker`, `in-falcone-mcp-runtime`) with their chart alias/value key, co-located Dockerfile, direct dependencies and inter-service calls. Packages such as `realtime-gateway`, `mongo-cdc-bridge`, `pg-cdc-bridge` and `workspace-docs-service` are documented there as non-release evidence when they are not published images.
 
-```
+```text
 EDGE          CONTROL & DATA PLANE        DATA BACKENDS           PLATFORM
 ─────         ────────────────────        ─────────────           ────────
 APISIX  ─────▶ Control Plane              PostgreSQL              Keycloak (identity)
@@ -142,15 +142,17 @@ A tenant-scoped publish/subscribe stream (`/v1/events/publish`, `/v1/events/subs
 
 **Release image:** `in-falcone-fn-runtime` via `controlPlane.env.FN_RUNTIME_IMAGE` · **Code:** `apps/fn-runtime/`
 
-Per-tenant serverless functions: deploy (`POST /v1/functions`, `structural_admin`/`function_deployment`) and invoke (`POST /v1/functions/{id}/invoke`, `data_access`). The platform runs functions on a **Knative-based runtime** (migrated off OpenWhisk): the control-plane executor provisions one Knative Service per function from `FN_RUNTIME_IMAGE` and manages function lifecycle via Kubernetes RBAC (`templates/control-plane-rbac.yaml`). The public API keeps the OpenWhisk-compatible action/package/trigger/rule model.
+Per-tenant serverless functions: deploy (`POST /v1/functions`, `structural_admin`/`function_deployment`) and invoke (`POST /v1/functions/{id}/invoke`, `data_access`). The platform runs functions on native worker pools; the control plane routes invocations to the configured pools. The public API keeps the OpenWhisk-compatible action/package/trigger/rule model.
 
 ---
 
-## Flows / Workflow Engine (Temporal)
+## Flows / Workflow Engine
 
-**Chart aliases:** `temporal`, `workflowWorker` (core baseline) · **Code:** `apps/workflow-worker/`, `apps/control-plane-executor/src/runtime/flow-*.mjs` · **DSL:** `packages/internal-contracts/src/flow-definition.json`
-
-A durable workflow engine. Tenants author **flows** as a YAML DSL; the control plane stores immutable versions and starts each execution as a **Temporal** workflow, run by a single generic interpreter (`DslInterpreterWorkflow`) that maps DSL nodes (`sequence`/`parallel`/`task`/`branch`/`wait`/`approval`/`sub-flow`) to Temporal primitives. Temporal is **internal-only** (no public route; operator-only Web UI) and uses a **shared namespace** (`falcone-flows`) with server-stamped `tenantId`/`workspaceId`/`flowId`/`flowVersion`/`triggerType` search attributes for isolation, plus PostgreSQL SQL visibility (no Elasticsearch). Every workflow id is `{tenantId}:{workspaceId}:{flowId}:{runUuid}`, generated server-side and prefix-checked on every command. See [Flows Architecture](/architecture/flows), the [Flows Runbook](/architecture/flows-runbook), the tenant [Flows guide](/guide/flows), and [ADR-11](/architecture/adrs#adr-11-temporal-for-the-durable-workflow-flows-engine).
+The executor publishes immutable flow versions to the native engine. The engine persists runs,
+steps, timers and claims in PostgreSQL; native flow workers execute ready steps.
+The chart defaults to two engine copies and two native flow worker copies when enabled.
+See [Flows Architecture](/architecture/flows), the [Flows Runbook](/architecture/flows-runbook)
+and the tenant [Flows guide](/guide/flows).
 
 ---
 

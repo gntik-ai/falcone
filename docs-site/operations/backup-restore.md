@@ -200,8 +200,7 @@ Continue with the isolated recovery order below before starting services.
    COMMIT;
    ```
 
-   For Temporal-backed flows, also pause the restored schedules in Temporal before the executor
-   can connect. Keep event consumption and webhook ingress disabled. Pausing new starts does not
+   Keep event consumption and webhook ingress disabled. Pausing new starts does not
    cancel already admitted deliveries or background Function calls. For inspection with **no
    execution**, leave both Falcone services and engine workers stopped and inspect database rows
    and bucket objects through read-only administrative tools. There is no general read-only

@@ -9,8 +9,8 @@ and timing can change. See [Project status](#project-status) below.
 
 These have landed and are documented; they remain **Preview** under the not-production-ready posture.
 
-- **[Flows](/guide/flows) — durable workflow engine (Temporal).** A JSON-Schema / YAML
-  [DSL](/architecture/workflow-dsl-reference) and interpreter worker, a first-party activity
+- **[Flows](/guide/flows) — durable workflow engine (native engine).** A JSON-Schema / YAML
+  [DSL](/architecture/workflow-dsl-reference) and native step worker, a first-party activity
   catalog with tenant-scoped credentials, triggers (schedules, webhooks, platform events) and a
   visual designer in the web console ([epic #355](https://github.com/gntik-ai/falcone/issues/355)).
 - **[MCP server hosting](/guide/mcp).** In Falcone is becoming a **BaAIS** — a backend consumed by
@@ -42,8 +42,7 @@ These have landed and are documented; they remain **Preview** under the not-prod
   deployed by the umbrella chart. The former MongoDB server component has been removed and the
   cutover/rollback window is closed. The MongoDB driver, wire protocol and Mongo-style data API are
   unchanged. See the [FerretDB Document-Store Runbook](/architecture/ferretdb).
-- **Functions — OpenWhisk → Knative.** Functions run on a Knative-based runtime provisioned by the
-  control-plane executor; the bundled OpenWhisk engine has been removed. The public functions API
+- **Functions — native worker pools.** Functions run on native worker pools; the bundled OpenWhisk engine has been removed. The public functions API
   keeps the OpenWhisk-compatible action/package/trigger/rule model.
 
 ## Toward a first stable release — *planned*
