@@ -96,6 +96,7 @@ COPY packages/adapters/src/postgresql-data-api.mjs \
 COPY packages/internal-contracts/src/large-task-worker-profile.mjs \
      packages/internal-contracts/src/transport-security.mjs \
      packages/internal-contracts/src/flow-execution-credentials.mjs \
+     packages/internal-contracts/src/flow-mongo.mjs \
      packages/internal-contracts/src/postgres-extension-availability.mjs \
      /app/packages/internal-contracts/src/
 

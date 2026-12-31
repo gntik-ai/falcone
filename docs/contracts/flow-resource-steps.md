@@ -1,4 +1,4 @@
-# Flow-run storage and Events steps (beta, non-production)
+# Flow-run storage, Events and document steps (beta, non-production)
 
 Native flow steps use these control-plane routes, all with POST and JSON:
 
@@ -6,15 +6,18 @@ Native flow steps use these control-plane routes, all with POST and JSON:
 | --- | --- |
 | `storage.put` | `/v1/internal/flow-runs/{runId}/storage-put` |
 | `storage.get` | `/v1/internal/flow-runs/{runId}/storage-get` |
+| `db.query` (`engine: "mongo"`) | `/v1/internal/flow-runs/{runId}/mongo-query` |
 | `events.publish` | `/v1/internal/flow-runs/{runId}/events-publish` |
 
 The body is `{operationId, attemptId, params}`. The operation and attempt identifiers
-are nonempty strings of at most 256 characters. Unknown envelope fields are refused.
+are nonempty strings of at most 256 characters. The MongoDB envelope also carries
+a positive integer `attempt` (default 1).
+Unknown envelope fields are refused.
 The assertion, exact body hash, active-run admission wait, non-production gate and
 all issuer, audience, caller and key settings are shared with
 [Function invocation](flow-function-invocation.md). No new setting or user token is used.
 The worker uses its existing `INVOKE_URL` and `INVOKE_AUDIENCE` configuration and holds
-no storage or Kafka credentials.
+no storage, Kafka or MongoDB credentials.
 
 The run's persisted scope determines authority. The caller is `flow:<flowId>`, actor
 type `service_account`, with role `workspace_service_account`. A bucket outside that
@@ -78,3 +81,25 @@ Cancellation follows the task lease and abort signal, without an extra fixed AI
 deadline. Logs contain only run, operation and attempt identifiers and error codes,
 never assertions, keys, prompts, answers or provider error messages.
 `llm.batch` and Temporal execution are unchanged.
+
+MongoDB queries return `{status: "success", result}` with the same result and input
+fields as the document API executor. Only `list`, `get`, `insert`, `update`,
+`replace` and `delete` are accepted. Tenant and workspace fields cannot override the
+verified run. Every query and write uses both scope stamps. Publication requires a
+literal operation and a configured `MONGO_URI` or `MONGO_HOST`; absence at either
+publication or execution is `NATIVE_MONGO_UNAVAILABLE` with the message
+"This installation has no document database".
+
+Writes reserve `(tenant, workspace, task run, operation)` durably in PostgreSQL
+before contacting MongoDB. This also detects repeats with the same attempt id.
+No documents or credentials are stored in that reservation. Inserts without `_id`
+use a string derived from that scope, stable across attempts and distinct for loop
+items (whose operation ids differ). A duplicate derived id succeeds only when the
+scoped document exists. Explicit ids always return `MONGO_CONFLICT` on duplicates.
+Deletions can repeat and return success even when nothing remains. Only updates
+using `$set`/`$unset` repeat after an unknown result; upserts additionally require a
+fixed `documentId`. A repeated update or replacement with no match returns
+`MONGO_OUTCOME_UNKNOWN`, because an earlier attempt may have changed the filter.
+Unsafe updates are refused on a repeated reservation or worker attempt with the
+same non-retryable code. The worker also reports uncertain transport responses
+as non-retryable for those updates, as it does for Events publication.

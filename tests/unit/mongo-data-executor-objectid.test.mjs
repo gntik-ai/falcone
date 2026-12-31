@@ -71,3 +71,44 @@ test('Mongo executor forwards cancellation to the driver while retaining tenant 
   controller.abort();
   assert.equal(receivedSignal.aborted, true);
 });
+
+test('upserts keep a fixed id even when the compatibility filter widens a hex id', async () => {
+  const { createMongoExecutor } = await import('../../apps/control-plane-executor/src/runtime/mongo-data-executor.mjs');
+  let update, replacement, existing = null;
+  const collection = {
+    async updateOne(_filter, value) { update = value; return { matchedCount: 0, modifiedCount: 0, upsertedId: value.$setOnInsert._id }; },
+    async findOne() { return existing; },
+    async replaceOne(_filter, value) { replacement = value; return { matchedCount: existing ? 1 : 0, modifiedCount: 0, upsertedId: existing ? null : value._id }; },
+  };
+  const executor = createMongoExecutor({ resolveUri: async () => 'mongodb://test', client: { db: () => ({ collection: () => collection }) } });
+  const params = { databaseName: 'documents', collectionName: 'records', workspaceId: 'ws_a', documentId: HEX, identity: { tenantId: 'tenant_a', workspaceId: 'ws_a' } };
+  assert.equal((await executor.executeMongoData({ ...params, operation: 'update', payload: { upsert: true, update: { $set: { value: 1 } } } })).upsertedId, HEX);
+  assert.deepEqual(update.$setOnInsert, { _id: HEX, tenantId: 'tenant_a', workspaceId: 'ws_a' });
+  assert.equal((await executor.executeMongoData({ ...params, operation: 'replace', payload: { upsert: true, document: { value: 2 } } })).upsertedId, HEX);
+  assert.equal(replacement._id, HEX);
+  existing = { _id: new ObjectId(HEX) };
+  await executor.executeMongoData({ ...params, operation: 'replace', payload: { upsert: true, document: { value: 3 } } });
+  assert.equal(replacement._id, existing._id);
+});
+
+for (const [operation, code, expectedCode, statusCode] of [
+  ['update', 14, 'MONGO_QUERY_REJECTED', 400],
+  ['update', 66, 'MONGO_QUERY_REJECTED', 400],
+  ['insert', 121, 'MONGO_QUERY_REJECTED', 400],
+  ['list', 2, 'MONGO_QUERY_REJECTED', 400],
+  ['list', 51091, 'MONGO_QUERY_REJECTED', 400],
+  ['insert', 11000, 'MONGO_CONFLICT', 409],
+  ['update', 50, 'MONGO_ERROR', 500],
+  ['update', 'ECONNRESET', 'MONGO_ERROR', 500],
+  ['update', 999999, 'MONGO_ERROR', 500],
+]) test(`Mongo executor classifies ${operation} driver error ${code}`, async () => {
+  const { createMongoExecutor } = await import('../../apps/control-plane-executor/src/runtime/mongo-data-executor.mjs');
+  const reject = () => { throw Object.assign(new Error('private driver details'), { code }); };
+  const executor = createMongoExecutor({ client: { db: () => ({ collection: () => ({
+    updateOne: reject, insertOne: reject, find: reject,
+  }) }) } });
+  await assert.rejects(executor.executeMongoData({ operation, databaseName: 'documents', collectionName: 'records',
+    workspaceId: 'ws_a', identity: { tenantId: 'tenant_a', workspaceId: 'ws_a' },
+    documentId: 'fixed', payload: { document: { value: 'text' }, update: { $inc: { count: 1 } } },
+  }), error => error.code === expectedCode && error.statusCode === statusCode && !error.message.includes('private driver details'));
+});
