@@ -107,7 +107,6 @@
   "jsonKeys": "{count, plural, one {# key} other {# keys}}",
   "jsonItems": "{count, plural, one {# item} other {# items}}",
   "jsonRoot": "root",
-  "mutationRoleRequired": "Requires workspace_owner, workspace_admin or workspace_developer bound to this workspace. Ask an organization owner or administrator to grant you one of these workspace roles.",
   "invokeUnavailable": "This Function has no serving version. A successful build is required before invoking it.",
   "preparingAnswers": "Version {version} is being prepared, version {active} answers.",
   "preparingPrevious": "Version {version} is being prepared, the previous version answers.",

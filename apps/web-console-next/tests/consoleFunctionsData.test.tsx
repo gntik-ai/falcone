@@ -5,10 +5,13 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { getConsolePermissions, canPerformFunctionAction } from '@in-falcone/console-api/permissions'
 import ConsoleFunctionsDataPage from '../src/pages/consoleFunctionsData'
 import { actions2, actions3, actions60, activations3, activationsRefreshed, deployAccepted, invokeResult } from './parity/pages/console-functions-data-page.manifest'
-import { login, strictFetch } from './shell-support'
+import { login, renderWithSession, strictFetch } from './shell-support'
 import i18n from '../src/i18n'
 import es from '../src/locales/es/pages.console-functions-data-page.json'
 import en from '../src/locales/en/pages.console-functions-data-page.json'
+
+import functionsEs from '../src/locales/es/pages.console-functions-page.json'
+import functionsEn from '../src/locales/en/pages.console-functions-page.json'
 
 const context = vi.hoisted(() => ({ value: {} as Record<string, unknown>, roles: ['workspace_admin'] }))
 vi.mock('../src/shell/context', () => ({ useConsoleContext: () => context.value }))
@@ -335,14 +338,15 @@ test('only the four page endpoints are ever requested', async () => {
 })
 
 test.each(['es', 'en'] as const)('explains disabled Function actions and workspace grants in %s', async (locale) => {
-  await i18n.changeLanguage(locale); context.roles = ['tenant_admin']; setup(); open()
+  await i18n.changeLanguage(locale); context.roles = ['tenant_admin']; login(['tenant_admin'], ['t1'], []); setup(); renderWithSession(<ConsoleFunctionsDataPage />)
   await screen.findByRole('table', { name: locale === 'es' ? es.listLegend : en.listLegend })
   const copy = locale === 'es' ? es : en
+  const guidance = (locale === 'es' ? functionsEs : functionsEn).write
   expect(button(copy.deploy)).toBeDisabled()
   expect(button(copy.invoke)).toBeDisabled()
-  expect(screen.getByText(copy.mutationRoleRequired)).toBeVisible()
+  expect(screen.getByText(guidance.adminRoleRequired)).toBeVisible()
   expect(screen.getByText(copy.invokeRoleRequired)).toBeVisible()
-  expect(button(copy.deploy)).toHaveAccessibleDescription(copy.mutationRoleRequired)
+  expect(button(copy.deploy)).toHaveAccessibleDescription(guidance.adminRoleRequired + ' ' + guidance.membersLink)
   expect(button(copy.invoke)).toHaveAccessibleDescription(copy.invokeRoleRequired)
   expect(calls().every((call) => call.method === 'GET')).toBe(true)
 })

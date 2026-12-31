@@ -140,6 +140,11 @@
     "confirming": "Deleting…"
   },
   "write": {
+    "platformRoleRequired": "Platform access does not grant deployment in this workspace. In Organization members and roles, give an account belonging to this organization workspace_admin or workspace_developer for this workspace, then sign in with that account.",
+
+    "membersLink": "Organization members and roles",
+    "sourceBuildNotAllowed": "Building a Function from source is limited to the testers named for this installation. Ask the installation administrator to add your user name.",
+
     "blocked": "Writes blocked.",
     "provisioning": "Write actions are disabled while the function finishes provisioning.",
     "degraded": "Write actions are disabled because the function provisioning is degraded.",
@@ -148,6 +153,7 @@
     "deletion_pending": "Write actions are disabled because the function deletion is pending cleanup.",
     "disabled": "Write actions are disabled because the runtime is disabled.",
     "deploying": "Write actions are disabled while the function is deploying.",
+    "adminRoleRequired": "Grant yourself workspace_admin or workspace_developer for this workspace in Organization members and roles, then sign in again before deploying.",
     "roleRequired": "Requires workspace_owner, workspace_admin or workspace_developer bound to this workspace. Ask an organization owner or administrator to grant you one of these workspace roles."
   },
   "fields": {

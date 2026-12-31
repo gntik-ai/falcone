@@ -10,6 +10,7 @@ import { login, strictFetch, tenantUrl, workspaceUrl } from './shell-support'
 import { actionsPath, actions2, deployPath, deployAccepted } from './parity/pages/console-functions-data-page.manifest'
 import es from '../src/locales/es/pages.console-functions-data-page.json'
 import en from '../src/locales/en/pages.console-functions-data-page.json'
+import functionsEs from '../src/locales/es/pages.console-functions-page.json'
 import common from '../src/locales/es/common.json'
 const navigation = common.navigation as Record<string, string>
 
@@ -45,7 +46,7 @@ test.each(['superadmin', 'tenant_viewer', 'workspace_viewer'])('route has no rol
   setup('success', role); open(); await screen.findByRole('table', {}, timeout)
   expect(screen.getByRole('textbox', { name: es.deploySpecLabel })).toBeVisible()
   expect(screen.getByRole('button', { name: es.deploy })).toBeDisabled()
-  expect(screen.getByText(es.mutationRoleRequired)).toBeVisible()
+  expect(screen.getByText(role === 'superadmin' ? functionsEs.write.platformRoleRequired : functionsEs.write.roleRequired)).toBeVisible()
   expect(functionCalls().map(([path]) => path)).toEqual([actionsPath])
 })
 

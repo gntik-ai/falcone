@@ -1,0 +1,107 @@
+import { fireEvent, screen } from '@testing-library/react'
+import { afterEach, expect, test, vi } from 'vitest'
+import ConsoleFunctionRegistryPage from '../src/pages/consoleFunctionRegistry'
+import registryCopy from '../src/locales/en/pages.console-function-registry-page.json'
+import ConsoleFunctionsDataPage from '../src/pages/consoleFunctionsData'
+import dataCopy from '../src/locales/en/pages.console-functions-data-page.json'
+import ConsoleFunctionsPage from '../src/pages/consoleFunctions'
+import i18n from '../src/i18n'
+import en from '../src/locales/en/pages.console-functions-page.json'
+import { inventory, inventoryPath } from './parity/pages/console-functions-page.manifest'
+import { login, renderWithSession, strictFetch } from './shell-support'
+
+vi.mock('../src/shell/context', () => ({
+  useConsoleContext: () => ({
+    activeTenantId: 'synthetic-tenant',
+    activeWorkspaceId: 'synthetic-workspace',
+    loading: false,
+    error: null,
+    workspaces: [{ workspaceId: 'synthetic-workspace', displayName: 'Workspace one' }],
+  }),
+}))
+
+let requests: ReturnType<typeof strictFetch>
+afterEach(() => requests?.verify())
+
+test('a tenant administrator without a workspace role sees deployment advice that does not send them to another administrator', async () => {
+  await i18n.changeLanguage('en')
+  login(['tenant_admin'], ['synthetic-tenant'], ['synthetic-workspace'])
+  requests = strictFetch({
+    [`GET ${inventoryPath}`]: inventory({ limit: 50, used: 3, remaining: 47 }),
+  })
+
+  renderWithSession(<ConsoleFunctionsPage />, { route: '/console/functions' })
+  await screen.findByRole('table', { name: en.inventory.caption })
+
+  const deploy = screen.getByRole('button', { name: en.deploy })
+  expect(deploy).toBeDisabled()
+  const notice = document.getElementById(deploy.getAttribute('aria-describedby')!)
+  expect(notice).toBeVisible()
+  expect(notice).toHaveTextContent(en.write.adminRoleRequired)
+  expect(screen.getByRole('link', { name: en.write.membersLink })).toHaveAttribute('href', '/console/members')
+  expect(notice, 'Administrators need instructions to grant themselves a workspace role before entering a function, rather than advice to ask an administrator.').not.toHaveTextContent(/ask an? (?:organization|tenant) owner or administrator/i)
+})
+
+const sourcePermissions = (allowed: boolean) => ({ canBuildFromSource: allowed, sourceLanguages: [{ runtimeIds: ['nodejs:20', 'nodejs:18', 'python:3.12'], language: 'javascript', entryPoint: 'main', plainSettings: true, starterExample: 'exports.main = () => ({})' }] })
+
+test.each([true, false])('manage shows source build permission before input: tester=%s', async (allowed) => {
+  await i18n.changeLanguage('en')
+  login(['workspace_developer'], ['synthetic-tenant'], ['synthetic-workspace'])
+  requests = strictFetch({ [`GET ${inventoryPath}`]: { ...inventory({ limit: 50, used: 3, remaining: 47 }), ...sourcePermissions(allowed) } })
+  renderWithSession(<ConsoleFunctionsPage />, { route: '/console/functions' })
+  await screen.findByRole('table', { name: en.inventory.caption })
+  expect(screen.queryByText(en.write.sourceBuildNotAllowed) !== null).toBe(!allowed)
+  const deploy = screen.getByRole('button', { name: en.deploy })
+  expect(screen.queryByLabelText(en.form.actionName)).toBeNull()
+  if (!allowed) {
+    expect(deploy).toBeDisabled()
+    expect(document.getElementById(deploy.getAttribute('aria-describedby')!)).toHaveTextContent(en.write.sourceBuildNotAllowed)
+  } else {
+    expect(deploy).toBeEnabled()
+    fireEvent.click(deploy)
+    fireEvent.change(await screen.findByLabelText(en.form.actionName), { target: { value: 'sample' } })
+    expect(screen.getByRole('button', { name: en.form.create })).toBeEnabled()
+  }
+})
+
+test.each(['tenant_admin', 'superadmin', 'platform_admin', 'platform_operator', 'platform_team', 'workspace_admin'])('quick deploy gives usable role advice to %s without a workspace role', async (role) => {
+  await i18n.changeLanguage('en')
+  login([role], role === 'superadmin' ? [] : ['synthetic-tenant'], [])
+  requests = strictFetch({ 'GET /v1/functions/workspaces/synthetic-workspace/actions': { items: [] } })
+  renderWithSession(<ConsoleFunctionsDataPage />, { route: '/console/functions/data' })
+  await screen.findByText(dataCopy.listEmpty)
+  const deploy = screen.getByRole('button', { name: dataCopy.deploy })
+  expect(deploy).toBeDisabled()
+  const notice = document.getElementById('functions-data-deploy-denied')!
+  if (['superadmin', 'platform_admin', 'platform_operator'].includes(role)) {
+    expect(screen.getByRole('link', { name: en.write.membersLink })).toHaveAttribute('href', '/console/members')
+    expect(notice).toHaveTextContent('give an account belonging to this organization workspace_admin or workspace_developer')
+  }
+  if (role === 'platform_team') expect(screen.queryByRole('link', { name: en.write.membersLink })).toBeNull()
+  expect(notice).toHaveTextContent(role === 'tenant_admin' ? en.write.adminRoleRequired : ['superadmin', 'platform_admin', 'platform_operator'].includes(role) ? en.write.platformRoleRequired : en.write.roleRequired)
+})
+
+test.each([true, false])('quick deploy shows source build permission before input: tester=%s', async (allowed) => {
+  await i18n.changeLanguage('en')
+  login(['workspace_developer'], ['synthetic-tenant'], ['synthetic-workspace'])
+  requests = strictFetch({ 'GET /v1/functions/workspaces/synthetic-workspace/actions': { items: [], ...sourcePermissions(allowed) } })
+  renderWithSession(<ConsoleFunctionsDataPage />, { route: '/console/functions/data' })
+  await screen.findByText(dataCopy.listEmpty)
+  const deploy = screen.getByRole('button', { name: dataCopy.deploy })
+  if (allowed) expect(deploy).toBeEnabled()
+  else {
+    expect(deploy).toBeDisabled()
+    expect(screen.getByText(en.write.sourceBuildNotAllowed)).toBeVisible()
+    fireEvent.change(screen.getByLabelText(dataCopy.deploySpecLabel), { target: { value: '{"name":"other","runtime":"custom:1"}' } })
+    expect(deploy).toBeEnabled()
+  }
+})
+
+test.each(['tenant_admin', 'superadmin'])('registry gives role-appropriate deployment advice to %s', async role => {
+  await i18n.changeLanguage('en')
+  login([role], role === 'superadmin' ? [] : ['synthetic-tenant'], [])
+  requests = strictFetch({ 'GET /v1/workspaces/synthetic-workspace/functions': { items: [] } })
+  renderWithSession(<ConsoleFunctionRegistryPage />, { route: '/console/functions-registry' })
+  await screen.findByText(registryCopy.empty)
+  expect(screen.getByText(role === 'tenant_admin' ? en.write.adminRoleRequired : role === 'superadmin' ? en.write.platformRoleRequired : en.write.roleRequired)).toBeVisible()
+})

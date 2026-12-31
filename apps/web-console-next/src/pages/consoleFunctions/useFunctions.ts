@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  usesNativeLimits, functionState, isOpenCall, scopedAction, scopedInventory, buildIdempotencyKey, buildInProgress, deleteFunction, deployFunction, failureOf, getAction, getActivation, getActivationLogs, getActivationResult, invokeFunction, isSourceRuntime, listActivations, listBuilds, listVersions, loadInventory,
+  DEFAULT_FUNCTION_RUNTIMES, sourceBuildBlocked, usesNativeLimits, functionState, isOpenCall, scopedAction, scopedInventory, buildIdempotencyKey, buildInProgress, deleteFunction, deployFunction, failureOf, getAction, getActivation, getActivationLogs, getActivationResult, invokeFunction, isSourceRuntime, listActivations, listBuilds, listVersions, loadInventory,
   rollbackFunction, ROLLBACK_REASON, InventoryError,
   type SourceLanguage, type ActivationCollection, type ActivationLog, type BuildCollection, type ActivationResult, type DeployDraft, type Failure, type FunctionAction, type FunctionActivation, type FunctionInventory, type InvocationAccepted,
   type MutationAccepted, type ResponseMode, type RollbackAccepted, type VersionCollection,
@@ -179,8 +179,9 @@ export function useFunctions({ tenantId, workspaceId, notify, linkedResourceId, 
   const { canMutate, canInvoke } = useFunctionPermissions(tenantId, workspaceId)
   const runtimeReason = writeDisabledKey(effective)
   const runtimeBlocked = runtimeReason !== null
-  const writeReason = !canMutate ? 'roleRequired' : runtimeReason
-  const writeBlocked = writeReason !== null
+  const writeReason = !canMutate ? 'roleRequired' : sourceBuildBlocked(inventory.data, draft.runtime) ? 'sourceBuildNotAllowed' : runtimeReason
+  const createBlocked = !inventory.data || !canMutate || DEFAULT_FUNCTION_RUNTIMES.every(runtime => sourceBuildBlocked(inventory.data, runtime))
+  const writeBlocked = writeReason !== null || !inventory.data
   const deleteBlocked = !canMutate || (runtimeBlocked && runtimeReason !== 'deletion_pending')
   const invokeUnavailable = !effective || ['building', 'build_failed'].includes(functionState(effective, builds.data) ?? '') ||
     !(builds.data?.servingRevisionId || effective.servingRevisionId || effective.activeVersionId || builds.data?.items[0]?.previousVersionServing || effective.latestBuild?.previousVersionServing)
@@ -417,7 +418,7 @@ export function useFunctions({ tenantId, workspaceId, notify, linkedResourceId, 
   }
 
   return {
-    workspaceId, canMutate,
+    tenantId, workspaceId, canMutate, createBlocked,
     inventory, detail, builds, versions, activations, activation, logs, result,
     selectedId, selectedRow, effective, mode, tab, activationId, rollbackTarget, parametersJson, responseMode,
     invokeOp, deployOp, rollbackOp, deleteOp, draft, issues, submitCount, notice, writeReason, writeBlocked, deleteBlocked, runtimeBlocked, runtimeReason, invokeUnavailable, canInvoke, dirty,

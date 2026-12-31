@@ -97834,6 +97834,10 @@
             "items": {
               "$ref": "#/components/schemas/FunctionSourceLanguage"
             }
+          },
+          "canBuildFromSource": {
+            "type": "boolean",
+            "description": "Whether the caller may build from source. Present only when source builds are enabled; applies only to sourceLanguages runtimes."
           }
         },
         "required": [
@@ -98594,6 +98598,16 @@
           },
           "page": {
             "$ref": "#/components/schemas/FunctionActionPage"
+          },
+          "canBuildFromSource": {
+            "type": "boolean",
+            "description": "Whether the caller may build from source. Present only when source builds are enabled; applies only to sourceLanguages runtimes."
+          },
+          "sourceLanguages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FunctionSourceLanguage"
+            }
           }
         }
       },

@@ -1,3 +1,4 @@
+import { RoleGuidance } from './RoleGuidance'
 import { useRef, type JSX } from 'react'
 import { Trash2 } from 'lucide-react'
 import { Badge, Button, EmptyState, Tabs, TabsList, TabsPanel, TabsTab } from '@gntik-ai/ui'
@@ -51,7 +52,7 @@ export function Detail({ s }: { s: Fn }) {
     </div>
     {action && <RuntimeState action={action} retry={s.retryDetail} />}
     <BuildPanel s={s} />
-    {reason && <WriteBlocked id={WRITE_REASON_ID} reason={t(`write.${reason}`)} />}
+    {reason && <WriteBlocked id={WRITE_REASON_ID} reason={reason === 'roleRequired' ? <RoleGuidance tenantId={s.tenantId} /> : t(`write.${reason}`)} />}
     <Tabs value={s.tab} defaultValue={undefined} variant="underline" orientation="horizontal" onValueChange={(value) => s.changeTab(value as Tab)} className="min-w-0">
       <TabsList activateOnFocus={true} indicator={false} fullWidth={false} aria-label={t('detail.tabs')} className="flex max-w-full flex-nowrap overflow-x-auto">
         {TABS.map((tab) => <TabsTab key={tab} value={tab} icon={undefined} count={undefined} disabled={false} className={`shrink-0 ${focusRing}`}>{t(`tabs.${tab}`)}</TabsTab>)}

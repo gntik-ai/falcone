@@ -2,7 +2,7 @@ import { StrictMode, type ReactNode } from 'react'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { getConsolePermissions } from '@in-falcone/console-api/permissions'
+import { getConsolePermissions, canPerformFunctionAction } from '@in-falcone/console-api/permissions'
 import ConsoleKafkaPage from '../src/pages/consoleKafka'
 import ConsoleFunctionRegistryPage from '../src/pages/consoleFunctionRegistry'
 import ConsoleFlowsPage from '../src/pages/consoleFlows'
@@ -24,7 +24,10 @@ import designerEn from '../src/locales/en/pages.console-flow-designer-page.json'
 
 const context = vi.hoisted(() => ({ value: {} as Record<string, unknown>, roles: ['superadmin'] }))
 vi.mock('../src/shell/context', () => ({ useConsoleContext: () => context.value }))
-vi.mock('../src/shell/permissions', () => ({ usePermissions: () => getConsolePermissions(context.roles) }))
+vi.mock('../src/shell/permissions', () => ({ usePermissions: () => getConsolePermissions(context.roles), useFunctionPermissions: (tenantId: string, workspaceId: string) => {
+  const identity = { roles: context.roles, tenantId, workspaceIds: [workspaceId] }
+  return { canMutate: canPerformFunctionAction(identity, { id: workspaceId, tenant_id: tenantId }, 'deploy'), canInvoke: canPerformFunctionAction(identity, { id: workspaceId, tenant_id: tenantId }, 'invoke') }
+} }))
 vi.mock('../src/pages/consoleFlowDesigner/MonacoYamlSurface', () => ({ default: () => null }))
 vi.mock('@xyflow/react', async (original) => {
   const real = await original<typeof import('@xyflow/react')>()

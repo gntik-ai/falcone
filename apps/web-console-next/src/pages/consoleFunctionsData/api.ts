@@ -27,7 +27,7 @@ const workspaceActionsBase = (workspaceId: string) => `/v1/functions/workspaces/
 const actionResourceBase = (resourceId: string) => `/v1/functions/actions/${enc(resourceId)}`
 
 export function listFunctions(workspaceId: string) {
-  return requestConsoleSessionJson<{ items: FunctionRecord[] }>(workspaceActionsBase(workspaceId))
+  return requestConsoleSessionJson<{ items: FunctionRecord[]; canBuildFromSource?: boolean; sourceLanguages?: import('../consoleFunctions/api').SourceLanguage[] }>(workspaceActionsBase(workspaceId))
 }
 
 export function deployFunction(workspaceId: string, spec: DeploySpec, tenantId: string) {
