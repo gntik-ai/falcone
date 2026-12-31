@@ -47,8 +47,9 @@ test('native dispatch executes on a real worker after acquiring a dispatcher tok
         return response;
       } });
     const response = await dispatcher(snapshot, input, context);
-    assert.equal(tokenCalls, 1, 'Must acquire a token from the real issuer');
-    assert.equal(workerCalls, 1, 'Must send exactly one request to the real worker');
+    assert.equal(tokenCalls, workerCalls, 'Every worker attempt must acquire a fresh issuer token');
+    if (mode === 'valid') assert.equal(workerCalls, 1, 'A successful execution must not be retried');
+    else assert.ok(workerCalls > 1, 'Authentication refusals must retry before failing');
     assert.ok(observedStatus, 'Must receive an HTTP response from the worker');
     return { response, observedStatus };
   };
