@@ -27,7 +27,12 @@ tenant, workspace, flow, Function, user or run identifiers, URLs or error messag
   `unavailable`, `refused`, `paused`, `filtered`, `invalid_event`, `chain_limit`, `other`.
 - Call `result`: `success`, `function_error`, `time_limit`, `refused`, `platform_error`.
 - Build `language`: `python`, `javascript`, `typescript`, `go`, `java`, `dotnet`, `other`.
-- Build `result`: `succeeded`, `failed`, `other`.
+- Build `result`: `succeeded` for completed builds, including a first deployment
+  already routed when deleted during preparation; `failed` for actual build or
+  preparation failures (including builder loss, busy/unavailable builders, worker
+  refusal and preparation timeout); `other` for deletion before serving or
+  replacement by a newer deployment (`SUPERSEDED`). Build records and API statuses
+  are unchanged. Previously collected counter values are preserved.
 - `pool`: `default`, `pool_1` through `pool_8`, `other`. `default` represents
   `NATIVE_WORKER_URL`; numbered slots follow array order in the validated pool
   configuration file. Keep that order stable for dashboard continuity. Pool
