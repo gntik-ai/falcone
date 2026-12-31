@@ -32,7 +32,7 @@ export OWNER_PASSWORD="<tenant user password>"
 
 Use the **console** hostname for `/v1/...` requests: its API proxy forwards them to the gateway.
 The operator must configure issuer trust for the identity hostname and have Knative Serving
-available before you deploy a function. See the [installation guide](/guide/installation#choose-a-guide)
+available for the Knative Function used in this walkthrough. See the [installation guide](/guide/installation#choose-a-guide)
 and the [public surface configuration](/operations/helm-configuration#public-surface).
 
 ## 1. Get a tenant-scoped token
@@ -82,7 +82,11 @@ Expected output shape:
 
 ## 2. Deploy a function
 
-The function runtime expects Node.js source that defines `main(params)`. The generated OpenAPI
+This walkthrough uses the older Knative Node.js runtime and its `main(params, context)`
+interface. For native source builds in all six languages, settings, secrets, HTTPS,
+limits and version preparation, see the [Functions guide](/guide/functions).
+Native JavaScript uses `export function main(params)` and has no context argument.
+The generated OpenAPI
 route for governed functions is `POST /v1/functions/actions`.
 
 ```bash
@@ -364,7 +368,8 @@ do not establish ingress or issuer/JWKS trust; making them work is a separate de
 For local diagnosis through direct service endpoints, use the following operator-only setup.
 These endpoints bypass the public-hostname path above.
 
-Functions and hosted MCP servers are Knative Services at runtime. For the kind path, install the
+The older Functions used in this walkthrough and hosted MCP servers are Knative Services at runtime.
+Native Functions run on the Functions worker pool and do not require a Knative Service. For the kind path, install the
 repo-provided Knative Serving + Kourier manifests before deploying a function:
 
 ```bash
