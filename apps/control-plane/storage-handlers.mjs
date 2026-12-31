@@ -408,6 +408,23 @@ async function requireOwnedBucketForStructuralWrite(ctx, bucket) {
   return { rec };
 }
 
+// Object data routes follow the authorization model in the bucket's workspace: the caller needs one
+// of `actions` there. Tenant owners/admins keep their access to every workspace of their tenant.
+async function requireOwnedBucketForData(ctx, bucket, actions) {
+  const rec = await store.getBucketRecord(ctx.pool, bucket);
+  const deny = denyUnlessWorkspaceBucketReader(ctx, bucket, rec);
+  if (deny) return { error: deny };
+  if (!rec) return { error: err(404, 'BUCKET_NOT_FOUND', `bucket ${bucket} not found`) };
+  const scope = { tenantId: rec.tenant_id, workspaceId: rec.workspace_id };
+  if (!canManageTenant(ctx.identity, rec.tenant_id) && !actions.some((action) => can(ctx.identity, action, scope))) {
+    return { error: err(403, 'FORBIDDEN', `requires ${actions[0]} in this workspace`) };
+  }
+  return { rec };
+}
+// `bucket.admin` covers reading (the workspace owner/admin grant), as it does for direct downloads.
+const BUCKET_READ_ACTIONS = ['bucket.read', 'bucket.admin'];
+const BUCKET_WRITE_ACTIONS = ['bucket.write'];
+
 // Decode + validate a single object key from the route param, applying the SAME policy as the
 // platform storage adapter (packages/adapters/src/storage-bucket-object-ops.mjs::assertObjectKey):
 // reject traversal ('..' segments), a leading '/', backslashes, control characters, an empty/too-
@@ -568,7 +585,7 @@ async function storageUploadDenial(ctx, rec, key, incomingBytes) {
 }
 async function storagePutObject(ctx) {
   const { error } = decodeObjectKey(ctx.params.objectKey); if (error) return error;
-  const gate = await requireOwnedBucketForStructuralWrite(ctx, ctx.params.bucketId); if (gate.error) return gate.error;
+  const gate = await requireOwnedBucketForData(ctx, ctx.params.bucketId, BUCKET_WRITE_ACTIONS); if (gate.error) return gate.error;
   return putAuthorizedObject(ctx, gate.rec);
 }
 
@@ -902,8 +919,10 @@ async function storageDeleteBucket(ctx) {
 // expiresAt, ttlSeconds, ttlClamped }. The SigV4 SECRET never appears in the URL or response.
 async function storagePresignObject(ctx) {
   const { key, error } = decodeObjectKey(ctx.params.objectKey); if (error) return error;
-  const bucket = ctx.params.bucketId; const gate = await requireOwnedBucketForStructuralWrite(ctx, bucket); if (gate.error) return gate.error;
   const operation = String(ctx.body?.operation ?? 'download').toLowerCase();
+  const bucket = ctx.params.bucketId;
+  const gate = await requireOwnedBucketForData(ctx, bucket, operation === 'upload' ? BUCKET_WRITE_ACTIONS : BUCKET_READ_ACTIONS);
+  if (gate.error) return gate.error;
   if (operation !== 'download' && operation !== 'upload') {
     return err(400, 'INVALID_PRESIGN_OPERATION', "operation must be 'download' or 'upload'");
   }
@@ -921,9 +940,9 @@ async function storagePresignObject(ctx) {
 
 // ---- multipart upload handlers (#676) --------------------------------------
 // Large/resumable uploads via initiate → upload-part(s) → complete (or abort). Every route
-// re-runs the bucket ownership/admin-role gate + decodeObjectKey: the uploadId is opaque/S3-managed
+// re-runs the bucket ownership/bucket.write gate + decodeObjectKey: the uploadId is opaque/S3-managed
 // and grants nothing on its own, so isolation comes from re-checking that the CALLER owns the bucket
-// and may structurally write on each call. A multipart session for a bucket the caller does not own
+// and may write objects there on each call. A multipart session for a bucket the caller does not own
 // is impossible (404 before any S3 call). On COMPLETE the SAME tenant-wide byte-quota admission
 // storagePutObject applies is enforced against S3 part sizes before assembly, so multipart cannot
 // bypass the quota.
@@ -931,7 +950,7 @@ async function storagePresignObject(ctx) {
 // POST .../objects/{objectKey}/multipart — CreateMultipartUpload. Returns the opaque uploadId.
 async function storageMultipartInitiate(ctx) {
   const { key, error } = decodeObjectKey(ctx.params.objectKey); if (error) return error;
-  const bucket = ctx.params.bucketId; const gate = await requireOwnedBucketForStructuralWrite(ctx, bucket); if (gate.error) return gate.error;
+  const bucket = ctx.params.bucketId; const gate = await requireOwnedBucketForData(ctx, bucket, BUCKET_WRITE_ACTIONS); if (gate.error) return gate.error;
   const contentType = ctx.body?.contentType ?? 'application/octet-stream';
   try {
     const { uploadId } = await createMultipartUpload(bucket, key, contentType);
@@ -943,7 +962,7 @@ async function storageMultipartInitiate(ctx) {
 // body is the raw/binary request body (resolveObjectBody handles the JSON-envelope form too).
 async function storageMultipartUploadPart(ctx) {
   const { key, error } = decodeObjectKey(ctx.params.objectKey); if (error) return error;
-  const bucket = ctx.params.bucketId; const gate = await requireOwnedBucketForStructuralWrite(ctx, bucket); if (gate.error) return gate.error;
+  const bucket = ctx.params.bucketId; const gate = await requireOwnedBucketForData(ctx, bucket, BUCKET_WRITE_ACTIONS); if (gate.error) return gate.error;
   const uploadId = ctx.params.uploadId;
   const partNumber = Number(ctx.params.partNumber);
   if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > 10000) {
@@ -961,7 +980,7 @@ async function storageMultipartUploadPart(ctx) {
 // gap-free, non-empty sequence (mirrors validateStoragePartList) BEFORE the backend call.
 async function storageMultipartComplete(ctx) {
   const { key, error } = decodeObjectKey(ctx.params.objectKey); if (error) return error;
-  const bucket = ctx.params.bucketId; const gate = await requireOwnedBucketForStructuralWrite(ctx, bucket); if (gate.error) return gate.error;
+  const bucket = ctx.params.bucketId; const gate = await requireOwnedBucketForData(ctx, bucket, BUCKET_WRITE_ACTIONS); if (gate.error) return gate.error;
   const uploadId = ctx.params.uploadId;
   const parts = Array.isArray(ctx.body?.parts) ? ctx.body.parts : null;
   // Validate the ordered part list inline (mirrors validateStoragePartList): non-empty, every
@@ -983,7 +1002,7 @@ async function storageMultipartComplete(ctx) {
 // in-progress session and its already-uploaded parts).
 async function storageMultipartAbort(ctx) {
   const { key, error } = decodeObjectKey(ctx.params.objectKey); if (error) return error;
-  const bucket = ctx.params.bucketId; const gate = await requireOwnedBucketForStructuralWrite(ctx, bucket); if (gate.error) return gate.error;
+  const bucket = ctx.params.bucketId; const gate = await requireOwnedBucketForData(ctx, bucket, BUCKET_WRITE_ACTIONS); if (gate.error) return gate.error;
   const uploadId = ctx.params.uploadId;
   try {
     await abortMultipartUpload(bucket, key, uploadId);

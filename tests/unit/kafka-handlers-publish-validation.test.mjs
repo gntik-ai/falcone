@@ -46,9 +46,9 @@ async function publish(handler, params, body, identity = owner) {
 }
 
 for (const [handler, params] of routes) {
-  test(`${handler} refuses ordinary workspace service accounts before sending`, async () => {
+  test(`${handler} refuses service accounts without topic.publish before sending`, async () => {
     const { response, calls } = await publish(handler, params, { value: 'hello' }, {
-      isServiceAccount: true, actorType: 'service_account', roles: ['workspace_service_account'],
+      isServiceAccount: true, actorType: 'service_account', roles: ['workspace_operator'],
       tenantId: topic.tenant_id, workspaceId: topic.workspace_id, workspaceIds: [topic.workspace_id], sub: 'service_1'
     });
     assert.equal(response.statusCode, 403);

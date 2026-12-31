@@ -241,8 +241,9 @@ function publishValueFromBody(body = {}) {
 }
 
 async function publishToTopicRecord(ctx, t) {
-  if (!canManageTenant(ctx.identity, t.tenant_id)) {
-    return err(403, 'FORBIDDEN', 'requires superadmin or tenant owner/admin');
+  const scope = { tenantId: t.tenant_id, workspaceId: t.workspace_id };
+  if (!canManageTenant(ctx.identity, t.tenant_id) && !can(ctx.identity, 'topic.publish', scope)) {
+    return err(403, 'FORBIDDEN', 'requires topic.publish in this workspace');
   }
   return publishAuthorizedTopic(ctx, t);
 }

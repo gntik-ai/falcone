@@ -34,6 +34,7 @@ const roleKeys: Record<string, keyof typeof es.roles.labels> = {
   Administrador: 'tenant_admin',
   'Propietario de área de trabajo': 'workspace_owner',
   'Administrador de área de trabajo': 'workspace_admin',
+  'Developer de área de trabajo': 'workspace_developer',
   'Developer · solo lectura': 'tenant_developer',
   'Viewer · solo lectura': 'tenant_viewer',
   'Sin rol asignado': 'none',

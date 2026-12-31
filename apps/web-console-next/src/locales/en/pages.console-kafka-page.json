@@ -103,6 +103,7 @@
   "optional": "(optional)",
   "publishing": "Publishing…",
   "publishEvent": "Publish event",
+  "publishNotAllowed": "Your role in this workspace does not allow publishing events.",
   "checkDetailQuotasToVerifyLimitsOrLimitEnforcement": "Check Detail > Quotas to verify limits or limit enforcement.",
   "publicationId": "Publication ID",
   "acceptedAt": "Accepted at",

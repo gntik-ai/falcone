@@ -99,6 +99,7 @@
   "noCustomMetadata": "Este objeto no expone metadatos personalizados.",
   "value": "Valor",
   "presignDescription": "Genera una URL temporal y de alcance limitado para descargar un objeto sin credenciales de Falcone. La URL queda acotada a este bucket, esta clave y la operación de descarga; el TTL se recorta al máximo de la plataforma.",
+  "presignDenied": "Tu rol en esta área de trabajo no permite generar enlaces de descarga.",
   "selectObject": "Selecciona un objeto en la pestaña «Objetos» para generar su URL de descarga.",
   "selectedObject": "Objeto seleccionado: {key}",
   "generate": "Generar URL de descarga prefirmada",

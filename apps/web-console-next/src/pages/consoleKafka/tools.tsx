@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { Field, FieldLabel, Input, JsonViewer, StatusDot, Textarea } from '@gntik-ai/ui'
 import { FormSection, LogViewer } from '@gntik-ai/blocks'
+import { usePermissions } from '../../shell/permissions'
 import * as api from './api'
 import { focusRing, useCopy } from './copy'
 import { statusMessage, useStream } from './hooks'
@@ -11,6 +12,7 @@ export interface PublishFields { form: { payload: string; eventType: string; key
 export const initialPublishForm = { payload: '', eventType: '', key: '', contentType: 'application/json' }
 export function Publish({ resourceId, form, setForm }: { resourceId: string } & PublishFields) {
   const { t } = useCopy()
+  const { can } = usePermissions()
   const [busy, setBusy] = useState(false), [result, setResult] = useState<KafkaPublishAccepted | null>(null), [error, setError] = useState<api.Failure | null>(null)
   const pending = useRef<AbortController | null>(null)
   useEffect(() => () => pending.current?.abort(), [])
@@ -22,6 +24,7 @@ export function Publish({ resourceId, form, setForm }: { resourceId: string } & 
     catch (cause) { if (!controller.signal.aborted) setError(api.failureOf(cause)) }
     finally { if (!controller.signal.aborted) { setBusy(false); pending.current = null } }
   }
+  if (!can('topic.publish')) return <Notice>{t('publishNotAllowed')}</Notice>
   return <form className="min-w-0 space-y-4" onSubmit={(event) => { event.preventDefault(); void submit() }}>
     <FormSection title={t('publish')} description="" headingLevel="h3" divided={false} actions={null} labels={{ title: t('publish'), description: '' }} className="min-w-0">
       <Field invalid={false} disabled={false} className="min-w-0"><FieldLabel htmlFor="kafka-payload">{t('jsonPayload')}</FieldLabel><Textarea id="kafka-payload" value={form.payload} onChange={(event) => setForm({ ...form, payload: event.target.value })} placeholder={t('missingValue')} rows={6} className={`w-full min-w-0 ${focusRing}`} /></Field>

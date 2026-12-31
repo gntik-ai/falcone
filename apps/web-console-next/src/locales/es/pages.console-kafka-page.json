@@ -103,6 +103,7 @@
   "optional": "(opcional)",
   "publishing": "Publicando…",
   "publishEvent": "Publicar evento",
+  "publishNotAllowed": "Tu rol en esta área de trabajo no permite publicar eventos.",
   "checkDetailQuotasToVerifyLimitsOrLimitEnforcement": "Revisa la pestaña Detalle > Cuotas para validar límites o aplicación de límites.",
   "publicationId": "ID de publicación",
   "acceptedAt": "Aceptada en",

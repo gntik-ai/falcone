@@ -73,6 +73,7 @@
     "workspace_owner": "Propietario de área de trabajo",
     "workspace_admin": "Administrador de área de trabajo",
     "tenant_developer": "Developer · solo lectura",
+    "workspace_developer": "Developer de área de trabajo",
     "tenant_viewer": "Viewer · solo lectura",
     "none": "Sin rol asignado",
     "unknown": "Rol sin permisos de escritura reconocidos"

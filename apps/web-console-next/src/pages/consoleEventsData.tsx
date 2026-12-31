@@ -39,7 +39,7 @@ function WorkspaceGate() {
     : can('tenant.workspaces.create') ? <Link href="/console/workspaces" tone="primary" underline="always" external={false} externalLabel="" className={focus}>{t('createWorkspace')}</Link>
     : <Text as="p" variant="body" tone="muted">{t('workspaceDenied')}</Text>} />
 }
-function EventsConsole({ workspaceId, canWrite }: { workspaceId: string; canWrite: boolean }) {
+function EventsConsole({ workspaceId, canWrite, canPublish }: { workspaceId: string; canWrite: boolean; canPublish: boolean }) {
   const { t } = useCopy(), announce = useAnnounce(), toast = useToast()
   const feedback = useRef({ t, announce, toast })
   useLayoutEffect(() => { feedback.current = { t, announce, toast } }, [t, announce, toast])
@@ -90,7 +90,7 @@ function EventsConsole({ workspaceId, canWrite }: { workspaceId: string; canWrit
     const title = tr(key, { topic: target, count }); show.add({ title, tone: 'success', priority: 'low' }); say(title, 'polite')
   }
   async function run(op: Operation) {
-    if (pending.current || ((op === 'create' || op === 'publish') && !canWrite)) return
+    if (pending.current || (op === 'create' && !canWrite) || (op === 'publish' && !canPublish)) return
     const target = selected, name = newTopic.trim()
     if (op === 'create' && !name) return
     if (op !== 'create' && !target) { setValidation(op === 'publish' ? 'selectPublish' : 'selectConsume'); return }
@@ -136,7 +136,7 @@ function EventsConsole({ workspaceId, canWrite }: { workspaceId: string; canWrit
   const action = (op: Operation, disabled: boolean, label: string) => <Button id={`events-${op}-button`} type={op === 'consume' ? 'button' : 'submit'} variant="primary" size="md" loading={false} disabled={disabled} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} onClick={op === 'consume' ? () => void run(op) : undefined}>{label}</Button>
   if (loadError?.status === 403) return <NoAccessEmpty resource={t('title')} owner="" showRequestAccess={false} onRequestAccess={undefined} action={undefined} defaultRequested={false} titleAs="h2" bordered={false} className="min-w-0" labels={{ title: () => t('noAccess'), description: () => loadError.message || t('requestFailed'), request: '', requested: '', sent: '' }} />
   return <div className="min-w-0 space-y-6">
-    {!canWrite ? callout(t('readNote'), 'info') : null}
+    {!canWrite ? callout(t(canPublish ? 'publishNote' : 'readNote'), 'info') : !canPublish ? callout(t('manageNote'), 'info') : null}
     {error || validation ? <div id="events-validation">{callout(validation ? t(validation) : error?.message || t('requestFailed'), 'destructive')}</div> : null}
     {canWrite ? <form onSubmit={(event) => { event.preventDefault(); void run('create') }} className="min-w-0">
       <PageToolbar search="" defaultSearch="" onSearchChange={undefined} searchLabel={t('newTopic')} searchPlaceholder={t('placeholder')} views={[]} view="" defaultView="" onViewChange={undefined} className="events-toolbar min-w-0" aria-label={t('create')} primaryAction={null} filters={<div className="min-w-0 space-y-3"><Field invalid={false} disabled={busy} className="min-w-0"><FieldLabel htmlFor="events-new-topic">{t('newTopic')}</FieldLabel><Input id="events-new-topic" value={newTopic} onChange={(event) => setNewTopic(event.target.value)} placeholder={t('placeholder')} disabled={busy} invalid={false} size="md" aria-describedby="events-new-help" className={focus} /><FieldDescription id="events-new-help">{t('newTopicHelp')}</FieldDescription><Text as="p" variant="supporting" tone="muted">{t('createHelp')}</Text></Field>{action('create', busy || !newTopic.trim(), t(operation === 'create' ? 'creating' : 'create'))}</div>} />
@@ -151,7 +151,7 @@ function EventsConsole({ workspaceId, canWrite }: { workspaceId: string; canWrit
     </section>
     {loadError ? null : notFound ? <NotFoundEmpty icon={undefined} title={t('notFound')} description={t('notFoundDescription')} action={<Button id="events-back" type="button" variant="secondary" size="md" disabled={false} loading={false} iconOnly={false} icon={undefined} trailingIcon={undefined} onClick={back} className={focus}>{t('back')}</Button>} titleAs="h2" bordered={false} className="min-w-0" />
       : <div className="grid min-w-0 gap-6 lg:grid-cols-2">
-        {canWrite ? <form onSubmit={(event) => { event.preventDefault(); void run('publish') }} className="min-w-0"><FormSection title={t('publish')} description={t('publishHelp')} headingLevel="h2" divided={false} actions={null} labels={{ title: t('publish'), description: t('publishHelp') }} className="min-w-0">
+        {canPublish ? <form onSubmit={(event) => { event.preventDefault(); void run('publish') }} className="min-w-0"><FormSection title={t('publish')} description={t('publishHelp')} headingLevel="h2" divided={false} actions={null} labels={{ title: t('publish'), description: t('publishHelp') }} className="min-w-0">
           <Field invalid={validation === 'invalidJson'} disabled={busy} className="min-w-0"><FieldLabel htmlFor="events-json">{t('messageJson', { example: '{ "value": { ... } }' })}</FieldLabel><Textarea id="events-json" value={input} onChange={(event) => setInput(event.target.value)} invalid={validation === 'invalidJson'} aria-invalid={validation === 'invalidJson'} aria-describedby={`events-selected events-json-help${validation ? ' events-validation' : ''}`} disabled={busy} rows={7} resize="vertical" size="md" className={`min-w-0 font-mono ${focus}`} /><FieldDescription id="events-json-help">{t('jsonHelp')}</FieldDescription></Field>
           {action('publish', busy || !selected, t(operation === 'publish' ? 'publishing' : 'publish'))}
         </FormSection></form> : null}
@@ -187,10 +187,13 @@ export default function ConsoleEventsDataPage() {
   const { t, i18n: language } = useCopy(), context = useConsoleContext()
   const canWrite = (readConsoleShellSession()?.principal?.platformRoles ?? []).some((role) => STRUCTURAL_WRITE_ADMIN_ROLES.has(role))
   const Announcer = useHasLiveAnnouncer() ? Fragment : LiveAnnouncer
-  const description = t(canWrite ? 'description' : 'readDescription')
+  // Publishing needs `topic.publish`, which structural administration of a workspace does not imply.
+  const canPublish = usePermissions().can('topic.publish')
+  const publishRefused = canWrite && !canPublish && Boolean(context.activeWorkspaceId)
+  const description = t(publishRefused ? 'manageDescription' : canWrite ? 'description' : canPublish ? 'publishDescription' : 'readDescription')
   return <I18nProvider locale={language.language} messages={{ 'common.close': t('close'), 'common.cancel': t('cancel'), 'common.loading': t('loading'), 'common.copy': t('copy'), 'common.copied': t('copied'), 'common.copyFailed': t('copyFailed') }}><Announcer><ToastProvider timeout={5000} limit={3} toastManager={undefined}>
-    <Page width="wide" title={null} description={null} actions={null} actionBar={null} actionBarLabel={t('title')} className="events-data min-w-0 space-y-6 wrap-anywhere" data-testid="console-events-data-page" header={<PageHeader as="div" wrapTitle={true} title={t('title')} description={description} breadcrumbs={[]} status="" statuses={{}} meta={[{ label: '', value: <Badge tone="neutral" variant="outline" size="sm" shape="rounded" dot={false} onRemove={undefined} removeLabel="">{t(canWrite ? 'writeBadge' : 'readBadge')}</Badge> }]} tabs={null} actions={[]} labels={{ title: t('title'), description, moreActions: t('title'), sections: t('title') }} />}>
-      {context.activeWorkspaceId ? <EventsConsole key={context.activeWorkspaceId} workspaceId={context.activeWorkspaceId} canWrite={canWrite} /> : <WorkspaceGate />}
+    <Page width="wide" title={null} description={null} actions={null} actionBar={null} actionBarLabel={t('title')} className="events-data min-w-0 space-y-6 wrap-anywhere" data-testid="console-events-data-page" header={<PageHeader as="div" wrapTitle={true} title={t('title')} description={description} breadcrumbs={[]} status="" statuses={{}} meta={[{ label: '', value: <Badge tone="neutral" variant="outline" size="sm" shape="rounded" dot={false} onRemove={undefined} removeLabel="">{t(canWrite ? 'writeBadge' : canPublish ? 'publishBadge' : 'readBadge')}</Badge> }]} tabs={null} actions={[]} labels={{ title: t('title'), description, moreActions: t('title'), sections: t('title') }} />}>
+      {context.activeWorkspaceId ? <EventsConsole key={context.activeWorkspaceId} workspaceId={context.activeWorkspaceId} canWrite={canWrite} canPublish={canPublish} /> : <WorkspaceGate />}
     </Page><LocalizedToaster />
   </ToastProvider></Announcer></I18nProvider>
 }
