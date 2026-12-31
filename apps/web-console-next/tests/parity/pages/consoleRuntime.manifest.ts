@@ -27,7 +27,7 @@ export const runtimeEndpoints: Record<string, PageEndpoint> = {
 }
 const manifest: ParityManifest = {
   route: '/console/runtime', roles: ['superadmin'], endpoints: runtimeEndpoints, fixtures: ['runtime'],
-  sources: ['src/pages/consoleRuntime.tsx', 'src/pages/consoleRuntime'],
+  sources: ['src/pages/consoleRuntime.tsx'],
   data: [{ name: 'native worker status absent', locator: '.console-runtime [role="status"]' }],
   actions: [],
   states: [],
