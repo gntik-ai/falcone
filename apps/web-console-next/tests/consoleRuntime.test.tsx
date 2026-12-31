@@ -27,6 +27,7 @@ test.each(['es', 'en'] as const)('reports absent native worker status without su
   const link = screen.getByRole('link', { name: copy.inspectFunctions })
   expect(link).toHaveAttribute('href', '/console/functions')
   link.focus(); expect(link).toHaveFocus()
+  expect(screen.getByRole('link', { name: copy.inspectHostedMcp })).toHaveAttribute('href', '/console/mcp/servers')
   expect(document.title).toBe(`${i18n.t('routeTitles.console_runtime', { ns: 'common' })} | Falcone`)
   expect(document.body.textContent).not.toMatch(/knative|openwhisk/i)
   expect(requests.mock.mock.calls.some(([path]) => String(path).includes('/runtime/'))).toBe(false)

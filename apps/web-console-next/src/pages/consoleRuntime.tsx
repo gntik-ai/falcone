@@ -21,6 +21,7 @@ export default function ConsoleRuntimePage() {
         labels={{ title: t('title'), description: t('description'), moreActions: t('sections'), sections: t('sections') }} />}>
         <p role="status">{t('nativeStatusAbsent')}</p>
         <Link render={<RouterLink to="/console/functions" />} underline="always" className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring">{t('inspectFunctions')}</Link>
+        <Link render={<RouterLink to="/console/mcp/servers" />} underline="always" className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring">{t('inspectHostedMcp')}</Link>
       </Page>
     </I18nProvider>
   </Guard>

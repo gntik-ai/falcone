@@ -11,7 +11,7 @@ import es from '../src/locales/es/pages.console-function-registry-page.json'
 import en from '../src/locales/en/pages.console-function-registry-page.json'
 const context = vi.hoisted(() => ({ value: {} as Record<string, unknown>, roles: ['superadmin'] }))
 vi.mock('../src/shell/context', () => ({ useConsoleContext: () => context.value }))
-vi.mock('../src/shell/permissions', () => ({ usePermissions: () => getConsolePermissions(context.roles) }))
+vi.mock('../src/shell/permissions', async (importOriginal) => ({ ...await importOriginal<typeof import('../src/shell/permissions')>(), usePermissions: () => getConsolePermissions(context.roles) }))
 let requests: ReturnType<typeof strictFetch>
 const calls = () => requests.mock.mock.calls.map(([path, init]) => ({ method: init?.method, path: String(path), body: init?.body ? JSON.parse(String(init.body)) : undefined }))
 function setup(routes: Record<string, unknown> = {}) { requests = strictFetch({ [`GET ${functionsPath}`]: functionRows, ...routes }) }

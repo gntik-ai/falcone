@@ -69,6 +69,7 @@ export interface FunctionAction {
 }
 export interface SourceLanguage { runtimeIds: string[]; language: string; entryPoint: string; fixedEntryPoint?: boolean; plainSettings: boolean; starterExample: string }
 export interface FunctionInventory {
+  canBuildFromSource?: boolean
   sourceLanguages?: SourceLanguage[]
   workspaceId: string
   actions: FunctionAction[]
@@ -277,3 +278,9 @@ export function preparationMessage(build: { versionNumber?: number | null; previ
   if (!build.previousVersionServing) return { key: 'preparingFirst', values: { version } }
   return active == null ? { key: 'preparingPrevious', values: { version } } : { key: 'preparingAnswers', values: { version, active } }
 }
+
+export function sourceBuildBlocked(inventory: Pick<FunctionInventory, 'canBuildFromSource' | 'sourceLanguages'> | null | undefined, runtime: string) {
+  return inventory?.canBuildFromSource === false && (!runtime || !!inventory.sourceLanguages?.some(language => language.runtimeIds.includes(runtime)));
+}
+
+export const DEFAULT_FUNCTION_RUNTIMES = ['nodejs:20', 'nodejs:18', 'python:3.12']

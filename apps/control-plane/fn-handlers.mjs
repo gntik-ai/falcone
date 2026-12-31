@@ -852,6 +852,14 @@ async function fnDeploy(ctx) {
   }, rec, hostChanges(existing?.allowed_hosts, allowedHosts));
 }
 
+function sourceBuildPermissions(ctx) {
+  const env = ctx.env ?? process.env;
+  return sourceBuildEnabled(env) ? {
+    canBuildFromSource: isSourceBuildTester(ctx.identity, env),
+    sourceLanguages: FUNCTION_LANGUAGES.map(({ runtimeIds, builderLanguage, entryPoint, fixedEntryPoint, plainSettings, starterExample }) => ({ runtimeIds, language: builderLanguage, entryPoint, fixedEntryPoint, plainSettings, starterExample })),
+  } : {};
+}
+
 // GET /v1/functions/workspaces/{workspaceId}/inventory
 async function fnInventory(ctx) {
   const st = ctx.store ?? store;
@@ -870,7 +878,7 @@ async function fnInventory(ctx) {
       await functionRuntimeStatus(ctx, r)
     ));
   }
-  return ok(200, { workspaceId: ws.id, actions, ...(sourceBuildEnabled(ctx.env ?? process.env) ? { sourceLanguages: FUNCTION_LANGUAGES.map(({ runtimeIds, builderLanguage, entryPoint, fixedEntryPoint, plainSettings, starterExample }) => ({ runtimeIds, language: builderLanguage, entryPoint, fixedEntryPoint, plainSettings, starterExample })) } : {}), counts: { actions: actions.length, packages: 0, rules: 0, triggers: 0, httpExposures: 0 } });
+  return ok(200, { workspaceId: ws.id, actions, ...sourceBuildPermissions(ctx), counts: { actions: actions.length, packages: 0, rules: 0, triggers: 0, httpExposures: 0 } });
 }
 // GET /v1/functions/workspaces/{workspaceId}/actions
 async function fnListActions(ctx) {
@@ -880,7 +888,7 @@ async function fnListActions(ctx) {
   const rows = await st.listFnActions(ctx.pool, ws.id, callerTenantId(ctx.identity));
   const items = [];
   for (const r of rows) items.push(await actionWithBuild(ctx, r, null, await st.getFnActionVersionSummary(ctx.pool, r), await functionRuntimeStatus(ctx, r)));
-  return ok(200, { items, page: { total: rows.length } });
+  return ok(200, { items, ...sourceBuildPermissions(ctx), page: { total: rows.length } });
 }
 // GET /v1/functions/actions/{actionId}
 async function fnActionDetail(ctx) {

@@ -1575,3 +1575,18 @@ test('the secret hint follows each language and its case', () => {
     for (const code of no) assert.equal(usesSecretHelper(language, code), false, `${language}: ${code}`);
   }
 });
+
+postgres('inventory and quick deploy list expose caller source build permission only when enabled', async pool => {
+  const store = { ...fakeStore(pool), listFnActions: async () => [] };
+  for (const handler of ['fnInventory', 'fnListActions']) {
+    for (const [username, expected] of [['tess', true], ['mallory', false]]) {
+      const result = await FN_HANDLERS[handler](context(pool, { params: { workspaceId: 'w1' }, store, identity: identity({ username }) }));
+      assert.equal(result.statusCode, 200);
+      assert.equal(result.body.canBuildFromSource, expected);
+      assert.ok(result.body.sourceLanguages.some(language => language.runtimeIds.includes('python:3.12')));
+    }
+    const result = await FN_HANDLERS[handler](context(pool, { params: { workspaceId: 'w1' }, store, env: { ...env, FUNCTIONS_SOURCE_BUILD: 'off' } }));
+    assert.equal(result.body.canBuildFromSource, undefined);
+    assert.equal(result.body.sourceLanguages, undefined);
+  }
+});

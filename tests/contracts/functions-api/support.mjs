@@ -79,6 +79,9 @@ export function loadFrozenV1Inventory() {
   schemas.FunctionAction.required.push('runtimeDependency');
   delete schemas.FunctionActionExecutionConfiguration.properties.secrets;
   delete schemas.FunctionInventory.properties.sourceLanguages;
+  delete schemas.FunctionInventory.properties.canBuildFromSource;
+  delete schemas.FunctionActionCollection.properties.sourceLanguages;
+  delete schemas.FunctionActionCollection.properties.canBuildFromSource;
   delete schemas.FunctionSourceLanguage;
   schemas.FunctionInventory.required.push(
     'serverlessContext', 'quotaStatus', 'packages', 'triggers', 'rules',
