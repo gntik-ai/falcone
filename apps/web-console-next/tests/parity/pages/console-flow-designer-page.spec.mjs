@@ -151,7 +151,15 @@ for (const locale of ['es', 'en']) for (const width of [360, 768, 1280]) {
       await open(parity, 'published'); await ready(parity);
       await expect(surface(parity).getByText(/ · orders · /)).toBeVisible();
       for (const mode of ['canvas', 'yaml', 'side-by-side']) { await tab(parity, mode); await check.assertResponsive(parity, width); }
-      if (width === 1280) { await expect(surface(parity).getByRole('complementary', { name: copy(parity).palette })).toBeVisible(); await expect(surface(parity).getByRole('complementary', { name: copy(parity).inspector })).toBeVisible(); }
+      if (width === 1280) {
+        await expect(surface(parity).getByRole('complementary', { name: copy(parity).palette })).toBeVisible();
+        await expect(surface(parity).getByRole('complementary', { name: copy(parity).inspector })).toBeVisible();
+        for (const name of [copy(parity).palette, copy(parity).inspector]) {
+          const box = await surface(parity).getByRole('complementary', { name }).boundingBox();
+          expect(box.height).toBeGreaterThanOrEqual(320);
+          expect(box.y + 320).toBeLessThanOrEqual(900);
+        }
+      }
     });
     test('visual-review', async ({ parity }, info) => {
       await open(parity, 'published'); await ready(parity);

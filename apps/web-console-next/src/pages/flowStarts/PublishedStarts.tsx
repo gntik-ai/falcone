@@ -40,7 +40,7 @@ function HookRow({ workspaceId, flowId, hook, disclosed, canRun, onChanged }: { 
     <AlertDialog open={confirm} onOpenChange={value => { if (!busy) setConfirm(value) }}><AlertDialogContent size="sm" finalFocus={rotating}><AlertDialogHeader><AlertDialogTitle>{t('newSecret')}</AlertDialogTitle><AlertDialogDescription>{t('confirmSecret')}</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><Button variant="secondary" disabled={busy} onClick={() => setConfirm(false)}>{t('cancel')}</Button><Button disabled={busy} onClick={() => void act('rotate-secret')}>{t('confirm')}</Button></AlertDialogFooter></AlertDialogContent></AlertDialog>
   </li>
 }
-export function PublishedStarts({ workspaceId, flowId, publishedVersion, publishedHooks = [], refreshKey = 0 }: { workspaceId: string; flowId: string; publishedVersion?: number | null; publishedHooks?: PublishedHook[]; refreshKey?: number }) {
+export function PublishedStarts({ workspaceId, flowId, publishedVersion, publishedHooks = [], refreshKey = 0, title }: { workspaceId: string; flowId: string; publishedVersion?: number | null; publishedHooks?: PublishedHook[]; refreshKey?: number; title?: string }) {
   const { t, i18n } = useStartCopy(), { can } = usePermissions()
   const canRun = can('flow.run')
   const settingsRequest = useRef<{ key: string; promise: Promise<PromiseSettledResult<ScheduleState | { items: HookState[] }>[]> } | null>(null)
@@ -69,7 +69,7 @@ export function PublishedStarts({ workspaceId, flowId, publishedVersion, publish
   }
   if (publishedVersion == null) return null
   const starts: StartRow[] = schedule?.starts ?? schedule?.cron.map((cron, index) => ({ triggerId: `${flowId}:cron:${index}`, kind: 'cron', schedule: cron, paused: schedule.paused, nextActionTimes: schedule.cron.length === 1 ? schedule.nextActionTimes : [] })) ?? []
-  return <section aria-label={t('title')} className="min-w-0 space-y-2 wrap-anywhere"><h2>{t('title')}</h2><p>{t('manual')}</p>{!canRun && <p>{t('readonly')}</p>}
+  return <section aria-label={title ?? t('title')} className="min-w-0 space-y-2 wrap-anywhere"><h2>{title ?? t('title')}</h2><p>{t('manual')}</p>{!canRun && <p>{t('readonly')}</p>}
     {starts.length > 0 && <p>{t('allStarts')}</p>}<ul className="min-w-0 space-y-2">{starts.map(start => <li key={start.triggerId} className="min-w-0 space-y-2 rounded border p-2"><p>{`${t(start.kind)} · ${start.topic ?? start.schedule} · ${t(start.paused ? 'paused' : 'active')}`}</p>
       <p>{start.kind === 'platform-event' ? t('waiting', { topic: start.topic }) : `${t('nextRun')}: ${start.paused ? t('noNext') : (start.nextActionTimes?.[0] ? formatStartTime(start.nextActionTimes[0], i18n.language, start.timezone) : t('noNext'))}`}</p>
       <LastRun workspaceId={workspaceId} flowId={flowId} known={start.lastRunKnown} executionId={start.lastExecutionId} />

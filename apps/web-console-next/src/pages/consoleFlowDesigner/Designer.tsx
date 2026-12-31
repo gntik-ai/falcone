@@ -2,7 +2,7 @@ import { usePublishFlowName } from '../../shell/useFlowName'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { applyEdgeChanges, applyNodeChanges, Background, Controls, ReactFlow, useReactFlow, useStoreApi, type Connection, type EdgeChange, type IsValidConnection, type Edge, type Node, type NodeChange, type AriaLabelConfig, type OnConnectEnd } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { Badge, CanvasLayout, EmptyState, Link, StatusTag, Tabs, TabsList, TabsTab, Text, useTheme } from '@gntik-ai/ui'
+import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, Badge, CanvasLayout, EmptyState, Link, StatusTag, Tabs, TabsList, TabsTab, Text, useTheme } from '@gntik-ai/ui'
 import { PageHeader } from '@gntik-ai/blocks'
 import { FlowYamlEditor, type FlowEditorValidity } from './FlowYamlEditor'
 import { FLOW_PALETTE_DRAG_MIME, FlowPalette, FlowProblemsPanel, FlowRunTriggerButton, Callout, Loading, LoadFailure, failureFrom, useNotify, useErrorMessage, type FlowProblem, type Failure } from './chrome'
@@ -613,7 +613,10 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
         <DeleteFlowAction workspaceId={workspaceId} flowId={flowId} flowName={record?.name ?? flowId} disabled={saving || publishing} />
       </div>
       {publishedVersion !== null && (dirty || record?.hasUnpublishedChanges) && <p>{t('starts.published')}</p>}
-      <PublishedStarts workspaceId={workspaceId} flowId={flowId} publishedVersion={publishedVersion} publishedHooks={publishedHooks} refreshKey={startsRefresh} />
+      <AlertDialog open={publishedHooks.length > 0} onOpenChange={open => { if (!open) setPublishedHooks([]) }}><AlertDialogContent size="sm"><AlertDialogHeader><AlertDialogTitle>{t('starts.webhook')}</AlertDialogTitle><AlertDialogDescription>{t('starts.secretOnce')}</AlertDialogDescription></AlertDialogHeader><div className="max-h-[50vh] overflow-y-auto space-y-3">{publishedHooks.map(hook => <div key={hook.triggerId} className="space-y-2"><p className="break-all">{new URL(hook.address, window.location.origin).href}</p><code className="block break-all">{hook.secret}</code></div>)}</div><AlertDialogFooter><Button onClick={() => setPublishedHooks([])}>{t('starts.dismiss')}</Button></AlertDialogFooter></AlertDialogContent></AlertDialog>
+      {publishedVersion !== null && <div tabIndex={0} className="max-h-32 overflow-y-auto rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">
+        <PublishedStarts workspaceId={workspaceId} flowId={flowId} publishedVersion={publishedVersion} title={t('starts.publishedTitle')} refreshKey={startsRefresh} />
+      </div>}
       {loadError && <div data-testid="designer-error-banner"><Callout message={loadError} /></div>}
     </div>}>
     <div className={`designer-views flex h-full min-w-0 ${viewMode === 'side-by-side' ? 'flex-col xl:flex-row' : ''}`}>
