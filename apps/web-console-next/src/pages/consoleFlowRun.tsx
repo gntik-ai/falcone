@@ -132,8 +132,8 @@ function RunView({ workspaceId, flowId, executionId }: { workspaceId: string; fl
       : <Text variant="body" tone="muted">{t('inspectorEmpty')}</Text>}
     console={null} consoleLabel={t('canvas')} consoleActions={null} consoleOpen={false} defaultConsoleOpen={false} onConsoleOpenChange={undefined}
     header={<div className="min-w-0 w-full space-y-3">
-      <PageHeader as="div" wrapTitle={true} title={record?.name ?? flowId} description={t('execution', { id: executionId })} breadcrumbs={[{ label: t('flows'), href: '/console/flows' }, { label: t('runs'), href: runsHref(flowId) }, { label: record?.name ?? flowId }]} status="" statuses={{}} meta={[]} tabs={null} actions={[]}
-        labels={{ title: record?.name ?? flowId, description: t('execution', { id: executionId }), moreActions: t('actionsLabel'), sections: t('actionsLabel') }} />
+      <PageHeader as="div" wrapTitle={true} title={record?.name ?? flowId} description={t('execution', { id: executionId.slice(-32) })} breadcrumbs={[{ label: t('flows'), href: '/console/flows' }, { label: t('runs'), href: runsHref(flowId) }, { label: record?.name ?? flowId }]} status="" statuses={{}} meta={[]} tabs={null} actions={[]}
+        labels={{ title: record?.name ?? flowId, description: t('execution', { id: executionId.slice(-32) }), moreActions: t('actionsLabel'), sections: t('actionsLabel') }} />
       <div className="flex min-w-0 flex-wrap items-center gap-2" title={executionId}>
         <StatusTag status={runStatus} label={runLabel} statuses={{ [runStatus]: { label: runLabel, tone: known ? runStatusTones[runStatus as keyof typeof runStatusTones] : 'neutral' } }} uppercase={false} data-testid="run-status-badge" data-status={runStatus} />
         {terminal ? <Text variant="supporting" tone="muted" data-testid="run-static-indicator">{t('staticIndicator')}</Text>

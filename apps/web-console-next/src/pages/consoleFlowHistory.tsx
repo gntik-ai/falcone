@@ -35,7 +35,7 @@ function failureFrom(cause: unknown): Failure {
 }
 
 function History({ workspaceId, flowId }: { workspaceId: string; flowId: string }) {
-  const { t } = useTranslation('pages.console-flow-history-page')
+  const { t, i18n: language } = useTranslation('pages.console-flow-history-page')
   const location = useLocation()
   const [flowName, setFlowName] = useState('')
   usePublishFlowName(workspaceId, flowId, flowName)
@@ -75,7 +75,7 @@ function History({ workspaceId, flowId }: { workspaceId: string; flowId: string 
   const link = (href: string, label: string) => <Link href={href} tone="primary" underline="always" external={false} externalLabel="" className={focus}>{label}</Link>
   const hidden = 'hidden sm:table-cell'
   const columns: DataTableColumn<ExecutionSummary>[] = [
-    { id: 'execution', header: t('execution'), sortable: false, variant: 'mono', cell: (item) => <span className="block max-w-32 truncate sm:max-w-none" title={item.executionId}>{t('executionId', { id: item.executionId.slice(0, 32) })}</span> },
+    { id: 'execution', header: t('execution'), sortable: false, variant: 'mono', cell: (item) => <span className="block max-w-32 truncate sm:max-w-none" title={item.executionId}>{t('executionId', { id: item.executionId.slice(-32) })}</span> },
     { id: 'status', header: t('statusLabel'), sortable: false, className: hidden, headClassName: hidden, cell: (item) => {
       const normalized = normalizeRunStatus(item.status)
       const status = normalized === 'unknown' ? item.status?.trim() || 'unknown' : normalized
@@ -85,7 +85,7 @@ function History({ workspaceId, flowId }: { workspaceId: string; flowId: string 
     } },
     { id: 'trigger', header: t('triggerLabel'), sortable: false, accessor: (item) => triggers.includes(item.triggerType as typeof triggers[number]) ? t(`trigger.${item.triggerType}`) : t('trigger.unknown') },
     { id: 'version', header: t('version'), sortable: false, className: hidden, headClassName: hidden, accessor: (item) => item.version ?? t('missing') },
-    { id: 'started', header: t('started'), sortable: false, className: hidden, headClassName: hidden, accessor: (item) => item.startedAt ?? t('missing') },
+    { id: 'started', header: t('started'), sortable: false, className: hidden, headClassName: hidden, accessor: (item) => item.startedAt && Number.isFinite(Date.parse(item.startedAt)) ? new Date(item.startedAt).toLocaleString(language.language) : t('missing') },
     { id: 'actions', header: t('actions'), sortable: false, align: 'right', cell: (item) => <Link href={`/console/flows/${encodeURIComponent(flowId)}/runs/${encodeURIComponent(item.executionId)}`} tone="primary" underline="always" external={false} externalLabel="" aria-label={t('openExecution', { id: item.executionId })} className={focus}>{t('open')}</Link> },
   ]
   const errorPanel = (failure: Failure) => <ErrorPanel title={t('errorTitle')} message={t('errorDescription')} code={failure.status ?? null} requestId={failure.requestId ?? ''} details="" secondaryAction={null} titleAs="h2" announce={false}

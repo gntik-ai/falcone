@@ -6,6 +6,7 @@
 import { useCallback, useMemo, useState, type KeyboardEvent } from 'react'
 import { Background, Controls, ReactFlow, ReactFlowProvider, type AriaLabelConfig, type Edge, type Node, type NodeChange } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
+import { useTheme } from '@gntik-ai/ui'
 import { useTranslation } from 'react-i18next'
 import { definitionToEdges, definitionToNodes } from './flowGraphModel'
 import { runNodeTypes, type RunNodeData } from './RunNode'
@@ -22,6 +23,7 @@ export interface RunCanvasProps {
 }
 
 function RunCanvasSurface({ definition, nodeStatuses, selectedNodeId, onSelectNode, onEscape }: RunCanvasProps) {
+  const { resolved: theme } = useTheme()
   const { t } = useTranslation('pages.console-flow-run-page')
   // Controlled nodes must retain measurements when live statuses replace their data.
   const [measurements, setMeasurements] = useState<Record<string, { width: number; height: number }>>({})
@@ -84,7 +86,7 @@ function RunCanvasSurface({ definition, nodeStatuses, selectedNodeId, onSelectNo
     }
   }, [onSelectNode, onEscape])
   return <section className="run-canvas relative min-w-0 flex-1" aria-label={t('canvas')} data-testid="run-canvas" onKeyDownCapture={onKeyDown}>
-    <ReactFlow nodes={nodes} onNodesChange={onNodesChange} edges={edges} nodeTypes={runNodeTypes} nodesDraggable={false} nodesConnectable={false} elementsSelectable={true}
+    <ReactFlow colorMode={theme === 'light' ? 'light' : 'dark'} nodes={nodes} onNodesChange={onNodesChange} edges={edges} nodeTypes={runNodeTypes} nodesDraggable={false} nodesConnectable={false} elementsSelectable={true}
       onNodeClick={(_event, node) => onSelectNode(node.id, 'pointer')} ariaLabelConfig={ariaLabelConfig} fitView={true} proOptions={{ hideAttribution: true }}>
       <Background gap={16} /><Controls showInteractive={false} />
     </ReactFlow>

@@ -19,7 +19,7 @@ export function buildBreadcrumbs(pathname: string, t: TFunction, flowName?: stri
   if (base === '/console/flows') {
     items.push({ label: flowName ?? translated('flow'), href: child ? `${base}/${id}` : undefined })
     if (child === 'runs') items.push({ label: translated('runs'), href: executionId ? `${base}/${id}/runs` : undefined })
-    if (executionId) items.push({ label: translated('execution', executionId) })
+    if (executionId) items.push({ label: translated('execution', decode(executionId).slice(-32)) })
   } else if (base === '/console/mcp/servers') {
     items.push({ label: translated('mcpServer') })
   } else if (base === '/console/workspaces') {
