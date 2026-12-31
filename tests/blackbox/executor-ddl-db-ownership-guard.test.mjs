@@ -89,7 +89,7 @@ async function withServer(registry, fn) {
   finally { await new Promise((r) => server.close(r)); await registry.end().catch(() => {}); }
 }
 
-const ddlHeaders = (tenantId, workspaceId) => ({ 'content-type': 'application/json', 'x-tenant-id': tenantId, ...(workspaceId ? { 'x-workspace-id': workspaceId } : {}) });
+const ddlHeaders = (tenantId, workspaceId) => ({ 'content-type': 'application/json', 'x-actor-roles': 'workspace_admin', 'x-tenant-id': tenantId, ...(workspaceId ? { 'x-workspace-id': workspaceId } : {}) });
 
 test('bbx-ddl-guard-04: trust-header DDL targeting another tenant\'s workspace → 403 CROSS_TENANT_VIOLATION', async () => {
   await withServer(neverConnectRegistry(), async (baseUrl) => {

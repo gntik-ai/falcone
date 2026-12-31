@@ -8,6 +8,7 @@ import { clientError, mapPgError } from '../../apps/control-plane-executor/src/r
 const WS = 'ws_code_redaction';
 const headers = {
   'content-type': 'application/json',
+  'x-actor-roles': 'workspace_admin',
   'x-tenant-id': 'ten_code_redaction',
   'x-workspace-id': WS,
   'x-auth-subject': 'admin-code-redaction',

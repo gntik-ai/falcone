@@ -162,10 +162,10 @@ const ACTION_ALLOWED_ROLES: Record<PermissionAction, Set<string>> = {
   // `tenant.audit.read` — allowed for tenant_viewer, DENIED for tenant_developer in the model. This
   // is the one action where the viewer has strictly MORE read access than the developer.
   'tenant.audit.read': new Set(['tenant_owner', 'tenant_admin', 'tenant_viewer', 'workspace_owner', 'workspace_admin']),
-  // Deciding a waiting approval step: the audiences of `signalFlowExecution` in the public route
-  // catalog, so it is exactly who may send that signal (viewers and developers included).
-  'flow.run': new Set(['superadmin', 'platform_admin', 'tenant_owner', 'tenant_admin', 'tenant_developer', 'tenant_viewer',
-    'workspace_owner', 'workspace_admin', 'workspace_developer', 'workspace_viewer']),
+  // Starting runs and managing starts require the public flow.run capability.
+  'flow.run': new Set(['superadmin', 'platform_admin', 'tenant_owner', 'tenant_admin',
+    'workspace_owner', 'workspace_admin', 'workspace_developer']),
+  // Approval signals retain the named-viewer policy and still require workspace access.
   'flow.approval.decide': new Set(['tenant_owner', 'tenant_admin', 'tenant_developer', 'tenant_viewer',
     'workspace_owner', 'workspace_admin', 'workspace_developer', 'workspace_viewer'])
 }

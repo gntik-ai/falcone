@@ -1051,10 +1051,13 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
+          "workspace_developer",
           "tenant_developer",
           "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_viewer",
+          "workspace_operator",
+          "workspace_auditor",
+          "workspace_service_account"
         ],
         "x-contract-source": "unified",
         "x-downstream-adapters": [
@@ -1064,6 +1067,7 @@
         "x-family": "flows",
         "x-owning-service": "control_api",
         "x-rate-limit-class": "data-read",
+        "x-required-action": "flow.read",
         "x-resource-type": "flow_execution",
         "x-scope": "workspace",
         "x-tenant-binding": "required",
@@ -1188,16 +1192,24 @@
           "Flows"
         ],
         "x-audiences": [
-          "developer_external",
+          "tenant_owner",
+          "tenant_admin",
           "workspace_owner",
           "workspace_admin",
+          "platform_admin",
+          "superadmin",
           "workspace_developer",
-          "workspace_service_account",
-          "platform_team"
+          "tenant_developer",
+          "tenant_viewer",
+          "workspace_viewer",
+          "workspace_operator",
+          "workspace_auditor",
+          "workspace_service_account"
         ],
         "x-family": "flows",
         "x-owning-service": "control_api",
         "x-rate-limit-class": "data-read",
+        "x-required-action": "flow.read",
         "x-resource-type": "flow_definition",
         "x-scope": "workspace",
         "x-visibility": "public"
@@ -1521,10 +1533,13 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
+          "workspace_developer",
           "tenant_developer",
           "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_viewer",
+          "workspace_operator",
+          "workspace_auditor",
+          "workspace_service_account"
         ],
         "x-contract-source": "unified",
         "x-downstream-adapters": [
@@ -1534,6 +1549,7 @@
         "x-family": "flows",
         "x-owning-service": "control_api",
         "x-rate-limit-class": "data-read",
+        "x-required-action": "flow.read",
         "x-resource-type": "flow_definition",
         "x-scope": "workspace",
         "x-tenant-binding": "required",
@@ -1959,10 +1975,13 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
+          "workspace_developer",
           "tenant_developer",
           "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_viewer",
+          "workspace_operator",
+          "workspace_auditor",
+          "workspace_service_account"
         ],
         "x-contract-source": "unified",
         "x-downstream-adapters": [
@@ -1972,6 +1991,7 @@
         "x-family": "flows",
         "x-owning-service": "control_api",
         "x-rate-limit-class": "data-read",
+        "x-required-action": "flow.read",
         "x-resource-type": "flow_execution",
         "x-scope": "workspace",
         "x-tenant-binding": "required",
@@ -2255,10 +2275,13 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
+          "workspace_developer",
           "tenant_developer",
           "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_viewer",
+          "workspace_operator",
+          "workspace_auditor",
+          "workspace_service_account"
         ],
         "x-contract-source": "unified",
         "x-downstream-adapters": [
@@ -2268,6 +2291,7 @@
         "x-family": "flows",
         "x-owning-service": "control_api",
         "x-rate-limit-class": "data-read",
+        "x-required-action": "flow.read",
         "x-resource-type": "flow_execution",
         "x-scope": "workspace",
         "x-tenant-binding": "required",
@@ -2471,10 +2495,7 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
-          "tenant_developer",
-          "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_developer"
         ],
         "x-contract-source": "unified",
         "x-downstream-adapters": [
@@ -2484,6 +2505,7 @@
         "x-family": "flows",
         "x-owning-service": "control_api",
         "x-rate-limit-class": "data-write",
+        "x-required-action": "flow.run",
         "x-resource-type": "flow_execution",
         "x-scope": "workspace",
         "x-tenant-binding": "required",
@@ -2703,10 +2725,7 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
-          "tenant_developer",
-          "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_developer"
         ],
         "x-contract-source": "unified",
         "x-downstream-adapters": [
@@ -2716,6 +2735,7 @@
         "x-family": "flows",
         "x-owning-service": "control_api",
         "x-rate-limit-class": "data-write",
+        "x-required-action": "flow.run",
         "x-resource-type": "flow_execution",
         "x-scope": "workspace",
         "x-tenant-binding": "required",
@@ -3185,10 +3205,13 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
+          "workspace_developer",
           "tenant_developer",
           "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_viewer",
+          "workspace_operator",
+          "workspace_auditor",
+          "workspace_service_account"
         ],
         "x-contract-source": "unified",
         "x-downstream-adapters": [
@@ -3198,6 +3221,7 @@
         "x-family": "flows",
         "x-owning-service": "control_api",
         "x-rate-limit-class": "data-read",
+        "x-required-action": "flow.read",
         "x-resource-type": "flow_schedule",
         "x-scope": "workspace",
         "x-tenant-binding": "required",
@@ -3375,10 +3399,7 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
-          "tenant_developer",
-          "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_developer"
         ],
         "x-contract-source": "unified",
         "x-downstream-adapters": [
@@ -3388,6 +3409,7 @@
         "x-family": "flows",
         "x-owning-service": "control_api",
         "x-rate-limit-class": "data-write",
+        "x-required-action": "flow.run",
         "x-resource-type": "flow_schedule",
         "x-scope": "workspace",
         "x-tenant-binding": "required",
@@ -3565,10 +3587,7 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
-          "tenant_developer",
-          "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_developer"
         ],
         "x-contract-source": "unified",
         "x-downstream-adapters": [
@@ -3578,6 +3597,7 @@
         "x-family": "flows",
         "x-owning-service": "control_api",
         "x-rate-limit-class": "data-write",
+        "x-required-action": "flow.run",
         "x-resource-type": "flow_schedule",
         "x-scope": "workspace",
         "x-tenant-binding": "required",
@@ -3768,10 +3788,7 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
-          "tenant_developer",
-          "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_developer"
         ],
         "x-contract-source": "unified",
         "x-downstream-adapters": [
@@ -3781,6 +3798,7 @@
         "x-family": "flows",
         "x-owning-service": "control_api",
         "x-rate-limit-class": "data-write",
+        "x-required-action": "flow.run",
         "x-resource-type": "flow_schedule",
         "x-scope": "workspace",
         "x-tenant-binding": "required",
@@ -4362,10 +4380,13 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
+          "workspace_developer",
           "tenant_developer",
           "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_viewer",
+          "workspace_operator",
+          "workspace_auditor",
+          "workspace_service_account"
         ],
         "x-contract-source": "unified",
         "x-downstream-adapters": [
@@ -4375,6 +4396,7 @@
         "x-family": "flows",
         "x-owning-service": "control_api",
         "x-rate-limit-class": "data-read",
+        "x-required-action": "flow.read",
         "x-resource-type": "flow_webhook",
         "x-scope": "workspace",
         "x-tenant-binding": "required",
@@ -4548,10 +4570,13 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
+          "workspace_developer",
           "tenant_developer",
           "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_viewer",
+          "workspace_operator",
+          "workspace_auditor",
+          "workspace_service_account"
         ],
         "x-contract-source": "unified",
         "x-downstream-adapters": [
@@ -4561,6 +4586,7 @@
         "x-family": "flows",
         "x-owning-service": "control_api",
         "x-rate-limit-class": "data-read",
+        "x-required-action": "flow.read",
         "x-resource-type": "flow_webhook",
         "x-scope": "workspace",
         "x-tenant-binding": "required",
@@ -4747,10 +4773,7 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
-          "tenant_developer",
-          "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_developer"
         ],
         "x-contract-source": "unified",
         "x-downstream-adapters": [
@@ -4760,6 +4783,7 @@
         "x-family": "flows",
         "x-owning-service": "control_api",
         "x-rate-limit-class": "data-read",
+        "x-required-action": "flow.run",
         "x-resource-type": "flow_webhook",
         "x-scope": "workspace",
         "x-tenant-binding": "required",
@@ -4946,10 +4970,7 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
-          "tenant_developer",
-          "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_developer"
         ],
         "x-contract-source": "unified",
         "x-downstream-adapters": [
@@ -4959,6 +4980,7 @@
         "x-family": "flows",
         "x-owning-service": "control_api",
         "x-rate-limit-class": "data-read",
+        "x-required-action": "flow.run",
         "x-resource-type": "flow_webhook",
         "x-scope": "workspace",
         "x-tenant-binding": "required",
@@ -5145,10 +5167,7 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
-          "tenant_developer",
-          "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_developer"
         ],
         "x-contract-source": "unified",
         "x-downstream-adapters": [
@@ -5158,6 +5177,7 @@
         "x-family": "flows",
         "x-owning-service": "control_api",
         "x-rate-limit-class": "data-read",
+        "x-required-action": "flow.run",
         "x-resource-type": "flow_webhook",
         "x-scope": "workspace",
         "x-tenant-binding": "required",
@@ -5325,10 +5345,13 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
+          "workspace_developer",
           "tenant_developer",
           "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_viewer",
+          "workspace_operator",
+          "workspace_auditor",
+          "workspace_service_account"
         ],
         "x-contract-source": "unified",
         "x-downstream-adapters": [
@@ -5338,6 +5361,7 @@
         "x-family": "flows",
         "x-owning-service": "control_api",
         "x-rate-limit-class": "data-read",
+        "x-required-action": "flow.read",
         "x-resource-type": "flow_schedule",
         "x-scope": "workspace",
         "x-tenant-binding": "required",
@@ -5527,10 +5551,13 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
+          "workspace_developer",
           "tenant_developer",
           "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_viewer",
+          "workspace_operator",
+          "workspace_auditor",
+          "workspace_service_account"
         ],
         "x-contract-source": "unified",
         "x-downstream-adapters": [
@@ -5540,6 +5567,7 @@
         "x-family": "flows",
         "x-owning-service": "control_api",
         "x-rate-limit-class": "data-read",
+        "x-required-action": "flow.read",
         "x-resource-type": "flow_task_type",
         "x-scope": "workspace",
         "x-tenant-binding": "required",

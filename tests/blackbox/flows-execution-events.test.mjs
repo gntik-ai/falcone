@@ -30,6 +30,7 @@ const WS_A = 'ws_bbx_mon_a';
 const WS_B = 'ws_bbx_mon_b';
 
 const authHeaders = (tenant = TEN_A, ws = WS_A) => ({
+  'x-actor-roles': 'workspace_admin',
   'x-tenant-id': tenant,
   'x-workspace-id': ws,
   'x-auth-subject': 'admin-mon',

@@ -18,7 +18,7 @@ const mongoExecutor = {
 let server;
 let base;
 const path = '/v1/mongo/workspaces/ws1/data/appdb/collections/notes/documents';
-const headers = { 'x-tenant-id': 'ten-a', 'x-workspace-id': 'ws1' };
+const headers = { 'x-tenant-id': 'ten-a', 'x-workspace-id': 'ws1', 'x-actor-roles': 'workspace_viewer' };
 
 before(async () => {
   server = createControlPlaneServer({ registry, mongoExecutor, logger: { error() {} } });

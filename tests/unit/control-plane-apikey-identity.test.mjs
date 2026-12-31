@@ -53,7 +53,7 @@ test('an invalid API key fails closed (401) even when x-tenant-id is present', a
 
 test('no API key → gateway-injected JWT identity headers are trusted (admin path preserved)', async () => {
   const res = await fetch(`${base}${keysPath('ws-admin')}`, {
-    headers: { 'x-tenant-id': 'ten-admin', 'x-auth-subject': 'user-1' },
+    headers: { 'x-tenant-id': 'ten-admin', 'x-auth-subject': 'user-1', 'x-actor-roles': 'workspace_admin', 'x-workspace-id': 'ws-admin' },
   });
   assert.equal(res.status, 200);
   const out = await res.json();

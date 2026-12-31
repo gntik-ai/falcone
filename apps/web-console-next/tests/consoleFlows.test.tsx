@@ -234,3 +234,9 @@ test('the flows description uses the workspace display name', async () => {
   expect(screen.getByText(es.description.replace('{workspaceId}', 'Readable workspace'))).toBeVisible()
   expect(screen.queryByText(es.description.replace('{workspaceId}', 'synthetic-workspace'))).toBeNull()
 })
+
+test.each(['tenant_viewer', 'workspace_viewer', 'tenant_developer'])('%s can read published flows without a Run now button', async role => {
+  context.roles = [role]; setup(); open(); await ready()
+  expect(screen.queryByRole('button', { name: /Ejecutar ahora|Run now/ })).toBeNull()
+  expect(calls()).toEqual([{ method: 'GET', path: flowsPath, body: undefined }])
+})

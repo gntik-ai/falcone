@@ -142,3 +142,20 @@ test('Only the exact public Flow delivery operation uses stored scope and signat
     assert.equal(route.gatewayAuthMode, 'bearer_oidc', route.operationId);
   }
 });
+
+test('Flow route actions distinguish reading, running and named approval signals', () => {
+  const routes = readPublicRouteCatalog().routes;
+  for (const operationId of ['listFlows', 'getFlow', 'listFlowExecutions', 'getFlowExecution', 'listFlowTaskTypes', 'getFlowSchedule', 'listFlowWebhooks']) {
+    const route = routes.find(route => route.operationId === operationId);
+    assert.equal(route.requiredAction, 'flow.read', operationId);
+    assert.ok(route.audiences.includes('tenant_viewer'), operationId);
+    assert.ok(route.audiences.includes('workspace_viewer'), operationId);
+  }
+  for (const operationId of ['cancelFlowExecution', 'retryFlowExecution', 'pauseFlowSchedule', 'resumeFlowSchedule', 'triggerFlowSchedule', 'pauseFlowWebhook', 'resumeFlowWebhook', 'rotateFlowWebhookSecret']) {
+    const route = routes.find(route => route.operationId === operationId);
+    assert.equal(route.requiredAction, 'flow.run', operationId);
+    assert.ok(route.audiences.includes('workspace_developer'), operationId);
+    for (const role of ['tenant_developer', 'tenant_viewer', 'workspace_viewer']) assert.ok(!route.audiences.includes(role), `${operationId}: ${role}`);
+  }
+  assert.ok(routes.find(route => route.operationId === 'signalFlowExecution').audiences.includes('workspace_viewer'));
+});

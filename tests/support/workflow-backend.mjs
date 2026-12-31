@@ -6,7 +6,7 @@ import { createControlPlaneServer } from '../../apps/control-plane-executor/src/
 import { createFlowExecutor, createFlowStore } from '../../apps/control-plane-executor/src/runtime/flow-executor.mjs';
 import { createNativeRunStore, createBackendLocator, createNativeWorkflowBackend, createWorkflowBackend } from '../../apps/control-plane-executor/src/runtime/workflow-backend.mjs';
 
-export const identity = { tenantId: 'tenant-a', workspaceId: 'workspace-a', actorId: 'actor-a', roles: ['workspace_admin'] };
+export const identity = { tenantId: 'tenant-a', workspaceId: 'workspace-a', workspaceIds: ['workspace-a'], actorId: 'actor-a', roles: ['workspace_admin'] };
 export const flowId = 'order';
 export const runId = 'c9693c60-9cc3-4ad0-87db-415f952665df';
 const listen = async server => { await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); return `http://127.0.0.1:${server.address().port}`; };

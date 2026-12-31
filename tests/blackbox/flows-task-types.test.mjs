@@ -18,6 +18,7 @@ const TEN = 'ten_bbx_flow_tt';
 const WS = 'ws_bbx_flow_tt';
 const authHeaders = {
   'content-type': 'application/json',
+  'x-actor-roles': 'workspace_admin',
   'x-tenant-id': TEN,
   'x-workspace-id': WS,
   'x-auth-subject': 'admin-flow-tt',
