@@ -271,7 +271,8 @@ test('shows workspace membership and refreshes it after a grant from the user ta
   expect(screen.getByRole('table', { name: es.usersTable })).toHaveTextContent(es.workspaceRoles.workspace_developer)
   expect(screen.getByRole('table', { name: es.usersTable })).toHaveTextContent(workspace.displayName)
   expect(screen.getByRole('button', { name: es.removeWorkspaceAccessNamed.replace('{user}', users[0].username) })).toBeVisible()
-  expect(screen.getByText(`${es.workspaceAccessSaved} ${es.signInAgain}`)).toBeVisible()
+  expect(screen.getAllByRole('status').find(node => node.textContent?.includes(users[0].username))).toHaveTextContent(`${es.workspaceAccessSavedNamed.replace('{user}', users[0].username).replace('{workspace}', workspace.displayName).replace('{role}', es.workspaceRoles.workspace_developer)} ${es.sessionRefreshNotice}`)
+  expect(within(screen.getByRole('region', { name: es.notifications })).getByRole('dialog')).toHaveTextContent(`${es.workspaceAccessSavedNamed.replace('{user}', users[0].username).replace('{workspace}', workspace.displayName).replace('{role}', es.workspaceRoles.workspace_developer)} ${es.sessionRefreshNotice}`)
 })
 
 test('membership read errors prevent editing and can be retried', async () => {

@@ -1,5 +1,5 @@
-import { useCallback, useRef, useState } from 'react'
-import { Badge, I18nProvider, LiveAnnouncer, Page, SimpleTooltip } from '@gntik-ai/ui'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { Badge, I18nProvider, LiveAnnouncer, Page, SimpleTooltip, ToastProvider, Toaster, useToast, useAnnounce } from '@gntik-ai/ui'
 import { PageHeader, PageToolbar, type DataTableColumn } from '@gntik-ai/blocks'
 import { useConsoleContext } from '../shell/context'
 import { usePermissions } from '../shell/permissions'
@@ -13,6 +13,23 @@ import { WorkspaceAccess } from './consoleMembers/WorkspaceAccess'
 import { InviteWizard } from './consoleMembers/InviteWizard'
 import './consoleMembers/page.css'
 
+function LocalizedToaster() {
+  const { t } = useCopy()
+  const [container, setContainer] = useState<HTMLDivElement | null>(null)
+  useLayoutEffect(() => {
+    if (!container) return
+    const translate = () => {
+      const viewport = container.querySelector('[role="region"]')
+      if (viewport && viewport.getAttribute('aria-label') !== t('notifications')) viewport.setAttribute('aria-label', t('notifications'))
+    }
+    translate()
+    const observer = new MutationObserver(translate)
+    observer.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-label'] })
+    return () => observer.disconnect()
+  }, [container, t])
+  return <><div ref={setContainer} />{container && <Toaster closeLabel={t('close')} container={container} />}</>
+}
+
 function Chip({ children }: { children: string }) {
   return <Badge tone="neutral" variant="outline" size="sm" shape="rounded" dot={false} onRemove={undefined} removeLabel="">{children}</Badge>
 }
@@ -21,7 +38,7 @@ function Directory({ tenantId, realmId, tenantLabel }: { tenantId: string; realm
   const manage = permissions.can('tenant.members.manage')
   const manageWorkspaceAccess = permissions.roles.some(role => ['superadmin', 'platform_admin', 'platform_operator', 'tenant_owner', 'tenant_admin'].includes(role))
   const [usersRevision, setUsersRevision] = useState(0), [rolesRevision, setRolesRevision] = useState(0), [invitationRevision, setInvitationRevision] = useState(0)
-  const [accessSaved, setAccessSaved] = useState(false)
+  const toast = useToast(), announce = useAnnounce()
   const [createOpen, setCreateOpen] = useState(false), [inviteOpen, setInviteOpen] = useState(false)
   const inviteTrigger = useRef<HTMLButtonElement>(null), createTrigger = useRef<HTMLButtonElement>(null)
   const usersLoad = useCallback((signal: AbortSignal) => listUsers(realmId, signal, manageWorkspaceAccess ? tenantId : undefined), [realmId, tenantId, manageWorkspaceAccess])
@@ -35,7 +52,7 @@ function Directory({ tenantId, realmId, tenantLabel }: { tenantId: string; realm
     { id: 'roles', header: t('roles'), sortable: false, cell: (user) => user.realmRoles?.length ? <div className="flex flex-wrap gap-2">{user.realmRoles.map((role) => <Chip key={role}>{role}</Chip>)}</div> : t('noRoles') },
     { id: 'workspace', header: t('workspace'), sortable: false, cell: user => context.workspaces.find(workspace => workspace.workspaceId === user.workspaceId)?.displayName ?? user.workspaceId ?? t('unavailable') },
     { id: 'workspaceRole', header: t('workspaceRole'), sortable: false, cell: user => user.workspaceRole ? t(`workspaceRoles.${user.workspaceRole}`) : t('unavailable') },
-    ...(manageWorkspaceAccess ? [{ id: 'workspaceAccess', header: t('actions'), sortable: false, cell: (user: IamUser) => <WorkspaceAccess user={user} tenantId={tenantId} onChanged={() => { setAccessSaved(true); setUsersRevision(value => value + 1) }} /> }] : []),
+    ...(manageWorkspaceAccess ? [{ id: 'workspaceAccess', header: t('actions'), sortable: false, cell: (user: IamUser) => <WorkspaceAccess user={user} tenantId={tenantId} onChanged={message => { toast.add({ title: message, tone: 'success' }); announce(message, 'polite'); setUsersRevision(value => value + 1) }} /> }] : []),
     { id: 'required', header: t('requiredActions'), sortable: false, cell: (user) => user.requiredActions?.length ? <div className="flex flex-wrap gap-2">{user.requiredActions.map((action) => <Chip key={action}>{action}</Chip>)}</div> : t('noActions') },
   ]
   const roleColumns: DataTableColumn<IamRole>[] = [
@@ -58,7 +75,7 @@ function Directory({ tenantId, realmId, tenantLabel }: { tenantId: string; realm
     <PageToolbar search="" defaultSearch="" onSearchChange={undefined} searchLabel={t('actions')} searchPlaceholder={t('actions')} views={[]} view="" defaultView="" onViewChange={undefined} primaryAction={null} aria-label={t('actions')} className="members-toolbar min-w-0" filters={manage ? <div className="flex flex-wrap gap-2"><Action ref={inviteTrigger} variant="primary" onClick={() => { setCreateOpen(false); setInviteOpen(true) }}>{t('invite')}</Action><Action ref={createTrigger} onClick={() => { setCreateOpen(!createOpen); if (createOpen) createTrigger.current?.focus() }}>{t(createOpen ? 'close' : 'create')}</Action></div> : <SimpleTooltip content={t(reasonKey(permissions.roles))} side="bottom"><Badge tone="warning" variant="soft" size="sm" shape="rounded" dot={false} onRemove={undefined} removeLabel="" className={`max-w-full whitespace-normal text-left ${focusRing}`} tabIndex={0} data-testid="members-read-only-indicator">{t('readOnly', { role: t(`roleLabels.${roleKey(permissions.roles)}`), reason: '' })}<span className="sr-only">{t(reasonKey(permissions.roles))}</span></Badge></SimpleTooltip>} />
     {manage && createOpen && <CreateUser tenantId={tenantId} roles={roles?.rows ?? []} onCreated={() => { setCreateOpen(false); setUsersRevision((value) => value + 1); requestAnimationFrame(() => createTrigger.current?.focus()) }} />}
     {manage && <Invitations tenantId={tenantId} reload={invitationRevision} />}
-    {accessSaved && <p role="status">{t('workspaceAccessSaved')} {t('signInAgain')}</p>}
+    <LocalizedToaster />
     <section aria-label={t('users')} className="min-w-0 space-y-4"><Heading title={t('users')} description={t('usersDescription')} />
       {users?.failure ? <ListFailure kind="users" failure={users.failure} retry={() => setUsersRevision((value) => value + 1)} /> : !users?.rows ? <Loading label={t('usersLoading')} /> : users.rows.length ? <Table rows={users.rows} columns={userColumns} id={(user) => user.userId} label={t('usersTable')} /> : <Empty title={t('usersEmpty')} />}
     </section>
@@ -72,7 +89,7 @@ export default function ConsoleMembersPage() {
   const { t, i18n: language } = useCopy(), context = useConsoleContext()
   const tenant = context.tenants.find((tenant) => tenant.tenantId === context.activeTenantId)
   const realm = tenant?.identityContext?.consoleUserRealm
-  return <I18nProvider locale={language.language} messages={{ 'common.close': t('close'), 'common.cancel': t('cancel') }}><LiveAnnouncer>
+  return <I18nProvider locale={language.language} messages={{ 'common.close': t('close'), 'common.cancel': t('cancel') }}><LiveAnnouncer><ToastProvider timeout={10000} limit={3}>
     {tenant && realm ? <Directory key={`${tenant.tenantId}:${realm}`} tenantId={tenant.tenantId} realmId={realm} tenantLabel={tenant.displayName} /> : <div data-testid="console-members-page"><h1 className="text-2xl font-semibold">{t('emptyTitle')}</h1><Empty title={t(tenant ? 'noRealm' : 'noTenant')} /></div>}
-  </LiveAnnouncer></I18nProvider>
+  </ToastProvider></LiveAnnouncer></I18nProvider>
 }

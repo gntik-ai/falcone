@@ -29,14 +29,14 @@ function open(bound = false) {
 test.each(['en', 'es'] as const)('grants workspace access with a selected role and sign-in guidance in %s', async locale => {
   await i18n.changeLanguage(locale); const copy = locale === 'en' ? en : es
   requests = strictFetch({ [`PUT ${path}`]: {} }); open(); await grant(copy)
-  expect(screen.getByText(copy.signInAgain)).toBeVisible()
+  expect(screen.getByText(copy.sessionRefreshNotice)).toBeVisible()
   fireEvent.click(screen.getByRole('combobox', { name: copy.workspaceRole }))
   const option = await screen.findByRole('option', { name: copy.workspaceRoles.workspace_viewer }); fireEvent.pointerDown(option); fireEvent.click(option)
   fireEvent.click(screen.getByRole('button', { name: copy.saveWorkspaceAccess }))
   await waitFor(() => expect(changed).toHaveBeenCalledOnce())
   expect(requests.mock.mock.calls).toHaveLength(1)
   expect(JSON.parse(String(requests.mock.mock.calls[0][1]?.body))).toEqual({ workspaceId: workspace.workspaceId, role: 'workspace_viewer' })
-  expect(screen.getByRole('status')).toHaveTextContent(copy.signInAgain)
+  expect(screen.getByRole('status')).toHaveTextContent(copy.sessionRefreshNotice)
 })
 
 test.each(['en', 'es'] as const)('removes only after confirmation and supports cancel in %s', async locale => {
@@ -49,7 +49,7 @@ test.each(['en', 'es'] as const)('removes only after confirmation and supports c
   remove(); fireEvent.click(screen.getByRole('button', { name: copy.confirmRemoval }))
   await waitFor(() => expect(changed).toHaveBeenCalledOnce())
   expect(requests.mock.mock.calls[0][1]?.body).toBeUndefined()
-  expect(screen.getByRole('status')).toHaveTextContent(copy.signInAgain)
+  expect(screen.getByRole('status')).toHaveTextContent(copy.sessionRefreshNotice)
 })
 
 for (const mode of ['grant', 'remove'] as const) test.each([403, 404, 409, 500])(`${mode} shows a safe error for HTTP %s and allows retry`, async status => {
@@ -74,5 +74,5 @@ test.each(['en', 'es'] as const)('removes a workspace role without a binding in 
   expect(requests.mock).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: copy.confirmRemoval }))
   await waitFor(() => expect(changed).toHaveBeenCalledOnce())
-  expect(screen.getByRole('status')).toHaveTextContent(copy.signInAgain)
+  expect(screen.getByRole('status')).toHaveTextContent(copy.sessionRefreshNotice)
 })

@@ -376,7 +376,7 @@ from Members. PUT `/v1/tenants/{tenantId}/users/{userId}/workspace-access` accep
 and roles remain intact. Remove an existing binding before selecting a different
 workspace; otherwise the API returns `409 USER_BOUND_TO_OTHER_WORKSPACE`.
 Removal also clears bindings to workspaces that have been deleted.
-The user must sign in again to receive updated claims. IAM or audit failures
+The change applies at the next session refresh, which may take a few minutes. IAM or audit failures
 restore the previous attributes and workspace roles and return an error.
 
 Tenant owners and administrators retain organization scope even with a workspace
