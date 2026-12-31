@@ -3,6 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID, generateKeyPairSync } from 'node:crypto';
 import pg from 'pg';
+import SwaggerParser from '@apidevtools/swagger-parser';
+import Ajv from 'ajv';
 import { createControlPlaneServer } from '../../apps/control-plane-executor/src/runtime/server.mjs';
 import { createFlowStore, createFlowExecutor } from '../../apps/control-plane-executor/src/runtime/flow-executor.mjs';
 import { createNativeWorkflowBackend, createWorkflowBackend, createNativeRunStore, createBackendLocator } from '../../apps/control-plane-executor/src/runtime/workflow-backend.mjs';
@@ -384,20 +386,35 @@ test('Scheduled admission enforces the manual start quota gate before minting cr
 });
 
 test('Native HTTP schedule routes work for a role allowed to start flows and hide foreign schedules', { skip: !databaseUrl }, async t => {
-  const f = await fixture(t); await f.publish();
+  const f = await fixture(t);
+  await f.pools[0].query('CREATE TABLE workspace_topics (id text, tenant_id text, workspace_id text, topic_name text, physical_topic_name text)');
+  await f.pools[0].query('INSERT INTO workspace_topics VALUES ($1,$2,$3,$4,$5)', ['orders', f.identity.tenantId, 'Beta', 'orders', 'evt.Beta.orders']);
+  await f.publish('flow', [cron(), { kind: 'platform-event', topic: 'orders', filter: { status: 'paid' } }]);
+  const documents = await Promise.all(['families/flows.openapi.json', 'control-plane.openapi.json'].map(path => SwaggerParser.dereference(`apps/control-plane-executor/openapi/${path}`)));
+  const validateResponse = (name, body) => {
+    for (const document of documents) {
+      const schema = name === 'list' ? document.paths['/v1/flows/workspaces/{workspaceId}/flows'].get.responses['200'].content['application/json'].schema : document.components.schemas[name];
+      const validate = new Ajv({ strict: false, validateFormats: false, allErrors: true }).compile(schema);
+      assert.equal(validate(body), true, JSON.stringify(validate.errors));
+    }
+    return body;
+  };
   const server = createControlPlaneServer({ registry: {}, flowExecutor: f.executor, workflowBackend: f.backend,
-    jwtVerifier: { verify: async principal => ({ ...f.identity, roles: ['tenant_viewer'],
+    jwtVerifier: { verify: async principal => ({ ...f.identity, workspaceIds: ['Beta'], roles: [principal === 'admin' ? 'workspace_admin' : 'tenant_viewer'],
       ...(principal === 'other' ? { tenantId: 'other', workspaceId: 'other' } : {}) }) }, logger: { error() {} } });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   try {
     const base = `http://127.0.0.1:${server.address().port}/v1/flows/workspaces`;
-    const request = (method, path, principal = 'viewer') => fetch(base + path, { method, headers: { authorization: `Bearer ${principal}` } });
+    const request = (method, path, principal = 'viewer', body) => fetch(base + path, { method, headers: { authorization: `Bearer ${principal}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
     const schedule = '/Beta/flows/flow/schedule';
     let response = await request('GET', '/Beta/schedules'); assert.equal(response.status, 200); assert.equal((await response.json()).items.length, 1);
-    response = await request('GET', schedule); assert.equal(response.status, 200); assert.equal((await response.json()).nextActionTimes.length, 5);
+    response = await request('GET', schedule); assert.equal(response.status, 200); const scheduleBody = validateResponse('ConsoleFlowSchedule', await response.json()); assert.equal(scheduleBody.nextActionTimes.length, 5); assert.deepEqual(scheduleBody.starts.map(start => start.kind), ['cron', 'platform-event']);
     response = await request('POST', schedule + '/pause'); assert.equal(response.status, 200); assert.equal((await response.json()).paused, true);
     response = await request('POST', schedule + '/resume'); assert.equal(response.status, 200); assert.equal((await response.json()).paused, false);
     response = await request('POST', schedule + '/trigger'); assert.equal(response.status, 202); assert.equal(f.engineRuns.size, 1);
+    response = await request('GET', '/Beta/flows/flow'); assert.equal(response.status, 200); validateResponse('ConsoleFlowDefinition', await response.json());
+    response = await request('PATCH', '/Beta/flows/flow', 'admin', { name: 'Updated name' }); assert.equal(response.status, 200); validateResponse('ConsoleFlowDefinition', await response.json());
+    response = await request('GET', '/Beta/flows'); assert.equal(response.status, 200); validateResponse('list', await response.json());
     for (const [method, suffix] of [['GET', ''], ['POST', '/pause'], ['POST', '/resume'], ['POST', '/trigger']]) {
       response = await request(method, '/other/flows/flow/schedule' + suffix, 'other'); assert.equal(response.status, 404);
     }
@@ -590,9 +607,15 @@ test('Hourly bounded retention preserves the latest shown run and removes settle
   f.at('2026-12-29T00:01:00Z'); await f.tick(); f.finish();
   f.at('2026-12-29T00:02:00Z'); await f.tick(); f.finish();
   const latest = [...f.engineRuns.values()].at(-1).runId;
+  const previous = (await f.outcomes())[0];
+  // A quarterly start must survive newer runs of the daily start in the same flow.
+  await f.pools[0].query(`INSERT INTO flow_schedule_occurrences
+    SELECT (jsonb_populate_record(NULL::flow_schedule_occurrences, to_jsonb(o) ||
+      jsonb_build_object('trigger_id','quarterly','run_id','quarterly-run','planned_at','2026-09-01T00:00:00Z'))).*
+    FROM flow_schedule_occurrences o WHERE o.run_id=$1`, [previous.run_id]);
   await f.pools[0].query('UPDATE flow_schedules SET paused=true');
   f.at('2027-02-01T00:00:00Z'); await f.tick();
-  assert.deepEqual((await f.outcomes()).map(row => row.run_id), [latest]);
+  assert.deepEqual((await f.outcomes()).map(row => row.run_id), ['quarterly-run', latest]);
   await f.pools[0].query('DELETE FROM flow_definitions');
   f.at('2027-02-01T01:00:01Z'); await f.tick();
   assert.equal((await f.outcomes()).length, 0);
@@ -658,6 +681,69 @@ test('Retention is bounded per hour and protects deleted flows with open starts'
   f.mode('normal'); f.at('2026-12-29T03:00:03Z'); await f.runners[0].tick();
   assert.equal((await f.outcomes()).length, 0);
   assert.equal((await f.pools[0].query('SELECT * FROM flow_schedule_state')).rowCount, 0);
+});
+
+test('Schedule previews return five server times and identify invalid fields', { skip: !databaseUrl }, async t => {
+  const f = await fixture(t); await f.publish();
+  const result = await f.executor.executeFlows({ operation: 'preview_schedule', identity: f.identity, flowId: 'flow', schedule: '0 9 * * 1-5', timezone: 'Europe/Madrid' });
+  assert.equal(result.nextActionTimes.length, 5);
+  assert.ok(result.nextActionTimes.every(value => Number.isFinite(Date.parse(value))));
+  for (const [schedule, timezone, field] of [['invalid', 'UTC', 'schedule'], ['* * * * *', 'invalid-zone', 'timezone']]) {
+    await assert.rejects(f.executor.executeFlows({ operation: 'preview_schedule', identity: f.identity, flowId: 'flow', schedule, timezone }), error => error.statusCode === 422 && error.errors[0].path === field);
+  }
+});
+
+test('Each published cron has its own next times and paused schedules have no planned times', { skip: !databaseUrl }, async t => {
+  const f = await fixture(t); await f.publish('flow', [cron('0 9 * * *', { timezone: 'UTC' }), cron('0 9 * * *', { timezone: 'Asia/Tokyo' })]);
+  const read = () => f.executor.executeFlows({ operation: 'get_schedule', identity: f.identity, flowId: 'flow' });
+  const active = await read();
+  assert.equal(active.starts.length, 2);
+  assert.notEqual(active.starts[0].triggerId, active.starts[1].triggerId);
+  assert.equal(active.starts[0].nextActionTimes.length, 5);
+  assert.equal(active.starts[1].nextActionTimes.length, 5);
+  assert.notEqual(active.starts[0].nextActionTimes[0], active.starts[1].nextActionTimes[0]);
+  await f.executor.executeFlows({ operation: 'pause_schedule', identity: f.identity, flowId: 'flow' });
+  const paused = await read();
+  assert.deepEqual(paused.nextActionTimes, []);
+  assert.ok(paused.starts.every(start => start.paused && start.nextActionTimes.length === 0));
+});
+
+test('Draft changes are reported on the flow page and list only while unpublished', { skip: !databaseUrl }, async t => {
+  const f = await fixture(t); await f.publish();
+  const read = () => f.executor.executeFlows({ operation: 'get_definition', identity: f.identity, flowId: 'flow' });
+  assert.equal((await read()).hasUnpublishedChanges, false);
+  await f.store.updateDefinition({ ...f.identity, flowId: 'flow', changes: { definition: definition([cron('0 9 * * *')]) } });
+  assert.equal((await read()).hasUnpublishedChanges, true);
+  const list = await f.executor.executeFlows({ operation: 'list_definitions', identity: f.identity });
+  assert.equal(list.items[0].hasUnpublishedChanges, true);
+  await f.publish('flow', [cron('0 9 * * *')]);
+  assert.equal((await read()).hasUnpublishedChanges, false);
+});
+
+test('Event validation errors identify their trigger and field', { skip: !databaseUrl }, async t => {
+  const f = await fixture(t);
+  for (const [trigger, code, field] of [
+    [{ kind: 'platform-event', topic: 'evt.private' }, 'INVALID_EVENT_TOPIC', 'topic'],
+    [{ kind: 'platform-event', topic: 'orders', filter: Object.fromEntries(Array.from({ length: 6 }, (_, index) => [`field${index}`, true])) }, 'FLOW_DEFINITION_INVALID', 'filter'],
+  ]) {
+    await f.store.createDefinition({ ...f.identity, flowId: field, name: field, definition: definition([cron(), trigger]) });
+    await assert.rejects(f.executor.executeFlows({ operation: 'validate', identity: f.identity, flowId: field }), error => { assert.equal(error.code, code, JSON.stringify(error.errors)); assert.equal(error.errors[0].nodeId, field === 'topic' ? 'triggers[1]' : null); assert.equal(error.errors[0].path, `/triggers/1/${field}`); return true; });
+  }
+});
+
+test('Native publication pins do not count as draft edits, including nested sub-flows', { skip: !databaseUrl }, async t => {
+  const f = await fixture(t);
+  await f.publish('child', []);
+  const { pinNativeSubFlows } = await import('../../apps/control-plane-executor/src/runtime/native-flow-references.mjs');
+  const draft = { apiVersion: 'v1.1', name: 'Parent', nodes: [{ id: 'loop', type: 'map', collection: '${input.items}', maxItems: 2, maxConcurrency: 1, failurePolicy: { mode: 'continue' }, body: { id: 'child', type: 'sub-flow', flowId: 'child' } }] };
+  await f.store.createDefinition({ ...f.identity, flowId: 'parent', name: 'Parent', definition: draft });
+  const pinned = await pinNativeSubFlows({ definition: draft, flowId: 'parent', identity: f.identity, store: f.store,
+    acceptDefinition: async () => ({ compiledPlanHash: `sha256:${'a'.repeat(64)}` }) });
+  await f.store.withMutationAudit(tx => tx.insertVersion({ ...f.identity, flowId: 'parent', definition: pinned }), () => ({ eventId: randomUUID() }));
+  const read = () => f.executor.executeFlows({ operation: 'get_definition', identity: f.identity, flowId: 'parent' });
+  assert.equal((await read()).hasUnpublishedChanges, false);
+  await f.store.updateDefinition({ ...f.identity, flowId: 'parent', changes: { definition: { ...draft, nodes: [{ ...draft.nodes[0], body: { ...draft.nodes[0].body, flowVersion: '2' } }] } } });
+  assert.equal((await read()).hasUnpublishedChanges, true);
 });
 
 

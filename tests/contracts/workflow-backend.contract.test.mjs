@@ -46,7 +46,7 @@ test('WorkflowBackend public routes: all pinned native status fixtures and unava
     if (fixture.status === 200) {
       valid('RunView', fixture.response);
       assert.equal(result.body.status, ({ succeeded: 'Completed', failed: 'Failed', cancelled: 'Cancelled', terminated: 'Terminated' })[fixture.response.terminalOutcome] ?? 'Running', fixture.id);
-      assert.deepEqual(result.body, { executionId: started.body.executionId, workflowId: started.body.workflowId, status: result.body.status, version: '1', startedAt: null, closedAt: null, input: null, result: fixture.response.terminalOutcome === 'succeeded' ? fixture.response.output ?? null : null, ...(fixture.response.error && typeof fixture.response.error === 'object' && typeof fixture.response.error.code === 'string' ? { error: { code: fixture.response.error.code, nodeId: fixture.response.error.nodeId ?? null } } : {}), events: [], nodes: [] });
+      assert.deepEqual(result.body, { executionId: started.body.executionId, workflowId: started.body.workflowId, status: result.body.status, version: '1', triggerType: 'manual', startedAt: null, closedAt: null, input: null, result: fixture.response.terminalOutcome === 'succeeded' ? fixture.response.output ?? null : null, ...(fixture.response.error && typeof fixture.response.error === 'object' && typeof fixture.response.error.code === 'string' ? { error: { code: fixture.response.error.code, nodeId: fixture.response.error.nodeId ?? null } } : {}), events: [], nodes: [] });
     } else if (fixture.status === 503) {
       assert.deepEqual(result.body, { code: 'WORKFLOW_BACKEND_UNAVAILABLE', message: 'Recorded workflow backend is temporarily unavailable.' });
     }

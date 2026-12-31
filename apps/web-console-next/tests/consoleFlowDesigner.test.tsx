@@ -1,3 +1,4 @@
+import { hasTriggerAliases } from '../src/pages/flowStarts/model'
 import { inputDialogCases } from './flowRunInput-cases'
 import { StrictMode, useEffect, useRef, type ReactNode } from 'react'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -21,7 +22,7 @@ import en from '../src/locales/en/pages.console-flow-designer-page.json'
 const context = vi.hoisted(() => ({ value: {} as Record<string, unknown> }))
 const canvas = vi.hoisted(() => ({ ariaLabelConfig: {} as Partial<import('@xyflow/react').AriaLabelConfig>, nodes: [] as import('@xyflow/react').Node[], nodeKeyDown: vi.fn(), connect: (_connection: import('@xyflow/react').Connection) => {} }))
 vi.mock('../src/shell/context', () => ({ useConsoleContext: () => context.value }))
-vi.mock('../src/shell/permissions', () => ({ usePermissions: () => ({ can: () => false }) }))
+vi.mock('../src/shell/permissions', () => ({ usePermissions: () => ({ can: (action: string) => action === 'flow.run' }) }))
 vi.mock('../src/pages/consoleFlowDesigner/MonacoYamlSurface', () => ({ default: ({ value, onChange }: { value: string; onChange: (text: string) => void }) => {
   const previousValue = useRef(value)
   useEffect(() => {
@@ -48,9 +49,11 @@ vi.mock('@xyflow/react', async (original) => {
     Background: () => null, Controls: () => null, useReactFlow: () => ({ screenToFlowPosition: (point: { x: number; y: number }) => point }), useStoreApi: () => flowStore }
 })
 let requests: ReturnType<typeof strictFetch>
-const calls = () => requests.mock.mock.calls.map(([url, init]) => ({ path: String(url), method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined }))
+const calls = () => requests.mock.mock.calls.filter(([url]) => !/\/(schedule|webhooks)$/.test(String(url))).map(([url, init]) => ({ path: String(url), method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined }))
 function setup(routes: Record<string, unknown> = {}) {
-  requests = strictFetch({ [`GET ${versionPath}/1`]: { definition: {} }, [`GET ${flowPath}`]: flowRecord, [`GET ${taskTypesPath}`]: { items: taskTypes }, [`PATCH ${flowPath}`]: flowRecord, [`POST ${versionPath}`]: { flowId: 'f1', version: 2 }, [`POST ${triggerPath}`]: { executionId: 'synthetic-execution' }, ...routes })
+  requests = strictFetch({
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/schedule': { paused: false, cron: [], nextActionTimes: [], starts: [] },
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/webhooks': { items: [] }, [`GET ${versionPath}/1`]: { definition: {} }, [`GET ${flowPath}`]: flowRecord, [`GET ${taskTypesPath}`]: { items: taskTypes }, [`PATCH ${flowPath}`]: flowRecord, [`POST ${versionPath}`]: { flowId: 'f1', version: 2 }, [`POST ${triggerPath}`]: { executionId: 'synthetic-execution' }, ...routes })
 }
 function Probe() { const location = useLocation(); return <output data-testid="location">{location.pathname}{JSON.stringify(location.state)}</output> }
 function open(path = '/console/flows/f1') { return render(<StrictMode><MemoryRouter initialEntries={[path]}><Routes><Route path="/console/flows/:flowId" element={<ConsoleFlowDesignerPage />} /><Route path="/missing" element={<ConsoleFlowDesignerPage />} /><Route path="/console/flows/:flowId/runs" element={<Probe />} /></Routes></MemoryRouter></StrictMode>) }
@@ -515,7 +518,7 @@ test.each(['yaml', 'side-by-side'] as const)('a wrong expression corrected in th
   await waitFor(() => expect(publish).toBeEnabled())
   fireEvent.click(publish)
   await waitFor(() => expect(calls().filter(({ method, path }) => method === 'POST' && path === versionPath)).toHaveLength(1))
-  expect(calls().find(({ method }) => method === 'PATCH')?.body).toEqual({ definition: corrected })
+  expect(calls().find(({ method }) => method === 'PATCH')?.body).toEqual({ definition: corrected, definition_yaml: serializeFlowToYaml(corrected) })
 })
 
 test('a refused save no longer blocks once the YAML text is edited', async () => {
@@ -761,4 +764,195 @@ test('side-by-side clearing a sub-flow version removes it from YAML and the save
   expect(parseYamlToFlow(editor.value).nodes[0]).toEqual(expected)
   fireEvent.click(screen.getByTestId('save-draft-button'))
   await waitFor(() => expect(calls().find(call => call.method === 'PATCH')?.body.definition.nodes[0]).toEqual(expected))
+})
+
+test.each(['en', 'es'] as const)('Unpublished changes explain that starts use the published version in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  setup({ [`GET ${flowPath}`]: { ...flowRecord, publishedVersion: 1, hasUnpublishedChanges: true } })
+  open(); await ready()
+  expect(screen.getByText((locale === 'en' ? en : es).starts.published)).toBeVisible()
+})
+
+test('Saving aliased triggers persists their YAML source alongside the parsed draft', async () => {
+  const trigger = { kind: 'cron', schedule: '0 * * * *' }
+  const definition = { ...flowRecord.definition!, triggers: [trigger, trigger] }
+  const source = serializeFlowToYaml(definition)
+  setup({ [`GET ${flowPath}`]: { ...flowRecord, definition, definitionYaml: source }, [`PATCH ${flowPath}`]: { ...flowRecord, definition, definitionYaml: source } })
+  open(); await ready()
+  fireEvent.click(screen.getByTestId('save-draft-button'))
+  await waitFor(() => expect(calls().find(call => call.method === 'PATCH')?.body.definition).toMatchObject(definition))
+  const body = calls().find(call => call.method === 'PATCH')!.body
+  expect(parseYamlToFlow(body.definition_yaml)).toEqual(body.definition)
+  expect(hasTriggerAliases(body.definition_yaml)).toBe(true)
+})
+
+test.each(['en', 'es'] as const)('Published flows without draft changes hide the publish reminder in %s', async locale => {
+ await i18n.changeLanguage(locale)
+ setup({ [`GET ${flowPath}`]: { ...flowRecord, publishedVersion: 1, hasUnpublishedChanges: false } })
+ open(); await ready()
+ expect(screen.queryByText((locale === 'en' ? en : es).starts.published)).toBeNull()
+})
+
+test.each(['en', 'es'] as const)('Saving after removing aliases reloads the new starts in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'en' ? en : es
+  const trigger = { kind: 'cron', schedule: '0 * * * *' }
+  const aliased = { ...flowRecord.definition!, triggers: [trigger, trigger] }
+  setup({ [`GET ${flowPath}`]: { ...flowRecord, definition: aliased, definitionYaml: serializeFlowToYaml(aliased) } })
+  const first = open(); await ready()
+  fireEvent.click(screen.getByRole('tab', { name: copy.yaml }))
+  const editor = await screen.findByRole('textbox', { name: copy.yamlLabel })
+  const replacement = { ...flowRecord.definition!, triggers: [{ kind: 'webhook', path: 'replacement' }] }
+  fireEvent.change(editor, { target: { value: serializeFlowToYaml(replacement) } })
+  fireEvent.click(screen.getByTestId('save-draft-button'))
+  await waitFor(() => expect(calls().find(call => call.method === 'PATCH')?.body.definition.triggers).toEqual(replacement.triggers))
+  const saved = calls().find(call => call.method === 'PATCH')!.body
+  expect(parseYamlToFlow(saved.definition_yaml)).toEqual(saved.definition)
+  first.unmount(); requests.verify()
+  setup({ [`GET ${flowPath}`]: { ...flowRecord, definition: saved.definition, definitionYaml: saved.definition_yaml } })
+  open(); await ready()
+  fireEvent.click(screen.getByRole('tab', { name: copy.yaml }))
+  const reloaded = await screen.findByRole('textbox', { name: copy.yamlLabel }) as HTMLTextAreaElement
+  expect(parseYamlToFlow(reloaded.value).triggers).toEqual(replacement.triggers)
+  expect(hasTriggerAliases(reloaded.value)).toBe(false)
+})
+
+
+test.each(['en', 'es'] as const)('Invalid event matches block Save and Publish until corrected in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'en' ? en : es
+  const definition = { ...flowRecord.definition!, triggers: [{ kind: 'platform-event', topic: 'orders', filter: { status: 'paid', region: 'west' } }] }
+  setup({ [`GET ${flowPath}`]: { ...flowRecord, definition }, 'GET /v1/events/workspaces/synthetic-workspace/topics': { items: [{ topicName: 'orders' }] } })
+  open(); await ready()
+  const save = screen.getByTestId('save-draft-button'), publish = screen.getByTestId('publish-button')
+  const values = screen.getAllByRole('textbox', { name: copy.starts.value })
+  fireEvent.change(values[0], { target: { value: '{' } })
+  expect(save).toBeDisabled(); expect(publish).toBeDisabled()
+  expect(screen.getByText(copy.starts.invalidMatches)).toBeVisible()
+  expect(screen.getByText(copy.starts.jsonError)).toBeVisible()
+  fireEvent.click(save); fireEvent.click(publish)
+  expect(calls().filter(call => call.method === 'PATCH')).toHaveLength(0)
+  expect(save).toHaveAttribute('aria-describedby', 'invalid-starts-reason')
+  expect(publish).toHaveAttribute('aria-describedby', 'invalid-starts-reason')
+  fireEvent.click(screen.getByRole('button', { name: copy.inspector }))
+  expect(screen.getByText(copy.starts.invalidMatches)).toBeVisible()
+  expect(save).toBeDisabled(); expect(publish).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: copy.inspector }))
+  const node = screen.getAllByTestId('flow-node-shell')[0].closest('.react-flow__node')!
+  fireEvent.click(node)
+  expect(screen.queryByRole('textbox', { name: copy.starts.value })).toBeNull()
+  expect(screen.getByText(copy.starts.invalidMatches)).toBeVisible()
+  expect(save).toBeDisabled(); expect(publish).toBeDisabled()
+  fireEvent.keyDown(screen.getByLabelText(copy.name), { key: 'Escape' })
+  const restored = await screen.findAllByRole('textbox', { name: copy.starts.value })
+  expect(restored[0]).toHaveValue('{')
+  fireEvent.change(restored[0], { target: { value: '"ready"' } })
+  expect(save).toBeEnabled(); expect(publish).toBeEnabled()
+  const fields = screen.getAllByRole('textbox', { name: copy.starts.field })
+  fireEvent.change(fields[1], { target: { value: 'status' } })
+  expect(save).toBeDisabled(); expect(publish).toBeDisabled()
+  expect(screen.getByText(copy.starts.invalidMatches)).toBeVisible()
+  fireEvent.change(fields[1], { target: { value: 'country' } })
+  expect(save).toBeEnabled(); expect(publish).toBeEnabled()
+  fireEvent.click(save)
+  await waitFor(() => expect(calls().find(call => call.method === 'PATCH')?.body.definition.triggers[0].filter).toEqual({ status: 'ready', country: 'west' }))
+})
+
+
+test.each((['en', 'es'] as const).flatMap(locale => ['json', 'duplicate'].map(kind => ({ locale, kind }))))('Revert clears unfinished $kind matches in $locale', async ({ locale, kind }) => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'en' ? en : es
+  const definition = { ...flowRecord.definition!, triggers: [{ kind: 'platform-event', topic: 'orders', filter: { status: 'paid', region: 'west' } }] }
+  setup({ [`GET ${flowPath}`]: { ...flowRecord, definition }, 'GET /v1/events/workspaces/synthetic-workspace/topics': { items: [{ topicName: 'orders' }] } })
+  open(); await ready()
+  if (kind === 'json') fireEvent.change(screen.getAllByRole('textbox', { name: copy.starts.value })[0], { target: { value: '{' } })
+  else fireEvent.change(screen.getAllByRole('textbox', { name: copy.starts.field })[1], { target: { value: 'status' } })
+  expect(screen.getByTestId('save-draft-button')).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: copy.revert }))
+  await waitFor(() => expect(screen.getByTestId('save-draft-button')).toBeEnabled())
+  expect(screen.getByTestId('publish-button')).toBeEnabled()
+  expect(screen.getAllByRole('textbox', { name: copy.starts.field }).map(input => (input as HTMLInputElement).value)).toEqual(['status', 'region'])
+  expect(screen.getAllByRole('textbox', { name: copy.starts.value }).map(input => (input as HTMLInputElement).value)).toEqual(['"paid"', '"west"'])
+})
+
+test.each((['en', 'es'] as const).flatMap(locale => ['json', 'duplicate'].flatMap(kind => ['correct', 'remove'].map(action => ({ locale, kind, action })))))(
+  'YAML $action clears an unfinished $kind match in $locale', async ({ locale, kind, action }) => {
+    await i18n.changeLanguage(locale)
+    const copy = locale === 'en' ? en : es
+    const definition = { ...flowRecord.definition!, triggers: [{ kind: 'platform-event', topic: 'orders', filter: { status: 'paid', region: 'west' } }] }
+    setup({ [`GET ${flowPath}`]: { ...flowRecord, definition }, 'GET /v1/events/workspaces/synthetic-workspace/topics': { items: [{ topicName: 'orders' }] } })
+    open(); await ready()
+    fireEvent.click(screen.getByRole('tab', { name: copy['side-by-side'] }))
+    const editor = await screen.findByRole('textbox', { name: copy.yamlLabel })
+    if (kind === 'json') fireEvent.change(screen.getAllByRole('textbox', { name: copy.starts.value })[0], { target: { value: '{' } })
+    else fireEvent.change(screen.getAllByRole('textbox', { name: copy.starts.field }).find(input => (input as HTMLInputElement).value === 'region')!, { target: { value: 'status' } })
+    expect(screen.getByTestId('save-draft-button')).toBeDisabled()
+    expect(screen.getByTestId('publish-button')).toBeDisabled()
+    const corrected = { ...definition, triggers: action === 'remove' ? [] : [{ ...definition.triggers[0], filter: { status: 'fromyaml', region: 'east' } }] }
+    fireEvent.change(editor, { target: { value: serializeFlowToYaml(corrected) } })
+    expect(screen.getByTestId('save-draft-button')).toBeEnabled()
+    expect(screen.getByTestId('publish-button')).toBeEnabled()
+    expect(screen.queryByText(copy.starts.invalidMatches)).toBeNull()
+    if (action === 'correct') expect(screen.getAllByRole('textbox', { name: copy.starts.value }).map(input => (input as HTMLInputElement).value)).toContain('"fromyaml"')
+    else expect(screen.queryByRole('textbox', { name: copy.starts.value })).toBeNull()
+    fireEvent.click(screen.getByTestId('save-draft-button'))
+    await waitFor(() => expect(calls().find(call => call.method === 'PATCH')?.body.definition.triggers).toEqual(corrected.triggers))
+  }
+)
+
+test.each(['en', 'es'] as const)('Panel topic edits retain the YAML filter after an old match draft in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'en' ? en : es
+  const definition = { ...flowRecord.definition!, triggers: [{ kind: 'platform-event', topic: 'orders', filter: { status: 'paid' } }] }
+  setup({ [`GET ${flowPath}`]: { ...flowRecord, definition }, 'GET /v1/events/workspaces/synthetic-workspace/topics': { items: [{ topicName: 'orders' }, { topicName: 'other' }] } })
+  open(); await ready()
+  fireEvent.click(screen.getByRole('tab', { name: copy['side-by-side'] }))
+  const editor = await screen.findByRole('textbox', { name: copy.yamlLabel })
+  fireEvent.change(screen.getByRole('textbox', { name: copy.starts.value }), { target: { value: '"old"' } })
+  // Leave an unfinished row as well as a previously applied match.
+  fireEvent.click(screen.getByRole('button', { name: copy.starts.addMatch }))
+  fireEvent.change(screen.getAllByRole('textbox', { name: copy.starts.value })[1], { target: { value: '{' } })
+  fireEvent.change(editor, { target: { value: serializeFlowToYaml({ ...definition, triggers: [{ ...definition.triggers[0], filter: { status: 'fromyaml' } }] }) } })
+  expect(screen.getByRole('textbox', { name: copy.starts.value })).toHaveValue('"fromyaml"')
+  fireEvent.click(screen.getByRole('combobox', { name: copy.starts.topic }))
+  const option = await screen.findByRole('option', { name: 'other' })
+  fireEvent.pointerDown(option); fireEvent.click(option)
+  expect(screen.getByRole('textbox', { name: copy.starts.value })).toHaveValue('"fromyaml"')
+  expect(parseYamlToFlow((editor as HTMLTextAreaElement).value).triggers?.[0]).toMatchObject({ topic: 'other', filter: { status: 'fromyaml' } })
+  fireEvent.click(screen.getByRole('button', { name: copy.starts.addMatch }))
+  expect(screen.getAllByRole('textbox', { name: copy.starts.value }).map(input => (input as HTMLInputElement).value)).toContain('"fromyaml"')
+  expect(parseYamlToFlow((editor as HTMLTextAreaElement).value).triggers?.[0].filter).toEqual({ status: 'fromyaml', field: '' })
+  fireEvent.click(screen.getByTestId('save-draft-button'))
+  await waitFor(() => expect(calls().find(call => call.method === 'PATCH')?.body.definition.triggers[0].filter).toEqual({ status: 'fromyaml', field: '' }))
+})
+
+
+test.each(['en', 'es'].flatMap(locale => ['canvas', 'side-by-side'].map(mode => ({ locale, mode }))))('Event match typing preserves decimals and JSON spacing in $locale $mode', async ({ locale, mode }) => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'en' ? en : es
+  const definition = { ...flowRecord.definition!, triggers: [{ kind: 'platform-event', topic: 'orders', filter: { status: 1 } }] }
+  setup({ [`GET ${flowPath}`]: { ...flowRecord, definition }, 'GET /v1/events/workspaces/synthetic-workspace/topics': { items: [{ topicName: 'orders' }] } })
+  open(); await ready()
+  fireEvent.click(screen.getByRole('tab', { name: mode === 'canvas' ? copy.canvas : copy['side-by-side'] }))
+  const input = () => screen.getByRole('textbox', { name: copy.starts.value }) as HTMLInputElement
+  for (const character of '.05') {
+    const text = input().value + character
+    fireEvent.change(input(), { target: { value: text } })
+    expect(input()).toHaveValue(text)
+  }
+  if (mode === 'canvas') fireEvent.click(screen.getByRole('tab', { name: copy['side-by-side'] }))
+  const editor = await screen.findByRole('textbox', { name: copy.yamlLabel })
+  expect(parseYamlToFlow((editor as HTMLTextAreaElement).value).triggers?.[0].filter).toEqual({ status: 1.05 })
+  if (mode === 'canvas') fireEvent.click(screen.getByRole('tab', { name: copy.canvas }))
+  fireEvent.change(input(), { target: { value: '{' } })
+  for (const character of ' "code": 1 }') {
+    const text = input().value + character
+    fireEvent.change(input(), { target: { value: text } })
+    expect(input()).toHaveValue(text)
+  }
+  if (mode === 'canvas') fireEvent.click(screen.getByRole('tab', { name: copy['side-by-side'] }))
+  expect(parseYamlToFlow((await screen.findByRole('textbox', { name: copy.yamlLabel }) as HTMLTextAreaElement).value).triggers?.[0].filter).toEqual({ status: { code: 1 } })
+  fireEvent.change(input(), { target: { value: '1.05' } })
+  fireEvent.click(screen.getByTestId('save-draft-button'))
+  await waitFor(() => expect(calls().find(call => call.method === 'PATCH')?.body.definition.triggers[0].filter).toEqual({ status: 1.05 }))
 })

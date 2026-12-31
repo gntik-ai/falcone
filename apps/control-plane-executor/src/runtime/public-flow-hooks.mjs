@@ -1,3 +1,4 @@
+import { ensureTriggerLastRunSchema, recordTriggerLastRun } from './flow-trigger-last-run.mjs';
 import { recordFlowStartRejected } from './metrics-registry.mjs';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import Ajv from 'ajv';
@@ -20,6 +21,7 @@ export function assertHookSecretKey(triggers, key = secretKey()) {
 }
 
 export async function ensurePublicHookSchema(pool) {
+  await ensureTriggerLastRunSchema(pool);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -259,7 +261,9 @@ export function createPublicFlowHooks({ pool, prepare, send, accept, now = Date.
           }
         }
         await client.query('UPDATE flow_hook_deliveries SET receipt=$3 WHERE hook_id=$1 AND delivery_id=$2', [hookId, deliveryId, receipt]);
-        await accept(delivery.prepared, receipt);
+        try { await accept(delivery.prepared, receipt); }
+        finally { await client.query('UPDATE flow_hook_deliveries SET receipt=$3 WHERE hook_id=$1 AND delivery_id=$2', [hookId, deliveryId, receipt]); }
+        if (receipt.startedAt) await recordTriggerLastRun(client, { tenantId: row.tenant_id, workspaceId: row.workspace_id, flowId: row.flow_id, triggerId: row.trigger_id, executionId: delivery.execution_id, startedAt: receipt.startedAt });
         await client.query(`UPDATE flow_hook_deliveries SET accepted=true,prepared='{}'::jsonb WHERE hook_id=$1 AND delivery_id=$2`, [hookId, deliveryId]);
       }
       await client.query(`UPDATE flow_public_hooks SET last_delivery=$2,last_result='started',last_execution_id=$3,last_received_at=$4 WHERE hook_id=$1`, [hookId, deliveryId, delivery.execution_id, new Date(now())]);
@@ -292,9 +296,10 @@ export function createPublicFlowHooks({ pool, prepare, send, accept, now = Date.
         [hookId, JSON.stringify([...(Array.isArray(row.previous_secret) ? row.previous_secret.filter(value => Date.parse(value.expiresAt) > now()) : []),
           { cipher: row.cipher, iv: row.iv, expiresAt: new Date(now() + 600000).toISOString() }]), new Date(now() + 600000), encrypted.cipher, encrypted.iv]);
       }
+      const last = (await client.query('SELECT execution_id,started_at FROM flow_trigger_last_runs WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3 AND trigger_id=$4', [identity.tenantId, identity.workspaceId, flowId, row.trigger_id])).rows[0];
       await client.query('COMMIT');
-      return { hookId, triggerId: row.trigger_id, address: `/v1/flow-hooks/${hookId}`, paused: action === 'pause' ? true : action === 'resume' ? false : row.paused,
-        lastDelivery: row.last_delivery, lastResult: row.last_result, lastExecutionId: row.last_execution_id, lastReceivedAt: row.last_received_at, ...(secret ? { secret } : {}) };
+      return { lastExecutionId: last?.execution_id ?? row.last_execution_id ?? null, lastStartedAt: last?.started_at?.toISOString() ?? null, hookId, triggerId: row.trigger_id, address: `/v1/flow-hooks/${hookId}`, paused: action === 'pause' ? true : action === 'resume' ? false : row.paused,
+        lastDelivery: row.last_delivery, lastResult: row.last_result, lastReceivedAt: row.last_received_at, ...(secret ? { secret } : {}) };
     } catch (error) { await client.query('ROLLBACK'); throw error; }
     finally { client.release(); }
   }

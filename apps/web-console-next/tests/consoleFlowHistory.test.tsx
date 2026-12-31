@@ -24,7 +24,7 @@ let requests: ReturnType<typeof strictFetch>
 const path = (filters = {}, token?: string) => executionsPath('synthetic-workspace', 'f1', { ...emptyFilters, ...filters }, token)
 const calls = () => requests.mock.mock.calls.filter(([url]) => String(url).includes('/executions') || !String(url).includes('/flows/f1')).map(([url, options]) => ({ url: String(url), method: options?.method, body: options?.body }))
 function setup(routes: Record<string, unknown> = {}) {
-  requests = strictFetch({ [`GET ${historyPath.replace('/executions', '')}`]: { flowId: 'f1', name: 'Readable flow' }, [`GET ${historyPath}`]: firstPage, ...routes })
+  requests = strictFetch({ [`GET ${historyPath.replace('/executions', '')}`]: { flowId: 'f1', name: 'Readable flow', nativeFlow: false }, [`GET ${historyPath}`]: firstPage, ...routes })
 }
 function open(state?: unknown, route = '/console/flows/f1/runs') {
   return render(<StrictMode><MemoryRouter initialEntries={[{ pathname: route, state }]}><Routes>
@@ -95,7 +95,7 @@ test('keeps a single query per filter change, omits empties and resets the token
   fireEvent.change(screen.getByLabelText(es.startedBefore), { target: { value: filters.startedBefore } })
   await waitFor(() => expect(calls()).toHaveLength(7))
   expect(calls().slice(2).every(({ url }) => !url.includes('page%5Bafter%5D'))).toBe(true)
-  expect(calls().at(-1)?.url).toBe(historyPath + '?status=Failed&query=flowVersion+%3D+%272%27+AND+triggerType+%3D+%27webhook%27+AND+StartTime+%3E%3D+%272026-01-01T00%3A00%27+AND+StartTime+%3C%3D+%272026-01-02T00%3A00%27')
+  expect(calls().at(-1)?.url).toBe(path(filters))
   expect(screen.getByRole('button', { name: es.previous })).toHaveAttribute('aria-disabled', 'true')
 })
 
@@ -225,13 +225,14 @@ test('CSP bootstrap fixtures accept only the on-load executions GET and reject a
   expect(unmatched).toEqual([`GET ${historyPath}?status=Failed`, `POST ${historyPath}`, `GET ${historyPath}/run`])
 })
 
-test('Flow C: legacy and migrated clients emit identical queries for the same fixtures', async () => {
+test('Flow C: existing filters retain their meaning with the dedicated trigger filter', async () => {
   expect(frozenHistory).toHaveLength(12)
   for (const fixture of frozenHistory) {
-    setup({ [`GET ${fixture.request.url}`]: firstPage })
+    const url = executionsPath('synthetic-workspace', 'f1', { ...emptyFilters, ...fixture.filters }, fixture.pageToken)
+    setup({ [`GET ${url}`]: firstPage })
     const next = await listExecutions('synthetic-workspace', 'f1', { ...emptyFilters, ...fixture.filters }, fixture.pageToken)
     expect(next).toEqual(fixture.response)
-    expect(calls()).toEqual([{ url: fixture.request.url, method: fixture.request.method, body: undefined }])
+    expect(calls()).toEqual([{ url, method: fixture.request.method, body: undefined }])
     requests.verify()
   }
 })
@@ -255,4 +256,35 @@ test('walks a multi-page cursor stack back through the previous tokens', async (
   fireEvent.click(screen.getByRole('button', { name: es.previous })); await ready('synthetic-run-page2')
   fireEvent.click(screen.getByRole('button', { name: es.previous })); await ready()
   expect(calls().map(({ url }) => url)).toEqual([historyPath, path({}, 'tok-2'), path({}, 'tok-3'), path({}, 'tok-2'), historyPath])
+})
+
+test.each(['en', 'es'] as const)('native history stays on its engine when Temporal is also available in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  const nativePath = executionsPath('synthetic-workspace', 'f1', emptyFilters, undefined, 'native')
+  const filtered = executionsPath('synthetic-workspace', 'f1', { ...emptyFilters, triggerType: 'cron' }, undefined, 'native')
+  setup({
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1': { flowId: 'f1', nativeFlow: true },
+    [`GET ${historyPath}`]: { items: [{ executionId: 'temporal-only', triggerType: 'manual' }] },
+    [`GET ${nativePath}`]: firstPage,
+    [`GET ${filtered}`]: lastPage,
+  })
+  open(); await ready()
+  const copy = locale === 'en' ? en : es
+  await select(copy.triggerLabel, copy.trigger.cron)
+  await ready('synthetic-run-page2')
+  expect(screen.queryByTitle('temporal-only')).toBeNull()
+  expect(calls().map(call => call.url)).toEqual([nativePath, filtered])
+  const triggerHeader = screen.getByRole('columnheader', { name: copy.triggerLabel })
+  expect(triggerHeader.className).not.toContain('hidden')
+})
+
+test('History retries a failed backend lookup before requesting runs', async () => {
+ let lookup = 0
+ setup({ 'GET /v1/flows/workspaces/synthetic-workspace/flows/f1': () => ++lookup === 1 ? Response.json({ code: 'UNAVAILABLE' }, { status: 500 }) : Response.json({ nativeFlow: false, name: 'Readable flow' }) })
+ open(); await screen.findByRole('heading', { name: es.errorTitle })
+ expect(calls()).toEqual([])
+ fireEvent.click(screen.getByRole('button', { name: es.retry }))
+ await ready()
+ expect(lookup).toBe(2)
+ expect(screen.getByText('Readable flow')).toBeVisible()
 })

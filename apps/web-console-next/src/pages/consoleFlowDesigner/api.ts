@@ -7,6 +7,7 @@ const enc = encodeURIComponent
 const flowsBase = (workspaceId: string) => `/v1/flows/workspaces/${enc(workspaceId)}/flows`
 
 export interface FlowSummary {
+  hasUnpublishedChanges?: boolean
   publishedVersion?: number | null
   flowId: string
   name: string
@@ -19,6 +20,7 @@ export interface FlowSummary {
 
 export interface FlowDefinitionRecord {
   nativeFlow?: boolean
+  hasUnpublishedChanges?: boolean
   publishedVersion?: number | null
   flowId: string
   name: string
@@ -31,6 +33,7 @@ export interface FlowDefinitionRecord {
 }
 
 export interface FlowPublishResult {
+  triggers?: { publicWebhooks?: import('../flowStarts/api').PublishedHook[]; webhooks?: import('../flowStarts/api').PublishedHook[] }
   flowId: string
   version: number
   createdAt?: string
@@ -70,7 +73,7 @@ export function isFlowApiError(value: unknown): value is FlowApiError {
 // (see http.ts DV3) into `body.errors`. The caller displays these entries for 400 and 422.
 function toFlowApiError(rawError: unknown): FlowApiError {
   const error = (rawError ?? {}) as Partial<ApiError> & { errors?: unknown }
-  const rawErrors: unknown[] = Array.isArray(error.errors) ? (error.errors as unknown[]) : []
+  const rawErrors: unknown[] = Array.isArray(error.errors) ? (error.errors as unknown[]) : ['INVALID_EVENT_TOPIC', 'INVALID_EVENT_FILTER'].includes(error.code ?? '') ? [{ code: error.code, message: error.message }] : []
   const errors: FlowServerError[] = rawErrors
     .filter(
       (entry): entry is { [key: string]: unknown } =>
@@ -104,12 +107,12 @@ export function deleteFlow(workspaceId: string, flowId: string) {
 export async function updateFlowDraft(
   workspaceId: string,
   flowId: string,
-  input: { name?: string; definition: FlowDefinition }
+  input: { name?: string; definition: FlowDefinition; definitionYaml?: string }
 ): Promise<FlowDefinitionRecord> {
   try {
     return await requestConsoleSessionJson<FlowDefinitionRecord>(`${flowsBase(workspaceId)}/${enc(flowId)}`, {
       method: 'PATCH',
-      body: { name: input.name, definition: input.definition } as unknown as JsonValue
+      body: { name: input.name, definition: input.definition, ...(input.definitionYaml === undefined ? {} : { definition_yaml: input.definitionYaml }) } as unknown as JsonValue
     })
   } catch (error) {
     throw toFlowApiError(error)

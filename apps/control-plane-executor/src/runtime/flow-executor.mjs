@@ -25,6 +25,8 @@
 // split api-keys.mjs / embedding-executor.mjs use.
 
 import { ensurePublicHookSchema, syncPublicHooks, assertHookSecretKey } from './public-flow-hooks.mjs';
+import { isDeepStrictEqual } from 'node:util';
+import { nextFlowCron } from '../../../../packages/internal-contracts/src/flow-cron.mjs';
 import { randomUUID } from 'node:crypto';
 import { validateEventTrigger } from './flow-event-delivery.mjs';
 import { createExecutionCredentialStore, newExecutionCredential, originalCredentialRun, matchesCredentialAttempt } from '../../../../packages/internal-contracts/src/flow-execution-credentials.mjs';
@@ -392,6 +394,7 @@ function createInMemoryFlowStore() {
 
 function createPostgresFlowStore(pool) {
   return {
+    pool,
     async lockReferences(identity) {
       await pool.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [JSON.stringify(['flow-references', identity.tenantId, identity.workspaceId])]);
     },
@@ -1128,6 +1131,8 @@ export function createFlowExecutor({
         executionId: exec.workflowId,
         workflowId: exec.workflowId,
         runId: exec.runId,
+        triggerType: exec.searchAttributes?.triggerType?.[0] ?? 'unknown',
+        version: exec.searchAttributes?.flowVersion?.[0] ?? null,
         status: exec.status?.name ?? exec.status ?? null,
         startedAt: exec.startTime ?? null,
         closedAt: exec.closeTime ?? null,
@@ -1399,9 +1404,16 @@ export function createFlowExecutor({
   }
 
   async function validateEventTopics(parsed, identity) {
-    for (const trigger of parsed.triggers ?? []) if (trigger.kind === 'platform-event') {
-      const topic = validateEventTrigger(trigger);
-      if (store.eventTriggers?.resolveEventTopic && !await store.eventTriggers.resolveEventTopic({ ...identity, topic })) throw clientError('Workspace topic not found', 422, 'INVALID_EVENT_TOPIC');
+    for (const [index, trigger] of (parsed.triggers ?? []).entries()) if (trigger.kind === 'platform-event') {
+      try {
+        const topic = validateEventTrigger(trigger);
+        if (store.eventTriggers?.resolveEventTopic && !await store.eventTriggers.resolveEventTopic({ ...identity, topic })) throw clientError('Workspace topic not found', 422, 'INVALID_EVENT_TOPIC');
+      } catch (error) {
+        if (['INVALID_EVENT_TOPIC', 'INVALID_EVENT_FILTER'].includes(error.code)) {
+          error.errors = [{ code: error.code, nodeId: `triggers[${index}]`, path: `/triggers/${index}/${error.code === 'INVALID_EVENT_FILTER' ? 'filter' : 'topic'}`, message: error.message }];
+        }
+        throw error;
+      }
     }
   }
 
@@ -1578,7 +1590,26 @@ export function createFlowExecutor({
     const description = await gateway.describeSchedule({ scheduleId });
     if (!description) throw clientError('Schedule not found', 404, 'SCHEDULE_NOT_FOUND');
     const cron = await cronExpressionsForFlow({ identity, flowId });
-    return normalizeSchedule(description, { tenantId: identity.tenantId, workspaceId: identity.workspaceId, flowId, cron });
+    const result = normalizeSchedule(description, { tenantId: identity.tenantId, workspaceId: identity.workspaceId, flowId, cron });
+    const published = await store.getLatestVersion({ tenantId: identity.tenantId, workspaceId: identity.workspaceId, flowId, includeDefinition: true });
+    const lasts = store.pool ? (await store.pool.query('SELECT trigger_id,execution_id,started_at FROM flow_trigger_last_runs WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3', [identity.tenantId, identity.workspaceId, flowId])).rows : [];
+    const triggerCounts = new Map();
+    result.starts = (published?.definition?.triggers ?? []).filter(trigger => ['cron','platform-event'].includes(trigger.kind)).map(trigger => {
+      const baseId = triggerIdFor(flowId, trigger), ordinal = triggerCounts.get(baseId) ?? 0;
+      triggerCounts.set(baseId, ordinal + 1);
+      const triggerId = ordinal ? `${baseId}:${ordinal}` : baseId, last = lasts.find(row => row.trigger_id === triggerId);
+      const native = description.starts?.find(row => row.triggerId === triggerId);
+      const nextTimes = [];
+      if (!description.starts && trigger.kind === 'cron' && !result.paused) {
+        let at = now();
+        try { for (let i = 0; i < 5; i++) { at = nextFlowCron(trigger.schedule, 'UTC', at); nextTimes.push(new Date(at).toISOString()); } } catch { /* Older schedules may use Temporal-only syntax. */ }
+      }
+      return { triggerId, lastRunKnown: Boolean(native || last || trigger.kind !== 'cron' || (cron.length === 1 && result.recentActions.length > 0)), kind: trigger.kind, schedule: trigger.schedule, timezone: trigger.options?.timezone ?? 'UTC', topic: trigger.topic ?? trigger.eventType,
+        paused: native?.paused ?? result.paused, nextActionTimes: (native?.paused ?? result.paused) ? [] : native?.nextActionTimes ?? nextTimes,
+        lastExecutionId: last?.execution_id ?? native?.lastExecutionId ?? (trigger.kind === 'cron' && cron.length === 1 ? result.recentActions.at(-1)?.workflowId : null) ?? null, lastStartedAt: last?.started_at?.toISOString() ?? null };
+    });
+    if (result.paused) result.nextActionTimes = [];
+    return result;
   }
 
   async function pauseSchedule({ identity, flowId }) {
@@ -1676,6 +1707,19 @@ export function createFlowExecutor({
     return dispatch.call(workflowBackend, params, executeTemporalFlows, { ...nativeStartServices });
   }
 
+  function withoutPublicationPins(published, draft) {
+    if (Array.isArray(published)) return published.map((value, index) => withoutPublicationPins(value, draft?.[index]));
+    if (!published || typeof published !== 'object') return published;
+    return Object.fromEntries(Object.entries(published)
+      .filter(([key]) => published.type !== 'sub-flow' || (key !== 'compiledPlanHash' && !(key === 'flowVersion' && !draft?.flowVersion)))
+      .map(([key, value]) => [key, withoutPublicationPins(value, draft?.[key])]));
+  }
+
+  async function withDraftState(record, identity) {
+    const published = await store.getLatestVersion({ tenantId: identity.tenantId, workspaceId: identity.workspaceId, flowId: record.flowId, includeDefinition: true });
+    return { ...record, hasUnpublishedChanges: Boolean(published && !isDeepStrictEqual(withoutPublicationPins(record.definition, record.definition), withoutPublicationPins(published.definition, record.definition))) };
+  }
+
   async function executeTemporalFlows(params = {}, { nativeFlow = false, acceptNativeDefinition } = {}) {
     const { operation, identity } = params;
     requireIdentity(identity);
@@ -1692,7 +1736,7 @@ export function createFlowExecutor({
       case 'create_definition':
         return createDefinition({ identity, flowId, body: params.body ?? {}, correlationId: params.correlationId, nativeFlow });
       case 'list_definitions':
-        return { items: await store.listDefinitions({ tenantId: identity.tenantId, workspaceId: identity.workspaceId }) };
+        return { items: await Promise.all((await store.listDefinitions({ tenantId: identity.tenantId, workspaceId: identity.workspaceId })).map(record => withDraftState(record, identity))) };
       case 'list_task_types':
         // Static first-party catalog (FLW-E006 source). Tenant-agnostic data: the descriptors
         // are identical for every workspace, but the route is still identity-gated so only an
@@ -1700,7 +1744,7 @@ export function createFlowExecutor({
         // the validate/publish endpoints enforce against.
         return { items: buildTaskTypeCatalog() };
       case 'get_definition':
-        return { ...await getDefinitionOr404({ identity, flowId }), nativeFlow };
+        return { ...await withDraftState(await getDefinitionOr404({ identity, flowId }), identity), nativeFlow };
       case 'update_definition': {
         await getDefinitionOr404({ identity, flowId });
         const { definitionYaml, definition } = parseDefinitionInput(params.body ?? {});
@@ -1716,7 +1760,7 @@ export function createFlowExecutor({
         };
         const updated = await mutateWithAudit(FLOW_AUDIT_EVENT_TYPES.DEFINITION_UPDATED, identity, flowId, params.correlationId,
           (tx) => tx.updateDefinition({ tenantId: identity.tenantId, workspaceId: identity.workspaceId, flowId, changes }));
-        return { ...updated, nativeFlow };
+        return { ...await withDraftState(updated, identity), nativeFlow };
       }
       case 'delete_definition': {
         await getDefinitionOr404({ identity, flowId });
@@ -1765,7 +1809,7 @@ export function createFlowExecutor({
           signatureHeader: params.signatureHeader, deliveryId: params.deliveryId, payload: params.payload,
         });
       case 'list_executions':
-        return listExecutions({ identity, flowId, status: params.status, clientQuery: params.query });
+        return listExecutions({ identity, flowId, status: params.status, clientQuery: [params.query, params.triggerType ? `triggerType = '${['manual','cron','webhook','platform_event'].includes(params.triggerType) ? params.triggerType : 'unknown'}'` : ''].filter(Boolean).join(' AND ') });
       case 'get_execution':
         return getExecution({ identity, flowId, executionId: params.executionId });
       case 'cancel_execution':
@@ -1780,6 +1824,14 @@ export function createFlowExecutor({
       // without revealing existence).
       case 'list_schedules':
         return listSchedules({ identity });
+      case 'preview_schedule': {
+        if (!await store.getDefinition({ tenantId: identity.tenantId, workspaceId: identity.workspaceId, flowId })) throw clientError('Flow not found', 404, 'FLOW_NOT_FOUND');
+        try { new Intl.DateTimeFormat('en', { timeZone: params.timezone ?? 'UTC' }); } catch { throw Object.assign(clientError('Choose a valid time zone', 422, 'INVALID_TIMEZONE'), { errors: [{ path: 'timezone', message: 'Choose a valid time zone' }] }); }
+        let at = now();
+        const nextActionTimes = [];
+        try { for (let i = 0; i < 5; i++) { at = nextFlowCron(params.schedule, params.timezone ?? 'UTC', at); nextActionTimes.push(new Date(at).toISOString()); } } catch { throw Object.assign(clientError('Enter a valid cron expression', 422, 'INVALID_CRON'), { errors: [{ path: 'schedule', message: 'Enter a valid cron expression' }] }); }
+        return { nextActionTimes };
+      }
       case 'get_schedule':
         return getSchedule({ identity, flowId });
       case 'pause_schedule':
@@ -1812,9 +1864,23 @@ export function createFlowExecutor({
   return {
     executeFlows,
     prepareWebhookStart: (params, backend) => backend.prepareWebhookStart(params, nativeStartServices),
-    acceptWebhookStart: (prepared, receipt, backend) => backend.acceptWebhookStart(prepared, receipt, nativeStartServices),
+    acceptWebhookStart: async (prepared, receipt, backend) => {
+      await backend.acceptWebhookStart(prepared, receipt, nativeStartServices);
+      const acceptedAt = new Date(now()).toISOString();
+      try {
+        receipt.startedAt ??= prepared.backend === 'temporal' ? (await (await temporal.getClient()).workflow.getHandle(receipt.executionId ?? prepared.workflowId ?? buildWorkflowId(prepared.identity.tenantId, prepared.identity.workspaceId, prepared.flowId, prepared.workflowIdOverride)).describe()).startTime.toISOString() : await backend.confirmedStartTime(prepared, receipt);
+      } catch (error) { logger.error?.('[flow-starts] Could not read engine start time', error.message); }
+      receipt.startedAt ??= acceptedAt;
+    },
     prepareEventStart: (params, backend) => backend.prepareEventStart(params, nativeStartServices),
-    acceptEventStart: (prepared, receipt, backend) => backend.acceptEventStart(prepared, receipt, nativeStartServices),
+    acceptEventStart: async (prepared, receipt, backend) => {
+      await backend.acceptEventStart(prepared, receipt, nativeStartServices);
+      const acceptedAt = new Date(now()).toISOString();
+      try {
+        receipt.startedAt ??= prepared.backend === 'temporal' ? (await (await temporal.getClient()).workflow.getHandle(receipt.executionId ?? prepared.workflowId ?? buildWorkflowId(prepared.identity.tenantId, prepared.identity.workspaceId, prepared.flowId, prepared.workflowIdOverride)).describe()).startTime.toISOString() : await backend.confirmedStartTime(prepared, receipt);
+      } catch (error) { logger.error?.('[flow-starts] Could not read engine start time', error.message); }
+      receipt.startedAt ??= acceptedAt;
+    },
     prepareScheduledStart: (params, backend) => backend.prepareScheduledStart(params, nativeStartServices),
     acceptScheduledStart: (prepared, receipt, backend) => backend.acceptScheduledStart(prepared, receipt, nativeStartServices),
     ensureSchema,

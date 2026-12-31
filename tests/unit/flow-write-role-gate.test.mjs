@@ -67,6 +67,7 @@ function makeRecordingStore() {
     async listVersions() { return []; },
     async publishedFlowUsers() { return []; },
     async getVersion() { return null; },
+    async getLatestVersion() { return null; },
     // Mutations (the methods the WRITE ops call) — record and return a plausible resource.
     async createDefinition(args) {
       calls.push({ method: 'createDefinition', args });

@@ -19,6 +19,7 @@ function setup(variant = 'success', roles = ['superadmin']) {
   const fresh = buildConsoleRefreshSessionFixture(); fresh.principal = initial.principal
   let count = 0
   requests = strictFetch({
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1': { flowId: 'f1', nativeFlow: false },
     [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), 'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0],
     [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(),
     [`GET ${historyPath.replace('/executions', '')}`]: { flowId: 'f1', name: 'Synthetic readable flow' },
@@ -88,6 +89,7 @@ test('workspace retry recovers the shell bootstrap and waits for a picker before
   const workspace = buildWorkspaceCollectionFixture().items[0]
   let loads = 0
   requests = strictFetch({
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1': { flowId: 'f1', nativeFlow: false },
     [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), 'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0],
     [`GET ${workspaceUrl('synthetic-tenant')}`]: () => ++loads === 1
       ? Response.json({}, { status: 500 })

@@ -34,15 +34,16 @@ async function screenshot(parity, info, name) {
   const body = await parity.page.screenshot({ fullPage: true, animations: 'disabled' });
   await info.attach(`${name}-${parity.locale}-sha256-${createHash('sha256').update(body).digest('hex')}`, { body, contentType: 'image/png' });
 }
-for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
+for (const locale of ['es', 'en']) for (const width of [360, 768, 1280]) {
   test.describe(`Flow history ${locale} ${width}`, () => {
     test.use({ role: 'superadmin', locale, viewport: { width, height: 900 }, pageEndpoints: manifest.endpoints });
     test.beforeEach(async ({ parity }) => {
       const injected = [];
+      await parity.page.route((url) => url.pathname === historyPath.replace(/\/executions$/, ''), route => route.fulfill({ json: { flowId: 'f1', nativeFlow: false } }));
       await parity.page.route((url) => url.pathname === historyPath, async (route) => {
         const request = route.request(), url = new URL(request.url());
         parity.network.requests.push({ method: request.method(), path: url.pathname + url.search, body: undefined });
-        if (request.method() !== 'GET' || request.postData() || [...url.searchParams.keys()].some((key) => !['status', 'query', 'page[after]'].includes(key))) {
+        if (request.method() !== 'GET' || request.postData() || [...url.searchParams.keys()].some((key) => !['status', 'query', 'page[after]', 'triggerType', 'backend'].includes(key))) {
           parity.faults.push(`Unmatched history request ${request.method()} ${url.pathname}${url.search}`);
           await route.abort(); return;
         }
@@ -53,6 +54,11 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
         if (variant.startsWith('401-')) variant = variant === '401-repeat' || variant === '401-rejected' || attempt === 0 ? '401' : 'page1-with-token';
         if (variant === 'page1-with-token' && url.searchParams.has('page[after]')) variant = 'page2-last';
         const response = historyResponse(variant);
+        if (response.body?.items && url.searchParams.has('triggerType')) {
+          const candidates = response.body.items.length ? [...response.body.items, ...historyResponse('page2-last').body.items] : [];
+          const matching = new Map(candidates.filter(item => item.triggerType === url.searchParams.get('triggerType')).map(item => [item.executionId, item]));
+          response.body = { ...response.body, items: [...matching.values()], nextPageToken: null };
+        }
         if (response.delayMs) await new Promise((resolve) => setTimeout(resolve, response.delayMs));
         if (response.network || response.status >= 400) injected.push({ url: request.url(), kind: response.network ? 'network' : String(response.status) });
         if (response.network) await route.abort('failed');
@@ -77,6 +83,11 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
       await expect(table.getByRole('link')).toHaveAttribute('href', `/console/flows/f1/runs/${encodeURIComponent(executionId)}`);
       await expect(surface(parity).getByText(locale === 'es' ? '1 ejecuciones' : '1 executions', { exact: true })).toBeVisible();
       expect(calls(parity)).toEqual([{ method: 'GET', path: historyPath, body: undefined }]);
+      await select(parity, 'triggerLabel', copy(parity).trigger.cron);
+      await ready(parity, 'synthetic-run-page2');
+      await expect(table.getByTitle(executionId)).toHaveCount(0);
+      await expect(table.getByText(copy(parity).trigger.cron, { exact: true })).toBeVisible();
+      expect(calls(parity).at(-1).path).toBe(historyPath + '?triggerType=cron');
       await check.assertLocale(parity);
     });
     test('action', async ({ parity }) => {
@@ -96,11 +107,12 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
       await expect.poll(() => calls(parity).length).toBe(6);
       await select(parity, 'triggerLabel', copy(parity).trigger.webhook);
       await expect.poll(() => calls(parity).length).toBe(7);
+      await expect(heading(parity, 'noResults')).toBeVisible();
       await surface(parity).getByLabel(copy(parity).startedAfter, { exact: true }).fill(fields.startedAfter);
       await expect.poll(() => calls(parity).length).toBe(8);
       await surface(parity).getByLabel(copy(parity).startedBefore, { exact: true }).fill(fields.startedBefore);
       await expect.poll(() => calls(parity).length).toBe(9);
-      expect(calls(parity).at(-1).path).toBe(historyPath + '?status=Failed&query=flowVersion+%3D+%272%27+AND+triggerType+%3D+%27webhook%27+AND+StartTime+%3E%3D+%272026-01-01T08%3A15%27+AND+StartTime+%3C%3D+%272026-01-02T09%3A20%27');
+      expect(calls(parity).at(-1).path).toBe(historyPath + '?status=Failed&triggerType=webhook&query=flowVersion+%3D+%272%27+AND+StartTime+%3E%3D+%272026-01-01T08%3A15%27+AND+StartTime+%3C%3D+%272026-01-02T09%3A20%27');
       expect(calls(parity).slice(4).every(({ path }) => !path.includes('page%5Bafter%5D'))).toBe(true);
       await expect(button(parity, 'previous')).toHaveAttribute('aria-disabled', 'true');
       states.get(parity).variant = 'filtered-empty';
@@ -164,8 +176,8 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
     test('responsive', async ({ parity }) => {
       await open(parity); await ready(parity); await check.assertResponsive(parity, width);
       const table = surface(parity).getByRole('table');
-      await expect(table.getByRole('columnheader')).toHaveCount(width === 375 ? 2 : 6);
-      await expect(table.getByRole('cell')).toHaveCount(width === 375 ? 2 : 6);
+      await expect(table.getByRole('columnheader')).toHaveCount(width < 640 ? 3 : 6);
+      await expect(table.getByRole('cell')).toHaveCount(width < 640 ? 3 : 6);
       await open(parity, 'filtered-empty'); await select(parity, 'statusLabel', copy(parity).status.Failed);
       await expect(heading(parity, 'noResults')).toBeVisible(); await check.assertResponsive(parity, width);
     });

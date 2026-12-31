@@ -7,10 +7,12 @@ import type { ApiError } from '@in-falcone/console-api/http'
 import { useConsoleContext } from '../shell/context'
 import { usePermissions } from '../shell/permissions'
 import i18n from '../i18n'
-import { useFlowName } from '../shell/useFlowName'
+import { usePublishFlowName } from '../shell/useFlowName'
 import es from '../locales/es/pages.console-flow-history-page.json'
 import en from '../locales/en/pages.console-flow-history-page.json'
 import { emptyFilters, listExecutions, type ExecutionFilters, type ExecutionPage, type ExecutionSummary } from './consoleFlowHistory/api'
+import { getFlow } from './consoleFlowDesigner/api'
+import { normalizeRunStatus } from './flowStarts/model'
 import './consoleFlowHistory/page.css'
 
 i18n.addResourceBundle('es', 'pages.console-flow-history-page', es)
@@ -18,7 +20,7 @@ i18n.addResourceBundle('en', 'pages.console-flow-history-page', en)
 const statusTones = { Running: 'info', Completed: 'success', Failed: 'destructive', Canceled: 'neutral', Terminated: 'neutral', TimedOut: 'warning' } as const
 const filterStatuses = Object.keys(statusTones)
 const runStatusTones = { ...statusTones, Cancelled: 'neutral', unknown: 'neutral' } as const
-const triggers = ['manual', 'cron', 'webhook', 'platform_event'] as const
+const triggers = ['manual', 'cron', 'webhook', 'platform_event', 'unknown'] as const
 const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring'
 type Failure = Pick<Partial<ApiError>, 'status' | 'requestId' | 'message'>
 
@@ -35,13 +37,15 @@ function failureFrom(cause: unknown): Failure {
 function History({ workspaceId, flowId }: { workspaceId: string; flowId: string }) {
   const { t } = useTranslation('pages.console-flow-history-page')
   const location = useLocation()
-  const flowName = useFlowName(workspaceId, flowId) ?? ''
+  const [flowName, setFlowName] = useState('')
+  usePublishFlowName(workspaceId, flowId, flowName)
   const announce = useAnnounce()
   const [query, setQuery] = useState({ filters: emptyFilters, tokens: [] as string[], attempt: 0 })
   const key = JSON.stringify(query)
   const token = query.tokens.at(-1)
   const [result, setResult] = useState<{ key: string; data: ExecutionPage | null; error: Failure | null }>({ key: '', data: null, error: null })
-  const request = useRef<{ key: string; promise: Promise<ExecutionPage> } | null>(null)
+  const request = useRef<{ key: string; promise: Promise<{ page: ExecutionPage; name: string }> } | null>(null)
+  const flowRequest = useRef<ReturnType<typeof getFlow> | null>(null)
   const version = useRef<HTMLInputElement>(null)
   const busy = result.key !== key
   const data = result.data
@@ -53,9 +57,13 @@ function History({ workspaceId, flowId }: { workspaceId: string; flowId: string 
   useEffect(() => {
     let active = true
     // StrictMode effect replay shares the same request; new filters/tokens always get a new one.
-    if (request.current?.key !== key) request.current = { key, promise: listExecutions(workspaceId, flowId, query.filters, token) }
-    void request.current.promise.then((response) => {
-      if (active) setResult({ key, data: { items: response.items ?? [], nextPageToken: response.nextPageToken ?? null }, error: null })
+    if (!flowRequest.current) flowRequest.current = getFlow(workspaceId, flowId).catch(error => { flowRequest.current = null; throw error })
+    if (request.current?.key !== key) request.current = { key, promise: flowRequest.current.then(async flow => ({ page: await listExecutions(workspaceId, flowId, query.filters, token, flow.nativeFlow ? 'native' : undefined), name: flow.name ?? '' })) }
+    void request.current.promise.then(({ page: response, name }) => {
+      if (active) {
+        setFlowName(name)
+        setResult({ key, data: { items: response.items ?? [], nextPageToken: response.nextPageToken ?? null }, error: null })
+      }
     }).catch((cause: unknown) => {
       if (active) setResult({ key, data: null, error: failureFrom(cause) })
     })
@@ -69,12 +77,13 @@ function History({ workspaceId, flowId }: { workspaceId: string; flowId: string 
   const columns: DataTableColumn<ExecutionSummary>[] = [
     { id: 'execution', header: t('execution'), sortable: false, variant: 'mono', cell: (item) => <span className="block max-w-32 truncate sm:max-w-none" title={item.executionId}>{t('executionId', { id: item.executionId.slice(0, 32) })}</span> },
     { id: 'status', header: t('statusLabel'), sortable: false, className: hidden, headClassName: hidden, cell: (item) => {
-      const status = item.status?.trim() || 'unknown'
+      const normalized = normalizeRunStatus(item.status)
+      const status = normalized === 'unknown' ? item.status?.trim() || 'unknown' : normalized
       const known = Object.hasOwn(runStatusTones, status)
       const label = known ? t(`status.${status}`) : status || t('missing')
       return <StatusTag status={status} label={label} statuses={{ [status]: { label, tone: known ? runStatusTones[status as keyof typeof runStatusTones] : 'neutral' } }} uppercase={false} />
     } },
-    { id: 'trigger', header: t('triggerLabel'), sortable: false, className: hidden, headClassName: hidden, accessor: (item) => triggers.includes(item.triggerType as typeof triggers[number]) ? t(`trigger.${item.triggerType}`) : item.triggerType ?? t('missing') },
+    { id: 'trigger', header: t('triggerLabel'), sortable: false, accessor: (item) => triggers.includes(item.triggerType as typeof triggers[number]) ? t(`trigger.${item.triggerType}`) : t('trigger.unknown') },
     { id: 'version', header: t('version'), sortable: false, className: hidden, headClassName: hidden, accessor: (item) => item.version ?? t('missing') },
     { id: 'started', header: t('started'), sortable: false, className: hidden, headClassName: hidden, accessor: (item) => item.startedAt ?? t('missing') },
     { id: 'actions', header: t('actions'), sortable: false, align: 'right', cell: (item) => <Link href={`/console/flows/${encodeURIComponent(flowId)}/runs/${encodeURIComponent(item.executionId)}`} tone="primary" underline="always" external={false} externalLabel="" aria-label={t('openExecution', { id: item.executionId })} className={focus}>{t('open')}</Link> },

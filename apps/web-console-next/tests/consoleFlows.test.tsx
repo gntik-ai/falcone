@@ -1,3 +1,4 @@
+import type { EndpointResponse } from './parity/manifest'
 import { inputDialogCases } from './flowRunInput-cases'
 import frozenRequests from './frozen-legacy/flow-requests.json'
 import { StrictMode } from 'react'
@@ -16,8 +17,10 @@ const context = vi.hoisted(() => ({ value: {} as Record<string, unknown>, roles:
 vi.mock('../src/shell/context', () => ({ useConsoleContext: () => context.value }))
 vi.mock('../src/shell/permissions', () => ({ usePermissions: () => getConsolePermissions(context.roles) }))
 let requests: ReturnType<typeof strictFetch>
-const calls = () => requests.mock.mock.calls.map(([url, init]) => ({ method: init?.method, path: String(url), body: init?.body ? JSON.parse(String(init.body)) : undefined }))
-function setup(routes: Record<string, unknown> = {}) { requests = strictFetch({ [`GET ${flowsPath}/f1/versions/1`]: { definition: {} }, [`GET ${flowsPath}`]: flowRows, ...routes }) }
+const calls = () => requests.mock.mock.calls.filter(([url]) => !/\/(schedule|webhooks)$/.test(String(url))).map(([url, init]) => ({ method: init?.method, path: String(url), body: init?.body ? JSON.parse(String(init.body)) : undefined }))
+function setup(routes: Record<string, unknown> = {}) { requests = strictFetch({
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/schedule': { paused: false, cron: [], nextActionTimes: [], starts: [] },
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/webhooks': { items: [] }, [`GET ${flowsPath}/f1/versions/1`]: { definition: {} }, [`GET ${flowsPath}`]: flowRows, ...routes }) }
 function Probe() { const location = useLocation(); return <output data-testid="location">{JSON.stringify(location)}</output> }
 function open() { return render(<StrictMode><MemoryRouter initialEntries={['/console/flows']}><ConsoleFlowsPage /><Probe /></MemoryRouter></StrictMode>) }
 async function ready() { await screen.findByTitle(flowRows.items[0].name) }
@@ -211,6 +214,19 @@ inputDialogCases(async (inputs, failure) => {
   })
   open(); await ready()
 }, () => calls().find(({ method }) => method === 'POST')?.body)
+
+test.each(['en', 'es'] as const)('Flow list shows real starts and explains only changed drafts in %s', async locale => {
+ await i18n.changeLanguage(locale)
+ setup({ [`GET ${flowsPath}`]: { items: [{ ...flowRows.items[0], hasUnpublishedChanges: true }, flowRows.items[1]] },
+  [`GET ${flowsPath}/f1/schedule`]: (flowsEndpoints['flows.starts.schedule'].fixtures.success as EndpointResponse).body,
+  [`GET ${flowsPath}/f1/webhooks`]: (flowsEndpoints['flows.starts.hooks'].fixtures.success as EndpointResponse).body,
+ })
+ open(); await ready()
+ expect((await screen.findAllByText(/orders/))[0]).toBeVisible()
+ expect(screen.getByText(new URL('/v1/flow-hooks/address1', window.location.origin).href)).toBeVisible()
+ expect(screen.getByText(i18n.t('starts.published', { ns: 'pages.console-flow-designer-page' }))).toBeVisible()
+ expect(screen.getAllByRole('region', { name: i18n.t('starts.title', { ns: 'pages.console-flow-designer-page' }) })).toHaveLength(1)
+});
 
 test('the flows description uses the workspace display name', async () => {
   context.value.workspaces = [{ workspaceId: 'synthetic-workspace', displayName: 'Readable workspace' }]

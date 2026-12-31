@@ -10,6 +10,11 @@ const copy = (parity) => bundles[parity.locale];
 const surface = (parity) => parity.page.getByTestId('console-flows-page');
 const button = (parity, key) => surface(parity).getByRole('button', { name: copy(parity)[key], exact: true });
 const calls = (parity) => parity.network.requests.filter(({ path }) => path.startsWith(flowsPath));
+const initialCalls = [
+  { method: 'GET', path: flowsPath, body: undefined },
+  { method: 'GET', path: `${flowsPath}/f1/schedule`, body: undefined },
+  { method: 'GET', path: `${flowsPath}/f1/webhooks`, body: undefined },
+];
 const writable = (role) => ['superadmin', 'tenant_owner', 'workspace_admin'].includes(role);
 async function ready(parity) { await expect(surface(parity).getByTitle(flowRows.items[0].name, { exact: true })).toBeVisible(); }
 async function confirm(parity) {
@@ -24,7 +29,7 @@ async function attach(parity, info, name) {
   const body = await parity.page.screenshot({ fullPage: true, animations: 'disabled' });
   await info.attach(`${name}-${parity.locale}-sha256-${createHash('sha256').update(body).digest('hex')}`, { body, contentType: 'image/png' });
 }
-for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
+for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const width of [360, 768, 1280]) {
   test.describe(`console-flows-page | ${role} | ${locale} | ${width}`, () => {
     test.use({ role, locale, viewport: { width, height: 900 }, pageEndpoints: manifest.endpoints });
     test.beforeEach(async ({ parity }) => {
@@ -55,7 +60,7 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
       await expect(table.locator('time').nth(1)).toHaveAttribute('datetime', '2026-01-01T00:00:00.000Z');
       await expect(table.getByRole('group', { name: copy(parity).rowActions.replace('{name}', 'Synthetic published flow'), exact: true })).toBeVisible();
       await expect(table.getByRole('button', { name: copy(parity).runDisabled.replace('{name}', 'Synthetic draft flow'), exact: true })).toBeDisabled();
-      expect(calls(parity)).toEqual([{ method: 'GET', path: flowsPath, body: undefined }]);
+      expect(calls(parity)).toEqual(initialCalls);
       if (!writable(role)) { await expect(surface(parity).getByTestId('flows-read-only-indicator')).toBeVisible(); await expect(surface(parity).getByLabel(copy(parity).newName, { exact: true })).toHaveCount(0); }
       await check.assertLocale(parity);
     });
@@ -64,7 +69,7 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
       await parity.open(manifest.route); await ready(parity);
       await expect(surface(parity).getByRole('rowheader')).toHaveCount(2);
       expect(new URL(parity.page.url()).pathname).toMatch(/\/console\/flows$/);
-      expect(calls(parity)).toEqual([{ method: 'GET', path: flowsPath, body: undefined }]);
+      expect(calls(parity)).toEqual(initialCalls);
       await check.assertRuntimeHealth(parity);
     });
     for (const action of ['list', 'create', 'run-now']) test(`${action} repeated 401 stays on flows after refresh`, async ({ parity }) => {
@@ -176,9 +181,11 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
       await check.assertRuntimeHealth(parity);
     });
     test('responsive', async ({ parity }) => {
-      await parity.open(manifest.route); await ready(parity); await check.assertResponsive(parity, width);
-      await expect(surface(parity).getByRole('columnheader')).toHaveCount(width === 375 ? 2 : 4);
-      if (width === 375 && writable(role)) {
+      await parity.open(manifest.route); await ready(parity);
+      await expect(surface(parity).getByText(/ · orders · /)).toBeVisible();
+      await check.assertResponsive(parity, width);
+      await expect(surface(parity).getByRole('columnheader')).toHaveCount(width === 360 ? 3 : 5);
+      if (width === 360 && writable(role)) {
         const input = await surface(parity).getByLabel(copy(parity).newName, { exact: true }).locator('..').boundingBox();
         const create = await button(parity, 'create').boundingBox(); expect(create.y).toBeGreaterThan(input.y); expect(Math.abs(create.width - input.width)).toBeLessThan(2);
       }

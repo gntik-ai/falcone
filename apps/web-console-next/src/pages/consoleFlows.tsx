@@ -1,3 +1,4 @@
+import { PublishedStarts } from './flowStarts/PublishedStarts'
 import { FlowRunInput, useFlowRunInput } from './FlowRunInput'
 import { useEffect, useLayoutEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -75,7 +76,9 @@ function RunNow({ workspaceId, flow }: { workspaceId: string; flow: FlowSummary 
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
-  const published = flow.publishedVersion != null
+  const { can } = usePermissions()
+  const allowed = can('flow.run')
+  const published = flow.publishedVersion != null && allowed
   const [executionId, setExecutionId] = useState('')
   const runInput = useFlowRunInput(workspaceId, flow.flowId, flow.publishedVersion, open)
   const name = flow.name?.trim() || flow.flowId
@@ -95,6 +98,7 @@ function RunNow({ workspaceId, flow }: { workspaceId: string; flow: FlowSummary 
       setOpen(false); setError(text); toast.add({ title: text, tone: 'destructive', priority: 'high' })
     } finally { inFlight.current = false; setPending(false) }
   }
+  if (!allowed) return <Text variant="supporting">{t('runDenied')}</Text>
   return <>
     <Button ref={trigger} type="button" variant="primary" size="sm" loading={false} disabled={!published || pending} iconOnly={false} icon={undefined} trailingIcon={undefined} className={`w-full whitespace-normal sm:w-auto ${focus}`}
       title={!published ? t('disabledReason') : undefined} aria-describedby={!published ? reasonId : undefined}
@@ -161,7 +165,8 @@ function Flows({ workspaceId }: { workspaceId: string }) {
   }
   const hidden = 'hidden sm:table-cell'
   const columns: DataTableColumn<FlowSummary>[] = [
-    { id: 'name', header: t('name'), sortable: false, cell: (flow) => <div><span className="block min-w-0 max-w-32 truncate sm:max-w-64" title={flow.name || flow.flowId}>{flow.name || flow.flowId}</span><Text variant="supporting" tone="muted">{flow.publishedVersion != null ? t('publishedVersion', { version: flow.publishedVersion }) : t('unpublished')}</Text></div> },
+    { id: 'name', header: t('name'), sortable: false, cell: (flow) => <div><span className="block min-w-0 max-w-32 truncate sm:max-w-64" title={flow.name || flow.flowId}>{flow.name || flow.flowId}</span>{flow.hasUnpublishedChanges && <p>{i18n.t('starts.published', { ns: 'pages.console-flow-designer-page' })}</p>}<Text variant="supporting" tone="muted">{flow.publishedVersion != null ? t('publishedVersion', { version: flow.publishedVersion }) : t('unpublished')}</Text></div> },
+    { id: 'starts', header: t('startsTitle'), sortable: false, cell: flow => <PublishedStarts workspaceId={workspaceId} flowId={flow.flowId} publishedVersion={flow.publishedVersion} /> },
     { id: 'status', header: t('statusLabel'), sortable: false, className: hidden, headClassName: hidden, cell: (flow) => {
       const status = flow.status?.trim() || 'draft'
       const known = Object.hasOwn(statusTones, status)

@@ -1397,7 +1397,7 @@ export function createNativeScheduleRunner({ pool, prepare, send, accept, status
       AND (EXISTS (SELECT 1 FROM flow_definitions d WHERE d.tenant_id=o.tenant_id AND d.workspace_id=o.workspace_id AND d.flow_id=o.flow_id)
         OR NOT EXISTS (SELECT 1 FROM flow_schedule_state s WHERE s.tenant_id=o.tenant_id AND s.workspace_id=o.workspace_id AND s.flow_id=o.flow_id AND (s.pending IS NOT NULL OR s.active IS NOT NULL)))
       AND (NOT EXISTS (SELECT 1 FROM flow_definitions d WHERE d.tenant_id=o.tenant_id AND d.workspace_id=o.workspace_id AND d.flow_id=o.flow_id)
-        OR o.run_id IS NULL OR EXISTS (SELECT 1 FROM flow_schedule_occurrences newer WHERE newer.tenant_id=o.tenant_id AND newer.workspace_id=o.workspace_id AND newer.flow_id=o.flow_id AND newer.run_id IS NOT NULL AND newer.planned_at>o.planned_at))
+        OR o.run_id IS NULL OR EXISTS (SELECT 1 FROM flow_schedule_occurrences newer WHERE newer.tenant_id=o.tenant_id AND newer.workspace_id=o.workspace_id AND newer.flow_id=o.flow_id AND newer.trigger_id=o.trigger_id AND newer.run_id IS NOT NULL AND newer.planned_at>o.planned_at))
       ORDER BY o.planned_at LIMIT 1000)`, [new Date(now() - 30 * 86400000)]);
     await pool.query(`DELETE FROM flow_schedule_state WHERE ctid IN (
       SELECT s.ctid FROM flow_schedule_state s WHERE s.pending IS NULL AND s.active IS NULL
@@ -1445,14 +1445,27 @@ export function createNativeScheduleGateway({ pool, runner, now = Date.now }) {
       for (let i = 0; i < 5; i++) { times.push(time); time = nextFlowCron(row.cron, row.timezone, time); }
     }
     const last = rows.filter(row => row.last_planned_at).sort((a, b) => +b.last_planned_at - +a.last_planned_at)[0];
-    return { scheduleId: scheduleIdFor(first.tenant_id, first.workspace_id, first.flow_id),
+    const starts = rows.map(row => {
+      let at = row.next_run_at;
+      const nextActionTimes = [];
+      for (let i = 0; i < 5 && !row.paused; i++) {
+        if (+at <= now()) at = nextFlowCron(row.cron, row.timezone, now());
+        nextActionTimes.push(new Date(at).toISOString());
+        at = nextFlowCron(row.cron, row.timezone, at);
+      }
+      return { triggerId: row.trigger_id, paused: row.paused, nextActionTimes, lastExecutionId: row.latest_execution_id ?? null };
+    });
+    return { starts, scheduleId: scheduleIdFor(first.tenant_id, first.workspace_id, first.flow_id),
       state: { paused: rows.every(row => row.paused) }, spec: { cronExpressions: rows.map(row => row.cron) },
       info: { nextActionTimes: times.sort((a, b) => +a - +b).slice(0, 5) },
       lastResult: last?.last_result ?? null, lastRunId: first.latest_run_id ?? last?.last_run_id ?? null,
       lastPlannedAt: last?.last_planned_at?.toISOString() ?? null };
   }
   async function rowsFor(scope) {
-    return (await pool.query(`SELECT s.*, (SELECT o.run_id FROM flow_schedule_occurrences o
+    return (await pool.query(`SELECT s.*, (SELECT r.execution_id FROM flow_schedule_occurrences o
+        JOIN flow_native_runs r ON r.run_id=o.run_id AND r.tenant_id=o.tenant_id AND r.workspace_id=o.workspace_id
+        WHERE o.tenant_id=s.tenant_id AND o.workspace_id=s.workspace_id AND o.flow_id=s.flow_id AND o.trigger_id=s.trigger_id
+        ORDER BY o.planned_at DESC LIMIT 1) AS latest_execution_id, (SELECT o.run_id FROM flow_schedule_occurrences o
         WHERE o.tenant_id=s.tenant_id AND o.workspace_id=s.workspace_id AND o.flow_id=s.flow_id AND o.run_id IS NOT NULL
         ORDER BY o.planned_at DESC LIMIT 1) AS latest_run_id
       FROM flow_schedules s JOIN flow_definitions d USING (tenant_id,workspace_id,flow_id)
@@ -1477,7 +1490,10 @@ export function createNativeScheduleGateway({ pool, runner, now = Date.now }) {
     native: true,
     async listSchedulesByPrefix({ prefix }) {
       const [tenantId, workspaceId] = prefix.split(':');
-      const rows = (await pool.query(`SELECT s.*, (SELECT o.run_id FROM flow_schedule_occurrences o
+      const rows = (await pool.query(`SELECT s.*, (SELECT r.execution_id FROM flow_schedule_occurrences o
+        JOIN flow_native_runs r ON r.run_id=o.run_id AND r.tenant_id=o.tenant_id AND r.workspace_id=o.workspace_id
+        WHERE o.tenant_id=s.tenant_id AND o.workspace_id=s.workspace_id AND o.flow_id=s.flow_id AND o.trigger_id=s.trigger_id
+        ORDER BY o.planned_at DESC LIMIT 1) AS latest_execution_id, (SELECT o.run_id FROM flow_schedule_occurrences o
         WHERE o.tenant_id=s.tenant_id AND o.workspace_id=s.workspace_id AND o.flow_id=s.flow_id AND o.run_id IS NOT NULL
         ORDER BY o.planned_at DESC LIMIT 1) AS latest_run_id
       FROM flow_schedules s JOIN flow_definitions d USING (tenant_id,workspace_id,flow_id)

@@ -631,3 +631,18 @@ for (const completed of [false, true]) test(`continue loop item events preserve 
   assert.equal(frames.filter(frame => frame.type === 'node-progress').length, 2);
   assert.deepEqual(frames.filter(frame => frame.type === 'node-status').map(frame => frame.status), completed ? ['started', 'completed'] : ['started']);
 });
+
+test('Native history returns and filters the recorded trigger when Temporal is available', async t => {
+  const h = await harness(t);
+  const started = await h.request();
+  const executionId = started.body.executionId;
+  h.respond(fake('succeeded'));
+  const all = await h.request('GET', '?backend=native');
+  assert.equal(all.body.items.find(row => row.executionId === executionId).triggerType, 'manual');
+  const manual = await h.request('GET', '?backend=native&triggerType=manual');
+  assert.equal(manual.body.items.length, 1);
+  const scheduled = await h.request('GET', '?backend=native&triggerType=cron');
+  assert.deepEqual(scheduled.body.items, []);
+  const detail = await h.request('GET', pathFor(executionId));
+  assert.equal(detail.body.triggerType, 'manual');
+});

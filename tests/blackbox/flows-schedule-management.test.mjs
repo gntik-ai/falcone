@@ -31,6 +31,7 @@ const headersFor = (tenantId, workspaceId) => ({
   'x-tenant-id': tenantId,
   'x-workspace-id': workspaceId,
   'x-auth-subject': `admin-${tenantId}`,
+  'x-actor-roles': 'workspace_admin',
 });
 
 // A not-found error shaped like the REAL @temporalio/client@1.18.1 `ScheduleNotFoundError`, so the
@@ -473,16 +474,15 @@ test('bbx-flows-sched-12: an unknown flowId schedule is a clean 404', async () =
 });
 
 // bbx-flows-sched-13: spoofing x-workspace-id to a victim's workspace does NOT reach the victim's
-// schedule — the verified tenant prefix (the caller's own tenant) is the hard boundary, so the
-// derived schedule id is `{attackerTenant}:{victimWorkspace}:{flowId}`, which does not exist.
+// schedule: the credential workspace binding rejects the mismatch before schedule lookup.
 test('bbx-flows-sched-13: x-workspace-id spoof cannot reach a foreign tenant schedule (tenant prefix is the boundary)', async () => {
   await withScheduleServer(async ({ baseUrl, temporal }) => {
     const a = await publishCronFlow(baseUrl, TEN_A, WS_A);
     // Tenant B targets A's flowId AND spoofs x-workspace-id = WS_A, but keeps its own verified tenant.
     const spoofed = { ...headersFor(TEN_B, WS_B), 'x-workspace-id': WS_A };
     const res = await fetch(`${baseUrl}${flowsBase(WS_B)}/${a.flowId}/schedule`, { headers: spoofed });
-    assert.equal(res.status, 404, 'the verified tenant prefix keeps the schedule id off A’s namespace -> 404');
-    assert.equal((await res.json()).code, 'SCHEDULE_NOT_FOUND');
+    assert.equal(res.status, 403, 'the credential workspace must match the requested workspace');
+    assert.equal((await res.json()).code, 'FORBIDDEN');
     // A's real schedule is untouched and was never read into B's response.
     assert.ok(temporal.schedules.has(a.scheduleId));
     assert.equal(temporal.schedules.get(a.scheduleId).paused, false);
@@ -548,5 +548,20 @@ test('bbx-flows-sched-16: cron is sourced from the published definition even whe
     const { items } = await (await fetch(`${baseUrl}${schedulesBase(WS_A)}`, { headers: headersFor(TEN_A, WS_A) })).json();
     const entry = items.find((s) => s.scheduleId === scheduleId);
     assert.deepEqual(entry.cron, ['*/5 * * * *'], 'list cron comes from the published definition');
+  });
+});
+
+test('Temporal starts report per-cron times and distinguish unknown last runs', async () => {
+  await withScheduleServer(async ({ baseUrl, temporal }) => {
+    const single = await publishCronFlow(baseUrl, TEN_A, WS_A);
+    temporal.schedules.get(single.scheduleId).triggers = [{ at: '2026-06-22T11:00:00Z', seq: 1 }];
+    const read = async flowId => (await fetch(`${baseUrl}${flowsBase(WS_A)}/${flowId}/schedule`, { headers: headersFor(TEN_A, WS_A) })).json();
+    assert.equal((await read(single.flowId)).starts[0].lastExecutionId, `${single.scheduleId}#trig-1`);
+    const multiple = await publishCronFlow(baseUrl, TEN_A, WS_A, 'Two crons', { ...CRON_DEF, triggers: [{ kind: 'cron', schedule: '0 9 * * *' }, { kind: 'cron', schedule: '0 10 * * *' }] });
+    const result = await read(multiple.flowId);
+    assert.equal(result.starts[0].nextActionTimes.length, 5);
+    assert.equal(result.starts[1].nextActionTimes.length, 5);
+    assert.notEqual(result.starts[0].nextActionTimes[0], result.starts[1].nextActionTimes[0]);
+    assert.ok(result.starts.every(start => start.lastRunKnown === false));
   });
 });

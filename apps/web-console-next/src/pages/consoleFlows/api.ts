@@ -1,6 +1,7 @@
 import { requestConsoleSessionJson } from '@in-falcone/console-api/session'
 
 export interface FlowSummary {
+  hasUnpublishedChanges?: boolean
   publishedVersion?: number | null
   flowId: string; name: string; status?: string; dslApiVersion?: string
   createdAt?: string; updatedAt?: string; createdBy?: string

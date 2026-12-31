@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
 import { buildTenantCollectionFixture, buildWorkspaceCollectionFixture } from '@in-falcone/console-api/fixtures'
@@ -20,6 +20,8 @@ test('disabling the designer migration restores pendingPage without designer req
   await import('../src/pages/pendingPage')
   login()
   requests = strictFetch({
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/schedule': { paused: false, cron: [], nextActionTimes: [], starts: [] },
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/webhooks': { items: [] },
     [`GET ${tenantUrl}`]: buildTenantCollectionFixture(),
     [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(),
   })
@@ -33,6 +35,8 @@ test('disabling the designer migration restores pendingPage without designer req
 test('the flows list keeps its legacy designer anchor when the designer migration is disabled', async () => {
   login()
   requests = strictFetch({
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/schedule': { paused: false, cron: [], nextActionTimes: [], starts: [] },
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/webhooks': { items: [] },
     [`GET ${tenantUrl}`]: buildTenantCollectionFixture(),
     [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(),
     [`GET ${flowsPath}`]: flowRows,
@@ -42,5 +46,5 @@ test('the flows list keeps its legacy designer anchor when the designer migratio
   expect(designer).toHaveAttribute('href', '/console/flows/f1')
   expect(isMigratedRoute('/console/flows')).toBe(true)
   expect(isMigratedRoute('/console/flows/f1')).toBe(false)
-  expect(requests.mock.mock.calls.filter(([url]) => String(url).startsWith('/v1/flows/')).map(([url, init]) => [init?.method, url])).toEqual([['GET', flowsPath]])
+  await waitFor(() => expect(requests.mock.mock.calls.filter(([url]) => String(url).startsWith('/v1/flows/')).map(([url, init]) => [init?.method, url])).toEqual([['GET', flowsPath], ['GET', `${flowsPath}/f1/schedule`], ['GET', `${flowsPath}/f1/webhooks`]]))
 })

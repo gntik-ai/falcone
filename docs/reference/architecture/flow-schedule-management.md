@@ -303,3 +303,10 @@ Rollback (ADR-0010) starts a new handover from `enabled` to the previous backend
 using the same four steps and a higher epoch. No field transfers native runs;
 existing runs stay on their original engine. Trigger registration, persistence,
 tenancy enforcement, credentials, and admission-path wiring are outside this module.
+
+The schedule read includes a `starts` list with each published trigger's identity,
+state, next times and last execution. Repeated cron expressions retain their
+publisher-assigned ordinal IDs. Paused schedules return empty `nextActionTimes`.
+The preview accepts `previewCron` and `timezone` and returns the next five times.
+Last execution pointers live in `flow_trigger_last_runs`; execution cleanup leaves
+this table intact. Pause and Resume affect all schedules and events of the flow.

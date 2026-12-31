@@ -109,5 +109,7 @@
   "deleteForbidden": "You do not have permission to delete this flow.",
   "deleteMissing": "This flow no longer exists.",
   "deleteError": "The flow could not be deleted. Try again.",
-  "deleted": "Flow {name} deleted."
+  "deleted": "Flow {name} deleted.",
+  "startsTitle": "How this flow starts",
+  "runDenied": "Your role does not allow running flows."
 }

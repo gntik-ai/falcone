@@ -106,7 +106,9 @@ export function FlowRunTriggerButton({ workspaceId, flowId, flowName, publishedV
   const { t } = useCopy(), notify = useNotify(), message = useErrorMessage()
   const [open, setOpen] = useState(false), [pending, setPending] = useState(false), [error, setError] = useState('')
   const trigger = useRef<HTMLButtonElement>(null), inFlight = useRef(false)
-  const canRun = publishedVersion !== null
+  const { can } = usePermissions()
+  const allowed = can('flow.run')
+  const canRun = publishedVersion !== null && allowed
   const [executionId, setExecutionId] = useState('')
   const runInput = useFlowRunInput(workspaceId, flowId, publishedVersion, open)
   async function confirm() {
@@ -118,6 +120,7 @@ export function FlowRunTriggerButton({ workspaceId, flowId, flowName, publishedV
     catch (cause) { if (runInput.reject(cause)) return; const failure = executionError(cause); const text = failure ? t(failure.key, { step: failure.step }) : message(cause, 'runError'); setError(text); notify(text, true); setOpen(false) }
     finally { setPending(false); inFlight.current = false }
   }
+  if (!allowed) return <Text variant="supporting">{t('starts.readonly')}</Text>
   return <><Button ref={trigger} variant="primary" disabled={!canRun || pending} title={!canRun ? t('runBlocked') : undefined} aria-label={t(canRun ? 'runNamed' : 'runDisabled', { name: flowName, reason: t('runBlocked') })} data-testid="flow-run-now-button" onClick={() => setOpen(true)}>{t(pending ? 'running' : 'run')}</Button>
     {!canRun && <Text variant="supporting">{t('runBlocked')}</Text>}
     {executionId && <Link render={<RouterLink to={executionPath(flowId, executionId)} />} tone="primary" underline="always" external={false} externalLabel="" className={focus}>{t('viewRun')}</Link>}

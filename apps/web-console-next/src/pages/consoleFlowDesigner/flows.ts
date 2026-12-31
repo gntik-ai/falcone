@@ -115,7 +115,7 @@ export interface FlowDefinition {
   name: string
   description?: string
   inputs?: Record<string, { type: string; required?: boolean; description?: string; default?: unknown }>
-  triggers?: Array<{ kind: string; schedule?: string; path?: string; eventType?: string }>
+  triggers?: import('../flowStarts/model').FlowTrigger[]
   nodes: FlowNode[]
   canvasMetadata?: CanvasMetadata
 }
