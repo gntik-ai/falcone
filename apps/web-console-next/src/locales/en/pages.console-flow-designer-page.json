@@ -1,4 +1,5 @@
 {
+  "deleteStep": "Delete step",
   "deleteInUse": "This flow is used by other published flows: {users}",
   "flows": "Flows",
   "title": "Flow designer",
@@ -62,7 +63,7 @@
   "selectNode": "Select node {id}",
   "nodeNamed": "{type}: {name}",
   "edgeNamed": "Connection from {source} to {target}",
-  "nodeDescription": "Press Enter or Space to edit, arrow keys to move and Escape to deselect.",
+  "nodeDescription": "Press Enter or Space to edit, arrow keys to move, Delete or Backspace to delete and Escape to deselect.",
   "edgeDescription": "Press Delete to remove this connection.",
   "controls": { "ariaLabel": "Canvas controls" },
   "handle": { "ariaLabel": "Connection handle" },

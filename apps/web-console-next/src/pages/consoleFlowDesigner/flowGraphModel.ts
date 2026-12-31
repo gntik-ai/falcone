@@ -201,6 +201,8 @@ export function nodesToDefinition(
 
 function rebuildNodeEdges(dsl: FlowNode, outgoing: FlowCanvasEdge[]): FlowNode {
   const nextEdge = outgoing.find((e) => e.data?.kind === 'next')
+  dsl = { ...dsl }
+  delete dsl.next
   switch (dsl.type) {
     case 'branch': {
       const armEdges = outgoing
@@ -209,17 +211,18 @@ function rebuildNodeEdges(dsl: FlowNode, outgoing: FlowCanvasEdge[]): FlowNode {
       const defaultEdge = outgoing.find((e) => e.data?.kind === 'default')
       const arms = (dsl.arms ?? []).map((arm, index) => ({
         when: arm.when,
-        next: armEdges.find((e) => (e.data?.armIndex ?? -1) === index)?.target ?? arm.next
+        next: armEdges.find((e) => (e.data?.armIndex ?? -1) === index)?.target ?? ''
       }))
       const rebuilt: FlowNode = { ...dsl, arms }
-      if (defaultEdge) (rebuilt as { default?: string }).default = defaultEdge.target
+      delete rebuilt.default
+      if (defaultEdge) rebuilt.default = defaultEdge.target
       return rebuilt
     }
     case 'parallel': {
       const branchEdges = outgoing.filter((e) => e.data?.kind === 'branch')
       const rebuilt: FlowNode = {
         ...dsl,
-        branches: branchEdges.length > 0 ? branchEdges.map((e) => e.target) : dsl.branches
+        branches: branchEdges.map((e) => e.target)
       }
       if (nextEdge) rebuilt.next = nextEdge.target
       return rebuilt
@@ -228,7 +231,7 @@ function rebuildNodeEdges(dsl: FlowNode, outgoing: FlowCanvasEdge[]): FlowNode {
       const stepEdges = outgoing.filter((e) => e.data?.kind === 'step')
       const rebuilt: FlowNode = {
         ...dsl,
-        steps: stepEdges.length > 0 ? stepEdges.map((e) => e.target) : dsl.steps
+        steps: stepEdges.map((e) => e.target)
       }
       if (nextEdge) rebuilt.next = nextEdge.target
       return rebuilt
