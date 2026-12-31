@@ -10,6 +10,7 @@ import { useSection } from './consoleKafka/hooks'
 import { Action, Empty, FailurePanel, Grid, Heading, Muted, Section, Status } from './consoleKafka/parts'
 import { Access, Detail, Metadata } from './consoleKafka/views'
 import { Publish, Stream, initialPublishForm, type PublishFields } from './consoleKafka/tools'
+import './consoleKafka/page.css'
 import type { KafkaInventory, KafkaTopicInventoryItem, KafkaQuotaStatus } from './consoleKafka/types'
 
 function Header({ inventory }: { inventory?: KafkaInventory | null }) {
@@ -66,7 +67,7 @@ function Topic({ item, back, tab, setTab, form, setForm }: { item: KafkaTopicInv
 function Inventory({ data, selected, select, remove }: { data: KafkaInventory; selected: string | null; select: (id: string) => void; remove: ((item: KafkaTopicInventoryItem, trigger: HTMLElement) => void) | null }) {
   const { t } = useCopy(), { formatValue, formatCleanupPolicy } = useFormat()
   return data.items.length ? <Grid rows={data.items} id={(item) => item.resourceId} label={t('kafkaTopics')} columns={[
-    { id: 'name', header: t('name'), cell: (item) => <div><Action aria-pressed={selected === item.resourceId} onClick={() => select(item.resourceId)}>{item.topicName}</Action><Muted>{item.physicalTopicName || item.resourceId}</Muted></div> },
+    { id: 'name', header: t('name'), cell: (item) => <div className="kafka-topic-name"><Action aria-pressed={selected === item.resourceId} onClick={() => select(item.resourceId)}>{item.topicName}</Action><Muted>{item.physicalTopicName || item.resourceId}</Muted></div> },
     { id: 'status', header: t('status'), cell: (item) => <Status value={item.provisioning?.state ?? item.status} /> }, { id: 'policy', header: t('policy'), cell: (item) => formatCleanupPolicy(item.cleanupPolicy) },
     { id: 'partitions', header: t('partitions'), cell: (item) => formatValue(item.partitionCount) }, { id: 'retention', header: t('retentionH'), cell: (item) => formatValue(item.retentionHours) }, { id: 'quota', header: t('quota'), cell: (item) => <Quota quota={item.quotaStatus} /> },
     ...(remove ? [{ id: 'actions', header: t('actions'), cell: (item: KafkaTopicInventoryItem) => <Action aria-label={t('deleteNamed', { name: item.topicName })} onClick={(event) => remove(item, event.currentTarget)}>{t('deleteTopic')}</Action> }] : []),
@@ -100,7 +101,7 @@ function Content({ workspaceId, form, setForm }: { workspaceId: string } & Publi
       { id: 'total', label: t('total'), value: String(data?.counts?.total ?? data?.counts?.topics ?? data?.items.length ?? 0), delta: undefined, trend: undefined, trendTone: undefined },
       ...(['active', 'provisioning', 'degraded'] as const).map((id) => ({ id, label: t(`counts.${id}`), value: String(data?.counts?.[id] ?? 0), delta: undefined, trend: undefined, trendTone: undefined })),
     ]} variant="strip" showTrends={false} label={t('kafkaTopics')} className="min-w-0" containerClassName="min-w-0" />}
-    <div className="grid min-w-0 gap-6 xl:grid-cols-2"><div className="min-w-0 space-y-6"><section className="min-w-0 space-y-4"><Heading title={t('kafkaTopics')} />
+    <div className="grid min-w-0 gap-6"><div className="min-w-0 space-y-6"><section className="min-w-0 space-y-4"><Heading title={t('kafkaTopics')} />
       <div hidden={true}><PageToolbar search="" defaultSearch="" onSearchChange={undefined} searchLabel="" searchPlaceholder="" filters={null} views={[]} view="" defaultView="" onViewChange={undefined} primaryAction={null} aria-label={t('kafkaTopics')} className="min-w-0" /></div>
       <Section state={state} title={t('couldNotLoadTheKafkaInventory')} loading={t('loadingInventory')} noAccess={t('youDoNotHaveAccessToTheKafkaInventory')}>{(inventory) => <Inventory data={inventory} selected={selected} select={select} remove={remove} />}</Section>
       <div role="status">{deleted && <Muted>{t('topicDeleted', { name: deleted })}</Muted>}</div>

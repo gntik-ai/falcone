@@ -59,7 +59,7 @@ export function Detail({ state: s }: { state: StorageState }) {
         {s.objects.busy && !s.objects.failure && !s.appendCursor && <Loading label={t('loading')} />}
         {s.objects.data && <>
           {s.objects.data.items.length ? <Table rows={s.objects.data.items} id={(row) => row.objectKey} label={t('objects')} columns={[
-            { id: 'key', header: t('key'), sortable: false, cell: (row) => <Action variant="ghost" aria-pressed={s.objectKey === row.objectKey} onClick={() => s.selectObject(row.objectKey)}>{row.objectKey}</Action> },
+            { id: 'key', header: t('key'), sortable: false, cell: (row) => <Action className={`storage-object-key ${focusRing}`} variant="ghost" aria-pressed={s.objectKey === row.objectKey} onClick={() => s.selectObject(row.objectKey)}>{row.objectKey}</Action> },
             { id: 'size', header: t('size'), sortable: false, cell: (row) => bytes(row.sizeBytes) ?? t('none') },
             { id: 'type', header: t('contentType'), sortable: false, cell: (row) => value(row.contentType) },
             { id: 'modified', header: t('lastModifiedAt'), sortable: false, cell: (row) => date(row.timestamps?.lastModifiedAt) },

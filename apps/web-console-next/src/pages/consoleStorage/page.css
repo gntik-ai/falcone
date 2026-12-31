@@ -1,11 +1,9 @@
 .console-storage .storage-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2rem; }
-.console-storage [data-slot="table-scroll-region"] { max-width: 100%; }
 .console-storage td, .console-storage th { white-space: normal; }
-.console-storage td button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.console-storage td button { max-width: 100%; white-space: normal; overflow-wrap: normal; }
 .console-storage pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-@media (min-width: 1280px) {
-  .console-storage .storage-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); }
-}
 
-.console-storage .storage-bucket-name { min-width: 10rem; max-width: 16rem; overflow-wrap: anywhere; }
+.console-storage .storage-bucket-name { width: 22rem; min-width: 22rem; max-width: 22rem; overflow-wrap: anywhere; }
 .console-storage .storage-bucket-name button { height: auto; text-align: start; overflow-wrap: anywhere; white-space: normal; }
+
+.console-storage .storage-object-key { width: 22rem; min-width: 22rem; max-width: 22rem; height: auto; white-space: normal; overflow-wrap: anywhere; }
