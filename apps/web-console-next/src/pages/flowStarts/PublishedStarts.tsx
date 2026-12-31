@@ -23,7 +23,11 @@ function HookRow({ workspaceId, flowId, hook, disclosed, canRun, onChanged }: { 
   const { t } = useStartCopy()
   const [secret, setSecret] = useState(disclosed?.secret), [confirm, setConfirm] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(''), [copied, setCopied] = useState(false)
   const rotating = useRef<HTMLButtonElement>(null)
-  useEffect(() => { setSecret(disclosed?.secret) }, [disclosed])
+  const [lastDisclosedSecret, setLastDisclosedSecret] = useState(disclosed?.secret)
+  if (lastDisclosedSecret !== disclosed?.secret) {
+    setLastDisclosedSecret(disclosed?.secret)
+    setSecret(disclosed?.secret)
+  }
   const address = new URL(hook.address, window.location.origin).href
   async function act(action: string) {
     if (busy) return; setBusy(true); setError('')
