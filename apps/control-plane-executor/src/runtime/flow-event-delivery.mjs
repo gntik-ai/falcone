@@ -1,3 +1,4 @@
+import { ensureTriggerLastRunSchema, recordTriggerLastRun } from './flow-trigger-last-run.mjs';
 import { createHash } from 'node:crypto';
 import pg from 'pg';
 import { isDeepStrictEqual } from 'node:util';
@@ -72,6 +73,7 @@ export function createEventDeliveryStore(pool) {
     END $$`);
     await pool.query('REVOKE ALL ON flow_event_deliveries FROM PUBLIC');
     await ensureFlowEventChainSchema(pool);
+    await ensureTriggerLastRunSchema(pool);
   }
   async function withDelivery(scope, key, callback) {
     if (!pool) {
@@ -135,7 +137,10 @@ export function createEventDeliveryStore(pool) {
     } else for (const [key, row] of memory) if (row.state.result && row.state.acknowledgedAt < cutoff) memory.delete(key);
     cleanupAt = timestamp + 3600000;
   }
-  return { ensureSchema, withDelivery, recordChain, acknowledge, cleanup, async close() { const current = lockPool; lockPool = undefined; await current?.end(); } };
+  return { ensureSchema, withDelivery, recordChain, acknowledge, cleanup,
+    async recordLastRun(reg, executionId, startedAt) {
+      if (pool) await recordTriggerLastRun(pool, { tenantId: reg.tenant_id, workspaceId: reg.workspace_id, flowId: reg.flow_id, triggerId: reg.trigger_id, executionId, startedAt });
+    }, async close() { const current = lockPool; lockPool = undefined; await current?.end(); } };
 }
 
 export function createEventDeliveryHandler({ store, prepare, send, accept, start, now = Date.now, maxDeferMs = 600000, logger = console }) {
@@ -182,6 +187,8 @@ export function createEventDeliveryHandler({ store, prepare, send, accept, start
         }
         await store.recordChain(reg, state.receipt, chainLength);
         if (accept) await accept(state.prepared, state.receipt);
+        await save(state);
+        if (state.receipt.startedAt) await store.recordLastRun?.(reg, state.receipt.executionId ?? state.prepared.workflowId ?? state.prepared.workflowIdOverride, state.receipt.startedAt);
         await finish('started');
       } catch (error) {
         // Once a receipt exists, only persistence remains: it must never become a refusal.

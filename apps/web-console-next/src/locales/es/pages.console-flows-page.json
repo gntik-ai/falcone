@@ -109,5 +109,7 @@
   "deleteForbidden": "No tienes permiso para eliminar el flujo.",
   "deleteMissing": "El flujo ya no existe.",
   "deleteError": "No se pudo eliminar el flujo. Inténtalo de nuevo.",
-  "deleted": "Flujo {name} eliminado."
+  "deleted": "Flujo {name} eliminado.",
+  "startsTitle": "Cómo se inicia este flujo",
+  "runDenied": "Tu rol no permite ejecutar flujos."
 }

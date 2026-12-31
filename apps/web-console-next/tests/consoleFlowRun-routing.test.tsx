@@ -21,6 +21,8 @@ function setup(variant = 'success', roles = ['superadmin'], status: keyof typeof
   const fresh = buildConsoleRefreshSessionFixture(); fresh.principal = initial.principal
   let count = 0
   requests = strictFetch({
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/schedule': { paused: false, cron: [], nextActionTimes: [], starts: [] },
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/webhooks': { items: [] },
     [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), 'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0],
     [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(),
     [`GET ${flowPath}`]: flowRecord,
@@ -98,6 +100,8 @@ test('a refresh rejected on the stream sends no replay, redirects to login with 
   setup('rejected-stream', ['superadmin'], 'running', () => Response.json({ code: 'UNAUTHORIZED' }, { status: 401 }))
   // Only the stream request fails; the refresh is rejected.
   requests = strictFetch({
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/schedule': { paused: false, cron: [], nextActionTimes: [], starts: [] },
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/webhooks': { items: [] },
     [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), 'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0], [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(),
     [`GET ${flowPath}`]: flowRecord, [`GET ${executionPath}`]: executionVariants.running,
     [`GET ${eventsPath}`]: () => Response.json({ code: 'UNAUTHORIZED' }, { status: 401 }),

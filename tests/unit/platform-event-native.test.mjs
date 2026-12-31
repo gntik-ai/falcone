@@ -20,7 +20,7 @@ async function fixture(t, { brokerUnavailable = false } = {}) {
   await admin.query(`CREATE SCHEMA ${schema}`);
   const pools = [0, 1].map(() => new pg.Pool({ connectionString: databaseUrl, max: 1, options: `-c search_path=${schema},public` }));
   const identity = { tenantId: schema, workspaceId: 'Beta', actorId: 'operator', roles: ['workspace_admin'] };
-  let clock = Date.now() + 10000, failSend = false, loseResponse = false, failAccept = false, failQuota = false, failOffsets = false, watermark = 0;
+  let clock = Date.now() + 10000, failSend = false, loseResponse = false, failAccept = false, failQuota = false, failOffsets = false, failStatus = false, watermark = 0;
   const acceptedDefinitions = new Map();
   const runs = new Map(), audits = [], commits = [], timers = [], registries = [], executors = [], stores = [], backends = [], handlers = [], definitionRequests = [];
   const keys = generateKeyPairSync('ed25519');
@@ -39,6 +39,7 @@ async function fixture(t, { brokerUnavailable = false } = {}) {
       fetchImpl: async (url, request) => {
         const body = request.body ? JSON.parse(request.body) : null, path = new URL(url).pathname;
         const response = (data, status = 200) => new Response(JSON.stringify(data), { status });
+        if (request.method === 'GET' && path.startsWith('/runs/')) { if (failStatus) throw new Error('Status unavailable'); const row = [...runs.values()].find(row => row.runId === path.split('/')[2]); return response({ runId: row.runId, startedAt: row.startedAt }); }
         if (request.method === 'GET') return response({ runs: [] });
         if (path === '/definitions') {
           definitionRequests.push(body);
@@ -58,7 +59,7 @@ async function fixture(t, { brokerUnavailable = false } = {}) {
         let row = runs.get(body.idempotencyKey);
         if (!row) {
           if (clock >= Date.parse(body.startBefore)) return response({ reason: 'start_expired' }, 422);
-          row = { body: structuredClone(body), runId: randomUUID() }; runs.set(body.idempotencyKey, row);
+          row = { body: structuredClone(body), runId: randomUUID(), startedAt: new Date(clock).toISOString() }; runs.set(body.idempotencyKey, row);
         } else assert.deepEqual(body, row.body, 'Retries preserve the complete native start request');
         if (loseResponse) throw new Error('Accepted response lost');
         return response({ runId: row.runId, acceptance: 'accepted' }, 201);
@@ -96,6 +97,7 @@ async function fixture(t, { brokerUnavailable = false } = {}) {
   }
   const outcomes = async () => (await pools[0].query('SELECT * FROM flow_event_deliveries ORDER BY delivery_key')).rows;
   return { pools, stores, registries, executors, backends, identity, publish, deliver, runs, audits, commits, timers, outcomes, definitionRequests,
+    failStatus(value) { failStatus = value; },
     failOffsets(value) { failOffsets = value; },
     watermark(value) { watermark = value; },
     advance(ms) { clock += ms; }, now: () => clock,
@@ -464,4 +466,54 @@ test('broker offset failure leaves cron and event triggers paused on resume', { 
   f.failOffsets(false);
   await f.executors[0].executeFlows({ ...args, operation: 'resume_schedule' }, context);
   assert.ok((await state()).every(rows => rows.every(row => !row.paused)));
+});
+
+for (const scenario of ['lost-answer', 'before-engine', 'acceptance-failure']) {
+  test(`Event last run uses engine creation time across ${scenario} and survives delivery retention`, { skip: !databaseUrl }, async t => {
+    const f = await fixture(t); await f.publish();
+    if (scenario === 'before-engine') f.failSend(true);
+    else if (scenario === 'lost-answer') f.loseResponse(true);
+    else f.failAccept(true);
+    await f.deliver('1');
+    f.failSend(false); f.loseResponse(false); f.failAccept(false); f.advance(1000);
+    await f.deliver('2');
+    const b = [...f.runs.values()].at(-1);
+    f.advance(2000); await f.deliver('1', { order: 1 }, {}, 1);
+    const expected = scenario === 'before-engine' ? [...f.runs.values()].at(-1) : b;
+    const read = async () => (await f.pools[0].query('SELECT l.execution_id,l.started_at,r.run_id FROM flow_trigger_last_runs l JOIN flow_native_runs r ON r.execution_id=l.execution_id')).rows[0];
+    const last = await read();
+    assert.equal(last.run_id, expected.runId);
+    assert.equal(last.started_at.toISOString(), expected.startedAt);
+    f.advance(31 * 86400000);
+    const deliveries = createEventDeliveryStore(f.pools[0]);
+    await deliveries.acknowledge((await f.outcomes()).map(row => row.delivery_key), f.now() - 31 * 86400000);
+    await deliveries.cleanup(f.now()); await deliveries.close();
+    assert.equal((await f.outcomes()).length, 0);
+    assert.deepEqual(await read(), last);
+  });
+}
+
+test('Published event starts on one topic retain distinct last runs and expose waiting rows', { skip: !databaseUrl }, async t => {
+  const f = await fixture(t); await f.publish('flow', [trigger('beta-events', { order: 1 }), trigger('beta-events', { order: 2 })]);
+  await f.deliver('1', { order: 1 }); f.advance(1000); await f.deliver('2', { order: 2 });
+  const result = await f.executors[0].executeFlows({ operation: 'get_schedule', identity: f.identity, flowId: 'flow' });
+  assert.equal(result.starts.length, 2);
+  assert.ok(result.starts.every(row => row.kind === 'platform-event' && row.topic === 'beta-events' && row.lastExecutionId && row.nextActionTimes.length === 0));
+  assert.notEqual(result.starts[0].lastExecutionId, result.starts[1].lastExecutionId);
+});
+
+test('A failed display status read leaves an accepted event recorded and acknowledged', { skip: !databaseUrl }, async t => {
+  const f = await fixture(t); await f.publish();
+  await f.deliver('1');
+  const previous = (await f.executors[0].executeFlows({ operation: 'get_schedule', identity: f.identity, flowId: 'flow' })).starts[0].lastExecutionId;
+  f.advance(1000); f.failStatus(true);
+  await f.deliver('2');
+  assert.equal(f.runs.size, 2);
+  assert.equal((await f.pools[0].query('SELECT * FROM flow_native_runs')).rowCount, 2);
+  assert.ok((await f.outcomes()).every(row => row.state.result === 'started'));
+  assert.equal(f.commits.length, 2);
+  const current = (await f.executors[0].executeFlows({ operation: 'get_schedule', identity: f.identity, flowId: 'flow' })).starts[0].lastExecutionId;
+  assert.ok(current);
+  assert.notEqual(current, previous);
+  assert.equal(current, (await f.pools[0].query('SELECT execution_id FROM flow_native_runs WHERE run_id=$1', [[...f.runs.values()].at(-1).runId])).rows[0].execution_id);
 });

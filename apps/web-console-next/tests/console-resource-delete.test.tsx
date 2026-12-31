@@ -74,6 +74,8 @@ const topicPath = `/v1/events/topics/${topic.resourceId}`
 function kafkaSetup(remove: () => Response) {
   let removed = false
   requests = strictFetch({
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/schedule': { paused: false, cron: [], nextActionTimes: [], starts: [] },
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/webhooks': { items: [] },
     [`GET ${paths.inventory}`]: () => Response.json(removed ? fixtures['kafka:inventory-empty'] : inventory),
     [`GET ${paths.bridge}`]: fixtures['kafka:bridge-1'],
     [`DELETE ${topicPath}`]: () => { const response = remove(); removed = response.ok; return response },
@@ -104,6 +106,8 @@ test.each([['es', registryEs], ['en', registryEn]] as const)('the function regis
   await i18n.changeLanguage(locale)
   let removed = false
   requests = strictFetch({
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/schedule': { paused: false, cron: [], nextActionTimes: [], starts: [] },
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/webhooks': { items: [] },
     [`GET ${functionsPath}`]: () => Response.json(removed ? { items: functionRows.items.slice(1), total: functionRows.items.length - 1 } : functionRows),
     [`DELETE ${functionPath}`]: () => { removed = true; return Response.json({ deleted: true }) },
   })
@@ -118,6 +122,8 @@ test.each([['es', registryEs], ['en', registryEn]] as const)('the function regis
 test('the function registry explains a missing function and reloads on close', async () => {
   let reads = 0
   requests = strictFetch({
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/schedule': { paused: false, cron: [], nextActionTimes: [], starts: [] },
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/webhooks': { items: [] },
     [`GET ${functionsPath}`]: () => { reads += 1; return Response.json(functionRows) },
     [`DELETE ${functionPath}`]: () => Response.json({ code: 'FUNCTION_NOT_FOUND' }, { status: 404 }),
   })
@@ -136,6 +142,8 @@ test.each([['es', flowsEs], ['en', flowsEn]] as const)('the flow list deletes a 
   await i18n.changeLanguage(locale)
   let removed = false
   requests = strictFetch({
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/schedule': { paused: false, cron: [], nextActionTimes: [], starts: [] },
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/webhooks': { items: [] },
     [`GET ${flowsPath}`]: () => Response.json(removed ? { items: flowRows.items.slice(1) } : flowRows),
     [`DELETE ${listDeletePath}`]: () => { removed = true; return Response.json({ removed: true }) },
   })
@@ -148,7 +156,9 @@ test.each([['es', flowsEs], ['en', flowsEn]] as const)('the flow list deletes a 
 
 test.each([['es', flowsEs], ['en', flowsEn]] as const)('the flow list explains FLOW_HAS_ACTIVE_EXECUTIONS in %s', async (locale, copy) => {
   await i18n.changeLanguage(locale)
-  requests = strictFetch({ [`GET ${flowsPath}`]: flowRows, [`DELETE ${listDeletePath}`]: conflict })
+  requests = strictFetch({
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/schedule': { paused: false, cron: [], nextActionTimes: [], starts: [] },
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/webhooks': { items: [] }, [`GET ${flowsPath}`]: flowRows, [`DELETE ${listDeletePath}`]: conflict })
   open(<ConsoleFlowsPage />)
   const dialog = await confirmDelete(await screen.findByRole('button', { name: fill(copy.deleteNamed, flow.name) }), flow.name, copy)
   expect(await within(dialog).findByRole('alert')).toHaveTextContent(copy.deleteActive)
@@ -160,7 +170,9 @@ const openDesigner = () => open(<ConsoleFlowDesignerPage />, '/console/flows/f1'
 
 test.each([['es', designerEs], ['en', designerEn]] as const)('the designer deletes the flow and returns to the list in %s', async (locale, copy) => {
   await i18n.changeLanguage(locale)
-  requests = strictFetch({ ...designerRoutes, [`DELETE ${flowPath}`]: { removed: true } })
+  requests = strictFetch({
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/schedule': { paused: false, cron: [], nextActionTimes: [], starts: [] },
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/webhooks': { items: [] }, ...designerRoutes, [`DELETE ${flowPath}`]: { removed: true } })
   openDesigner()
   await confirmDelete(await screen.findByRole('button', { name: fill(copy.deleteNamed, flowRecord.name) }), flowRecord.name, copy)
   await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/console\/flows$/))
@@ -169,7 +181,9 @@ test.each([['es', designerEs], ['en', designerEn]] as const)('the designer delet
 
 test.each([['es', designerEs], ['en', designerEn]] as const)('the designer explains FLOW_HAS_ACTIVE_EXECUTIONS in %s', async (locale, copy) => {
   await i18n.changeLanguage(locale)
-  requests = strictFetch({ ...designerRoutes, [`DELETE ${flowPath}`]: conflict })
+  requests = strictFetch({
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/schedule': { paused: false, cron: [], nextActionTimes: [], starts: [] },
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/webhooks': { items: [] }, ...designerRoutes, [`DELETE ${flowPath}`]: conflict })
   openDesigner()
   const dialog = await confirmDelete(await screen.findByRole('button', { name: fill(copy.deleteNamed, flowRecord.name) }), flowRecord.name, copy)
   expect(await within(dialog).findByRole('alert')).toHaveTextContent(copy.deleteActive)
@@ -184,7 +198,9 @@ test.each(['tenant_viewer', 'tenant_developer'])('%s is offered no delete action
   await screen.findByText(topic.topicName, { selector: 'button' })
   expect(screen.queryByRole('button', { name: fill(kafkaEn.deleteNamed, topic.topicName) })).toBeNull()
   kafka.unmount()
-  requests = strictFetch({ [`GET ${functionsPath}`]: functionRows, [`GET ${flowsPath}`]: flowRows, ...designerRoutes })
+  requests = strictFetch({
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/schedule': { paused: false, cron: [], nextActionTimes: [], starts: [] },
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/webhooks': { items: [] }, [`GET ${functionsPath}`]: functionRows, [`GET ${flowsPath}`]: flowRows, ...designerRoutes })
   const registry = open(<ConsoleFunctionRegistryPage />)
   await screen.findByText(fn.name)
   expect(screen.queryByRole('button', { name: fill(registryEn.deleteNamed, fn.name) })).toBeNull()
@@ -203,7 +219,9 @@ test.each(['en', 'es'] as const)('both flow deletion actions name published user
   await i18n.changeLanguage(locale)
   const message = 'Parent (parent)'
   const refusal = () => Response.json({ code: 'FLOW_IN_USE', message: 'Flow is used by Parent (parent@1)', detail: { users: [{ flowId: 'parent', name: 'Parent', version: 1 }] } }, { status: 409 })
-  requests = strictFetch({ [`GET ${flowsPath}`]: flowRows, [`DELETE ${listDeletePath}`]: refusal, ...designerRoutes, [`DELETE ${flowPath}`]: refusal })
+  requests = strictFetch({
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/schedule': { paused: false, cron: [], nextActionTimes: [], starts: [] },
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/webhooks': { items: [] }, [`GET ${flowsPath}`]: flowRows, [`DELETE ${listDeletePath}`]: refusal, ...designerRoutes, [`DELETE ${flowPath}`]: refusal })
   const listCopy = locale === 'en' ? flowsEn : flowsEs
   const designerCopy = locale === 'en' ? designerEn : designerEs
   const list = open(<ConsoleFlowsPage />)

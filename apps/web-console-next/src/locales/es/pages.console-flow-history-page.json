@@ -25,7 +25,8 @@
     "manual": "Manual",
     "cron": "Programado",
     "webhook": "Webhook",
-    "platform_event": "Evento de plataforma"
+    "platform_event": "Evento de plataforma",
+    "unknown": "Desconocido"
   },
   "execution": "Ejecución",
   "executionId": "{id}…",

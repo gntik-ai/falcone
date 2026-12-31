@@ -26,7 +26,7 @@ async function screenshot(parity, info, name) {
   const body = await parity.page.screenshot({ fullPage: true, animations: 'disabled' });
   await info.attach(`${name}-${parity.locale}-sha256-${createHash('sha256').update(body).digest('hex')}`, { body, contentType: 'image/png' });
 }
-for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
+for (const locale of ['es', 'en']) for (const width of [360, 768, 1280]) {
   test.describe(`console-flow-designer-page | superadmin | ${locale} | ${width}`, () => {
     test.use({ role: 'superadmin', locale, viewport: { width, height: 900 }, pageEndpoints: manifest.endpoints });
     test.beforeEach(async ({ parity }) => {
@@ -148,12 +148,14 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
       await check.assertRuntimeHealth(parity);
     });
     test('responsive', async ({ parity }) => {
-      await open(parity); await ready(parity);
+      await open(parity, 'published'); await ready(parity);
+      await expect(surface(parity).getByText(/ · orders · /)).toBeVisible();
       for (const mode of ['canvas', 'yaml', 'side-by-side']) { await tab(parity, mode); await check.assertResponsive(parity, width); }
       if (width === 1280) { await expect(surface(parity).getByRole('complementary', { name: copy(parity).palette })).toBeVisible(); await expect(surface(parity).getByRole('complementary', { name: copy(parity).inspector })).toBeVisible(); }
     });
     test('visual-review', async ({ parity }, info) => {
-      await open(parity); await ready(parity);
+      await open(parity, 'published'); await ready(parity);
+      await expect(surface(parity).getByText(/ · orders · /)).toBeVisible();
       for (const mode of ['canvas', 'yaml', 'side-by-side']) { await tab(parity, mode); if (mode !== 'canvas') await expect(parity.page.locator('.monaco-editor')).toBeVisible(); await screenshot(parity, info, mode); }
       await tab(parity, 'canvas');
       await parity.page.locator('.react-flow__node[data-id="task"]').focus(); await parity.page.keyboard.press('Enter');

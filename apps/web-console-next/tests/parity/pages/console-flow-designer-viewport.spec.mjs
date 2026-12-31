@@ -4,7 +4,7 @@ import manifest, { flowRecord } from './console-flow-designer-page.manifest.ts';
 test.use({ role: 'superadmin', locale: 'en', pageEndpoints: manifest.endpoints });
 
 test('flow designer canvas has non-zero width at phone, tablet and desktop viewports', async ({ parity }) => {
-  for (const width of [390, 768, 1024]) {
+  for (const width of [360, 768, 1024]) {
     await parity.page.setViewportSize({ width, height: 900 });
     await parity.open(manifest.route);
     await expect(parity.page.getByRole('heading', { name: flowRecord.name, exact: true })).toBeVisible();

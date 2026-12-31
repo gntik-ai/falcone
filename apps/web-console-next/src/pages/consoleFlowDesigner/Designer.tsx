@@ -19,6 +19,9 @@ import { getFlow, isFlowApiError, publishFlow, updateFlowDraft, type FlowDefinit
 import type { FlowDefinition, FlowNode, TaskTypeDescriptor, ValidationError } from './flows'
 import { describeFlowValidationError } from './validation-errors'
 import { DeleteFlowAction } from './DeleteFlowAction'
+import { PublishedStarts } from '../flowStarts/PublishedStarts'
+import type { PublishedHook } from '../flowStarts/api'
+import { TriggerPanel, currentStartDrafts, invalidStartDrafts, type StartDrafts } from '../flowStarts/TriggerPanel'
 import './page.css'
 
 type DesignerNode = Node<FlowCanvasNodeData>
@@ -91,9 +94,12 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
   const [serverErrors, setServerErrors] = useState<ValidationError[]>([])
   const [interactionProblems, setInteractionProblems] = useState<FlowProblem[]>([])
   const [dirty, setDirty] = useState(false)
+  const [startDrafts, setStartDrafts] = useState<StartDrafts>({})
   const [saving, setSaving] = useState(false)
   const [publishing, setPublishing] = useState(false)
   const [savedAt, setSavedAt] = useState<string | null>(null)
+  const [publishedHooks, setPublishedHooks] = useState<PublishedHook[]>([])
+  const [startsRefresh, setStartsRefresh] = useState(0)
   const [publishedVersion, setPublishedVersion] = useState<number | null>(null)
 
   // YAML view state. The canvas and YAML are two views of one canonical document; YAML edits
@@ -113,6 +119,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
 
   const resetFromRecord = useCallback((loaded: FlowDefinitionRecord) => {
     const definition = normalizeDefinition(loaded.definition, loaded.name || loaded.flowId)
+    setStartDrafts({})
     setRecord(loaded)
     setPublishedVersion(loaded.publishedVersion ?? null)
     setNodes(definitionToNodes(definition) as DesignerNode[])
@@ -120,7 +127,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
     setServerErrors([])
     setInteractionProblems([])
     setDirty(false)
-    setYamlText(serializeFlowToYaml(definition))
+    setYamlText(serializeFlowToYaml(definition, loaded.definitionYaml ?? undefined))
     setYamlValidity({ parseable: true, valid: true, markers: [] })
   }, [])
 
@@ -165,7 +172,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
   // comment-free serialisation).
   useEffect(() => {
     if (viewMode === 'canvas') {
-      setYamlText(serializeFlowToYaml(currentDefinition))
+      setYamlText(previous => serializeFlowToYaml(currentDefinition, previous))
     }
   }, [viewMode, currentDefinition])
 
@@ -443,9 +450,17 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
     return currentDefinition
   }, [viewMode, yamlText, currentDefinition])
 
+  const settingsDefinition = useMemo(() => resolveDefinitionToSave(), [resolveDefinitionToSave])
+  const activeStartDrafts = currentStartDrafts(startDrafts, settingsDefinition)
+  const invalidStarts = invalidStartDrafts(activeStartDrafts)
+  useEffect(() => {
+    if (activeStartDrafts !== startDrafts) setStartDrafts(activeStartDrafts)
+  }, [activeStartDrafts, startDrafts])
+
   const saveDraft = useCallback(async (): Promise<boolean> => {
     // Graceful-degradation guard: never PATCH /flows/:id while the YAML editor holds an
     // invalid document. The stored draft keeps its last-valid value.
+    if (invalidStarts) return false
     const definitionToSave = resolveDefinitionToSave()
     if (definitionToSave === null) {
       setLoadError(t('invalidYaml')); notify(t('invalidYaml'), true)
@@ -454,7 +469,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
     setSaving(true)
     setLoadError(null)
     try {
-      const saved = await updateFlowDraft(workspaceId, flowId, { definition: definitionToSave })
+      const saved = await updateFlowDraft(workspaceId, flowId, { definition: definitionToSave, definitionYaml: serializeFlowToYaml(definitionToSave, yamlText) })
       setRecord(saved)
       setServerErrors([])
       setDirty(false)
@@ -468,7 +483,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
     } finally {
       setSaving(false)
     }
-  }, [workspaceId, flowId, resolveDefinitionToSave, applyServerRejection, notify, t])
+  }, [workspaceId, flowId, resolveDefinitionToSave, applyServerRejection, notify, t, yamlText, invalidStarts])
 
   const revert = useCallback(async () => {
     const loaded = await load()
@@ -487,7 +502,9 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
       if (!saved) return
       const result = await publishFlow(workspaceId, flowId)
       setPublishedVersion(result.version)
-      setRecord((current) => (current ? { ...current, publishedVersion: result.version } : current))
+      setPublishedHooks(result.triggers?.publicWebhooks ?? result.triggers?.webhooks?.filter(value => Boolean(value.address && value.secret)) ?? [])
+      setStartsRefresh(value => value + 1)
+      setRecord((current) => (current ? { ...current, hasUnpublishedChanges: false, publishedVersion: result.version } : current))
       notify(t('published', { version: result.version }))
       setServerErrors([])
     } catch (error) {
@@ -565,7 +582,6 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
   </div>
   if (loadFailure && record === null) return <section><h1 className="text-lg font-semibold">{t('title')}</h1><LoadFailure error={loadFailure} retry={() => void load()} /></section>
   if (loading && record === null) return <Loading />
-  const settingsDefinition = resolveDefinitionToSave()
   const status = record?.status?.trim() || 'draft'
   const statusLabel = ['draft', 'published', 'archived', 'failed'].includes(status) ? t(`status.${status}`) : status
   return <CanvasLayout embedded={true} fullScreen={false} mainId="flow-designer-canvas" mainLabel={t('view')} skipLinkLabel={t('canvas')} className="console-flow-designer min-w-0" data-testid="console-flow-designer-page"
@@ -573,7 +589,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
     paletteOpen={paletteOpen} defaultPaletteOpen={true} onPaletteOpenChange={setPaletteOpen} paletteLabel={t('palette')}
     palette={<FlowPalette workspaceId={workspaceId} onCatalogLoaded={setTaskTypes} onInsert={onInsert} />}
     inspectorOpen={inspectorOpen} defaultInspectorOpen={true} onInspectorOpenChange={setInspectorOpen} inspectorLabel={t('inspector')}
-    inspector={selectedNode && viewMode !== 'yaml' ? <div onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); const id = selectedNode.id; setNodes((current) => current.map((node) => ({ ...node, selected: false }))); requestAnimationFrame(() => focusNode(id)) } }}><NodePropertyPanel workspaceId={workspaceId} key={selectedNode.id} node={selectedNode} taskTypes={taskTypes} stepIds={nodes.map((node) => node.id)} onChangeDsl={onChangeDsl} /></div> : settingsDefinition ? <FlowSettings workspaceId={workspaceId} definition={settingsDefinition} taskTypes={taskTypes} onChange={(definition) => { if (viewMode !== 'canvas') setYamlText(serializeFlowToYaml(definition)); else setRecord(current => current ? { ...current, definition } : current); setDirty(true) }} /> : <Text variant="body" tone="muted">{t('inspectorEmpty')}</Text>}
+    inspector={selectedNode && viewMode !== 'yaml' ? <div onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); const id = selectedNode.id; setNodes((current) => current.map((node) => ({ ...node, selected: false }))); requestAnimationFrame(() => focusNode(id)) } }}><NodePropertyPanel workspaceId={workspaceId} key={selectedNode.id} node={selectedNode} taskTypes={taskTypes} stepIds={nodes.map((node) => node.id)} onChangeDsl={onChangeDsl} /></div> : settingsDefinition ? <><FlowSettings workspaceId={workspaceId} definition={settingsDefinition} taskTypes={taskTypes} onChange={(definition) => { if (viewMode !== 'canvas') setYamlText(previous => serializeFlowToYaml(definition, previous)); else setRecord(current => current ? { ...current, definition } : current); setServerErrors([]); setDirty(true) }} /><div className="p-3"><TriggerPanel drafts={startDrafts} onDraftsChange={setStartDrafts} workspaceId={workspaceId} flowId={flowId} definition={settingsDefinition} nativeFlow={record?.nativeFlow ?? false} yaml={yamlText} errors={serverErrors} onChange={definition => { if (viewMode !== 'canvas') setYamlText(previous => serializeFlowToYaml(definition, previous)); else setRecord(current => current ? { ...current, definition } : current); setServerErrors([]); setDirty(true) }} /></div></> : <Text variant="body" tone="muted">{t('inspectorEmpty')}</Text>}
     console={allProblems.length ? <FlowProblemsPanel problems={allProblems} onSelectNode={selectNode} /> : null} consoleLabel={t('problems', { count: allProblems.length })} consoleActions={null}
     consoleOpen={consoleOpen} defaultConsoleOpen={true} onConsoleOpenChange={setConsoleOpen}
     header={<div className="min-w-0 w-full space-y-3">
@@ -588,11 +604,14 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
       <div role="group" aria-label={t('actions')} className="flex min-w-0 flex-wrap items-center gap-2">
         <FlowRunTriggerButton workspaceId={workspaceId} flowId={flowId} flowName={record?.name ?? flowId} publishedVersion={publishedVersion} />
         <Link href={`/console/flows/${encodeURIComponent(flowId)}/runs`} tone="primary" underline="always" external={false} externalLabel="" aria-label={t('historyNamed', { name: record?.name ?? flowId })} className={focus}>{t('history')}</Link>
+        {invalidStarts && <p id="invalid-starts-reason" role="alert">{t('starts.invalidMatches')}</p>}
         <Button variant="ghost" disabled={saving || publishing} onClick={() => void revert()}>{t('revert')}</Button>
-        <Button variant="secondary" disabled={saving || publishing} onClick={() => void saveDraft()} data-testid="save-draft-button">{t(saving ? 'saving' : 'save')}</Button>
-        <Button variant="primary" disabled={saving || publishing || blockingErrors > 0} title={blockingErrors > 0 ? t('publishBlocked') : undefined} onClick={() => void publish()} data-testid="publish-button">{t(publishing ? 'publishing' : 'publish')}</Button>
+        <Button aria-describedby={invalidStarts ? "invalid-starts-reason" : undefined} variant="secondary" disabled={saving || publishing || invalidStarts} onClick={() => void saveDraft()} data-testid="save-draft-button">{t(saving ? 'saving' : 'save')}</Button>
+        <Button aria-describedby={invalidStarts ? "invalid-starts-reason" : undefined} variant="primary" disabled={saving || publishing || invalidStarts || blockingErrors > 0} title={blockingErrors > 0 ? t('publishBlocked') : undefined} onClick={() => void publish()} data-testid="publish-button">{t(publishing ? 'publishing' : 'publish')}</Button>
         <DeleteFlowAction workspaceId={workspaceId} flowId={flowId} flowName={record?.name ?? flowId} disabled={saving || publishing} />
       </div>
+      {publishedVersion !== null && (dirty || record?.hasUnpublishedChanges) && <p>{t('starts.published')}</p>}
+      <PublishedStarts workspaceId={workspaceId} flowId={flowId} publishedVersion={publishedVersion} publishedHooks={publishedHooks} refreshKey={startsRefresh} />
       {loadError && <div data-testid="designer-error-banner"><Callout message={loadError} /></div>}
     </div>}>
     <div className={`designer-views flex h-full min-w-0 ${viewMode === 'side-by-side' ? 'flex-col xl:flex-row' : ''}`}>

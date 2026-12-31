@@ -809,6 +809,7 @@ function buildRoutes(registry, apiKeyStore, mongoExecutor, eventsExecutor, funct
         runFlows(flowExecutor, {
           operation: 'list_executions', identity: c.identity, flowId: f,
           backend: c.url.searchParams.get('backend') ?? undefined,
+          triggerType: c.url.searchParams.get('triggerType') ?? undefined,
           page: pageFromQuery(c.url.searchParams),
           status: c.url.searchParams.get('status') ?? undefined,
           // A client-supplied visibility query/filter is captured but NEVER trusted: the executor
@@ -835,7 +836,7 @@ function buildRoutes(registry, apiKeyStore, mongoExecutor, eventsExecutor, funct
       ['GET', new RegExp(`${fls}$`), templates.fls, ([w], c) =>
         runFlows(flowExecutor, { operation: 'list_schedules', identity: c.identity }, 200)],
       ['GET', new RegExp(`${fl}/([^/]+)/schedule$`), `${templates.fl}/{flowId}/schedule`, ([w, f], c) =>
-        runFlows(flowExecutor, { operation: 'get_schedule', identity: c.identity, flowId: f }, 200)],
+        runFlows(flowExecutor, { operation: c.url.searchParams.has('previewCron') ? 'preview_schedule' : 'get_schedule', identity: c.identity, flowId: f, schedule: c.url.searchParams.get('previewCron'), timezone: c.url.searchParams.get('timezone') }, 200)],
       ['POST', new RegExp(`${fl}/([^/]+)/schedule/pause$`), `${templates.fl}/{flowId}/schedule/pause`, ([w, f], c) =>
         runFlows(flowExecutor, { operation: 'pause_schedule', identity: c.identity, flowId: f }, 200)],
       ['POST', new RegExp(`${fl}/([^/]+)/schedule/resume$`), `${templates.fl}/{flowId}/schedule/resume`, ([w, f], c) =>

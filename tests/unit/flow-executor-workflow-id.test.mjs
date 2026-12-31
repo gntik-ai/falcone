@@ -177,3 +177,16 @@ test('ut-wfid-08: a foreign tenant is still rejected on a schedule-fired id (404
     await executor.close().catch(() => {});
   }
 });
+
+for (const kind of ['Webhook', 'Event']) {
+  test(`${kind} acceptance records the run before a failing display status read`, async () => {
+    const calls = [];
+    const executor = createFlowExecutor({ logger: { error() {} } });
+    const backend = {
+      [`accept${kind}Start`]: async () => { calls.push('accepted'); },
+      confirmedStartTime: async () => { calls.push('status'); throw new Error('Status unavailable'); },
+    };
+    await executor[`accept${kind}Start`]({ backend: 'native' }, {}, backend);
+    assert.deepEqual(calls, ['accepted', 'status']);
+  });
+}

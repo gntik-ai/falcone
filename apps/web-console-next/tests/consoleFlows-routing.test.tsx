@@ -20,6 +20,9 @@ function setup(roles = ['superadmin'], variant = 'success', action = 'GET') {
   const initial = login(roles, ['synthetic-tenant']), fresh = buildConsoleRefreshSessionFixture(); fresh.principal = initial.principal
   let attempts = 0
   requests = strictFetch({
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1': { flowId: 'f1', nativeFlow: false },
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/schedule': { paused: false, cron: [], nextActionTimes: [], starts: [] },
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/webhooks': { items: [] },
     [`GET ${flowsPath}/f1/versions/1`]: { definition: {} },
     [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), 'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0], [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(),
     [`GET ${flowsPath}`]: () => action === 'GET' && (variant === 'repeat' || ++attempts === 1) && variant !== 'success' ? Response.json({}, { status: 401 }) : Response.json(flowRows),
@@ -96,7 +99,10 @@ test.each(['GET', 'POST'])('%s rejected refresh has no replay and redirects with
 
 test('workspace retry clears the error and fetches workspaces once, without tenants or flows', async () => {
   login(); let attempts = 0; const workspace = buildWorkspaceCollectionFixture().items[0]
-  requests = strictFetch({ [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), 'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0], [`GET ${workspaceUrl('synthetic-tenant')}`]: () => ++attempts === 1 ? Response.json({}, { status: 500 }) : Response.json({ items: [workspace, { ...workspace, workspaceId: 'synthetic-other', displayName: 'Other workspace' }] }) })
+  requests = strictFetch({
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1': { flowId: 'f1', nativeFlow: false },
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/schedule': { paused: false, cron: [], nextActionTimes: [], starts: [] },
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/webhooks': { items: [] }, [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), 'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0], [`GET ${workspaceUrl('synthetic-tenant')}`]: () => ++attempts === 1 ? Response.json({}, { status: 500 }) : Response.json({ items: [workspace, { ...workspace, workspaceId: 'synthetic-other', displayName: 'Other workspace' }] }) })
   open(); const heading = await screen.findByRole('heading', { name: es.workspaceError }, routeWait)
   fireEvent.click(within(heading.closest('section')!).getByRole('button', { name: es.retry }))
   await screen.findByRole('combobox', { name: es.workspaceLabel }, routeWait)
@@ -111,7 +117,10 @@ function ContextProbe() {
 }
 test('the provider exposes optional workspace retry and clears its error while the request is pending', async () => {
   const session = login(); let attempts = 0; let complete!: (response: Response) => void
-  requests = strictFetch({ [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), 'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0], [`GET ${workspaceUrl('synthetic-tenant')}`]: () => ++attempts === 1 ? Response.json({}, { status: 500 }) : new Promise<Response>((resolve) => { complete = resolve }) })
+  requests = strictFetch({
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1': { flowId: 'f1', nativeFlow: false },
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/schedule': { paused: false, cron: [], nextActionTimes: [], starts: [] },
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/webhooks': { items: [] }, [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), 'GET /v1/tenants/synthetic-tenant': buildTenantCollectionFixture().items[0], [`GET ${workspaceUrl('synthetic-tenant')}`]: () => ++attempts === 1 ? Response.json({}, { status: 500 }) : new Promise<Response>((resolve) => { complete = resolve }) })
   render(<MemoryRouter><SessionProvider value={session}><ConsoleContextProvider><ContextProbe /></ConsoleContextProvider></SessionProvider></MemoryRouter>)
   await waitFor(() => expect(screen.getByTestId('context')).toHaveTextContent('"status":500'))
   fireEvent.click(screen.getByRole('button', { name: 'Reload workspaces' }))

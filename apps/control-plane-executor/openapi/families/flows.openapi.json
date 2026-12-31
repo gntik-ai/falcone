@@ -100,6 +100,9 @@
           "flowId": {
             "type": "string"
           },
+          "hasUnpublishedChanges": {
+            "type": "boolean"
+          },
           "name": {
             "type": "string"
           },
@@ -168,6 +171,24 @@
           "status": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "triggerType": {
+            "description": "What started the run. Older records report unknown.",
+            "enum": [
+              "manual",
+              "cron",
+              "webhook",
+              "platform_event",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "type": [
+              "string",
+              "number",
               "null"
             ]
           },
@@ -263,6 +284,60 @@
           },
           "scheduleId": {
             "type": "string"
+          },
+          "starts": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "type": "string"
+                },
+                "lastExecutionId": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "lastRunKnown": {
+                  "type": "boolean"
+                },
+                "lastStartedAt": {
+                  "format": "date-time",
+                  "nullable": true,
+                  "type": "string"
+                },
+                "nextActionTimes": {
+                  "items": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "paused": {
+                  "type": "boolean"
+                },
+                "schedule": {
+                  "type": "string"
+                },
+                "timezone": {
+                  "type": "string"
+                },
+                "topic": {
+                  "type": "string"
+                },
+                "triggerId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "triggerId",
+                "kind",
+                "paused",
+                "nextActionTimes",
+                "lastExecutionId",
+                "lastStartedAt"
+              ],
+              "type": "object"
+            },
+            "type": "array"
           },
           "workspaceId": {
             "type": "string"
@@ -518,6 +593,12 @@
             "type": "string"
           },
           "lastResult": {
+            "nullable": true,
+            "type": "string"
+          },
+          "lastStartedAt": {
+            "description": "Engine creation time of the last accepted run; independent of delivery diagnostics.",
+            "format": "date-time",
             "nullable": true,
             "type": "string"
           },
@@ -1019,38 +1100,7 @@
                   "properties": {
                     "items": {
                       "items": {
-                        "additionalProperties": false,
-                        "properties": {
-                          "id": {
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "name": {
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "state": {
-                            "enum": [
-                              "draft",
-                              "published",
-                              "archived"
-                            ],
-                            "type": "string"
-                          },
-                          "updatedAt": {
-                            "format": "date-time",
-                            "type": "string"
-                          },
-                          "version": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "id",
-                          "name",
-                          "state"
-                        ],
-                        "type": "object"
+                        "$ref": "#/components/schemas/ConsoleFlowDefinition"
                       },
                       "type": "array"
                     },
@@ -1740,6 +1790,33 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The backend of the selected flow.",
+            "in": "query",
+            "name": "backend",
+            "schema": {
+              "enum": [
+                "native",
+                "temporal"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by the recorded start source.",
+            "in": "query",
+            "name": "triggerType",
+            "schema": {
+              "enum": [
+                "manual",
+                "cron",
+                "webhook",
+                "platform_event",
+                "unknown"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -2027,6 +2104,10 @@
                       ]
                     },
                     "status": {
+                      "type": "string"
+                    },
+                    "triggerType": {
+                      "description": "Recorded start source, or unknown for an older run.",
                       "type": "string"
                     },
                     "version": {
@@ -2936,6 +3017,22 @@
               "minLength": 1,
               "type": "string"
             }
+          },
+          {
+            "description": "Preview the next five times for a draft cron without changing the published schedule.",
+            "in": "query",
+            "name": "previewCron",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "IANA time zone for previewCron.",
+            "in": "query",
+            "name": "timezone",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -2943,7 +3040,29 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ConsoleFlowSchedule"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ConsoleFlowSchedule"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "nextActionTimes": {
+                          "items": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "maxItems": 5,
+                          "minItems": 5,
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "nextActionTimes"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },

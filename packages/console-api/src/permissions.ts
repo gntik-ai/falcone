@@ -37,6 +37,7 @@ export type PermissionAction =
   | 'function.rollback'
   | 'tenant.audit.read'
   | 'flow.approval.decide'
+  | 'flow.run'
 
 export type ConsoleRoleTone = 'read-only' | 'write-capable' | 'unknown'
 
@@ -163,6 +164,8 @@ const ACTION_ALLOWED_ROLES: Record<PermissionAction, Set<string>> = {
   'tenant.audit.read': new Set(['tenant_owner', 'tenant_admin', 'tenant_viewer', 'workspace_owner', 'workspace_admin']),
   // Deciding a waiting approval step: the audiences of `signalFlowExecution` in the public route
   // catalog, so it is exactly who may send that signal (viewers and developers included).
+  'flow.run': new Set(['superadmin', 'platform_admin', 'tenant_owner', 'tenant_admin', 'tenant_developer', 'tenant_viewer',
+    'workspace_owner', 'workspace_admin', 'workspace_developer', 'workspace_viewer']),
   'flow.approval.decide': new Set(['tenant_owner', 'tenant_admin', 'tenant_developer', 'tenant_viewer',
     'workspace_owner', 'workspace_admin', 'workspace_developer', 'workspace_viewer'])
 }
@@ -200,7 +203,7 @@ function resolveHighestRole(roles: readonly string[]): RoleCatalogEntry | null {
 
 function isActionAllowed(roles: readonly string[], action: PermissionAction): boolean {
   // Realm configuration uses an explicit server role gate.
-  if (action === 'tenant.auth-config.manage') return roles.some((role) => ACTION_ALLOWED_ROLES[action].has(role))
+  if (action === 'tenant.auth-config.manage' || action === 'flow.run') return roles.some((role) => ACTION_ALLOWED_ROLES[action].has(role))
   if (roles.some((role) => PLATFORM_BYPASS_ROLES.has(role))) {
     return true
   }

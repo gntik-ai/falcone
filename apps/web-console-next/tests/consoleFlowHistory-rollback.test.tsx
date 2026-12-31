@@ -14,7 +14,8 @@ import { isMigratedRoute } from '../src/shell/navigation'
 test('disabling the history migration restores pendingPage and legacy links without execution requests', async () => {
   await import('../src/pages/pendingPage')
   login()
-  const requests = strictFetch({ [`GET ${tenantUrl}`]: { items: [] } })
+  const requests = strictFetch({
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1': { flowId: 'f1', nativeFlow: false }, [`GET ${tenantUrl}`]: { items: [] } })
   render(<MemoryRouter basename="/next" initialEntries={['/next/console/flows/f1/runs']}><App /></MemoryRouter>)
   expect(await screen.findByRole('heading', { name: 'Página pendiente' }, { timeout: 5000 })).toBeVisible()
   expect(isMigratedRoute('/console/flows/f1/runs')).toBe(false)

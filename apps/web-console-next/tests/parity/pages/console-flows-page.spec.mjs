@@ -24,7 +24,7 @@ async function attach(parity, info, name) {
   const body = await parity.page.screenshot({ fullPage: true, animations: 'disabled' });
   await info.attach(`${name}-${parity.locale}-sha256-${createHash('sha256').update(body).digest('hex')}`, { body, contentType: 'image/png' });
 }
-for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
+for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const width of [360, 768, 1280]) {
   test.describe(`console-flows-page | ${role} | ${locale} | ${width}`, () => {
     test.use({ role, locale, viewport: { width, height: 900 }, pageEndpoints: manifest.endpoints });
     test.beforeEach(async ({ parity }) => {
@@ -176,9 +176,11 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
       await check.assertRuntimeHealth(parity);
     });
     test('responsive', async ({ parity }) => {
-      await parity.open(manifest.route); await ready(parity); await check.assertResponsive(parity, width);
-      await expect(surface(parity).getByRole('columnheader')).toHaveCount(width === 375 ? 2 : 4);
-      if (width === 375 && writable(role)) {
+      await parity.open(manifest.route); await ready(parity);
+      await expect(surface(parity).getByText(/ · orders · /)).toBeVisible();
+      await check.assertResponsive(parity, width);
+      await expect(surface(parity).getByRole('columnheader')).toHaveCount(width === 360 ? 3 : 5);
+      if (width === 360 && writable(role)) {
         const input = await surface(parity).getByLabel(copy(parity).newName, { exact: true }).locator('..').boundingBox();
         const create = await button(parity, 'create').boundingBox(); expect(create.y).toBeGreaterThan(input.y); expect(Math.abs(create.width - input.width)).toBeLessThan(2);
       }

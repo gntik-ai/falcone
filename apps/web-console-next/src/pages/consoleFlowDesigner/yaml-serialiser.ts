@@ -22,7 +22,8 @@
 // is the single source of the canonical key order and is also fed to monaco-yaml as an inline
 // object (FlowYamlEditor) to avoid CORS-fetching a URI.
 import flowDefinitionSchema from '../../../../../packages/internal-contracts/src/flow-definition.json' with { type: 'json' }
-import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
+import { isMap, parseDocument, parse as parseYaml, stringify as stringifyYaml } from 'yaml'
+import { hasTriggerAliases } from '../flowStarts/model'
 
 import type { FlowDefinition } from './flows'
 
@@ -77,18 +78,22 @@ function orderKeys(value: Record<string, unknown>, declared: readonly string[]):
 
 // Recursively rebuild a value with deterministic key order. Arrays keep their order (it is
 // execution-significant); plain objects are re-keyed; scalars pass through.
-function canonicalize(value: unknown, declared: readonly string[] = []): unknown {
+function canonicalize(value: unknown, declared: readonly string[] = [], seen = new WeakMap<object, unknown>()): unknown {
+  if (value && typeof value === 'object' && seen.has(value)) return seen.get(value)
   if (Array.isArray(value)) {
-    return value.map((item) => canonicalize(item))
+    const out: unknown[] = []; seen.set(value, out);
+    for (const item of value) out.push(canonicalize(item, [], seen));
+    return out
   }
   if (value && typeof value === 'object') {
     const record = value as Record<string, unknown>
     const out: Record<string, unknown> = {}
+    seen.set(value, out)
     for (const key of orderKeys(record, declared)) {
       // `nodes` entries are ordered by the node-key order; everything else falls back to
       // alphabetical (declared=[]). `canvasMetadata` children are intentionally alphabetical.
       const childDeclared = key === '__node__' ? NODE_KEY_ORDER : []
-      out[key] = canonicalize(record[key], childDeclared)
+      out[key] = canonicalize(record[key], childDeclared, seen)
     }
     return out
   }
@@ -134,19 +139,52 @@ function canonicalDefinition(definition: FlowDefinition): Record<string, unknown
   return out
 }
 
+function sameValue(left: unknown, right: unknown): boolean {
+  try { return JSON.stringify(canonicalize(left)) === JSON.stringify(canonicalize(right)) }
+  catch { return stringifyYaml(canonicalize(left)) === stringifyYaml(canonicalize(right)) }
+}
+
+function triggerSpan(text: string): [number, number] | null {
+  const root = parseDocument(text).contents
+  if (!isMap(root)) return null
+  const pair = root.items.find(item => String(item.key) === 'triggers')
+  const key = pair?.key as { range?: number[] } | undefined
+  const value = pair?.value as { range?: number[] } | undefined
+  return key?.range && value?.range ? [key.range[0], value.range[2] ?? value.range[1]] : null
+}
+
 /**
  * Serialise a FlowDefinition graph model to canonical YAML.
  *
  * Deterministic: identical input -> byte-identical output. Discards comments (see policy at
  * the top of this file). `canvasMetadata` is always the last top-level key.
  */
-export function serializeFlowToYaml(definition: FlowDefinition): string {
-  return stringifyYaml(canonicalDefinition(definition), {
+export function serializeFlowToYaml(definition: FlowDefinition, source?: string): string {
+  const serialized = stringifyYaml(canonicalDefinition(definition), {
     indent: 2,
     // Stable, comment-free scalar quoting and no document markers for a clean round-trip.
     lineWidth: 0,
     nullStr: 'null'
   })
+  if (!source || !hasTriggerAliases(source)) return serialized
+  // Preserve alias syntax only when the whole source still describes the saved graph.
+  // Replacing an anchor can otherwise leave dangling aliases or undo a graph edit.
+  try {
+    const previous = parseYamlToFlow(source)
+    if (sameValue(previous.triggers, definition.triggers)) {
+      const document = parseDocument(source)
+      const next = canonicalDefinition(definition)
+      if (isMap(document.contents)) {
+        for (const key of Object.keys(previous)) if (key !== 'triggers' && !(key in next)) document.delete(key)
+        for (const [key, value] of Object.entries(next)) if (key !== 'triggers' && stringifyYaml(canonicalize((previous as unknown as Record<string, unknown>)[key])) !== stringifyYaml(canonicalize(value))) document.set(key, value)
+        let candidate = document.toString({ lineWidth: 0 })
+        const originalSpan = triggerSpan(source), nextSpan = triggerSpan(candidate)
+        if (originalSpan && nextSpan) candidate = candidate.slice(0, nextSpan[0]) + source.slice(...originalSpan) + candidate.slice(nextSpan[1])
+        if (sameValue(parseYamlToFlow(candidate), next)) return candidate
+      }
+    }
+  } catch { /* Invalid stored source cannot override the structured definition. */ }
+  return serialized
 }
 
 /**

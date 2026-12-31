@@ -56,6 +56,7 @@ async function fixture(t) {
     fetchImpl: async (url, request) => {
       const body = request.body ? JSON.parse(request.body) : undefined;
       calls.push({ path: new URL(url).pathname, body });
+      if (request.method === 'GET' && new URL(url).pathname.startsWith('/runs/')) { if (mode === 'status-failure') throw new Error('Status unavailable'); const row = [...runs.values()].find(row => row.runId === new URL(url).pathname.split('/')[2]); return Response.json({ runId: row.runId, startedAt: row.startedAt }); }
       if (new URL(url).pathname === '/runs' && request.method === 'GET') return Response.json({ runs: [] });
       if (new URL(url).pathname === '/definitions') return Response.json({ flowRef: body.flowRef ?? body.flowId, compiledPlanHash: `sha256:${'a'.repeat(64)}` });
       assert.equal(new URL(url).pathname, '/runs');
@@ -66,7 +67,7 @@ async function fixture(t) {
       const engineKey = JSON.stringify([caller.tenantId, caller.workspaceId, body.flowRef, body.idempotencyKey]);
       let row = runs.get(engineKey);
       if (row) assert.deepEqual(row.body, body);
-      else { row = { runId: randomUUID(), body }; runs.set(engineKey, row); }
+      else { row = { runId: randomUUID(), body, startedAt: new Date(now()).toISOString() }; runs.set(engineKey, row); }
       if (mode === 'timeout') throw new Error('Connection lost after acceptance');
       return Response.json({ runId: row.runId, acceptance: 'accepted' }, { status: 201 });
     } });
@@ -266,7 +267,7 @@ pgTest('Temporal flows retain the shared manual start path behind the public add
   const temporalRuns = new Map(), audits = [];
   const notFound = () => Object.assign(new Error('Not found'), { name: 'WorkflowNotFoundError' });
   const temporalClient = { workflow: {
-    getHandle: id => ({ describe: async () => { if (!temporalRuns.has(id)) throw notFound(); return { status: { name: 'Running' } }; } }),
+    getHandle: id => ({ describe: async () => { if (!temporalRuns.has(id)) throw notFound(); return { status: { name: 'Running' }, startTime: new Date(f.now()) }; } }),
     start: async (_type, options) => { const runId = randomUUID(); temporalRuns.set(options.workflowId, options); return { firstExecutionRunId: runId }; },
     list: async function* () {},
   } };
@@ -397,7 +398,7 @@ pgTest('A slow hook does not delay a different hook', async t => {
   const hooks = createPublicFlowHooks({ pool: f.pools[0], now: f.now,
     prepare: async ({ flowId }) => ({ workflowId: randomUUID(), body: { flowId } }),
     send: async prepared => { if (prepared.body.flowId === 'slow') { entered(); await blocked; } return {}; },
-    accept: async () => {},
+    accept: async (_prepared, receipt) => { receipt.startedAt = new Date(f.now()).toISOString(); },
   });
   const deliver = (hook, id) => { const request = f.signed(hook.secret, undefined, id); return hooks.deliver({ hookId: hook.address.split('/').at(-1), headers: request.headers, rawBody: Buffer.from(request.body) }); };
   const pending = deliver(slow, 'first');
@@ -469,7 +470,7 @@ pgTest('Uncertain deliveries expire within 24 hours even after retries; definite
   const hooks = createPublicFlowHooks({ pool: f.pools[0], now: f.now,
     prepare: async () => ({ workflowId: randomUUID(), body: { input: 'private input' } }),
     send: async () => { throw Object.assign(new Error('Engine refusal'), { code: 'INVALID_WORKFLOW_REQUEST', statusCode: 400 }); },
-    accept: async () => {},
+    accept: async (_prepared, receipt) => { receipt.startedAt = new Date(f.now()).toISOString(); },
   });
   const request = f.signed(hook.secret);
   await assert.rejects(hooks.deliver({ hookId: hook.address.split('/').at(-1), headers: request.headers, rawBody: Buffer.from(request.body) }), { code: 'INVALID_WORKFLOW_REQUEST' });
@@ -527,4 +528,55 @@ pgTest('Publication rejects duplicate webhook paths, including missing and defau
   }
   assert.equal((await f.pools[0].query('SELECT count(*) FROM flow_versions')).rows[0].count, '0');
   assert.equal((await f.pools[0].query('SELECT count(*) FROM flow_public_hooks')).rows[0].count, '0');
+});
+
+for (const scenario of ['lost-answer', 'before-engine', 'acceptance-failure']) {
+  pgTest(`Webhook last run uses engine creation time across ${scenario} and survives delivery retention`, async t => {
+    const f = await fixture(t), hook = (await f.publish()).triggers.webhooks[0];
+    const hookId = hook.address.split('/').at(-1);
+    if (scenario === 'before-engine') f.mode('quota');
+    else f.mode(scenario === 'lost-answer' ? 'timeout' : 'claim-failure');
+    const first = await f.post(hook.address, f.signed(hook.secret, undefined, 'A'));
+    assert.notEqual(first.status, 202);
+    const aStarted = [...f.runs.values()][0]?.startedAt;
+    f.mode(undefined); f.advance(1000);
+    const b = await f.post(hook.address, f.signed(hook.secret, undefined, 'B'));
+    assert.equal(b.status, 202);
+    const bStarted = [...f.runs.values()].at(-1).startedAt;
+    f.advance(2000);
+    const a = await f.post(hook.address, f.signed(hook.secret, undefined, 'A'), 1);
+    assert.equal(a.status, 202);
+    const expected = scenario === 'before-engine' ? a.body.executionId : b.body.executionId;
+    const state = await f.hooks[0].manage({ identity: f.identity, flowId: 'flow', hookId });
+    assert.equal(state.lastExecutionId, expected);
+    assert.equal(state.lastStartedAt, scenario === 'before-engine' ? new Date(f.now()).toISOString() : bStarted);
+    if (aStarted) assert.notEqual(state.lastStartedAt, aStarted);
+    // An authenticated refused delivery is a diagnostic only, never a run replacement.
+    assert.equal((await f.post(hook.address, f.signed(hook.secret, '{}', 'refused'))).status, 400);
+    assert.equal((await f.hooks[0].manage({ identity: f.identity, flowId: 'flow', hookId })).lastExecutionId, expected);
+    f.advance(31 * 86400000); await f.hooks[0].prune();
+    assert.equal((await f.pools[0].query('SELECT count(*) FROM flow_hook_deliveries')).rows[0].count, '0');
+    assert.equal((await f.hooks[1].manage({ identity: f.identity, flowId: 'flow', hookId })).lastExecutionId, expected);
+    assert.equal((await f.pools[0].query("SELECT relrowsecurity FROM pg_class WHERE oid='flow_trigger_last_runs'::regclass")).rows[0].relrowsecurity, true);
+  });
+}
+
+pgTest('Existing hooks retain their last execution before last-run tracking was deployed', async t => {
+  const f = await fixture(t), hook = (await f.publish()).triggers.webhooks[0];
+  const hookId = hook.address.split('/').at(-1);
+  await f.pools[0].query('UPDATE flow_public_hooks SET last_execution_id=$1 WHERE hook_id=$2', ['legacy-run', hookId]);
+  assert.equal((await f.hooks[0].manage({ identity: f.identity, flowId: 'flow', hookId })).lastExecutionId, 'legacy-run');
+});
+
+pgTest('A failed display status read leaves an accepted webhook recorded and visible', async t => {
+  const f = await fixture(t), hook = (await f.publish()).triggers.webhooks[0];
+  const previous = await f.post(hook.address, f.signed(hook.secret, undefined, 'first'));
+  assert.equal(previous.status, 202);
+  f.advance(1000); f.mode('status-failure');
+  const response = await f.post(hook.address, f.signed(hook.secret, undefined, 'second'));
+  assert.equal(response.status, 202);
+  assert.notEqual(response.body.executionId, previous.body.executionId);
+  assert.equal((await f.pools[0].query('SELECT * FROM flow_native_runs')).rowCount, 2);
+  assert.equal((await f.pools[0].query('SELECT * FROM flow_hook_deliveries WHERE accepted=true')).rowCount, 2);
+  assert.equal((await f.hooks[0].manage({ identity: f.identity, flowId: 'flow', hookId: hook.address.split('/').at(-1) })).lastExecutionId, response.body.executionId);
 });

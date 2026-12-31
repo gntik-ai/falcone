@@ -33,6 +33,8 @@ export function designerResponse(variant: string, success: unknown = flowRecord)
 }
 function fixtures(success: unknown) { return Object.fromEntries(variants.map((variant) => [variant, designerResponse(variant, success)])) }
 export const designerEndpoints: Record<string, PageEndpoint> = {
+  'flows.starts.schedule': { method: 'GET', path: `${flowPath}/schedule`, fixtures: fixtures({ paused: false, cron: ['0 9 * * *'], nextActionTimes: ['2027-01-01T09:00:00Z'], starts: [{ triggerId: 'schedule1', kind: 'cron', schedule: '0 9 * * *', paused: false, nextActionTimes: ['2027-01-01T09:00:00Z'] }, { triggerId: 'event1', kind: 'platform-event', topic: 'orders', paused: false }] }) },
+  'flows.starts.hooks': { method: 'GET', path: `${flowPath}/webhooks`, fixtures: fixtures({ items: [{ hookId: 'hook1', triggerId: 'address1', address: '/v1/flow-hooks/address1', paused: false }] }) },
   'flows.published.inputs': { method: 'GET', path: `${versionPath}/1`, fixtures: fixtures({ definition: {} }) },
   'flows.published.inputs.v2': { method: 'GET', path: `${versionPath}/2`, fixtures: fixtures({ definition: {} }) },
   'flows.get': { method: 'GET', path: flowPath, fixtures: fixtures(flowRecord) },

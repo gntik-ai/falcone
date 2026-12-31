@@ -13,6 +13,8 @@ export function flowResponse(variant: string, success: unknown = flowRows): Endp
   return { status: 200, body: variant === 'empty' ? { items: [] } : success, ...(variant === 'loading' ? { delayMs: 1500 } : {}) }
 }
 export const flowsEndpoints: Record<string, PageEndpoint> = {
+  'flows.starts.schedule': { method: 'GET', path: `${flowsPath}/f1/schedule`, fixtures: { success: { status: 200, body: { paused: false, cron: ['0 9 * * *'], nextActionTimes: ['2027-01-01T09:00:00Z'], starts: [{ triggerId: 'schedule1', kind: 'cron', schedule: '0 9 * * *', paused: false, nextActionTimes: ['2027-01-01T09:00:00Z'] }, { triggerId: 'event1', kind: 'platform-event', topic: 'orders', paused: false }] } } } },
+  'flows.starts.hooks': { method: 'GET', path: `${flowsPath}/f1/webhooks`, fixtures: { success: { status: 200, body: { items: [{ hookId: 'hook1', triggerId: 'address1', address: '/v1/flow-hooks/address1', paused: false }] } } } },
   'flows.published.inputs': { method: 'GET', path: `${flowsPath}/f1/versions/1`, fixtures: { success: { status: 200, body: { definition: {} } } } },
   'flows.list': { method: 'GET', path: flowsPath, fixtures: { ...Object.fromEntries([...variants, 'success-draft-and-published'].map((variant) => [variant, flowResponse(variant)])), '403-empty': { status: 403 } } },
   'flows.post': { method: 'POST', path: flowsPath, fixtures: Object.fromEntries(variants.map((variant) => [variant, flowResponse(variant, { flowId: 'created/1', name: 'Trimmed' })])) },

@@ -14,7 +14,9 @@ import { isMigratedRoute } from '../src/shell/navigation'
 test('disabling flows restores pendingPage and legacy navigation without flow requests', async () => {
   await import('../src/pages/pendingPage')
   login()
-  const requests = strictFetch({ [`GET ${tenantUrl}`]: { items: [] } })
+  const requests = strictFetch({
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/schedule': { paused: false, cron: [], nextActionTimes: [], starts: [] },
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/webhooks': { items: [] }, [`GET ${tenantUrl}`]: { items: [] } })
   render(<MemoryRouter basename="/next" initialEntries={['/next/console/flows']}><App /></MemoryRouter>)
   expect(await screen.findByRole('heading', { name: 'Página pendiente' }, { timeout: 5000 })).toBeVisible()
   expect(isMigratedRoute('/console/flows')).toBe(false)
