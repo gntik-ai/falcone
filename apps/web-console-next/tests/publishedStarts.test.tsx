@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import i18n from '../src/i18n'
 import { getHooks, getSchedule } from '../src/pages/flowStarts/api'
@@ -33,7 +33,8 @@ for (const [locale, copy] of [['en', en.starts], ['es', es.starts]] as const) {
   await i18n.changeLanguage(locale)
   state.changeHook.mockResolvedValue({ secret: 'generated-in-response' })
   render(<PublishedStarts workspaceId="Beta" flowId="f1" publishedVersion={1} publishedHooks={[{ triggerId: 'address1', address: '/v1/flow-hooks/address1', secret: 'disclosed-in-response' }]} />)
-  expect(await screen.findByText(copy.secretOnce)).toBeVisible()
+  await screen.findAllByRole('button', { name: copy.newSecret })
+  expect(screen.getByText(copy.secretOnce)).toBeVisible()
   expect(screen.getByText('disclosed-in-response')).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: copy.dismiss }))
   expect(screen.queryByText('disclosed-in-response')).toBeNull()
@@ -101,8 +102,30 @@ for (const [locale, copy] of [['en', en.starts], ['es', es.starts]] as const) {
   expect(await screen.findByText(copy.error)).toBeVisible()
   expect(screen.getByText('disclosed-in-response')).toBeVisible()
   expect(screen.getByText('/v1/flow-hooks/address1')).toBeVisible()
+  let resolveHooks!: (value: Awaited<ReturnType<typeof getHooks>>) => void
+  vi.mocked(getHooks).mockImplementationOnce(() => new Promise(resolve => { resolveHooks = resolve }))
   fireEvent.click(screen.getByRole('button', { name: copy.retry }))
   await waitFor(() => expect(screen.queryByText(copy.error)).toBeNull())
   expect(screen.getByText('disclosed-in-response')).toBeVisible()
+  await act(async () => resolveHooks({ items: [{ hookId: 'hook1', triggerId: 'address1', address: '/v1/flow-hooks/address1', paused: false }] }))
+  expect(screen.getAllByText('disclosed-in-response')).toHaveLength(1)
+  expect(screen.queryByText('/v1/flow-hooks/address1')).toBeNull()
+ })
+}
+
+for (const [locale, copy] of [['en', en.starts], ['es', es.starts]] as const) {
+ test(`Disclosed address survives another failed retry and dismissal persists when its row loads in ${locale}`, async () => {
+  await i18n.changeLanguage(locale)
+  vi.mocked(getHooks).mockRejectedValueOnce(new Error('Unavailable')).mockRejectedValueOnce(new Error('Still unavailable'))
+  render(<PublishedStarts workspaceId="Beta" flowId="f1" publishedVersion={1} publishedHooks={[{ triggerId: 'address1', address: '/v1/flow-hooks/address1', secret: 'disclosed-in-response' }]} />)
+  await screen.findByText(copy.error)
+  fireEvent.click(screen.getByRole('button', { name: copy.retry }))
+  expect(await screen.findByText(copy.error)).toBeVisible()
+  expect(screen.getByText('disclosed-in-response')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: copy.dismiss }))
+  expect(screen.queryByText('disclosed-in-response')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: copy.retry }))
+  await screen.findAllByRole('button', { name: copy.newSecret })
+  expect(screen.queryByText('disclosed-in-response')).toBeNull()
  })
 }

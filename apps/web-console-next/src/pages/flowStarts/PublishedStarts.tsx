@@ -43,6 +43,7 @@ function HookRow({ workspaceId, flowId, hook, disclosed, canRun, onChanged }: { 
 export function PublishedStarts({ workspaceId, flowId, publishedVersion, publishedHooks = [], refreshKey = 0, title }: { workspaceId: string; flowId: string; publishedVersion?: number | null; publishedHooks?: PublishedHook[]; refreshKey?: number; title?: string }) {
   const { t, i18n } = useStartCopy(), { can } = usePermissions()
   const canRun = can('flow.run')
+  const [dismissedHooks, setDismissedHooks] = useState<PublishedHook[]>([])
   const settingsRequest = useRef<{ key: string; promise: Promise<PromiseSettledResult<ScheduleState | { items: HookState[] }>[]> } | null>(null)
   const [schedule, setSchedule] = useState<ScheduleState | null>(null), [hooks, setHooks] = useState<HookState[]>([]), [error, setError] = useState(''), [attempt, setAttempt] = useState(0), [busy, setBusy] = useState(false)
   useEffect(() => { setSchedule(null); setHooks([]) }, [workspaceId, flowId])
@@ -74,8 +75,8 @@ export function PublishedStarts({ workspaceId, flowId, publishedVersion, publish
       <p>{start.kind === 'platform-event' ? t('waiting', { topic: start.topic }) : `${t('nextRun')}: ${start.paused ? t('noNext') : (start.nextActionTimes?.[0] ? formatStartTime(start.nextActionTimes[0], i18n.language, start.timezone) : t('noNext'))}`}</p>
       <LastRun workspaceId={workspaceId} flowId={flowId} known={start.lastRunKnown} executionId={start.lastExecutionId} />
       {canRun && <Button aria-label={`${t(start.paused ? 'resume' : 'pause')}: ${t('allStarts')}`} variant="secondary" disabled={busy} onClick={() => void pause(!start.paused)}>{t(start.paused ? 'resume' : 'pause')}</Button>}
-    </li>)}{hooks.map(hook => <HookRow key={`${workspaceId}:${flowId}:${hook.hookId}`} workspaceId={workspaceId} flowId={flowId} hook={hook} disclosed={publishedHooks.find(value => value.triggerId === hook.triggerId)} canRun={canRun} onChanged={() => setAttempt(value => value + 1)} />)}</ul>
-    {error && canRun && publishedHooks.filter(disclosed => !hooks.some(hook => hook.triggerId === disclosed.triggerId)).map(disclosed => <div key={disclosed.triggerId}><p className="break-all">{disclosed.address}</p><p>{t('secretOnce')}</p><code className="break-all">{disclosed.secret}</code><SignatureExample address={disclosed.address} /></div>)}
+    </li>)}{hooks.map(hook => <HookRow key={`${workspaceId}:${flowId}:${hook.hookId}`} workspaceId={workspaceId} flowId={flowId} hook={hook} disclosed={publishedHooks.find(value => value.triggerId === hook.triggerId && !dismissedHooks.includes(value))} canRun={canRun} onChanged={() => setAttempt(value => value + 1)} />)}</ul>
+    {canRun && publishedHooks.filter(disclosed => !dismissedHooks.includes(disclosed) && !hooks.some(hook => hook.triggerId === disclosed.triggerId)).map(disclosed => <div key={disclosed.triggerId}><p className="break-all">{disclosed.address}</p><p>{t('secretOnce')}</p><code className="break-all">{disclosed.secret}</code><Button variant="ghost" onClick={() => setDismissedHooks(values => [...values, disclosed])}>{t('dismiss')}</Button><SignatureExample address={disclosed.address} /></div>)}
     {error && <div><p role="alert">{error}</p><Button variant="secondary" onClick={() => setAttempt(value => value + 1)}>{t('retry')}</Button></div>}
   </section>
 }
