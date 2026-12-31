@@ -43,7 +43,7 @@ test('legacy views and materialized views retain query-related data', async () =
   tab('Vistas materializadas'); expect(screen.getByText('accounts_snapshot')).toBeVisible(); expect(screen.getByText('daily refresh')).toBeVisible(); expect(screen.getByText('loaded')).toBeVisible()
 })
 for (const kind of keys.filter((key) => key !== 'security')) test(`${kind} cursor uses nextCursor and terminal previous re-requests the first page`, async () => {
-  const first = fixtures[kind] as { items: object[]; page: object }
+  const first = (kind === 'databases' ? { ...fixtures.databases, items: fixtures.databases.items.map((row) => ({ ...row, tenantId: 't-1', workspaceId: 'ws-1' })) } : fixtures[kind]) as { items: object[]; page: object }
   server = setup({ [`GET ${pageUrl(paths[kind])}`]: { ...first, page: { nextCursor: 'opaque/cursor' } }, [`GET ${pageUrl(paths[kind], 'opaque/cursor')}`]: { items: [], page: {} } }); open(); await activate(kind)
   const section = document.getElementById(`pg-${paths[kind]}`)!; const scope = within(section)
   expect(await scope.findByRole('button', { name: 'Siguiente' })).toBeVisible(); expect(scope.queryByRole('button', { name: 'Anterior' })).toBeNull()
@@ -152,7 +152,7 @@ test('RLS disabled uses its distinct empty policy copy', async () => {
 test('tenant and workspace changes discard detail and reload only the correct inventory', async () => {
   server = setup(); const view = open(); await selectTable(); state.context.activeWorkspaceId = 'ws-2'; view.rerender(element()); await settle()
   expect(screen.queryByRole('heading', { name: 'Tabla accounts' })).toBeNull(); expect(count(pageUrl(paths.schemas))).toBe(2); expect(count(pageUrl(paths.databases))).toBe(1)
-  state.context.activeTenantId = 't-2'; view.rerender(element()); await ready(); expect(count(pageUrl(paths.databases))).toBe(2); expect(screen.queryByText('Fragmentos de conexión')).toBeNull()
+  state.context.activeTenantId = 't-2'; view.rerender(element()); await waitFor(() => expect(count(pageUrl(paths.databases))).toBe(2)); expect(screen.queryByRole('button', { name: 'app_db' })).toBeNull(); expect(screen.queryByText('Fragmentos de conexión')).toBeNull()
 })
 test('late schemas cannot restore data after a breadcrumb clears the database', async () => {
   let release!: (response: Response) => void

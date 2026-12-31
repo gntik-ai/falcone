@@ -34,12 +34,18 @@ function Surface() {
   const { activeTenantId: tenant, activeWorkspaceId: workspace } = context
   const { can } = usePermissions()
   const [newTableOpener, setNewTableOpener] = useState<HTMLElement | null>(null)
-  const [database, setDatabase] = useState<string | null>(null), [schema, setSchema] = useState<string | null>(null), [table, setTable] = useState<string | null>(null)
+  const [selectedDatabase, setDatabase] = useState<string | null>(null), [schema, setSchema] = useState<string | null>(null), [table, setTable] = useState<string | null>(null)
   const [schemaTab, setSchemaTab] = useState('tables'), [detailTab, setDetailTab] = useState('columns')
   const [wizard, setWizard] = useState(false), [preview, setPreview] = useState<{ kind: Kind; name: string; resource?: PgView | PgMatView; opener: HTMLElement | null } | null>(null)
   const breadcrumbRef = useRef<HTMLElement | null>(null), crumbIntent = useRef(false)
   const wizardOpener = useRef<HTMLElement | null>(null), lastWorkspace = useRef(workspace)
-  const databases = useSection<Collection<PgDatabase>>(tenant ? databasePath : null)
+  const databaseSection = useSection<Collection<PgDatabase>>(tenant ? databasePath : null)
+  const databases = { ...databaseSection, data: databaseSection.data ? {
+    ...databaseSection.data,
+    items: databaseSection.data.items?.filter((row) => row.tenantId === tenant && (!workspace || row.workspaceId === workspace)),
+  } : null }
+  const selectedDatabaseInWorkspace = databases.data?.items?.some((row) => row.databaseName === selectedDatabase && row.tenantId === tenant && row.workspaceId === workspace)
+  const database = !lastWorkspace.current && workspace && !selectedDatabaseInWorkspace ? null : selectedDatabase
   const schemas = useSection<Collection<PgSchema>>(database && workspace ? schemaPath(database) : null, true, workspace)
   const objectPath = database && schema && workspace ? objectsPath(database, schema) : null
   const tables = useSection<Collection<PgTable>>(objectPath ? `${objectPath}/tables` : null)
@@ -54,7 +60,7 @@ function Surface() {
   function clearSchema() { setSchema(null); setSchemaTab('tables'); setNewTableOpener(null); clearTable() }
   function chooseDatabase(name: string | null) { setDatabase(name); clearSchema() }
   function chooseSchema(name: string | null) { setSchema(name); setSchemaTab('tables'); clearTable() }
-  useLayoutEffect(() => { if (lastWorkspace.current !== workspace) { lastWorkspace.current = workspace; clearSchema(); setWizard(false) } }, [workspace])
+  useLayoutEffect(() => { if (lastWorkspace.current !== workspace) { if (lastWorkspace.current || !selectedDatabaseInWorkspace) chooseDatabase(null); else clearSchema(); lastWorkspace.current = workspace; setWizard(false) } }, [workspace])
   useLayoutEffect(() => { if (crumbIntent.current) { crumbIntent.current = false; const current = breadcrumbRef.current?.querySelector<HTMLElement>('[aria-current="page"]'); if (current) { current.tabIndex = -1; current.classList.add(...focusRing.split(' ')); current.focus() } } }, [database, schema, table])
   const human = (value?: string | null) => value ? t(`enums.${value}`, { defaultValue: value.replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase()) }) : t('none')
   const yn = (value: boolean) => t(value ? 'yes' : 'no')
