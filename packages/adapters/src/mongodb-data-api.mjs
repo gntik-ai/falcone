@@ -2425,6 +2425,12 @@ export function buildMongoDataApiPlan({
 
   if (operation === 'update') {
     const update = normalizeMongoDataUpdateDocument(payload.update);
+    // Scope stamps are immutable, including rename destinations and nested paths.
+    const scopePaths = tenantScopeFields(tenantScope).map(field => field.fieldPath);
+    const overlapsScope = path => typeof path === 'string' && scopePaths.some(scope => path === scope || path.startsWith(`${scope}.`) || scope.startsWith(`${path}.`));
+    if (Object.entries(update).some(([operator, fields]) => Object.entries(fields).some(([path, value]) => overlapsScope(path) || (operator === '$rename' && overlapsScope(value))))) {
+      throw new MongoDataApiError({ code: 'mongo_data_tenant_scope_violation', status: 403, message: 'Updates cannot change tenant or workspace scope.' });
+    }
     const existingDocument = payload.existingDocument ? normalizeWriteDocument(payload.existingDocument, 'payload.existingDocument') : undefined;
     const candidateDocument = existingDocument ? injectTenantIntoDocument(applyMongoDataUpdateDocument(existingDocument, update), tenantScope) : undefined;
     const validation = validateCandidateDocument({

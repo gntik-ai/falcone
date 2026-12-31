@@ -1,4 +1,4 @@
-import { componentProfiles, languageForBuild, languageForRuntime, languageProvenance, previousLanguageProvenance, helperImports, maxHostCalls, componentLimit } from '../../function-builds/languages.mjs';
+import { componentProfiles, languageForBuild, languageForRuntime, languageProvenance, previousLanguageProvenance, helperImports, maxHostCalls, fuelBudget, strayHelperImport, componentLimit } from '../../function-builds/languages.mjs';
 import { nativeAlphaFetchIdentity } from '../../native-alpha-fetch-identity.mjs';
 import { nativeAlphaAllowList } from '../../native-alpha-allowlist.mjs';
 import { sourceBuildEnabled } from '../../function-builds/mode.mjs';
@@ -141,7 +141,9 @@ export async function deployPythonComponent(db, scope, input, { env = process.en
   if (!helpers && (!Array.isArray(imports) || (isToolchain && !policy.exactImports
     ? new Set(imports).size !== imports.length || imports.some(name => !allowance.imports.includes(name))
     : !isDeepStrictEqual([...imports].sort(), [...allowance.imports].sort())))) refuse('UNSUPPORTED_IMPORTS');
+  if (isToolchain && strayHelperImport(language, allowance, imports)) refuse('UNSUPPORTED_IMPORTS');
   if (allowSourceBuild && manifest.budgets?.maxHostCalls > maxHostCalls(language, helpers)) refuse('HOST_CALL_BUDGET_EXCEEDED');
+  if (allowSourceBuild && policy.helperFuel && manifest.budgets?.fuel > fuelBudget(language, helpers)) refuse('FUEL_BUDGET_EXCEEDED');
   // Only the control plane, from the names of a version it checked, may grant a workspace secret.
   if (!allowSourceBuild && secretNamesOfGrants(manifest.grants).length) refuse('SECRET_GRANT_NOT_ALLOWED');
   if (manifest.engineVersion !== profile.wasmtimeVersion || manifest.wasiVersion !== profile.wasiVersion

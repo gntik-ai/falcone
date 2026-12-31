@@ -606,11 +606,20 @@ chart uses its separate digest-pinned OpenSSL generator and Kubernetes client. A
 rehearsal must mirror the exact reviewed images into its approved registry and verify the mirror
 digests instead of using kind image loading.
 
-Chart `0.3.0` also creates its Temporal namespace in a post-install hook while its workflow worker
-waits for that namespace. A source install using `--wait=true` can therefore deadlock before the
-post-install hook runs. The source-only command below uses `--wait=false`, still waits for every
-Helm hook under the 40-minute timeout, and then explicitly waits for the PostgreSQL StatefulSet
-needed by the restore. The candidate upgrade uses `--wait` after the namespace already exists.
+The unsupported source release creates its workflow namespace in a post-install hook while its
+worker waits for that namespace. A source install using `--wait=true` can therefore deadlock. The source-only
+command below uses `--wait=false`. Helm still runs post-install/post-upgrade hooks and waits for
+hook Jobs to complete under `--timeout 40m`; this flag skips waiting for ordinary workloads,
+not hook Jobs. No separate manual bootstrap is needed after a successful Helm command.
+
+In source chart commit `9aab27e7695e20156b7a4f61b5f2f789f59ee59a`, the workflow bootstrap Job
+is identified by `helm.sh/hook: post-install,post-upgrade`, `helm.sh/hook-weight: "10"` and
+its `FLOW_FRONTEND_ADDR` environment entry. Its script waits for frontend health, registers the
+workflow namespace and verifies the custom search attributes. Its hook deletion policy is
+`before-hook-creation,hook-succeeded`, so Helm cleans up the successful Job. A failed hook stops
+the procedure; do not proceed to restore data. This is source-release bootstrap, not native
+engine maintenance. The later candidate upgrade can use `--wait` because the workflow namespace
+already exists after the successful source hook; the source install's readiness cycle is resolved.
 
 Two further source-only defects are relevant to a non-default release name. The 0.3.0 default
 Keycloak realm payload nests login flags under a field Keycloak 26 rejects, and its standalone
@@ -1065,38 +1074,6 @@ unset -f source_chart_attempt
 kubectl --context "$FALCONE_RESTORE_CONTEXT" \
   --namespace "$FALCONE_RESTORE_NAMESPACE" rollout status \
   "statefulset/${FALCONE_RESTORE_RELEASE}-postgresql" --timeout 10m
-
-# The 0.3.0 worker waits for falcone-flows before Helm can reach its post-hook.
-# Run that exact source-owned hook once against the already-created frontend.
-kubectl --context "$FALCONE_RESTORE_CONTEXT" \
-  --namespace "$FALCONE_RESTORE_NAMESPACE" rollout status \
-  "deployment/${FALCONE_RESTORE_RELEASE}-temporal-frontend" --timeout 10m
-kubectl --context "$FALCONE_RESTORE_CONTEXT" \
-  --namespace "$FALCONE_RESTORE_NAMESPACE" delete job \
-  "${FALCONE_RESTORE_RELEASE}-temporal-bootstrap" \
-  --ignore-not-found --wait --timeout=60s
-helm template "$FALCONE_RESTORE_RELEASE" "$FALCONE_RESTORE_SOURCE_CHART" \
-  --namespace "$FALCONE_RESTORE_NAMESPACE" \
-  --show-only templates/temporal/bootstrap-job.yaml \
-  --values "$FALCONE_RESTORE_SOURCE_VALUES" \
-  --values "$FALCONE_RESTORE_SOURCE_BOOTSTRAP_VALUES" \
-  --set-string \
-    "openbao.openbao.namespace=${FALCONE_RESTORE_OPENBAO_NAMESPACE}" \
-  --set-string \
-    "openbao.eso.namespace=${FALCONE_RESTORE_ESO_NAMESPACE}" \
-  --set-string \
-    "eso.eso.namespace=${FALCONE_RESTORE_ESO_NAMESPACE}" \
-  --set-string \
-    "eso.external-secrets.namespaceOverride=${FALCONE_RESTORE_ESO_NAMESPACE}" |
-  kubectl --context "$FALCONE_RESTORE_CONTEXT" \
-    --namespace "$FALCONE_RESTORE_NAMESPACE" apply -f -
-kubectl --context "$FALCONE_RESTORE_CONTEXT" \
-  --namespace "$FALCONE_RESTORE_NAMESPACE" wait \
-  --for=condition=complete \
-  "job/${FALCONE_RESTORE_RELEASE}-temporal-bootstrap" --timeout=10m
-kubectl --context "$FALCONE_RESTORE_CONTEXT" \
-  --namespace "$FALCONE_RESTORE_NAMESPACE" delete job \
-  "${FALCONE_RESTORE_RELEASE}-temporal-bootstrap" --wait --timeout=60s
 
 kubectl --context "$FALCONE_RESTORE_CONTEXT" \
   --namespace "$FALCONE_RESTORE_NAMESPACE" exec -i \

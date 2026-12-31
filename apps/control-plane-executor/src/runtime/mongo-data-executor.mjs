@@ -48,7 +48,7 @@ export function coerceDocumentIdFilter(node) {
 }
 
 export function createMongoExecutor(options = {}) {
-  if (typeof options.resolveUri !== 'function') {
+  if (!options.client && typeof options.resolveUri !== 'function') {
     throw new TypeError('createMongoExecutor requires a resolveUri(workspaceId) function')
   }
   const clients = new Map() // uri -> connected MongoClient
@@ -111,8 +111,9 @@ export function createMongoExecutor(options = {}) {
       throw clientError(caught.message, caught.status ?? 400, caught.code ?? 'PLAN_REJECTED')
     }
 
-    const uri = await resolve(workspaceId, identity)
-    const collection = (await clientFor(uri)).db(params.databaseName).collection(params.collectionName)
+    // The control plane can reuse its existing connection without resolving credentials again.
+    const client = options.client ?? await clientFor(await resolve(workspaceId, identity))
+    const collection = client.db(params.databaseName).collection(params.collectionName)
     const op = plan.operation
     const cancellation = params.signal ? { signal: params.signal } : {}
 
@@ -147,11 +148,19 @@ export function createMongoExecutor(options = {}) {
         return { item: { ...plan.write.document, _id: plan.write.document._id ?? result.insertedId }, insertedId: result.insertedId }
       }
       if (op === 'update') {
-        const result = await collection.updateOne(coerceDocumentIdFilter(plan.query.filter), plan.write.update, { ...cancellation, upsert: plan.write.upsert === true })
+        const result = await collection.updateOne(coerceDocumentIdFilter(plan.query.filter), (plan.write.upsert ? { ...plan.write.update, $setOnInsert: { ...plan.write.update.$setOnInsert, _id: plan.target.documentId, tenantId, workspaceId } } : plan.write.update), { ...cancellation, upsert: plan.write.upsert === true })
         return { matched: result.matchedCount, modified: result.modifiedCount, upsertedId: result.upsertedId ?? null }
       }
       if (op === 'replace') {
-        const result = await collection.replaceOne(coerceDocumentIdFilter(plan.query.filter), plan.write.replacement, { ...cancellation, upsert: plan.write.upsert === true })
+        const filter = coerceDocumentIdFilter(plan.query.filter)
+        let replacement = plan.write.replacement
+        if (plan.write.upsert && replacement._id === undefined) {
+          // The ObjectId/string compatibility filter is not an equality from which MongoDB
+          // can infer an upsert id. Preserve an existing BSON id, or use the fixed request id.
+          const existing = await collection.findOne(filter, { ...cancellation, projection: { _id: 1 } })
+          replacement = { ...replacement, _id: existing?._id ?? plan.target.documentId }
+        }
+        const result = await collection.replaceOne(filter, replacement, { ...cancellation, upsert: plan.write.upsert === true })
         return { matched: result.matchedCount, modified: result.modifiedCount, upsertedId: result.upsertedId ?? null }
       }
       if (op === 'delete') {
@@ -161,6 +170,11 @@ export function createMongoExecutor(options = {}) {
       throw clientError(`Operation ${op} is not yet executed by the Mongo executor`, 400, 'UNSUPPORTED_OPERATION')
     } catch (caught) {
       if (caught.statusCode) throw caught
+      if (caught.code === 11000) throw clientError('Document conflicts with an existing document', 409, 'MONGO_CONFLICT')
+      // These server refusals establish that the command was rejected, unlike transport failures.
+      if ([2, 9, 14, 28, 40, 52, 53, 54, 66, 121, 16837, 51091, 51092].includes(caught.code)) {
+        throw clientError('MongoDB rejected the document operation', 400, 'MONGO_QUERY_REJECTED')
+      }
       // opaque 500 — never leak driver internals; caller logs server-side
       throw Object.assign(new Error('MongoDB operation failed'), { statusCode: 500, code: 'MONGO_ERROR', cause: caught })
     }

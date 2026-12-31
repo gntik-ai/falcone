@@ -10,6 +10,8 @@ version. Each run keeps the version it started with.
 Flows are Preview and follow the platform's [non-production posture](/).
 See [Flow examples](./flow-examples) for a short flow for every step and start.
 The [DSL reference](/architecture/workflow-dsl-reference) describes the full format.
+The native engine and flow workers must be deployed. Unsupported DSL constructs
+are rejected at validation or publication.
 
 ## Sign in and get a token
 
@@ -146,7 +148,7 @@ A flow document has a fixed shape (schema: `packages/internal-contracts/src/flow
 
 | Field | Required | Purpose |
 | --- | --- | --- |
-| `apiVersion` | yes | DSL version — `v1.0` |
+| `apiVersion` | yes | DSL version — `v1.0` or `v1.1`; `map` needs `v1.1` |
 | `name` | yes | Human name |
 | `description` | no | Free text |
 | `inputs` | no | Typed input parameters: `{ <name>: { type, required?, default?, description? } }` (`type` ∈ `string`/`number`/`boolean`/`object`/`array`) |
@@ -189,6 +191,14 @@ scoping as the data API.
 - Use `operation: list` to read rows or documents. `query` is not a data API operation.
 - **Output:** `{ status: "success", result }`.
 
+MongoDB queries support literal operations `list`, `get`, `insert`, `update`,
+`replace` and `delete`, with document API fields and answers. Filters and documents
+can contain expressions; the verified run fixes the tenant and workspace. Inserts
+without `_id` get a stable id per run, step and loop item. Reads, replacements,
+deletions and `$set`/`$unset` updates can retry; upserts need a fixed `documentId`.
+Other updates fail with `MONGO_OUTCOME_UNKNOWN` after an uncertain outcome.
+These steps require a configured document database.
+
 #### `storage.put` — upload an object
 
 - **Input:** `bucketId`, `objectKey`, `body` (base64), `contentType?` (all but `contentType` required).
@@ -216,7 +226,7 @@ Calls a caller-supplied URL with an **SSRF guard** (it resolves and pins the tar
 internal addresses, so a flow cannot be used to reach cluster-internal services). It never
 forwards your platform credentials and strips `authorization`/`cookie`/`x-api-key` headers.
 
-- **Input:** `url` (required), `method?`, `headers?`, `body?`, `timeoutMs?` (≤30000),
+- **Input:** `url` (required), `method?`, `headers?`, `body?`, `timeoutMs?` (default 10000; maximum 30000),
   `maxResponseBytes?` (≤10 MiB). The task output must still fit within 1 MiB,
   including the response body and headers. A larger `maxResponseBytes` cannot bypass
   this output limit.
@@ -236,8 +246,10 @@ When it is unclear whether the server accepted a message, the step fails without
 a retry. Starting a new run can send another message.
 
 > [!IMPORTANT]
-> **Payload limits.** Each activity's serialized input is capped at **2 MiB**
-> (`PAYLOAD_TOO_LARGE`, `apps/workflow-worker/src/activities/limits.mjs`).
+> **Payload limits.** Each task's evaluated input, including `functions.invoke`,
+> is capped at **1 MiB** (`INVALID_EXPRESSION`,
+> engine `packages/engine/src/graph/task.ts`). The engine checks this before
+> calling the worker. A literal input above 1 MiB is refused at publication.
 > Serialized task output is capped at **1 MiB** (`OUTPUT_TOO_LARGE`,
 > `apps/workflow-worker/src/native-worker-runtime.mjs`). These failures are
 > non-retryable. Keep task inputs and outputs small — pass identifiers, not large blobs.
@@ -260,6 +272,8 @@ workspace run quotas. Open its parent run to find the child, including a child
 waiting for approval. RC 1 does not list children in their own flow's run history.
 The parent and child views link to each other.
 
+A published version that uses another flow prevents that flow from being deleted.
+The refusal names the flows that use it (`409 FLOW_IN_USE`).
 Every published version retains its child references, even after a newer version
 removes them. Published versions cannot be removed. Reciprocal references across
 versions can therefore make both flows undeletable.
@@ -270,12 +284,52 @@ sets the run time limit. See the [examples](./flow-examples) for both.
 ### CEL expressions
 
 `branch` arm conditions (`when`) are **CEL** (Common Expression Language) boolean expressions,
-evaluated against the run's accumulated state. After a task runs, its output is stored in state
-under the **task's node id**, so a downstream branch can read it:
+evaluated against the run's accumulated state. Read a task's output with
+`nodes.<id>.output.<field>` and a declared input with `input.<name>`.
+For example, use `nodes.checkStock.output.status == "success" && input.amount > 1000`.
+Task templates use `${input.amount}`; loop bodies can read `${item}` and `${index}`.
+A whole template preserves the value's type.
 
-Use `checkStock.status == "success" && amount > 1000` when `checkStock` is an
-upstream task and `amount` is a declared input. Task templates use `${input.amount}`;
-loop bodies can read `${item}` and `${index}`. A whole template preserves the value's type.
+This flow reads a public page, then branches on that task's status and the input.
+It needs outbound HTTPS access to `example.org`.
+
+```yaml example=guide-output-branch
+apiVersion: v1.0
+name: Branch on task output
+inputs:
+  amount:
+    type: number
+    required: true
+nodes:
+  - id: checkStock
+    type: task
+    taskType: http.request
+    input:
+      url: https://example.org
+      method: GET
+    next: choose
+  - id: choose
+    type: branch
+    arms:
+      - when: nodes.checkStock.output.status == "success" && input.amount > 1000
+        next: large
+    default: small
+  - id: large
+    type: wait
+    duration: PT2S
+  - id: small
+    type: wait
+    duration: PT1S
+```
+
+Input to try:
+
+```json example-input=guide-output-branch
+{"amount": 4200}
+```
+
+Expected result: After the request succeeds, only `large` runs. With `amount: 100`,
+only `small` runs. A failed request fails the run before the branch.
 
 > [!WARNING]
 > CEL has two rules that trip people up, both enforced by the validator (`FLW-E005`):
@@ -293,7 +347,7 @@ retry/timeout options:
 
 | DSL field | Meaning |
 | --- | --- |
-| `maxAttempts` | Maximum attempts (≥1) |
+| `maxAttempts` | Maximum attempts (1–20) |
 | `backoffCoefficient` | Exponential backoff multiplier (≥1) |
 | `initialInterval` | ISO-8601 duration for the first retry wait (e.g. `PT1S`) |
 | `maximumInterval` | ISO-8601 cap on the retry wait (e.g. `PT30S`) |
@@ -320,10 +374,23 @@ a repeated time runs once. Schedules are durable and scoped to the workspace.
 
 ### Webhook (with HMAC signing)
 
-Declare `kind: webhook` and a `path` in `triggers`. Publication returns public
-addresses and per-hook secrets in `triggers.webhooks[]`. Save the secret securely;
-it is shown once. Addresses and secrets stay the same across versions. Removing
-the trigger or flow removes the address.
+Declare `kind: webhook` and a `path` in `triggers`.
+
+Publish webhook flows through the API. The console does not show hook addresses or secrets.
+The API returns `triggers.webhooks[]` with a random public `address` path and a
+per-trigger `secret`, shown once. When a separate trigger registry is configured, public-hook
+disclosures are in `triggers.publicWebhooks[]`;
+`triggers.webhooks[]` retains the separate legacy route secrets, refreshed on each publication,
+for the authenticated `POST /v1/flows/workspaces/{workspaceId}/triggers/webhooks/{triggerId}` route.
+That legacy route continues to use `x-platform-webhook-signature: sha256=<hex>`,
+with the HMAC computed over the raw body without a timestamp prefix. Save each route's secret securely. The public address and its secret stay the same
+across published versions; removing the trigger or flow removes the address.
+The address is a relative path, `/v1/flow-hooks/{hookId}`. Build the full URL by
+joining `$API` from the sign-in section (without a trailing slash) and the returned address.
+If you already published in the console, get the address with
+`GET /v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks`, then get a new secret with
+`POST /v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks/{hookId}/rotate-secret`.
+Save that secret when it is returned.
 
 Send `POST /v1/flow-hooks/{hookId}` from outside Falcone without a sign-in. Tenant, workspace,
 and flow are resolved from the stored hook; caller-supplied identity headers cannot change them.
@@ -465,7 +532,9 @@ curl -sX POST \
 ```
 
 Set `onTimeout: reject` to record a rejection and continue, or `onTimeout: fail`
-to fail the run. The default is `fail`. In the console, a node awaiting approval shows the
+to fail the run. The default is `fail`. A rejection continues the run. To choose
+a path after the decision, use a branch with `when: nodes.review.output.approved == true`
+for an approval node named `review`, and a default arm for rejection. In the console, a node awaiting approval shows the
 `waiting-approval` status.
 
 ## Repeat and cancel
@@ -509,14 +578,18 @@ breach never leaves a half-started run.
 | Run time limit | 30 days | `packages/internal-contracts/src/flow-native-limits.mjs` |
 | Wait duration | 30 days | engine `packages/engine/src/graph/duration.ts` |
 | Email recipients | 20 | `apps/workflow-worker/src/activities/email-send.mjs` |
-| Task input | 2 MiB | `apps/workflow-worker/src/activities/limits.mjs` |
+| Task input | 1 MiB | engine `packages/engine/src/graph/task.ts` |
 | Task output | 1 MiB | `apps/workflow-worker/src/native-worker-runtime.mjs` |
 
 Task timeouts use `retryPolicy.timeouts.startToClose`, `scheduleToClose` and
 `heartbeat`. There is no single maximum for every task: a Function request has a
-90-second deadline. Requests for `storage.put`, `storage.get` and `events.publish`
+90-second deadline. Requests for MongoDB `db.query`, `storage.put`, `storage.get` and `events.publish`
 have a 55-second deadline in `apps/workflow-worker/src/native-worker-runtime.mjs`.
-`http.request` has its own limit of 30 seconds. `llm.complete` has no fixed request
+PostgreSQL `db.query` uses `REQUEST_TIMEOUT_MS`, a default of 10 seconds,
+in that file. `email.send` has a default timeout of 60 seconds in
+`apps/workflow-worker/src/activities/smtp-client.mjs`.
+`http.request` defaults to 10 seconds; `timeoutMs` can raise it to 30 seconds
+(`apps/workflow-worker/src/activities/http-request.mjs`). `llm.complete` has no fixed request
 deadline there; it follows the task lease and cancellation. A shorter configured
 task timeout can stop a request sooner. The workspace concurrency default of 10 and the
 other quota defaults above come from
@@ -541,7 +614,7 @@ The validator returns stable codes (`FLW-E001`…`FLW-E009`) — the same set in
 | `FLW-E009` | A branch needs ≥2 arms, or 1 arm + a `default` |
 
 Runtime errors include `QUOTA_EXCEEDED` (429), `FLOW_CHAIN_LIMIT`,
-`EVENT_TOO_LARGE`, `PAYLOAD_TOO_LARGE` (task input above 2 MiB),
+`EVENT_TOO_LARGE`, `INVALID_EXPRESSION` (evaluated task input above 1 MiB),
 `OUTPUT_TOO_LARGE` (task output above 1 MiB), and `CAPABILITY_UNAVAILABLE`.
 `APPROVER_NOT_ALLOWED` (403) refuses an approval; retry
 `APPROVER_IDENTITY_UNAVAILABLE_RETRY` (503) when identity lookup recovers.

@@ -411,6 +411,7 @@ export const routes = [ // Every mutation declares dispatch, self-recorded or ex
   { method: 'POST', path: '/v1/internal/flow-runs/{runId}/ai-completions', localHandler: 'flowAiCompletion', auth: 'public', unparsedBody: true, audit: 'workspace.flow.resource-step' },
   { method: 'POST', path: '/v1/internal/flow-runs/{runId}/storage-put', localHandler: 'flowStoragePut', auth: 'public', unparsedBody: true, audit: 'workspace.flow.resource-step' },
   { method: 'POST', path: '/v1/internal/flow-runs/{runId}/storage-get', localHandler: 'flowStorageGet', auth: 'public', unparsedBody: true, audit: 'workspace.flow.resource-step' },
+  { method: 'POST', path: '/v1/internal/flow-runs/{runId}/mongo-query', localHandler: 'flowMongoQuery', auth: 'public', unparsedBody: true, audit: 'workspace.flow.resource-step' },
   { method: 'POST', path: '/v1/internal/flow-runs/{runId}/events-publish', localHandler: 'flowEventsPublish', auth: 'public', unparsedBody: true, audit: 'workspace.flow.resource-step' },
   { method: 'POST', path: '/v1/internal/flow-runs/{runId}/function-invocations', localHandler: 'fnFlowInvoke', auth: 'public', unparsedBody: true,
     audit: 'workspace.function.flow-invoke' },

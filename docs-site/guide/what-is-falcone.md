@@ -19,7 +19,7 @@ A single platform instance hosts many **tenants**. Each tenant owns one or more 
 | **Document data API** | REST CRUD + query over collections, with cursor pagination | FerretDB + DocumentDB (MongoDB-wire-compatible) |
 | **Object storage** | S3-compatible buckets and objects | SeaweedFS |
 | **Events** | Publish/subscribe to a tenant-scoped event stream | Kafka / Redpanda |
-| **Serverless functions** | Deploy and invoke per-tenant functions | Knative runtime |
+| **Serverless functions** | Deploy and invoke per-tenant functions | Native worker pools |
 | **Realtime** | Subscribe to live data changes over Server-Sent Events | Postgres logical replication (document store) + Postgres trigger CDC |
 | **Identity & access** | Users, roles, service accounts, JWTs and API keys per tenant | Keycloak (OIDC) |
 | **Tenant administration** | Provision tenants/workspaces, members, plans, quotas | Control plane |
@@ -48,7 +48,7 @@ agents**, not only by application code:
   discover and call it under that tenant's own isolation, auth and quotas. The management API is
   served live under `/v1/mcp`; Instant MCP and the official server work end-to-end. See the
   [MCP guide](/guide/mcp).
-- **Agentic workflows** *(Preview)* — the Temporal-based [Flows](/guide/flows) engine runs durable,
+- **Agentic workflows** *(Preview)* — the native [Flows](/guide/flows) engine runs durable,
   multi-step workflows with a first-party activity catalog whose credentials are tenant-scoped —
   the reliable substrate an agent needs to act across services.
 

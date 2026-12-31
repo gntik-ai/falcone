@@ -32,6 +32,7 @@ function compilerModule(name) {
   return url;
 }
 const { compileDefinition } = await import(compilerModule('definitions/index.ts'));
+export const { evaluate } = await import(compilerModule('graph/cel.ts'));
 const ajv = new Ajv({ strict: false, allErrors: true });
 ajv.addFormat('uri', value => { try { return Boolean(new URL(value).protocol); } catch { return false; } });
 const schema = ajv.compile(JSON.parse(readFileSync(resolve(root, 'packages/internal-contracts/src/flow-definition.json'))));
@@ -69,24 +70,13 @@ export function readGuide(source, path) {
   return { flows, inputs, signatures };
 }
 
-function checkNativeAvailability(definition, expectedUnavailable) {
-  if (expectedUnavailable === 'NATIVE_MONGO_UNAVAILABLE') {
-    assert.throws(() => assertNativeStepsAvailable(definition), error => {
-      assert.equal(error.statusCode, 422);
-      assert.equal(error.code, 'FLOW_VALIDATION_FAILED');
-      assert.equal(error.message, 'MongoDB steps are not available yet');
-      assert.deepEqual(error.errors, [{ code: 'NATIVE_MONGO_UNAVAILABLE', nodeId: 'readDocs',
-        path: '/nodes/0/input/engine', message: 'MongoDB steps are not available yet', params: { nodeId: 'readDocs' } }]);
-      return true;
-    }, 'MongoDB availability changed: update the documented refusal');
-  } else {
-    assert.equal(expectedUnavailable, undefined);
-    assertNativeStepsAvailable(definition);
-  }
+function checkNativeAvailability(definition) {
+  // Model the configured document database required by the printed example.
+  assertNativeStepsAvailable(definition, { MONGO_HOST: 'example-db' });
 }
 
-export function validateExample(definition, location, children, expectedUnavailable) {
-  checkNativeAvailability(definition, expectedUnavailable);
+export function validateExample(definition, location, children) {
+  checkNativeAvailability(definition);
   assert.ok(schema(definition), `${location}: ${JSON.stringify(schema.errors)}`);
   const result = validateFlowDefinition(definition, {
     nativeFlow: true, taskTypeCatalog: catalog.map(task => task.name),
@@ -118,8 +108,8 @@ export function validateExampleInput(definition, input, location) {
   assert.ok(check(input), `${location}: ${JSON.stringify(check.errors)}`);
 }
 
-export async function compileExample(definition, location, children, expectedUnavailable) {
-  checkNativeAvailability(definition, expectedUnavailable);
+export async function compileExample(definition, location, children) {
+  checkNativeAvailability(definition);
   // Publication lookups use only the child printed on the page, in the same scope.
   const child = children.get('child')?.document;
   const identity = { tenantId: scope.tenantId, workspaceId: scope.workspaceId };

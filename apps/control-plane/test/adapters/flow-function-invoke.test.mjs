@@ -310,13 +310,14 @@ test('native worker results map to timeout, error and retryable refusals', () =>
 });
 
 database('the dispatcher serves the route without a user token only when every setting is present', async ({ pool, url }) => {
-  const names = [...Object.keys(settings), 'DB_URL'];
+  const names = [...Object.keys(settings), 'DB_URL', 'MONGO_URI', 'MONGO_HOST'];
   const saved = Object.fromEntries(names.map(name => [name, process.env[name]]));
   process.env.DB_URL = url;
+  delete process.env.MONGO_URI; delete process.env.MONGO_HOST;
   try {
     const module = await import('../../server.mjs');
     const { server } = module;
-    module.loadRoutes([route, ...routes.filter(r => ['flowStoragePut', 'flowStorageGet', 'flowEventsPublish'].includes(r.localHandler))]);
+    module.loadRoutes([route, ...routes.filter(r => ['flowStoragePut', 'flowStorageGet', 'flowEventsPublish', 'flowMongoQuery'].includes(r.localHandler))]);
     const post = (body = payload('fn-undeployed'), runId = 'run-a', authorization) => request(server, {
       path: `/v1/internal/flow-runs/${runId}/function-invocations`, body,
       headers: { authorization: authorization ?? `Bearer ${assertion({ body, runId })}`, 'idempotency-key': 'flow-key-1234' },
@@ -332,14 +333,14 @@ database('the dispatcher serves the route without a user token only when every s
     assert.deepEqual((await post()).body, unmapped);
 
     Object.assign(process.env, settings);
-    for (const path of ['storage-put', 'storage-get', 'events-publish']) {
+    for (const path of ['storage-put', 'storage-get', 'events-publish', 'mongo-query']) {
       const body = JSON.stringify({ operationId: 'op', attemptId: 'attempt', params: {} });
       const callResource = () => request(server, { path: `/v1/internal/flow-runs/run-a/${path}`, body,
         headers: { authorization: `Bearer ${assertion({ body })}` } });
       delete process.env.FLOW_FUNCTIONS_AUDIENCE;
       assert.equal((await callResource()).status, 404);
       Object.assign(process.env, settings);
-      assert.equal((await callResource()).status, path === 'events-publish' ? 404 : 400);
+      assert.equal((await callResource()).status, path === 'mongo-query' ? 422 : path === 'events-publish' ? 404 : 400);
       const invalid = await request(server, { path: `/v1/internal/flow-runs/run-a/${path}`, body: '{', headers: { authorization: 'Bearer invalid' } });
       assert.equal(invalid.status, 401);
     }
@@ -812,4 +813,190 @@ database('child resource and AI audits use local metadata and refuse scope misma
       await pool.query("UPDATE flow_native_runs SET tenant_id = 'tenant-a', workspace_id = 'ws-a' WHERE run_id = 'child-run'");
     }
   }
+});
+
+// The document driver double executes the equality filters emitted by the shared adapter.
+function documentCollectionDouble(initial = []) {
+  const documents = structuredClone(initial);
+  const matches = (document, filter) => Object.entries(filter).every(([key, value]) => key === '$and'
+    ? value.every(part => matches(document, part)) : key === '$or'
+      ? value.some(part => matches(document, part)) : document[key] === value);
+  let loseUpdateAnswer = false, loseInsertAnswer = false;
+  const collection = {
+    documents, calls: [],
+    loseNextInsertAnswer() { loseInsertAnswer = true; },
+    loseNextUpdateAnswer() { loseUpdateAnswer = true; },
+    find(filter) {
+      collection.calls.push(['list', filter]);
+      const cursor = { sort() { return this; }, limit() { return this; }, async toArray() { return structuredClone(documents.filter(doc => matches(doc, filter))); } };
+      return cursor;
+    },
+    async findOne(filter) { collection.calls.push(['get', filter]); return structuredClone(documents.find(doc => matches(doc, filter)) ?? null); },
+    async insertOne(document) {
+      collection.calls.push(['insert', document]);
+      if (documents.some(doc => doc._id === document._id)) throw Object.assign(new Error('duplicate'), { code: 11000 });
+      documents.push(structuredClone(document));
+      if (loseInsertAnswer) { loseInsertAnswer = false; throw new Error('answer lost after insert commit'); }
+      return { insertedId: document._id };
+    },
+    async updateOne(filter, update, options) {
+      collection.calls.push(['update', filter, update]);
+      let document = documents.find(doc => matches(doc, filter));
+      let inserted = false;
+      if (!document && options.upsert) {
+        const id = (function idFrom(node) { return node._id ?? node.$and?.map(idFrom).find(Boolean); })(filter);
+        if (documents.some(doc => doc._id === id)) throw Object.assign(new Error('duplicate'), { code: 11000 });
+        document = { _id: id, ...update.$setOnInsert }; documents.push(document); inserted = true;
+      }
+      if (document) {
+        Object.assign(document, update.$set);
+        for (const key of Object.keys(update.$unset ?? {})) delete document[key];
+        for (const [key, increment] of Object.entries(update.$inc ?? {})) document[key] = (document[key] ?? 0) + increment;
+      }
+      if (loseUpdateAnswer) { loseUpdateAnswer = false; throw new Error('answer lost after commit'); }
+      return { matchedCount: document && !inserted ? 1 : 0, modifiedCount: document && !inserted ? 1 : 0, upsertedId: inserted ? document._id : null };
+    },
+    async replaceOne(filter, replacement) {
+      collection.calls.push(['replace', filter, replacement]);
+      const index = documents.findIndex(doc => matches(doc, filter));
+      if (index >= 0) documents[index] = { ...structuredClone(replacement), _id: documents[index]._id };
+      return { matchedCount: index >= 0 ? 1 : 0, modifiedCount: index >= 0 ? 1 : 0 };
+    },
+    async deleteOne(filter) {
+      collection.calls.push(['delete', filter]);
+      const index = documents.findIndex(doc => matches(doc, filter));
+      if (index >= 0) documents.splice(index, 1);
+      return { deletedCount: index >= 0 ? 1 : 0 };
+    },
+  };
+  return collection;
+}
+
+database('document queries execute all operations with verified scope and durable repeat protection', async ({ pool }) => {
+  const { flowMongoQuery } = await import('../../flow-resource-steps.mjs');
+  const collection = documentCollectionDouble([
+    { _id: 'sibling', tenantId: 'tenant-a', workspaceId: 'ws-a2', value: 'private' },
+    { _id: 'foreign', tenantId: 'tenant-b', workspaceId: 'ws-b', value: 'private' },
+  ]);
+  const mongoClient = { db: () => ({ collection: () => collection }) };
+  let sequence = 0;
+  const invoke = async (operation, params = {}, options = {}) => {
+    const body = JSON.stringify({ operationId: options.operationId ?? `op-${++sequence}`, attemptId: options.attemptId ?? 'attempt-1', attempt: options.attempt ?? 1,
+      params: { engine: 'mongo', databaseName: 'documents', collectionName: 'records', operation, ...params } });
+    return flowMongoQuery({ pool, env: { ...settings, MONGO_HOST: 'configured' }, mongoClient,
+      params: { runId: 'run-a' }, rawBody: Buffer.from(body), req: { headers: { authorization: `Bearer ${assertion({ body, claims: options.claims })}` } }, ...options.context });
+  };
+  const increment = { documentId: 'not-present', payload: { update: { $inc: { count: 1 } } } };
+  const refused = await invoke('update', increment, { operationId: 'admission-retry', context: {
+    pool: { async query() { throw new Error('temporary admission outage'); } },
+  } });
+  assert.equal(refused.body.code, 'GW_ADMISSION_UNAVAILABLE');
+  assert.equal(refused.body.retryable, true);
+  assert.equal(collection.calls.length, 0);
+  const admitted = await invoke('update', increment, { operationId: 'admission-retry', attempt: 2 });
+  assert.equal(admitted.statusCode, 200);
+  assert.equal(collection.calls.filter(call => call[0] === 'update').length, 1);
+  const originalUpdate = collection.updateOne;
+  for (const code of [14, 66, 121]) {
+    collection.updateOne = async () => { throw Object.assign(new Error('private driver details'), { code }); };
+    const rejected = await invoke('update', increment);
+    assert.equal(rejected.statusCode, 400);
+    assert.equal(rejected.body.code, 'MONGO_QUERY_REJECTED');
+    assert.equal(rejected.body.retryable, false);
+    assert.ok(!JSON.stringify(rejected.body).includes('private driver details'));
+  }
+  collection.updateOne = originalUpdate;
+  collection.loseNextInsertAnswer();
+  const lostInsert = await invoke('insert', { payload: { document: { value: 'first' } } }, { operationId: 'insert' });
+  assert.equal(lostInsert.body.code, 'MONGO_OUTCOME_UNKNOWN'); assert.equal(lostInsert.body.retryable, true);
+  const inserted = await invoke('insert', { payload: { document: { value: 'first' } } }, { operationId: 'insert', attemptId: 'attempt-2', attempt: 2 });
+  assert.equal(inserted.statusCode, 200, JSON.stringify(inserted.body));
+  const id = inserted.body.result.insertedId;
+  assert.equal(collection.documents.find(doc => doc.value === 'first')._id, id);
+  assert.equal(inserted.auditScope.tenantId, 'tenant-a');
+  assert.equal(inserted.flowAudit.stepType, 'db.query');
+  assert.equal(inserted.flowAudit.operationId, 'insert');
+  await recordRouteAudit(pool, routes.find(route => route.localHandler === 'flowMongoQuery'), {}, inserted, 'mongo-correlation');
+  const audit = (await pool.query("SELECT * FROM plan_audit_events WHERE correlation_id='mongo-correlation'")).rows[0];
+  assert.equal(audit.actor_id, 'flow:flow-run-a');
+  assert.equal(audit.tenant_id, 'tenant-a');
+  assert.equal(audit.new_state.stepType, 'db.query');
+  assert.equal(audit.new_state.operationId, 'insert');
+  assert.ok(!JSON.stringify(audit).includes('first'));
+  assert.equal((await invoke('insert', { payload: { document: { value: 'first' } } }, { operationId: 'insert', attemptId: 'attempt-2', attempt: 2 })).body.result.insertedId, id);
+  assert.equal(collection.documents.filter(doc => doc._id === id).length, 1);
+  assert.equal((await invoke('insert', { payload: { document: { value: 'changed-input' } } }, { operationId: 'insert' })).body.code, 'MONGO_CONFLICT');
+  assert.equal((await invoke('list')).body.result.items.length, 1);
+  assert.equal((await invoke('get', { documentId: id })).body.result.item.value, 'first');
+  assert.equal((await invoke('update', { documentId: id, payload: { update: { $set: { value: 'updated' }, $unset: { unused: '' } } } })).body.result.matched, 1);
+  assert.equal((await invoke('replace', { documentId: id, payload: { document: { value: 'replaced' } } })).body.result.matched, 1);
+  assert.equal((await invoke('get', { documentId: id })).body.result.item.value, 'replaced');
+
+  for (const documentId of ['sibling', 'foreign']) {
+    assert.equal((await invoke('get', { documentId })).body.result.found, false);
+    assert.equal((await invoke('update', { documentId, payload: { update: { $set: { value: 'stolen' } } } })).body.result.matched, 0);
+    assert.equal((await invoke('replace', { documentId, payload: { document: { value: 'stolen' } } })).body.result.matched, 0);
+    assert.equal((await invoke('delete', { documentId })).body.result.deleted, 0);
+    assert.equal(collection.documents.find(doc => doc._id === documentId).value, 'private');
+  }
+  for (const field of ['tenantId', 'workspaceId']) {
+    assert.equal((await invoke('list', { [field]: 'other' })).statusCode, 403);
+    assert.equal((await invoke('insert', { payload: { document: { [field]: 'other' } } })).statusCode, 403);
+    assert.equal((await invoke('list', { filter: { [field]: 'other' } })).statusCode, 403);
+    for (const update of [{ $set: { [field]: 'other' } }, { $unset: { [field]: '' } }, { $rename: { value: field } }, { $set: { [`${field}.nested`]: 'other' } }]) {
+      assert.equal((await invoke('update', { documentId: id, payload: { update } })).statusCode, update.$rename ? 400 : 403);
+    }
+  }
+  const deletion = { documentId: id };
+  assert.equal((await invoke('delete', deletion, { operationId: 'delete' })).body.result.deleted, 1);
+  assert.equal((await invoke('delete', deletion, { operationId: 'delete' })).body.result.deleted, 0);
+
+  for (const operationId of ['loop/item-0', 'loop/item-1', 'another-step']) {
+    const answer = await invoke('insert', { payload: { document: { value: operationId } } }, { operationId });
+    assert.notEqual(answer.body.result.insertedId, id);
+  }
+  const loopIds = collection.documents.filter(doc => doc.value.startsWith('loop/')).map(doc => doc._id);
+  assert.equal(new Set(loopIds).size, 2);
+  const otherRun = await invoke('insert', { payload: { document: { value: 'first' } } }, { operationId: 'insert', claims: { taskRunId: 'child-run' } });
+  assert.notEqual(otherRun.body.result.insertedId, id);
+
+  const explicit = { payload: { document: { _id: 'explicit', value: 'own' } } };
+  collection.loseNextInsertAnswer();
+  const explicitLost = await invoke('insert', explicit, { operationId: 'own-id' });
+  assert.equal(explicitLost.body.code, 'MONGO_OUTCOME_UNKNOWN');
+  assert.equal(explicitLost.body.retryable, true);
+  for (const options of [{ operationId: 'duplicate-first' }, { operationId: 'own-id', attempt: 2 }]) {
+    const duplicate = await invoke('insert', explicit, options);
+    assert.equal(duplicate.statusCode, 409); assert.equal(duplicate.body.code, 'MONGO_CONFLICT');
+  }
+
+  for (const update of [{ $inc: { count: 1 } }, { $set: { value: 'changed' } }]) {
+    const operationId = Object.keys(update)[0];
+    const params = { documentId: 'explicit', filter: { value: 'own' }, payload: { update } };
+    collection.loseNextUpdateAnswer();
+    const lost = await invoke('update', params, { operationId });
+    assert.equal(lost.body.code, 'MONGO_OUTCOME_UNKNOWN');
+    assert.equal(lost.body.retryable, operationId === '$set');
+    const calls = collection.calls.length;
+    const repeat = await invoke('update', params, { operationId });
+    assert.equal(repeat.body.code, 'MONGO_OUTCOME_UNKNOWN'); assert.equal(repeat.body.retryable, false);
+    if (operationId === '$inc') assert.equal(collection.calls.length, calls);
+  }
+  assert.equal(collection.documents.find(doc => doc._id === 'explicit').count, 1);
+  const upsert = { documentId: 'fixed-upsert', payload: { update: { $set: { value: 'upsert' } }, upsert: true } };
+  assert.equal((await invoke('update', upsert, { operationId: 'upsert' })).statusCode, 200);
+  assert.equal((await invoke('update', upsert, { operationId: 'upsert', attempt: 2 })).statusCode, 200);
+  assert.deepEqual(collection.documents.find(doc => doc._id === 'fixed-upsert'), { _id: 'fixed-upsert', tenantId: 'tenant-a', workspaceId: 'ws-a', value: 'upsert' });
+  const noId = { payload: { update: { $set: { value: 'upsert' } }, upsert: true } };
+  assert.equal((await invoke('update', noId, { operationId: 'no-id' })).statusCode, 400);
+  assert.equal((await invoke('update', noId, { operationId: 'no-id', attempt: 2 })).body.code, 'MONGO_OUTCOME_UNKNOWN');
+  assert.equal((await invoke('insert', { payload: { document: ['invalid'] } })).statusCode, 400);
+  assert.equal((await invoke('aggregate')).body.code, 'UNSUPPORTED_OPERATION');
+  assert.equal((await invoke('list', {}, { context: { env: settings } })).body.message, 'This installation has no document database');
+  const missing = await invoke('list', {}, { context: { env: settings } });
+  assert.equal(missing.body.code, 'NATIVE_MONGO_UNAVAILABLE'); assert.equal(missing.body.retryable, false);
+  assert.equal((await invoke('list', {}, { context: { rawBody: Buffer.from('{}') } })).statusCode, 401);
+  assert.equal((await invoke('insert', { payload: { document: { huge: 'x'.repeat(2 * 1024 * 1024) } } })).statusCode, 413);
+  collection.documents.push({ _id: 'huge-answer', tenantId: 'tenant-a', workspaceId: 'ws-a', value: 'x'.repeat(2 * 1024 * 1024) });
+  assert.equal((await invoke('get', { documentId: 'huge-answer' })).statusCode, 413);
 });

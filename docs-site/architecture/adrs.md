@@ -2,6 +2,8 @@
 
 The significant architectural decisions visible in the codebase, captured as short records. Each states the decision, why, and where it shows up in code.
 
+ADR-11 describes the former engine; no ADR in this repository records its replacement by the native workflow engine.
+
 ## ADR-1 — Shared database with Row-Level Security for tenant isolation
 
 **Decision.** Use a shared database, tenant-scoped model. In PostgreSQL, enforce isolation with **Row-Level Security** plus a dedicated **non-`BYPASSRLS` application role** (`falcone_app`, with `anon`/`service` variants); in MongoDB, enforce it with an adapter-injected `tenantId` predicate.

@@ -1,7 +1,7 @@
 -- Additive storage only. Keep tables, contracts and history when reverting consumers.
 -- This validator implements the keywords used by the pinned revision schemas.
 CREATE OR REPLACE FUNCTION falcone_revision_schema_valid(value JSONB, spec JSONB)
-RETURNS BOOLEAN LANGUAGE plpgsql IMMUTABLE AS $$
+RETURNS BOOLEAN LANGUAGE plpgsql IMMUTABLE SET search_path FROM CURRENT AS $$
 DECLARE item JSONB; key TEXT; matches INTEGER;
 BEGIN
   IF spec IS NULL THEN RETURN true; END IF;

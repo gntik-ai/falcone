@@ -1,3 +1,4 @@
+import { FLOW_MONGO_OPERATIONS, hasDocumentDatabase, MONGO_UNAVAILABLE_MESSAGE } from '../../../../packages/internal-contracts/src/flow-mongo.mjs';
 import { validNativeRunTimeout as validRunTimeout } from '../../../../packages/internal-contracts/src/flow-native-limits.mjs';
 import { validateApprovers } from './approval-policy.mjs';
 const refuse = node => { throw Object.assign(new Error(`Unsupported node: ${node ?? 'definition'}`), { statusCode: 422, code: 'NATIVE_DEFINITION_REJECTED' }); };
@@ -14,8 +15,8 @@ const literal = value => {
 // One Falcone list of task types. A newer engine feature needs only a new entry here.
 export const NATIVE_TASK_TYPES = Object.freeze(['functions.invoke', 'http.request', 'db.query', 'storage.put', 'storage.get', 'events.publish', 'email.send', 'llm.complete']);
 export const NATIVE_NODE_KINDS = Object.freeze(['task', 'sequence', 'branch', 'parallel', 'wait', 'approval', 'map', 'sub-flow']);
-// The native worker has no MongoDB executor. Checked when a native flow is saved or published.
-export function assertNativeStepsAvailable(definition) {
+// Check literal document operations and installation availability before publication.
+export function assertNativeStepsAvailable(definition, env = process.env) {
   for (const trigger of definition?.triggers ?? []) {
     if (trigger.kind === 'cron' && trigger.options?.overlap !== undefined && trigger.options.overlap !== 'skip') {
       throw Object.assign(new Error('Native cron schedules support only options.overlap "skip"'), { statusCode: 422, code: 'FLOW_VALIDATION_FAILED',
@@ -26,10 +27,16 @@ export function assertNativeStepsAvailable(definition) {
     { node, path: `/nodes/${index}` }, ...(node?.type === 'map' ? [{ node: node.body, path: `/nodes/${index}/body` }] : []),
   ]);
   if (definition?.onFailure) nodes.push({ node: definition.onFailure, path: '/onFailure' });
-  const errors = nodes.flatMap(({ node, path }) => node?.type === 'task' && node.taskType === 'db.query' && node.input?.engine === 'mongo'
-    ? [{ code: 'NATIVE_MONGO_UNAVAILABLE', nodeId: node.id, path: `${path}/input/engine`, message: 'MongoDB steps are not available yet', params: { nodeId: node.id } }]
-    : []);
-  if (errors.length) throw Object.assign(new Error('MongoDB steps are not available yet'), { statusCode: 422, code: 'FLOW_VALIDATION_FAILED', errors });
+  const errors = nodes.flatMap(({ node, path }) => {
+    if (node?.type !== 'task' || node.taskType !== 'db.query' || node.input?.engine !== 'mongo') return [];
+    const unavailable = !hasDocumentDatabase(env);
+    if (!unavailable && FLOW_MONGO_OPERATIONS.includes(node.input.operation)) return [];
+    return [{ code: unavailable ? 'NATIVE_MONGO_UNAVAILABLE' : 'UNSUPPORTED_OPERATION', nodeId: node.id,
+      path: `${path}/input/${unavailable ? 'engine' : 'operation'}`,
+      message: unavailable ? MONGO_UNAVAILABLE_MESSAGE : `Step "${node.id}" requires a literal MongoDB operation: ${FLOW_MONGO_OPERATIONS.join(', ')}`,
+      params: { nodeId: node.id } }];
+  });
+  if (errors.length) throw Object.assign(new Error(errors[0].message), { statusCode: 422, code: 'FLOW_VALIDATION_FAILED', errors });
 }
 const SHARED = ['id', 'type', 'name', 'description'];
 const FIELDS = { approval: [...SHARED, 'approvers', 'timeout', 'onTimeout', 'next'], wait: [...SHARED, 'duration', 'next'], task: [...SHARED, 'taskType', 'input', 'retryPolicy', 'next'], sequence: [...SHARED, 'steps', 'next'], parallel: [...SHARED, 'branches', 'next'], branch: [...SHARED, 'arms', 'default'] };

@@ -1,12 +1,12 @@
 {
   "repository": "gntik-ai/falcone-serverless",
-  "commit": "81f533ebdb98f2903c8503990c11e7a3e4723296",
-  "matrixVersion": "15",
+  "commit": "7aa3cc06786251a278de473908740f0551c1fc17",
+  "matrixVersion": "17",
   "files": [
     {
       "path": "docs/contracts/language-profile-matrix.previous.json",
-      "sha256": "7da86c7c29767ef6b343b2efd1fcb657556224a62dada6ad2376515c38820e44",
-      "gitBlob": "12ad1abe2be3d24f825f9c63b4bee726f756a2b6"
+      "sha256": "b7c136d0df21b59244cb8a2f4d7328490e6850925dbf7950dbfbcfedc3f726d3",
+      "gitBlob": "c1539f767d308e81dde35372f93a03ef46713b25"
     }
   ]
 }

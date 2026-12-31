@@ -53,14 +53,14 @@ The chart renders the core platform as one release:
 - External Secrets Operator and OpenBao.
 - Control plane and control-plane executor.
 - Web console.
-- Temporal and workflow worker for Flows.
+- Native workflow engine and native flow worker for Flows.
 - MCP support.
 - Observability.
 - Bootstrap jobs and credentials.
 
-Functions and hosted MCP servers are runtime-created Knative Services. On OpenShift, that means the
-OpenShift Serverless Operator and a `KnativeServing` custom resource are prerequisites before those
-runtime-created workloads can run. On kind, this repository includes Knative Serving + Kourier
+Functions run on native worker pools. Hosted MCP servers are runtime-created Knative Services.
+On OpenShift, the OpenShift Serverless Operator and a `KnativeServing` custom resource are
+prerequisites before hosted MCP workloads can run. On kind, this repository includes Knative Serving + Kourier
 manifests under `deploy/kind/knative/` for development use.
 
 The chart rejects legacy attempts to remove core services with `<component>.enabled=false` or zero

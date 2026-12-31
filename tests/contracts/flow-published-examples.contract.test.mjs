@@ -116,10 +116,9 @@ const guideFlows = new Map(guidePages.flatMap(page => [...page.flows]));
 for (const page of guidePages) {
   test(`${page.path} has no retired engine name`, () => assert.doesNotMatch(page.source, /Temporal/i));
   for (const [id, { document, location }] of page.flows) {
-    const expectedUnavailable = id === 'document-query' ? 'NATIVE_MONGO_UNAVAILABLE' : undefined;
-    test(`guide example ${id} validates and checks native availability`, () => validateExample(document, location, guideFlows, expectedUnavailable));
+    test(`guide example ${id} validates and checks native availability`, () => validateExample(document, location, guideFlows));
     test(`guide example ${id} compiles with the native engine`, async () => {
-      const compiled = await compileExample(document, location, guideFlows, expectedUnavailable);
+      const compiled = await compileExample(document, location, guideFlows);
       assert.match(compiled.compiledPlanHash, /^sha256:[a-f0-9]{64}$/);
     });
   }
@@ -130,14 +129,11 @@ for (const page of guidePages) {
     });
   }
 }
-test('document query cannot pass native publication checks without the known refusal', async () => {
-  const { document, location } = guideFlows.get('document-query');
-  assert.throws(() => validateExample(document, location, guideFlows), /MongoDB steps are not available yet/);
-  await assert.rejects(compileExample(document, location, guideFlows), /MongoDB steps are not available yet/);
-  const available = structuredClone(document);
-  available.nodes[0].input.engine = 'postgres';
-  assert.throws(() => validateExample(available, location, guideFlows, 'NATIVE_MONGO_UNAVAILABLE'),
-    /MongoDB availability changed/);
+test('document query requires a configured document database', async () => {
+  const { assertNativeStepsAvailable } = await import('../../apps/control-plane-executor/src/runtime/native-flow-definition.mjs');
+  const { document } = guideFlows.get('document-query');
+  assert.throws(() => assertNativeStepsAvailable(document, {}), /This installation has no document database/);
+  assert.doesNotThrow(() => assertNativeStepsAvailable(document, { MONGO_HOST: 'example-db' }));
 });
 
 test('all 19 topics have a marked complete flow and input', () => {
@@ -146,7 +142,7 @@ test('all 19 topics have a marked complete flow and input', () => {
     assert.ok(page.flows.has(topic), `missing topic: ${topic}`);
     assert.equal(page.inputs.filter(input => input.id === topic).length, 1, `missing or duplicate input: ${topic}`);
   }
-  assert.deepEqual([...page.signatures.keys()].sort(), ['curl', 'node']);
+  assert.deepEqual([...page.signatures.keys()].sort(), ['curl', 'node', 'url']);
 });
 
 test('a broken printed flow, input, or unmarked YAML fails the example checks', async () => {
@@ -220,8 +216,14 @@ test('printed curl and Node requests reach the real public-hook verifier', { tim
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
-  const env = { NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1', HOOK_URL: `http://127.0.0.1:${server.address().port}/v1/flow-hooks/example-hook`, HOOK_SECRET: secret };
+  const env = { NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1', API: `http://127.0.0.1:${server.address().port}`, HOOK_ADDRESS: '/v1/flow-hooks/example-hook', HOOK_SECRET: secret };
+  const setup = page.signatures.get('url').body;
+  const configured = await runPrinted('bash', ['-c', setup + '\nprintf "%s" "$HOOK_URL"'], env);
+  assert.equal(configured.code, 0, configured.stderr);
+  assert.equal(configured.stdout, env.API + env.HOOK_ADDRESS);
+  env.HOOK_URL = configured.stdout;
   for (const [id, { body }] of page.signatures) {
+    if (id === 'url') continue;
     const command = id === 'curl' ? 'bash' : process.execPath;
     const args = id === 'curl' ? ['-c', body] : ['--input-type=module', '-e', body];
     const valid = await runPrinted(command, args, env);
@@ -243,5 +245,28 @@ test('native compiler fixtures match their recorded upstream bytes', async () =>
   const provenance = JSON.parse(readFileSync(resolve(directory, 'provenance.json')));
   for (const [path, digest] of Object.entries(provenance.sha256)) {
     assert.equal(createHash('sha256').update(readFileSync(resolve(directory, path + '.txt'))).digest('hex'), digest, path);
+  }
+});
+
+
+test('printed branch conditions resolve native input and node output paths', async () => {
+  const { evaluate } = await import('../support/published-flow-guide.mjs');
+  const flow = guideFlows.get('guide-output-branch').document;
+  const condition = flow.nodes.find(node => node.type === 'branch').arms[0].when;
+  const input = guidePages.flatMap(page => page.inputs).find(input => input.id === 'guide-output-branch').document;
+  const nodes = { checkStock: { output: { status: 'success' } } };
+  assert.equal(evaluate(condition, { input, nodes }), true);
+  assert.equal(evaluate(condition, { input: { amount: 100 }, nodes }), false);
+  assert.equal(evaluate(condition, { input, nodes: { checkStock: { output: { status: 'failed' } } } }), false);
+  assert.throws(() => evaluate('checkStock.status == "success" && amount > 1000', { input, nodes }), /INVALID_EXPRESSION/);
+
+  const fastCondition = guideFlows.get('branch').document.nodes[0].arms[0].when;
+  for (const fast of [true, false]) {
+    assert.equal(evaluate(fastCondition, { input: { fast }, nodes: {} }), fast);
+  }
+  const guide = guidePages.find(page => page.path.endsWith('/flows.md'));
+  const approvalCondition = /`when: ([^`]+)`/.exec(guide.source)[1];
+  for (const approved of [true, false]) {
+    assert.equal(evaluate(approvalCondition, { input: {}, nodes: { review: { output: { approved } } } }), approved);
   }
 });

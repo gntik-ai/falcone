@@ -139,7 +139,7 @@ configs. Transport is **Streamable HTTP**; authentication is the per-tenant **OA
 
 **Add to Cursor** (one click):
 
-```
+```text
 cursor://anysphere.cursor-deeplink/mcp/install?name=<server>&config=<base64 of {"url":"<endpoint>"}>
 ```
 
@@ -197,7 +197,7 @@ The CLI authenticates with your Falcone credential; the tenant is fixed by that 
 
 ## Flows as tools *(Experimental)*
 
-A published **Flow** (durable Temporal workflow) can be mapped to a **long-running MCP tool**:
+A published **Flow** (durable native workflow) can be mapped to a **long-running MCP tool**:
 invoking it starts a flow execution and returns an MCP **Task** the agent polls to completion
 (running → completed/failed/cancelled), reusing the flows executions API. The mapping
 (`mcp-workflows-tools`) is built and unit-tested, but is **not yet wired into the live create

@@ -62,7 +62,7 @@ function Logs({ s, running }: { s: Fn; running: boolean }) {
   let body
   if (logs.failure) body = <PartFailure s={s} part="logs" section="logs" />
   else if (logs.phase === 'loading') body = <Loading label={t('activations.detailLoading')} rows={2} columns={1} />
-  else if (logs.phase === 'ok' && !logs.data) body = running ? <Text as="p" variant="body" tone="muted">{t('activations.logsRunning')}</Text> : null
+  else if (logs.phase === 'ok' && !logs.data) body = <Text as="p" variant="body" tone="muted">{t(running ? 'activations.logsRunning' : 'activations.logsEmpty')}</Text>
   else if (logs.data && running && !logs.data.lines?.length) body = <Text as="p" variant="body" tone="muted">{t('activations.logsRunning')}</Text>
   else if (logs.data) {
     const lines = logs.data.lines ?? []

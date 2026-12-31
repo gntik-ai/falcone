@@ -41,9 +41,8 @@ nodes:
 
 ## Document query
 
-This example shows a document collection query. MongoDB steps are not available yet
-on the native engine. Saving or publishing this flow returns HTTP 422 with
-`FLOW_VALIDATION_FAILED` and error code `NATIVE_MONGO_UNAVAILABLE`.
+Read the documents of a collection. The installation must have a document database
+configured. Otherwise publication returns `NATIVE_MONGO_UNAVAILABLE`.
 
 **Before you start:** A MongoDB database `example-db` and collection `example_docs` in this workspace. Insert one document with `label: sample`. The run owner needs read access.
 
@@ -67,7 +66,7 @@ nodes:
 {}
 ```
 
-**Expected result:** Saving or publishing is refused with `NATIVE_MONGO_UNAVAILABLE`. No run starts.
+**Expected result:** The `readDocs` step succeeds. Its `result` contains the sample document.
 
 ## Store and read a file
 
@@ -458,7 +457,7 @@ nodes:
 
 Run a notification task after a task fails.
 
-**Before you start:** Outbound HTTPS access to `example.org`. Leave the valid placeholder Function ID `00000000-0000-4000-8000-000000000001` undeployed, so the first task fails. Create the `example-events` topic with publish access.
+**Before you start:** Leave the valid placeholder Function ID `00000000-0000-4000-8000-000000000001` undeployed, so the first task fails. Create the `example-events` topic with publish access.
 
 ```yaml example=failure-step
 apiVersion: v1.0
@@ -546,7 +545,20 @@ nodes:
 
 Accept a signed JSON request from outside Falcone.
 
-**Before you start:** Publish this flow. Save the returned public hook address and the secret shown once in a secure place. Export them as `HOOK_URL` and `HOOK_SECRET` in your shell; do not put the secret in a file.
+**Before you start:** Publish this flow through the API described in [Flows](./flows#make-a-flow). The console does not show the hook address or secret. Read `address` and the secret shown once from `triggers.webhooks[]` in the publication response. With a separate trigger registry, read `triggers.publicWebhooks[]` instead. Export the secret as `HOOK_SECRET` in your shell; do not put it in a file.
+
+If you already published in the console, get the address with
+`GET /v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks`, then get a new secret with
+`POST /v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks/{hookId}/rotate-secret`.
+Save the new secret when it is returned.
+
+The returned address is a path, `/v1/flow-hooks/{hookId}`. Set `API` to the console/API
+hostname from [Flows](./flows#sign-in-and-get-a-token), without a trailing slash.
+Export the returned path as `HOOK_ADDRESS`, then build the full URL:
+
+```bash example-signature=url
+export HOOK_URL="$API$HOOK_ADDRESS"
+```
 
 ```yaml example=web-start
 apiVersion: v1.0

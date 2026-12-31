@@ -1,6 +1,6 @@
 {
-  "title": "Functions: registry",
-  "description": "Register functions for deployment to the Knative runtime.",
+  "title": "Functions: register metadata",
+  "description": "Register Function metadata here before deploying executable code on the other pages.",
   "activeWorkspace": "Active workspace",
   "noWorkspace": "No workspace selected",
   "register": "Register function",
@@ -21,7 +21,7 @@
   "listErrorDescription": "Retry to load functions.",
   "registerError": "Could not register the function.",
   "registerErrorDescription": "Retry with the form values.",
-  "retry": "Retry",
+  "retry": "Try again",
   "retrying": "Retrying…",
   "requestId": "Request ID",
   "copyRequestId": "Copy request ID",
@@ -72,5 +72,7 @@
     "pending": "Pending",
     "disabled": "Disabled",
     "deleting": "Deleting"
-  }
+  },
+  "manageLink": "Functions: manage versions and calls",
+  "quickLink": "Functions: deploy JSON and test"
 }

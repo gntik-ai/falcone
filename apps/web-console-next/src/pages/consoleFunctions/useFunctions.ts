@@ -182,7 +182,8 @@ export function useFunctions({ tenantId, workspaceId, notify, linkedResourceId, 
   const writeReason = !canMutate ? 'roleRequired' : runtimeReason
   const writeBlocked = writeReason !== null
   const deleteBlocked = !canMutate || (runtimeBlocked && runtimeReason !== 'deletion_pending')
-  const invokeUnavailable = effective ? ['building', 'build_failed'].includes(functionState(effective, builds.data) ?? '') : false
+  const invokeUnavailable = !effective || ['building', 'build_failed'].includes(functionState(effective, builds.data) ?? '') ||
+    !(builds.data?.servingRevisionId || effective.servingRevisionId || effective.activeVersionId || builds.data?.items[0]?.previousVersionServing || effective.latestBuild?.previousVersionServing)
   const baseline = mode === 'edit' && detail.data ? draftFrom(detail.data) : EMPTY_DRAFT
   const dirty = (Object.keys(baseline) as (keyof DeployDraft)[]).some((field) => JSON.stringify(draft[field]) !== JSON.stringify(baseline[field]))
   // The form follows the loaded function (legacy :670-681).

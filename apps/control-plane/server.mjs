@@ -361,7 +361,7 @@ const server = http.createServer({
     if (!matched) return sendJson(res, 404, { code: 'NO_ROUTE', message: `No action mapped for ${method} ${path}` });
     if (matched.route.localHandler === 'functionBackendSelection' && process.env.FUNCTIONS_NATIVE_ALPHA !== 'true') return sendJson(res, 404, { code: 'NO_ROUTE' });
     // Off (not configured, or not non-production) is indistinguishable from an unmapped path.
-    if (['flowAiCompletion', 'fnFlowInvoke', 'flowStoragePut', 'flowStorageGet', 'flowEventsPublish'].includes(matched.route.localHandler) && !flowFunctionInvocationSettings()) return sendJson(res, 404, { code: 'NO_ROUTE', message: `No action mapped for ${method} ${path}` });
+    if (['flowAiCompletion', 'fnFlowInvoke', 'flowStoragePut', 'flowStorageGet', 'flowEventsPublish', 'flowMongoQuery'].includes(matched.route.localHandler) && !flowFunctionInvocationSettings()) return sendJson(res, 404, { code: 'NO_ROUTE', message: `No action mapped for ${method} ${path}` });
     route = matched.route;
     metric.route = route.path;
     routeParams = matched.params;

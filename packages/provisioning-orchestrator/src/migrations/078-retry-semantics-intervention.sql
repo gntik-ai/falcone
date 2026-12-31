@@ -116,12 +116,21 @@ VALUES (
 ON CONFLICT (operation_type) DO NOTHING;
 
 INSERT INTO failure_code_mappings (error_code, operation_type, failure_category, description, suggested_actions, priority)
-VALUES
+SELECT seed.error_code, seed.operation_type, seed.failure_category, seed.description,
+       seed.suggested_actions, seed.priority
+FROM (VALUES
   ('HTTP_500', NULL, 'transient', 'Downstream service returned a server error.', '["Retry the operation","Check downstream service health"]'::jsonb, 100),
   ('HTTP_503', NULL, 'transient', 'Service temporarily unavailable.', '["Retry the operation","Verify service availability"]'::jsonb, 90),
   ('HTTP_400', NULL, 'permanent', 'Client request is invalid and requires correction.', '["Review request payload","Correct invalid input before retrying"]'::jsonb, 100),
   ('HTTP_404', NULL, 'permanent', 'Requested resource was not found.', '["Verify referenced resources exist","Correct identifiers before retrying"]'::jsonb, 100),
   ('INFRA_FAILURE', NULL, 'requires_intervention', 'Infrastructure failure requires operator attention.', '["Escalate to platform operations","Request supervised retry override if safe"]'::jsonb, 10)
+) AS seed(error_code, operation_type, failure_category, description, suggested_actions, priority)
+-- NULL operation types are global defaults; the unique constraint alone permits duplicates.
+WHERE NOT EXISTS (
+  SELECT 1 FROM failure_code_mappings existing
+  WHERE existing.error_code = seed.error_code
+    AND existing.operation_type IS NOT DISTINCT FROM seed.operation_type
+)
 ON CONFLICT (error_code, operation_type) DO NOTHING;
 
 -- Rollback:

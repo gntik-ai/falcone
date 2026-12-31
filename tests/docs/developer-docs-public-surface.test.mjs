@@ -214,3 +214,108 @@ test('examples checker catches stale links anywhere in docs sources', () => {
     assert.ok(examplesViolations(false, { 'nested/page.md': link }).length > 0);
   }
 });
+
+// Exact historical/legal exceptions, never a keyword-based content exemption.
+const retiredEngineExceptions = [
+  'docs-site/architecture/adrs.md', // ADR index also contains the original records.
+  'docs-site/operations/openshift-airgapped-harbor.md', // Frozen unsupported 0.3.0 manual.
+  'docs-site/guide/third-party-licenses.md',
+];
+
+function retiredEngineViolations(files, allowed = retiredEngineExceptions) {
+  const paths = new Set(files.map(([path]) => path));
+  return [
+    ...allowed.filter(path => !paths.has(path)).map(path => `Missing exception: ${path}`),
+    ...files.filter(([path, contents]) =>
+      /\.(?:md|mdx|html|vue)$/i.test(path) && !allowed.includes(path) && /temporal/i.test(`${path}\n${contents}`)
+    ).map(([path]) => `Retired engine reference: ${path}`),
+  ];
+}
+
+test('current docs pages do not name the retired workflow engine', () => {
+  assert.deepEqual(retiredEngineViolations(docsSourceFiles()), []);
+});
+
+test('retired engine checker rejects sample pages including code, links and mixed case', () => {
+  for (const contents of ['Temporal', 'temporal', 'TeMpOrAl', '```sh\nTEMPORAL_ADDRESS=x\n```', '[ADR-11](/architecture/adrs#temporal)']) {
+    const violations = retiredEngineViolations([['docs-site/nested/sample.md', contents]], []);
+    assert.deepEqual(violations, ['Retired engine reference: docs-site/nested/sample.md']);
+    assert.throws(() => assert.deepEqual(violations, []), assert.AssertionError,
+      'the same assertion used for real pages must fail for this sample');
+  }
+  assert.deepEqual(retiredEngineViolations([['docs-site/TEMPORAL.md', 'Native engine']], []),
+    ['Retired engine reference: docs-site/TEMPORAL.md']);
+  assert.deepEqual(retiredEngineViolations([['docs-site/sample.md', 'Native engine']], []), []);
+  assert.deepEqual(retiredEngineViolations([], ['docs-site/missing.md']),
+    ['Missing exception: docs-site/missing.md']);
+  assert.deepEqual(retiredEngineViolations([['docs-site/history.md', 'Temporal']], ['docs-site/history.md']), []);
+  assert.deepEqual(retiredEngineViolations([['docs-site/history.md/other.md', 'Temporal']], ['docs-site/history.md']),
+    ['Missing exception: docs-site/history.md', 'Retired engine reference: docs-site/history.md/other.md']);
+});
+
+function repetitionGuidanceViolations(page) {
+  const required = [
+    /Before the begin barrier,[\s\S]*?without consuming an attempt,[\s\S]*?`maxAttempts: 1`/,
+    /Without a `retryPolicy`[\s\S]*?`AMBIGUOUS_INVOKE`[\s\S]*?`retryable: false`/,
+    /With a `retryPolicy`[\s\S]*?not reclaimed[\s\S]*?`LEASE_EXPIRED`/,
+    /can be repeated automatically[\s\S]*?`startToClose`[\s\S]*?`TASK_TIMEOUT`/,
+    /`REQUEST_TIMEOUT`[\s\S]*?`UPSTREAM_UNAVAILABLE`[\s\S]*?destination may already have acted/,
+    /only for idempotent destinations/,
+  ];
+  return required.flatMap((pattern, index) => pattern.test(page) ? [] : [`Missing repetition rule ${index}`]);
+}
+
+test('repetition guidance checker rejects missing lease, retry and idempotency rules', () => {
+  const page = read('docs-site/architecture/flows.md');
+  assert.deepEqual(repetitionGuidanceViolations(page), []);
+  for (const phrase of ['without consuming an attempt', 'LEASE_EXPIRED', 'can be repeated automatically',
+    'REQUEST_TIMEOUT', 'only for idempotent destinations']) {
+    assert.ok(repetitionGuidanceViolations(page.replaceAll(phrase, 'omitted')).length > 0, phrase);
+  }
+});
+
+test('native operating guidance preserves worker ambiguity and cancellation boundaries', () => {
+  const worker = read('apps/workflow-worker/src/native-worker-runtime.mjs');
+  assert.match(worker, /if \(task\.ambiguous\)\s*\{[^}]*failureReport\('AMBIGUOUS_INVOKE', false\)/);
+  for (const path of ['docs-site/architecture/flows.md', 'docs-site/architecture/flows-runbook.md']) {
+    const page = read(path);
+    assert.deepEqual(repetitionGuidanceViolations(page), [], path);
+    assert.match(page, /`AMBIGUOUS_INVOKE`/);
+    assert.match(page, /`retryable: false`/);
+    assert.doesNotMatch(page, /retryAmbiguous|policy permits ambiguous retries|cancel\/terminate/);
+  }
+  const backend = read('apps/control-plane-executor/src/runtime/workflow-backend.mjs');
+  assert.match(backend, /failure\(400, 'NATIVE_TERMINATE_UNSUPPORTED'/);
+  assert.match(read('docs-site/architecture/flows-runbook.md'), /terminate is refused for native runs with `400 NATIVE_TERMINATE_UNSUPPORTED`/);
+});
+
+test('executor native environment configuration is discoverable in the operator reference', () => {
+  const backend = read('apps/control-plane-executor/src/runtime/workflow-backend.mjs');
+  const page = read('docs-site/operations/environment-variables.md');
+  const variables = [...new Set(backend.match(/env\.(FLOWS_NATIVE_[A-Z_]+)/g))];
+  assert.ok(variables.length >= 8);
+  for (const variable of variables) assert.ok(page.includes(`\x60${variable.slice(4)}\x60`), variable);
+});
+
+test('native runbook distinguishes hook refusals, quota evaluation and mail startup faults', () => {
+  const page = read('docs-site/architecture/flows-runbook.md');
+  const row = label => page.split('\n').find(line => line.startsWith(`| ${label}:`));
+  const hook = row('Web start refused');
+  for (const phrase of ['401 INVALID_SIGNATURE', '400', '429 RATE_LIMITED', 'Retry-After',
+    '300 seconds', '60 starts per minute per hook', '30 refusals per minute per source',
+    '`paused` field through the authenticated API', 'sender\'s clock',
+    'same stable `FLOW_TRIGGER_SECRET_KEY`', 'without printing it', 'authentication_failed']) {
+    assert.ok(hook.includes(phrase), phrase);
+  }
+  assert.match(row('Quota reached'), /metering_unavailable[\s\S]*usage is below the limit[\s\S]*metadata database access/);
+  assert.match(row('Email disabled'), /CAPABILITY_UNAVAILABLE/);
+  const startup = row('Bad or missing mail configuration');
+  for (const phrase of ['password', 'SMTP_CONFIG_INVALID', 'pod events', 'native_worker_config_invalid', 'every step type stops']) {
+    assert.ok(startup.includes(phrase), phrase);
+  }
+  assert.match(row('Email not sent'), /lost SMTP acknowledgement[\s\S]*duplicate delivery is safe/);
+  for (const path of ['docs-site/architecture/flows.md', 'docs-site/architecture/flows-runbook.md']) {
+    assert.ok(read(path).includes('public-flow-hooks.mjs'), path);
+    assert.ok(!read(path).includes('webhook-handlers.mjs'), path);
+  }
+});

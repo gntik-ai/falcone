@@ -241,7 +241,7 @@ for (const onFailure of [graphTask('send'), graphTask('report', { next: 'send' }
 test('RC1 applies native task availability checks to loop bodies and failure tasks', () => {
   const mongo = { id: 'query', type: 'task', taskType: 'db.query', input: { engine: 'mongo' } };
   for (const [definition, path] of [[{ nodes: [loop({ body: mongo })] }, '/nodes/0/body/input/engine'], [{ nodes: [graphTask('send')], onFailure: mongo }, '/onFailure/input/engine']]) {
-    assert.throws(() => assertNativeStepsAvailable(definition), error => {
+    assert.throws(() => assertNativeStepsAvailable(definition, {}), error => {
       assert.equal(error.code, 'FLOW_VALIDATION_FAILED');
       assert.equal(error.errors[0].nodeId, 'query');
       assert.equal(error.errors[0].path, path);

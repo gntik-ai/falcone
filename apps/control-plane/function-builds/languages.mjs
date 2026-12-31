@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import Ajv2020 from 'ajv/dist/2020.js';
 
 const root = new URL('../../../docs/contracts/', import.meta.url);
-export const LANGUAGE_OWNER_COMMIT = '7aa3cc06786251a278de473908740f0551c1fc17';
+export const LANGUAGE_OWNER_COMMIT = '7714a6b4165906851058119b96972d2eea117f0c';
 export const languageProvenance = JSON.parse(readFileSync(new URL('language-profile-provenance.json', root)));
 if (languageProvenance.repository !== 'gntik-ai/falcone-serverless' || languageProvenance.commit !== LANGUAGE_OWNER_COMMIT) throw new Error('INVALID_OWNER_PROVENANCE');
 for (const file of languageProvenance.files) {
@@ -20,7 +20,7 @@ const previousBytes = readFileSync(new URL('language-profile-matrix.previous.jso
 if (previousLanguageProvenance.repository !== languageProvenance.repository
   || previousLanguageProvenance.files.length !== 1
   || previousLanguageProvenance.files[0].path !== 'docs/contracts/language-profile-matrix.previous.json'
-  || previousLanguageProvenance.commit !== '81f533ebdb98f2903c8503990c11e7a3e4723296'
+  || previousLanguageProvenance.commit !== '7aa3cc06786251a278de473908740f0551c1fc17'
   || createHash('sha256').update(previousBytes).digest('hex') !== previousLanguageProvenance.files[0].sha256
   || createHash('sha1').update(`blob ${previousBytes.length}\0`).update(previousBytes).digest('hex') !== previousLanguageProvenance.files[0].gitBlob) throw new Error('OWNER_DIGEST_MISMATCH');
 export const previousLanguageMatrix = JSON.parse(previousBytes);
@@ -57,7 +57,7 @@ export const FUNCTION_LANGUAGES = Object.freeze([
   language({ runtimeIds: ['java:21'], builderLanguage: 'java', sourceFile: 'Function.java', matrixProfile: 'java', allowance: 'javaBuildAllowance',
     fixedEntryPoint: true,
     starterExample: 'import java.util.Map;\npublic class Function {\n    public static Object main(Map<String, Object> params) {\n        return Map.of("hello", params.getOrDefault("name", "world"));\n    }\n}\n',
-    componentPolicy: { checkVariant: 'toolchain', componentLimit: 18 * 1048576, wasmToolsVersion: '1.240.0', maxHostCalls: 1024, fuel: 220000000,
+    componentPolicy: { checkVariant: 'toolchain', componentLimit: 18 * 1048576, wasmToolsVersion: '1.240.0', maxHostCalls: 1024, fuel: 220000000, helperFuel: 440000000,
       refusalCode: 'JAVA_BETA_REFUSED', exactImports: true,
       buildClaims: { language: 'java', engine: 'TeaVM', javascriptProfile: 'javascript-wasi-v1', typeChecked: true } } }),
   language({ runtimeIds: ['dotnet:10'], builderLanguage: 'dotnet', sourceFile: 'Function.cs', matrixProfile: 'dotnet', allowance: 'dotnetBuildAllowance',
@@ -90,6 +90,21 @@ export function helperImports(allowance, imports) {
 // Each helper adds the host calls it may spend: 20 HTTPS calls, and one read for each of 16 secrets.
 export function maxHostCalls(language, helpers) {
   return (language?.componentPolicy.maxHostCalls ?? 1024) + (helpers?.http ? 20 : 0) + (helpers?.secrets ? 16 : 0);
+}
+
+// The fuel of one call. A language may need more when its verified imports name a helper.
+export function fuelBudget(language, helpers) {
+  const policy = language?.componentPolicy;
+  return (helpers && policy?.helperFuel) || (policy?.fuel ?? 100000000);
+}
+
+// A profile that lists only the imports a component uses must not take a helper interface in any other
+// form: exactly a helper form of this compiler record, or the record's whole import list.
+export function strayHelperImport(language, allowance, imports) {
+  if (language.componentPolicy.exactImports || helperImports(allowance, imports)) return false;
+  const helperNames = [...(language.allowance.httpHelperImports ?? []), ...(language.allowance.secretsHelperImports ?? [])];
+  return imports.some(name => helperNames.includes(name))
+    && JSON.stringify([...imports].sort()) !== JSON.stringify([...allowance.imports].sort());
 }
 
 // Only the languages whose compiler record has the secret helper can read workspace secrets.

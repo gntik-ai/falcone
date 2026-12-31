@@ -36,8 +36,8 @@ function FailurePanel({ failure, kind, retry, retrying = false }: { failure: Fai
       buttons?.forEach((button) => { if (button.textContent === t('retry')) button.focus() })
     }
   }, [failure, kind, t])
-  const title = t(`${kind}Error`), message = failure.status === 403 ? failure.reason || failure.message || t('noAccessDescription') : t(`${kind}ErrorDescription`)
-  return <div ref={root}><ErrorPanel title={title} message={message} code={failure.status ?? null} requestId={failure.requestId ?? ''} details="" secondaryAction={null} titleAs="h2" announce={true} retryLabel={t('retry')} retrying={retrying} onRetry={failure.status === 403 ? undefined : retry} className="min-w-0"
+  const title = t(`${kind}Error`), message = kind === 'register' || failure.status === 403 ? failure.reason || failure.message || t(kind === 'register' ? 'registerErrorDescription' : 'noAccessDescription') : t(`${kind}ErrorDescription`)
+  return <div ref={root}><ErrorPanel title={title} message={message} code={failure.status ?? null} requestId={failure.requestId ?? ''} details="" secondaryAction={null} titleAs="h2" announce={true} retryLabel={t('retry')} retrying={retrying} onRetry={failure.status === 403 && kind !== 'register' ? undefined : retry} className="min-w-0"
     labels={{ title, message, support: t('support'), retry: t('retry'), retrying: t('retrying'), retryingStatus: t('retrying'), requestId: t('requestId'), copyRequestId: t('copyRequestId'), copied: t('copied'), requestIdCopied: t('copied'), details: t('details') }} /></div>
 }
 function Registry({ workspaceId }: { workspaceId: string }) {
@@ -56,6 +56,7 @@ function Registry({ workspaceId }: { workspaceId: string }) {
   const [busy, setBusy] = useState(false)
   const [listError, setListError] = useState<Failure | null>(null)
   const [registerError, setRegisterError] = useState<Failure | null>(null)
+  const failedValues = useRef<{ name: string; runtime: string; handler: string } | null>(null)
   const [name, setName] = useState(''), [runtime, setRuntime] = useState('nodejs:20'), [handler, setHandler] = useState('main')
   const path = `/v1/workspaces/${encodeURIComponent(workspaceId)}/functions`
   const { can } = usePermissions(), [deleting, setDeleting] = useState<FunctionRecord | null>(null)
@@ -78,12 +79,15 @@ function Registry({ workspaceId }: { workspaceId: string }) {
     void load(request.current)
     return () => { mounted.current = false }
   }, [path, load])
-  async function register() {
-    if (!name.trim() || inFlight.current) return
+  async function register(retry = false) {
+    if ((!retry && !name.trim()) || inFlight.current) return
+    const values = retry && failedValues.current ? failedValues.current : { name: name.trim(), runtime: runtime.trim() || 'nodejs:20', handler: handler.trim() || 'main' }
+    failedValues.current = values
     inFlight.current = true; setBusy(true); setRegisterError(null)
     try {
-      await requestConsoleSessionJson(path, { method: 'POST', body: { name: name.trim(), runtime: runtime.trim() || 'nodejs:20', handler: handler.trim() || 'main' } })
+      await requestConsoleSessionJson(path, { method: 'POST', body: values })
       if (!mounted.current) return
+      failedValues.current = null
       setName('')
       toast.add({ title: t('registered'), tone: 'success', priority: 'low' })
       announce(t('registered'), 'polite')
@@ -123,11 +127,11 @@ function Registry({ workspaceId }: { workspaceId: string }) {
         <Field invalid={false} className="min-w-0"><FieldLabel htmlFor="function-handler">{t('handler')}</FieldLabel><Input id="function-handler" type="text" value={handler} onChange={(event) => setHandler(event.target.value)} className="w-full min-w-0" /></Field>
         <div className="sm:col-span-3"><Button type="submit" variant="primary" size="md" loading={false} disabled={busy || !name.trim()} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus}>{t(busy ? 'registering' : 'register')}</Button></div>
       </form>
-      {registerError && <div className="mt-4"><FailurePanel failure={registerError} kind="register" retry={() => void register()} retrying={busy} /></div>}
+      {registerError && <div className="mt-4"><FailurePanel failure={registerError} kind="register" retry={() => void register(true)} retrying={busy} /></div>}
     </FormSection>
     <section className="min-w-0 space-y-4" aria-label={t('listTitle')}>
       <PageToolbar search="" defaultSearch="" onSearchChange={undefined} searchLabel={t('listTitle')} searchPlaceholder={t('listTitle')} views={[]} view="" defaultView="" onViewChange={undefined} filters={<div className="flex min-w-0 flex-wrap items-center justify-between gap-3"><h2 className="font-semibold">{t('listCount', { count: loading || listError ? 0 : items.length })}</h2><Button type="button" variant="primary" size="md" loading={false} disabled={false} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} onClick={() => input.current?.focus()}>{t('register')}</Button></div>} primaryAction={null} aria-label={t('listTitle')} className="function-registry-toolbar min-w-0" />
-      {loading ? <section aria-busy={true} aria-label={t('loading')}><div aria-hidden={true}><TableSkeleton rows={3} columns={4} label={t('loading')} className="min-w-0" /></div></section>
+      {loading ? <section role="status" aria-busy={true} aria-label={t('loading')}><p>{t('loading')}</p><div aria-hidden={true}><TableSkeleton rows={3} columns={4} label={t('loading')} className="min-w-0" /></div></section>
         : listError ? <FailurePanel failure={listError} kind="list" retry={() => void load()} />
         : items.length ? <DataTable rows={items} columns={columns} getRowId={(fn) => fn.id} getRowLabel={(fn) => fn.name} caption={t('listTitle')} showCaption={false} paginated={false} selectable={false} selectionMode="none" selectedIds={[]} selectionSummary={false} rowActions={undefined} toolbar={null} sort={null} defaultSort={null} manualSorting={true} loading={false} loadingRows={0} emptyState={null} showDensityToggle={false} showColumnMenu={false} showViewSwitcher={false} views={[]} defaultViews={[]} hiddenColumns={[]} resizable={false} virtualize={false} groupBy={undefined} showPinMenu={false} labels={{ scrollRegion: t('listTitle'), emptyTitle: t('empty'), emptyDescription: t('empty'), loading: () => t('loading') }} />
         : <FirstRunEmpty icon={undefined} title={t('listTitle')} description={t('empty')} actionLabel={t('register')} onAction={() => input.current?.focus()} secondary={null} steps={[]} titleAs="h2" bordered={false} className="min-w-0" labels={{ title: t('listTitle'), description: t('empty'), action: t('register'), guide: '' }} />}
@@ -166,7 +170,7 @@ export default function ConsoleFunctionRegistryPage() {
   const workspace = context.workspaces.find((item) => item.workspaceId === context.activeWorkspaceId)
   // Compose resource-index's Page/header/table layout; its demo shell, filters and bulk actions are outside this page's contract.
   return <I18nProvider locale={language.language}><LiveAnnouncer><ToastProvider timeout={5000} limit={1} toastManager={undefined}>
-    <Page width="wide" title={null} description={null} actions={null} actionBar={null} actionBarLabel={t('register')} className="function-registry min-w-0 space-y-6 wrap-anywhere" data-testid="console-function-registry-page" header={<PageHeader as="div" wrapTitle={true} title={t('title')} description={t('description')} breadcrumbs={[]} status="" statuses={{}} meta={[{ label: '', value: <Badge tone="neutral" variant="outline" size="sm" shape="rounded" dot={false} onRemove={undefined} removeLabel="">{t('category')}</Badge> }, { label: t('activeWorkspace'), value: workspace?.displayName ?? t('noWorkspace') }]} tabs={null} actions={[]} labels={{ title: t('title'), description: t('description'), moreActions: t('register'), sections: t('listTitle') }} />}>
+    <Page width="wide" title={null} description={null} actions={null} actionBar={null} actionBarLabel={t('register')} className="function-registry min-w-0 space-y-6 wrap-anywhere" data-testid="console-function-registry-page" header={<PageHeader as="div" wrapTitle={true} title={t('title')} description={<>{t('description')}<span className="flex flex-wrap gap-4"><Link render={<RouterLink to="/console/functions" />} underline="always" className={focus}>{t('manageLink')}</Link><Link render={<RouterLink to="/console/functions/data" />} underline="always" className={focus}>{t('quickLink')}</Link></span></>} breadcrumbs={[]} status="" statuses={{}} meta={[{ label: '', value: <Badge tone="neutral" variant="outline" size="sm" shape="rounded" dot={false} onRemove={undefined} removeLabel="">{t('category')}</Badge> }, { label: t('activeWorkspace'), value: workspace?.displayName ?? t('noWorkspace') }]} tabs={null} actions={[]} labels={{ title: t('title'), description: t('description'), moreActions: t('register'), sections: t('listTitle') }} />}>
       {context.activeWorkspaceId ? <Registry key={context.activeWorkspaceId} workspaceId={context.activeWorkspaceId} /> : <WorkspaceGate />}
     </Page><LocalizedToaster />
   </ToastProvider></LiveAnnouncer></I18nProvider>

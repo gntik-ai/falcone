@@ -15,7 +15,7 @@ test('next production build validates version and SHA and injects them into HTML
   const sha = '0123456789abcdef0123456789abcdef01234567';
   const expectedVersion = version;
   const expectedSha = sha;
-  const child = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--outDir', outDir, '--emptyOutDir'], {
+  const child = spawn(process.execPath, ['--max-old-space-size=4096', 'node_modules/vite/bin/vite.js', 'build', '--outDir', outDir, '--emptyOutDir'], {
     cwd: appRoot, env: { ...process.env, VITE_BASE_PATH: '/next/', VITE_APP_VERSION: version, VITE_APP_COMMIT_SHA: sha, CSP_TEST_HARNESS: '' }
   });
   let output = '';

@@ -54,6 +54,7 @@ export const GOVERNANCE_MIGRATIONS = [
   'packages/provisioning-orchestrator/src/migrations/125-code-wiki-quota-dimensions.sql',
   'packages/provisioning-orchestrator/src/migrations/126-revision-route-storage.sql',
   'packages/provisioning-orchestrator/src/migrations/127-revision-runtime-manifest.sql',
+  'packages/provisioning-orchestrator/src/migrations/128-flow-mongo-operations.sql',
 ];
 
 // The control-plane action modules resolve under /repo in the image; allow override

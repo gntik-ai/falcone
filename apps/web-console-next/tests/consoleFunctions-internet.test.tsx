@@ -54,25 +54,22 @@ for (const [locale, copy] of [['en', en], ['es', es]] as const) {
     view.rerender(<DetailTab s={{ ...s, detail: { phase: 'ok', data: { ...data, nativeEngine: true } } } as unknown as Fn} />)
     expect(screen.getByText(copy.internet.title)).toBeVisible()
   })
-  for (const language of ['go', 'java', 'dotnet']) test(`unsupported ${language} permits removing existing hosts in ${locale}`, async () => {
-    await i18n.changeLanguage(locale)
-    let draft = { allowedHosts: ['api.example.com'] } as DeployDraft
-    const s = { draft, writeBlocked: false, setDraft: (update: (value: DeployDraft) => DeployDraft) => { draft = update(draft) } } as Fn
-    const view = render(<InternetSection s={s} language={language} />)
-    expect(screen.getByText(copy.internet.remove)).toBeVisible()
-    fireEvent.change(screen.getByRole('textbox', { name: copy.internet.names }), { target: { value: '' } })
-    expect(draft.allowedHosts?.filter(Boolean)).toEqual([])
-    view.rerender(<InternetSection s={{ ...s, draft }} language={language} />)
-    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
-    expect(screen.getByText(copy.internet.unavailable)).toBeVisible()
-  })
-  for (const language of ['python', 'javascript', 'typescript', 'go', 'java', 'dotnet']) test(`Internet access explains ${language} in ${locale}`, async () => {
+  for (const [language, call] of [['python', 'falcone.http('], ['javascript', 'falcone.http('], ['typescript', 'falcone.http('], ['go', 'falcone.HTTP('], ['java', 'Falcone.http('], ['dotnet', 'Falcone.Http(']] as const) test(`Internet access explains ${language} in ${locale}`, async () => {
     await i18n.changeLanguage(locale)
     const s = { detail: { data: { execution: { allowedHosts: ['api.example.com'] } } } } as unknown as Fn
     const view = render(<InternetSection s={s} language={language} readOnly={true} />)
     expect(screen.getByText('api.example.com')).toBeVisible()
-    if (['python', 'javascript', 'typescript'].includes(language)) expect(view.container).toHaveTextContent('falcone.http(')
-    else expect(screen.getByText(copy.internet.unavailable)).toBeVisible()
+    expect(view.container).toHaveTextContent(call)
+    expect(describeFailure(i18n.getFixedT(locale, 'pages.console-functions-page'), { status: 400, code: 'HTTP_NOT_SUPPORTED' }, 'deploy')).toBe(copy.internet.unsupported)
+  })
+  for (const language of ['go', 'java', 'dotnet']) test(`${language} offers the allowed host names for editing in ${locale}`, async () => {
+    await i18n.changeLanguage(locale)
+    let draft = { allowedHosts: [] } as unknown as DeployDraft
+    const s = { draft, writeBlocked: false, setDraft: (update: (value: DeployDraft) => DeployDraft) => { draft = update(draft) } } as Fn
+    render(<InternetSection s={s} language={language} />)
+    expect(screen.getByText(copy.internet.edit)).toBeVisible()
+    fireEvent.change(screen.getByRole('textbox', { name: copy.internet.names }), { target: { value: 'api.example.com' } })
+    expect(draft.allowedHosts).toEqual(['api.example.com'])
   })
   for (const code of HTTP_CODES) test(`${code} is explained in plain words in ${locale}`, async () => {
     await i18n.changeLanguage(locale)
