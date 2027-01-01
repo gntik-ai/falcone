@@ -105,37 +105,43 @@ function parseJsonBody(raw) {
   try { return JSON.parse(raw); } catch { throw Object.assign(new Error('Body is not valid JSON'), { statusCode: 400, code: 'INVALID_JSON' }); }
 }
 
+const BODY_LIMIT_BYTES = 4_000_000;
+
 function readBodyBytes(req) {
   return new Promise((resolve, reject) => {
-    const chunks = []; let size = 0;
-    req.on('data', chunk => { chunks.push(Buffer.from(chunk)); size += chunk.length; if (size > 4e6) req.destroy(); });
-    req.on('end', () => resolve(Buffer.concat(chunks)));
-    req.on('error', reject);
-  });
-}
-
-function readJsonBody(req) {
-  return new Promise((resolve, reject) => {
-    let raw = '';
-    req.on('data', (c) => { raw += c; if (raw.length > 4e6) req.destroy(); });
+    const chunks = []; let size = 0; let exceeded = false;
+    req.on('data', chunk => {
+      if (exceeded) return;
+      const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      size += bytes.length;
+      if (size > BODY_LIMIT_BYTES) {
+        exceeded = true;
+        chunks.length = 0;
+        // Drain the remaining body without retaining it so proxies can finish forwarding.
+        return;
+      }
+      chunks.push(bytes);
+    });
     req.on('end', () => {
-      if (!raw) return resolve({});
-      try { resolve(JSON.parse(raw)); } catch { reject(Object.assign(new Error('Body is not valid JSON'), { statusCode: 400, code: 'INVALID_JSON' })); }
+      if (exceeded) {
+        return reject(Object.assign(new Error('BODY_TOO_LARGE'), {
+          statusCode: 413, code: 'BODY_TOO_LARGE', limitBytes: BODY_LIMIT_BYTES,
+        }));
+      }
+      resolve(Buffer.concat(chunks));
     });
     req.on('error', reject);
   });
 }
 
-// Read the RAW request body (string). Webhook trigger ingestion needs the exact bytes the sender
-// signed over — JSON.parse + re-stringify would change the byte sequence and break HMAC. The parsed
-// JSON (best-effort) is forwarded as the flow input.
-function readRawBody(req) {
-  return new Promise((resolve, reject) => {
-    let raw = '';
-    req.on('data', (c) => { raw += c; if (raw.length > 4e6) req.destroy(); });
-    req.on('end', () => resolve(raw));
-    req.on('error', reject);
-  });
+async function readJsonBody(req) {
+  return parseJsonBody(await readBodyBytes(req));
+}
+
+// Decode only after collecting the bytes so UTF-8 characters split across chunks stay intact.
+// Webhook signatures use this raw body rather than parsed and re-serialized JSON.
+async function readRawBody(req) {
+  return (await readBodyBytes(req)).toString('utf8');
 }
 
 function identityFromHeaders(headers, pathWorkspaceId) {
@@ -1418,7 +1424,10 @@ async function runLlmComplete(llmExecutor, { workspaceId, tenantId }, c) {
     return sendJson(res, 501, { code: 'LLM_DISABLED', message: 'LLM provider is not enabled' });
   }
   let body;
-  try { body = await readJsonBody(req); } catch { body = {}; }
+  try { body = await readJsonBody(req); } catch (err) {
+    if (err.code === 'BODY_TOO_LARGE') throw err;
+    body = {};
+  }
   const request = {
     tenantId,
     connectionId: body.connectionId,
@@ -1846,6 +1855,7 @@ export function createControlPlaneServer({ publicFlowHooks, registry, apiKeyStor
         envelope.message = VECTOR_UNAVAILABLE_MESSAGE;
       }
       if (err.code === 'FLOW_IN_USE' && Array.isArray(err.users)) envelope.detail = { users: err.users };
+      if (err.code === 'BODY_TOO_LARGE') envelope.limitBytes = err.limitBytes;
       // Flow validation failures carry a node-scoped error array (FLW-E codes + nodeId) — surface
       // it on the 422 envelope so the console can highlight the offending canvas nodes.
       if (Array.isArray(err.errors) && statusCode < 500) envelope.errors = err.errors;
