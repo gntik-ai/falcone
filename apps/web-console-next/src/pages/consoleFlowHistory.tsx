@@ -1,3 +1,4 @@
+import { WorkspaceFailureState } from '../shell/WorkspaceRoleGate'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useParams } from 'react-router-dom'
@@ -96,7 +97,7 @@ function History({ workspaceId, flowId }: { workspaceId: string; flowId: string 
   return <Page width="wide" title={null} description={null} actions={null} actionBar={null} actionBarLabel={t('actions')} className="console-flow-history min-w-0 space-y-4 wrap-anywhere" data-testid="console-flow-history-page"
     header={<PageHeader as="div" wrapTitle={true} title={t('title')} description={flowName} breadcrumbs={[{ label: t('flows'), href: '/console/flows' }]} status="" statuses={{}} meta={[]} tabs={null} actions={[]}
       labels={{ title: t('title'), description: flowName, moreActions: t('actions'), sections: t('actions') }} />}>
-    {trigger?.flowId === flowId && <section role="status" data-testid="flow-trigger-success">
+    <WorkspaceFailureState failure={error}>{trigger?.flowId === flowId && <section role="status" data-testid="flow-trigger-success">
       <InlineCallout tone="success" title={t('triggerTitle')} description={t('triggerDescription', { scheduleId: trigger.scheduleId })}
         actions={[{ id: 'refresh', label: t('refresh'), variant: 'secondary', disabled: busy, onClick: retry }]}
         labels={{ title: t('triggerTitle'), description: t('triggerDescription', { scheduleId: trigger.scheduleId }), upgrade: '', viewUsage: '' }}
@@ -133,7 +134,7 @@ function History({ workspaceId, flowId }: { workspaceId: string; flowId: string 
       <ToolbarButton variant="secondary" size="sm" icon={undefined} disabled={busy || !data?.nextPageToken} className={focus}
         onClick={() => { if (!busy && data?.nextPageToken) setQuery((current) => ({ ...current, tokens: [...current.tokens, data.nextPageToken!] })) }}>{t('next')}</ToolbarButton>
     </Toolbar>
-  </Page>
+  </WorkspaceFailureState></Page>
 }
 
 function WorkspaceGate() {

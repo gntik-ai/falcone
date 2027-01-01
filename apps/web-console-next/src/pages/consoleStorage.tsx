@@ -1,3 +1,4 @@
+import { WorkspaceAccessState, useMissingWorkspaceRole, isWorkspaceAccessRefusal } from '../shell/WorkspaceRoleGate'
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { Alert, Badge, I18nProvider, LiveAnnouncer, Page, SimpleSelect, Field, FieldLabel, Timestamp, StatusTag, Link, Text, Toolbar, ToolbarStart, ToolbarEnd, ToolbarButton } from '@gntik-ai/ui'
 import { PageHeader } from '@gntik-ai/blocks'
@@ -12,6 +13,7 @@ import { focus, focusRing, useCopy } from './consoleStorage/copy'
 import './consoleStorage/page.css'
 
 function Surface({ workspace }: { workspace: string }) {
+  const missingRole = useMissingWorkspaceRole()
   const { t, i18n } = useCopy()
   const s = useStorage(workspace)
   const { can } = usePermissions()
@@ -27,6 +29,7 @@ function Surface({ workspace }: { workspace: string }) {
     return <StatusTag status={input ?? 'unknown'} statuses={{ [input ?? 'unknown']: { label, tone: input && ['failed', 'error', 'provider_unavailable', 'suspended'].includes(input) ? 'destructive' : input === 'active' || input === 'ok' ? 'success' : 'neutral' } }} label={label} uppercase={false} variant="soft" size="sm" shape="rounded" className="max-w-full" />
   }
   const rows = s.buckets.data?.items ?? []
+  if (missingRole && (isWorkspaceAccessRefusal(s.buckets.failure) || isWorkspaceAccessRefusal(s.usage.failure))) return <WorkspaceAccessState />
   return <>
     <div className="storage-layout">
       <div className="min-w-0 space-y-8">

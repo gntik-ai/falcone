@@ -1,3 +1,4 @@
+import { WorkspaceRoleGate } from '../shell/WorkspaceRoleGate'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EmptyState, Field, FieldLabel, I18nProvider, Link, LiveAnnouncer, Page, SimpleSelect, Text } from '@gntik-ai/ui'
@@ -34,7 +35,7 @@ export default function ConsoleRealtimeChangesPage() {
   return <I18nProvider locale={language.language}><LiveAnnouncer>
     <Page width="wide" title={null} description={null} actions={null} actionBar={null} actionBarLabel={t('title')} className="console-realtime-changes min-w-0 space-y-6 wrap-anywhere" data-testid="console-realtime-changes-page"
       header={<PageHeader as="div" wrapTitle={true} title={t('title')} description={t('description')} breadcrumbs={[]} status="" statuses={{}} meta={[]} tabs={null} actions={[]} labels={{ title: t('title'), description: t('description'), moreActions: t('title'), sections: t('title') }} />}>
-      {body}
+      <WorkspaceRoleGate>{body}</WorkspaceRoleGate>
     </Page>
   </LiveAnnouncer></I18nProvider>
 }

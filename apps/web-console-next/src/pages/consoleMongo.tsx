@@ -1,3 +1,4 @@
+import { WorkspaceAccessState, useMissingWorkspaceRole, isWorkspaceAccessRefusal } from '../shell/WorkspaceRoleGate'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Breadcrumbs, Card, CardBody, Collapsible, CollapsiblePanel, CollapsibleTrigger, EmptyState, Field, FieldLabel, I18nProvider, JsonViewer, Link, LiveAnnouncer, Page, SimpleSelect, Tabs, TabsList, TabsPanel, TabsTab, Text, ToastProvider, ToolbarButton, useHasLiveAnnouncer } from '@gntik-ai/ui'
 import { PageHeader, PageToolbar, type DataTableColumn } from '@gntik-ai/blocks'
@@ -58,6 +59,7 @@ function DocumentCard({ document, index, open, setOpen }: { document: MongoDocum
 }
 
 function Surface() {
+  const missingRole = useMissingWorkspaceRole()
   const { t, i18n } = useCopy(), context = useConsoleContext()
   const { activeTenantId: tenant, activeWorkspaceId: workspace } = context
   const [database, setDatabase] = useState<string | null>(null), [picked, setPicked] = useState<{ workspace: string | null; name: string } | null>(null)
@@ -125,6 +127,7 @@ function Surface() {
   const onlyId = indexes.items.length === 1 && indexes.items[0]?.indexName === '_id_' && indexes.cursor === null
   const validation = detail.data?.validation
 
+  if (missingRole && !databases.busy && (isWorkspaceAccessRefusal(databases.error) || !databases.error && databases.items.length === 0)) return <WorkspaceAccessState />
   return <>
     <h2 className="sr-only">{t('navigationHeading')}</h2>
     <Breadcrumbs ref={breadcrumbRef} aria-label={t('navigation')} maxItems={10} separator="chevron" expandLabel={(count) => t('expandBreadcrumbs', { count })} className="max-w-full flex-wrap" items={[

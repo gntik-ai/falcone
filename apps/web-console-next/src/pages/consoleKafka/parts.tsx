@@ -1,3 +1,4 @@
+import { WorkspaceAccessState, useMissingWorkspaceRole, isWorkspaceAccessRefusal } from '../../shell/WorkspaceRoleGate'
 import { ServerCrash } from 'lucide-react'
 import type { ComponentProps, ReactNode } from 'react'
 import { Button, EmptyState, StatusTag, Text } from '@gntik-ai/ui'
@@ -34,7 +35,9 @@ export function Grid<T extends object>({ rows, columns, id, label }: { rows: T[]
   return <div className="min-w-0 max-w-full"><DataTable rows={rows} columns={columns} getRowId={id} getRowLabel={id} caption={label} showCaption={false} paginated={false} selectable={false} selectionMode="none" selectedIds={[]} selectionSummary={false} rowActions={undefined} toolbar={null} sort={null} defaultSort={null} manualSorting={true} loading={false} loadingRows={0} emptyState={<></>} showDensityToggle={false} showColumnMenu={false} showViewSwitcher={false} views={[]} defaultViews={[]} hiddenColumns={[]} resizable={false} virtualize={false} groupBy={undefined} showPinMenu={false} labels={{ scrollRegion: label, emptyTitle: '', emptyDescription: '', loading: () => t('loadingInventory') }} /></div>
 }
 export function FailurePanel({ error, title, noAccess, retry, retrying = false, back }: { error: Failure; title: string; noAccess: string; retry: () => void | Promise<void>; retrying?: boolean; back?: () => void }) {
+  const missingRole = useMissingWorkspaceRole()
   const { t } = useCopy()
+  if (missingRole && isWorkspaceAccessRefusal(error)) return <WorkspaceAccessState />
   if (error.status === 403) return <NoAccessEmpty resource={title} owner="" onRequestAccess={undefined} showRequestAccess={false} action={undefined} defaultRequested={false} titleAs="h3" bordered={false} className="min-w-0" labels={{ title: () => noAccess, description: () => '', request: '', requested: '', sent: '' }} />
   if (error.status === 404 && back) return <Empty title={t('theTopicIsNoLongerAvailable')} action={<Action onClick={back}>{t('backToInventory')}</Action>} />
   return <ErrorPanel icon={ServerCrash as unknown as ComponentProps<typeof ErrorPanel>['icon']} title={title} message={statusMessage((key) => key === 'sectionFallback' ? title : t(key), error, 'sectionFallback')} code={error.status ?? null} requestId={error.requestId ?? ''} details="" secondaryAction={null} titleAs="h3" announce={true} onRetry={async () => { await retry() }} retrying={retrying} retryLabel={t('retry')} className="min-w-0"

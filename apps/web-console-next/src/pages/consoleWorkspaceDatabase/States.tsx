@@ -1,3 +1,4 @@
+import { WorkspaceFailureState } from '../../shell/WorkspaceRoleGate'
 import { Button, EmptyState, Field, FieldLabel, Link, SimpleSelect, Text } from '@gntik-ai/ui'
 import { ErrorPanel, InlineCallout, NoAccessEmpty, TableSkeleton } from '@gntik-ai/blocks'
 import { useConsoleContext } from '../../shell/context'
@@ -10,7 +11,7 @@ export function Action({ children, onClick, disabled = false }: { children: stri
 export function FailureView({ failure, retry }: { failure: Failure; retry: () => void }) {
   const { t } = useCopy()
   const missing = failure.status === 404
-  return <div role="alert" data-database-failure="" className="min-w-0 space-y-3">
+  return <WorkspaceFailureState failure={failure}><div role="alert" data-database-failure="" className="min-w-0 space-y-3">
     {failure.code === 'DB_SHARED_MODE' ? <div data-database-message="" tabIndex={-1} className={focusRing}><InlineCallout tone="warning" title={t('sharedConflict')} description="" labels={{ title: t('sharedConflict'), description: '', upgrade: '', viewUsage: '' }} actions={[]} icon={null} dismissible={false} open={true} onDismiss={undefined} className="min-w-0" /></div> : failure.status === 403 ? <>
       <NoAccessEmpty resource="" owner="" onRequestAccess={undefined} showRequestAccess={false} action={undefined} defaultRequested={false} titleAs="h2" bordered={false} className="min-w-0"
         labels={{ title: () => t('noAccess'), description: () => describeFailure(t, failure), request: '', requested: '', sent: '' }} />
@@ -18,7 +19,7 @@ export function FailureView({ failure, retry }: { failure: Failure; retry: () =>
     </> : missing ? <EmptyState title={t('notFound')} description={t('notFoundDescription')} icon={undefined} titleAs="h2" bordered={false} size="md" className="min-w-0" secondaryAction={null} primaryAction={<Action onClick={retry}>{t('reload')}</Action>} />
       : <ErrorPanel title={t('errorTitle')} message={describeFailure(t, failure)} code={failure.status ?? null} requestId={failure.requestId} details="" secondaryAction={null} titleAs="h2" announce={false} retryLabel={t('retry')} retrying={false} onRetry={retry} className="min-w-0"
         labels={{ title: t('errorTitle'), message: describeFailure(t, failure), support: t('support'), retry: t('retry'), retrying: t('retrying'), retryingStatus: t('retrying'), requestId: t('requestId'), copyRequestId: t('copyRequestId'), copied: t('requestIdCopied'), requestIdCopied: t('requestIdCopied'), details: t('details') }} />}
-  </div>
+  </div></WorkspaceFailureState>
 }
 export function WorkspaceGate() {
   const { t } = useCopy(), context = useConsoleContext(), { can } = usePermissions()

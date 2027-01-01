@@ -23,6 +23,11 @@ import { readConsoleShellSession } from './session'
 // UI value (the console never renders per-leaf-action controls); each `PermissionAction` below maps
 // to one or more leaf actions in the model (see the comment above each entry in `ACTION_ALLOWED_ROLES`).
 export type PermissionAction =
+  | 'tenant.plan.read'
+  | 'tenant.allocation.read'
+  | 'tenant.members.read'
+  | 'tenant.quota.read'
+  | 'tenant.auth-config.read'
   | 'tenant.auth-config.manage'
   | 'tenant.create'
   | 'tenant.workspaces.create'
@@ -136,6 +141,12 @@ const FUNCTION_INVOKE_ROLES = new Set(['workspace_owner', 'workspace_admin', 'wo
 // Coarse action allow-lists and explicit Function role gates. Function capabilities additionally
 // enforce the API workspace scope in canPerformFunctionAction.
 const ACTION_ALLOWED_ROLES: Record<Exclude<PermissionAction, WorkspaceDataAction>, Set<string>> = {
+  // server.mjs maps platform_admin/operator to superadmin/internal and tenant_admin to tenant_owner.
+  'tenant.plan.read': new Set(['superadmin', 'platform_admin', 'platform_operator', 'tenant_owner', 'tenant_admin']),
+  'tenant.allocation.read': new Set(['superadmin', 'platform_admin', 'platform_operator', 'tenant_owner', 'tenant_admin']),
+  'tenant.members.read': new Set(['superadmin', 'platform_admin', 'platform_operator', 'tenant_owner', 'tenant_admin']),
+  // Metrics reads use an explicit tenant administration or trusted platform gate.
+  'tenant.quota.read': new Set(['superadmin', 'platform_admin', 'platform_operator', 'platform_auditor', 'tenant_owner', 'tenant_admin']),
   'function.invoke': FUNCTION_INVOKE_ROLES,
   'function.deploy': FUNCTION_MUTATION_ROLES,
   'function.update': FUNCTION_MUTATION_ROLES,
@@ -143,6 +154,7 @@ const ACTION_ALLOWED_ROLES: Record<Exclude<PermissionAction, WorkspaceDataAction
   'function.rollback': FUNCTION_MUTATION_ROLES,
   // Mirrors FUNCTION_INVOKE_ROLES in fn-handlers.mjs; platform read access grants no invocation bypass.
   'workspace.functions.invoke': FUNCTION_INVOKE_ROLES,
+  'tenant.auth-config.read': new Set(['superadmin', 'platform_admin', 'platform_operator', 'tenant_owner', 'tenant_admin']),
   'tenant.auth-config.manage': new Set(['superadmin', 'tenant_owner', 'tenant_admin']),
   // No tenant-tier role can create a NEW tenant (that is a platform-tier action, absent from
   // `permission_matrix.tenant` entirely) — only the platform bypass applies.
@@ -207,8 +219,8 @@ function resolveHighestRole(roles: readonly string[]): RoleCatalogEntry | null {
 }
 
 function isActionAllowed(roles: readonly string[], action: Exclude<PermissionAction, WorkspaceDataAction>): boolean {
-  // Realm configuration uses an explicit server role gate.
-  if (action === 'tenant.auth-config.manage' || action === 'flow.run') return roles.some((role) => ACTION_ALLOWED_ROLES[action].has(role))
+  // These API reads and operations use explicit role gates rather than the platform bypass.
+  if (action === 'tenant.plan.read' || action === 'tenant.allocation.read' || action === 'tenant.members.read' || action === 'tenant.auth-config.read' || action === 'tenant.auth-config.manage' || action === 'tenant.quota.read' || action === 'flow.run') return roles.some((role) => ACTION_ALLOWED_ROLES[action].has(role))
   if (roles.some((role) => PLATFORM_BYPASS_ROLES.has(role))) {
     return true
   }
@@ -314,4 +326,10 @@ export function canPerformWorkspaceDataAction(identity: FunctionIdentity, worksp
   const granting: string[] = action === 'bucket.read' ? ['bucket.read', 'bucket.admin'] : [action]
   return model.permission_matrix.workspace.some((entry) =>
     roles.includes(entry.role) && (entry.allowed_actions as string[]).some((allowed) => granting.includes(allowed)))
+}
+
+/** Mirrors workspace-authz: platform and tenant administrators bypass verified bindings. */
+export function hasConsoleWorkspaceRole(roles: readonly string[], workspaceIds: readonly string[], workspaceId: string): boolean {
+  if (roles.some((role) => ['superadmin', 'platform_admin', 'platform_operator', 'tenant_owner', 'tenant_admin'].includes(role))) return true
+  return workspaceIds.includes(workspaceId) && [...model.permission_matrix.workspace, ...model.permission_matrix.tenant].some((entry) => roles.includes(entry.role))
 }

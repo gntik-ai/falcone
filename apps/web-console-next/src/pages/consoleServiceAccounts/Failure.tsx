@@ -1,3 +1,4 @@
+import { WorkspaceFailureState } from '../../shell/WorkspaceRoleGate'
 import { useEffect, useLayoutEffect, useRef, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Alert, Button, useAnnounce } from '@gntik-ai/ui'
@@ -69,8 +70,8 @@ export function FailureView({ scope, failure, name, pending, onRetry, onClose, o
   useLayoutEffect(() => {
     if (autoFocus && (kind === 'no-access' || kind === 'not-found')) wrapper.current?.querySelector<HTMLButtonElement>('[data-failure-close]')?.focus()
   }, [failure]) // eslint-disable-line react-hooks/exhaustive-deps
-  if (kind === 'alert') return <div ref={wrapper}><Alert tone="destructive" role="alert" title={undefined} description={detail} actions={null} icon={undefined} onDismiss={undefined} dismissLabel={t('confirm.close')} /></div>
-  return <div ref={wrapper} className="min-w-0 space-y-3">
+  if (kind === 'alert') return <WorkspaceFailureState failure={failure}><div ref={wrapper}><Alert tone="destructive" role="alert" title={undefined} description={detail} actions={null} icon={undefined} onDismiss={undefined} dismissLabel={t('confirm.close')} /></div></WorkspaceFailureState>
+  return <WorkspaceFailureState failure={failure}><div ref={wrapper} className="min-w-0 space-y-3">
     {kind === 'no-access'
       ? <NoAccessEmpty resource={title} owner="" showRequestAccess={false} onRequestAccess={undefined} action={undefined} defaultRequested={false} titleAs="h3" bordered={false} className="min-w-0"
         labels={{ title: () => title, description: () => detail, request: '', requested: '', sent: '' }} />
@@ -84,5 +85,5 @@ export function FailureView({ scope, failure, name, pending, onRetry, onClose, o
       {kind === 'not-found' && <Button type="button" variant="secondary" size="md" loading={false} disabled={pending} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focusRing} onClick={onBack}>{t('failure.backToList')}</Button>}
     </div>}
     {kind === 'not-found' && scope === 'list' && <Button type="button" variant="secondary" size="md" loading={false} disabled={pending} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focusRing} onClick={onBack}>{t('states.chooseWorkspace')}</Button>}
-  </div>
+  </div></WorkspaceFailureState>
 }

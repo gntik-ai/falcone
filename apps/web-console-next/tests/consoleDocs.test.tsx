@@ -20,7 +20,7 @@ const deferred = () => {
   return { promise, resolve }
 }
 const mount = (roles = ['workspace_admin']) => {
-  const session = login(roles)
+  const session = login(roles, ['synthetic-tenant'], ['wrk-1'])
   return render(<MemoryRouter initialEntries={['/console/workspaces/wrk-1/docs']}><SessionProvider value={session}><Routes>
     <Route path="/console/workspaces/:workspaceId/docs" element={<ConsoleDocs />} />
   </Routes></SessionProvider></MemoryRouter>)

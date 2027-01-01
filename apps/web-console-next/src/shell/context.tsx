@@ -54,9 +54,11 @@ interface ContextValue {
   tenantsError?: { status?: number } | null
 }
 const Context = createContext<ContextValue | null>(null)
-export function useConsoleContext() {
+export function useConsoleContext(options: { optional: true }): ContextValue | null
+export function useConsoleContext(): ContextValue
+export function useConsoleContext(options?: { optional: true }) {
   const value = useContext(Context)
-  if (!value) throw new Error('ConsoleContextProvider required')
+  if (!value && !options?.optional) throw new Error('ConsoleContextProvider required')
   return value
 }
 export function ConsoleContextProvider({ children, routeWorkspaceId }: { children: ReactNode; routeWorkspaceId?: string | null }) {
@@ -142,6 +144,7 @@ export function ConsoleContextProvider({ children, routeWorkspaceId }: { childre
     const membership = tenantManager ? [] : session.principal?.workspaceIds?.filter(Boolean) ?? []
     const load = async (tenantId: string) => {
       const result = await listAccessibleWorkspaces(tenantId)
+      // With no bindings, retain discovery so users can reach the workspace access explanation.
       return result.items.filter((workspace) => !membership.length || membership.includes(workspace.workspaceId))
     }
     async function resolve() {

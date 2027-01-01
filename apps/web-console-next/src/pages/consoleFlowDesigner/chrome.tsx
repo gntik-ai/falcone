@@ -1,3 +1,4 @@
+import { WorkspaceFailureState } from '../../shell/WorkspaceRoleGate'
 import { FlowRunInput, useFlowRunInput } from '../FlowRunInput'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { DragEvent } from 'react'
@@ -48,10 +49,10 @@ export function Loading() {
 }
 export function LoadFailure({ error, retry }: { error: Failure; retry: () => void }) {
   const { t } = useCopy()
-  if (error.status === 403) return <NoAccessEmpty resource={t('title')} owner="" showRequestAccess={false} onRequestAccess={undefined} action={undefined} defaultRequested={false} titleAs="h2" bordered={false} className="min-w-0" labels={{ title: () => t('noAccess'), description: () => t('noAccessDescription'), request: '', requested: '', sent: '' }} />
-  if (error.status === 404) return <NotFoundEmpty icon={undefined} title={t('notFound')} description={t('notFoundDescription')} action={<BackLink />} titleAs="h2" bordered={false} className="min-w-0" />
-  return <ErrorPanel title={t('errorTitle')} message={t('errorDescription')} code={error.status ?? null} requestId={error.requestId ?? ''} details="" secondaryAction={null} titleAs="h2" announce={false} retryLabel={t('retry')} retrying={false} onRetry={retry} className="min-w-0"
-    labels={{ title: t('errorTitle'), message: t('errorDescription'), support: t('support'), retry: t('retry'), retrying: t('retrying'), retryingStatus: t('retrying'), requestId: t('requestId'), copyRequestId: t('copyRequestId'), copied: t('copied'), requestIdCopied: t('copied'), details: t('details') }} />
+  if (error.status === 403) return <WorkspaceFailureState failure={error}><NoAccessEmpty resource={t('title')} owner="" showRequestAccess={false} onRequestAccess={undefined} action={undefined} defaultRequested={false} titleAs="h2" bordered={false} className="min-w-0" labels={{ title: () => t('noAccess'), description: () => t('noAccessDescription'), request: '', requested: '', sent: '' }} /></WorkspaceFailureState>
+  if (error.status === 404) return <WorkspaceFailureState failure={error}><NotFoundEmpty icon={undefined} title={t('notFound')} description={t('notFoundDescription')} action={<BackLink />} titleAs="h2" bordered={false} className="min-w-0" /></WorkspaceFailureState>
+  return <WorkspaceFailureState failure={error}><ErrorPanel title={t('errorTitle')} message={t('errorDescription')} code={error.status ?? null} requestId={error.requestId ?? ''} details="" secondaryAction={null} titleAs="h2" announce={false} retryLabel={t('retry')} retrying={false} onRetry={retry} className="min-w-0"
+    labels={{ title: t('errorTitle'), message: t('errorDescription'), support: t('support'), retry: t('retry'), retrying: t('retrying'), retryingStatus: t('retrying'), requestId: t('requestId'), copyRequestId: t('copyRequestId'), copied: t('copied'), requestIdCopied: t('copied'), details: t('details') }} /></WorkspaceFailureState>
 }
 export function WorkspaceGate({ missingFlow = false }: { missingFlow?: boolean }) {
   const { t } = useCopy(), context = useConsoleContext(), { can } = usePermissions()

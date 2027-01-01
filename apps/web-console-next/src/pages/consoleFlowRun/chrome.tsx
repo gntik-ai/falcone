@@ -1,3 +1,4 @@
+import { WorkspaceFailureState } from '../../shell/WorkspaceRoleGate'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EmptyState, Field, FieldLabel, Link, SimpleSelect, Text } from '@gntik-ai/ui'
@@ -23,11 +24,11 @@ export function Loading() {
 // back to the run history, anything else (including a network error) the error panel with retry.
 export function LoadFailure({ flowId, error, retry }: { flowId: string; error: Failure; retry: () => void }) {
   const { t } = useTranslation('pages.console-flow-run-page')
-  return <section data-testid="run-load-error"><h1 className="text-lg font-semibold">{t('title')}</h1>
+  return <WorkspaceFailureState failure={error}><section data-testid="run-load-error"><h1 className="text-lg font-semibold">{t('title')}</h1>
     {error.status === 403 ? <NoAccessEmpty resource={t('title')} owner="" showRequestAccess={false} onRequestAccess={undefined} action={undefined} defaultRequested={false} titleAs="h2" bordered={false} className="min-w-0" labels={{ title: () => t('noAccess'), description: () => error.message || t('noAccessDescription'), request: '', requested: '', sent: '' }} />
       : error.status === 404 ? <NotFoundEmpty icon={undefined} title={t('notFound')} description={t('notFoundDescription')} action={<BackLink href={runsHref(flowId)} label={t('backToRuns')} />} titleAs="h2" bordered={false} className="min-w-0" />
       : <ErrorPanel title={t('errorTitle')} message={t('errorDescription')} code={error.status ?? null} requestId={error.requestId ?? ''} details="" secondaryAction={null} titleAs="h2" announce={false} retryLabel={t('retry')} retrying={false} onRetry={retry} className="min-w-0" labels={errorLabels(t)} />}
-  </section>
+  </section></WorkspaceFailureState>
 }
 
 // Both missing ids and a missing workspace render the blocked state; only the latter offers a picker.

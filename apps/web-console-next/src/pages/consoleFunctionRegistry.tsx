@@ -5,6 +5,7 @@ import { Badge, Button, EmptyState, Field, FieldLabel, I18nProvider, Input, Link
 import { DataTable, ErrorPanel, FirstRunEmpty, FormSection, NoAccessEmpty, NotFoundEmpty, PageHeader, PageToolbar, TableSkeleton, type DataTableColumn } from '@gntik-ai/blocks'
 import { requestConsoleSessionJson } from '@in-falcone/console-api/session'
 import type { ApiError } from '@in-falcone/console-api/http'
+import { WorkspaceFailureState } from '../shell/WorkspaceRoleGate'
 import { useConsoleContext } from '../shell/context'
 import { usePermissions } from '../shell/permissions'
 import i18n from '../i18n'
@@ -105,8 +106,8 @@ function Registry({ workspaceId }: { workspaceId: string }) {
     { id: 'runtime_status', header: t('runtimeStatus'), sortable: false, cell: (fn) => <Badge tone="neutral" variant="outline" size="sm" shape="rounded" dot={false} onRemove={undefined} removeLabel="">{statusLabel(fn.runtime_status)}</Badge> },
     ...(can('workspace.write') ? [{ id: 'actions', header: t('actions'), sortable: false, cell: (fn: FunctionRecord) => <Button type="button" variant="destructive" size="sm" loading={false} disabled={false} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} aria-label={t('deleteNamed', { name: fn.name })} onClick={(event) => { opener.current = event.currentTarget; setDeleting(fn) }}>{t('delete')}</Button> }] : []),
   ]
-  if (listError?.status === 403) return <NoAccessEmpty resource={t('title')} owner="" showRequestAccess={false} onRequestAccess={undefined} action={undefined} defaultRequested={false} titleAs="h2" bordered={false} className="min-w-0" labels={{ title: () => t('noAccess'), description: () => listError?.reason || listError?.message || t('noAccessDescription'), request: '', requested: '', sent: '' }} />
-  if (listError?.status === 404) return <NotFoundEmpty icon={undefined} title={t('notFound')} description={t('notFoundDescription')} action={<Link render={<RouterLink to="/console/overview" />} tone="primary" underline="always" external={false} externalLabel="" className={focus}>{t('backOverview')}</Link>} titleAs="h2" bordered={false} className="min-w-0" />
+  if (listError?.status === 403) return <WorkspaceFailureState failure={listError}><NoAccessEmpty resource={t('title')} owner="" showRequestAccess={false} onRequestAccess={undefined} action={undefined} defaultRequested={false} titleAs="h2" bordered={false} className="min-w-0" labels={{ title: () => t('noAccess'), description: () => listError?.reason || listError?.message || t('noAccessDescription'), request: '', requested: '', sent: '' }} /></WorkspaceFailureState>
+  if (listError?.status === 404) return <WorkspaceFailureState failure={listError}><NotFoundEmpty icon={undefined} title={t('notFound')} description={t('notFoundDescription')} action={<Link render={<RouterLink to="/console/overview" />} tone="primary" underline="always" external={false} externalLabel="" className={focus}>{t('backOverview')}</Link>} titleAs="h2" bordered={false} className="min-w-0" /></WorkspaceFailureState>
   return <>
     {deleting && <DeleteDialog key={deleting.id} name={deleting.name}
       copy={{ title: t('deleteTitle', { name: deleting.name }), impact: t('deleteImpact'), typedName: t('deleteTypedName', { name: deleting.name }), cancel: t('cancel'), confirm: t('delete'), pending: t('deleting') }}

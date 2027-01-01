@@ -1,3 +1,4 @@
+import workspaceAccess from '../src/locales/es/workspace-access.json'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, expect, test } from 'vitest'
@@ -25,7 +26,7 @@ const enter = async () => { await screen.findByLabelText('Base de datos', undefi
 test.each(['tenant_viewer', 'tenant_owner', 'superadmin'])('authenticated %s reaches the data editor with no guard, the route is migrated and no Mongo request is sent before the fields are set', async (role) => {
   login([role], ['synthetic-tenant']); requests = strictFetch(shell()); open()
   expect(await screen.findByRole('heading', { name: 'Editor de datos Mongo' }, { timeout: 10000 })).toBeVisible(); expect(isMigratedRoute('/console/mongo/data')).toBe(true)
-  expect(await screen.findByText('Introduce una base de datos y una colección para comenzar.', undefined, { timeout: 10000 })).toBeVisible(); expect(pageCalls()).toEqual([])
+  expect(await screen.findByText(role === 'tenant_viewer' ? workspaceAccess.description : 'Introduce una base de datos y una colección para comenzar.', undefined, { timeout: 10000 })).toBeVisible(); expect(pageCalls()).toEqual([])
 })
 test('the shell loads the documents of the synthetic workspace when the target is entered', async () => {
   login(['tenant_owner'], ['synthetic-tenant']); const workspace = syntheticWorkspace()

@@ -5,6 +5,7 @@ import { App } from '../src/App'
 import { login, strictFetch, tenantUrl } from './shell-support'
 import { isMigratedRoute } from '../src/shell/navigation'
 import pending from '../src/locales/es/pendingPage.json'
+import { buildConsoleSignupPolicyFixture } from '@in-falcone/console-api/fixtures'
 
 vi.mock('../src/shell/routes', async (original) => {
   const module = await original<typeof import('../src/shell/routes')>()
@@ -12,8 +13,8 @@ vi.mock('../src/shell/routes', async (original) => {
 })
 
 test('removing the migration flag renders pendingPage and restores legacy My plan anchors', async () => {
-  login(['tenant_viewer'], [])
-  const requests = strictFetch({ [`GET ${tenantUrl}`]: { items: [] } })
+  login(['tenant_owner'], [])
+  const requests = strictFetch({ [`GET ${tenantUrl}`]: { items: [] }, 'GET /v1/auth/signups/policy': buildConsoleSignupPolicyFixture() })
   const page = render(<MemoryRouter basename="/next" initialEntries={['/next/console/my-plan']}><App /></MemoryRouter>)
   expect(await screen.findByRole('heading', { level: 1, name: pending.title }, { timeout: 5000 })).toBeVisible()
   expect(isMigratedRoute('/console/my-plan')).toBe(false)

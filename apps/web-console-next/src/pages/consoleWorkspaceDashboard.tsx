@@ -1,3 +1,6 @@
+import { useSession } from '../shell/session'
+import { isNavigationVisible } from '../shell/navigation'
+import { WorkspaceFailureState } from '../shell/WorkspaceRoleGate'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Link as RouterLink, useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -60,7 +63,8 @@ function WorkspaceDashboard({ workspaceId }: { workspaceId: string }) {
     else heading.current?.focus()
     retryRequested.current = false
   }, [loading, failure])
-  const back = <Link href="/console/my-plan" underline="always">{t('myPlan')}</Link>
+  const session = useSession()
+  const back = isNavigationVisible('/console/my-plan', session?.principal?.platformRoles ?? []) ? <Link href="/console/my-plan" underline="always">{t('myPlan')}</Link> : null
   const retryable = failure && ![403, 404].includes(failure.status ?? 0)
   const message = t(failure?.status ? 'errorDescription' : 'networkDescription')
   const empty = (kind: 'dimensionsEmpty' | 'capabilitiesEmpty') => <NoResultsEmpty query="" filterCount={0} entity={t(kind)}
@@ -68,7 +72,7 @@ function WorkspaceDashboard({ workspaceId }: { workspaceId: string }) {
     labels={{ title: () => t(kind), queryTitle: () => t(kind), description: () => '', clearFilters: '', clearSearch: '' }} />
   // Home-dashboard's Page/Header composition, using only the approved header and body regions.
   // Its full template always renders KPI, chart and activity regions with fixture defaults.
-  return <I18nProvider locale={language.language === 'en' ? 'en' : 'es'}><Page width="wide" title={null} description={null} actions={null}
+  return <WorkspaceFailureState workspaceId={workspaceId} failure={failure}><I18nProvider locale={language.language === 'en' ? 'en' : 'es'}><Page width="wide" title={null} description={null} actions={null}
     actionBar={null} actionBarLabel={t('actions')} className="workspace-dashboard min-w-0 wrap-anywhere"
     header={<PageHeader as="div" title={t('title')} description={t('description')} titleRef={heading} wrapTitle={true}
       breadcrumbs={null} status="workspace" statuses={{ workspace: { label: t('workspace'), tone: 'neutral' } }}
@@ -136,7 +140,7 @@ function WorkspaceDashboard({ workspaceId }: { workspaceId: string }) {
           </Grid>}
         </section>}
       </div>}
-  </Page></I18nProvider>
+  </Page></I18nProvider></WorkspaceFailureState>
 }
 
 function QuotaTable({ rows }: { rows: Dimension[] }) {

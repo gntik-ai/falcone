@@ -908,11 +908,7 @@
           "tenant.effective_permissions.read",
           "tenant.ownership_transfers.read",
           "workspace.read",
-          "app.templates.read",
-          "tenant.quota.read",
-          "tenant.overview.read",
-          "workspace.quota.read",
-          "workspace.overview.read"
+          "app.templates.read"
         ],
         "denied_actions": [
           "tenant.update",
@@ -960,11 +956,7 @@
           "tenant.effective_permissions.read",
           "tenant.ownership_transfers.read",
           "workspace.read",
-          "app.templates.read",
-          "tenant.quota.read",
-          "tenant.overview.read",
-          "workspace.quota.read",
-          "workspace.overview.read"
+          "app.templates.read"
         ],
         "denied_actions": [
           "tenant.update",
@@ -1038,9 +1030,7 @@
           "database.rpc.execute",
           "database.admin_sql.execute",
           "function.audit.read",
-          "workspace.audit.export",
-          "workspace.quota.read",
-          "workspace.overview.read"
+          "workspace.audit.export"
         ],
         "denied_actions": [
           "tenant.members.manage",
@@ -1081,9 +1071,7 @@
           "database.rpc.execute",
           "database.admin_sql.execute",
           "function.audit.read",
-          "workspace.audit.export",
-          "workspace.quota.read",
-          "workspace.overview.read"
+          "workspace.audit.export"
         ],
         "denied_actions": [
           "tenant.members.manage",
@@ -1112,9 +1100,7 @@
           "app.attribute_mappers.manage",
           "app.templates.read",
           "database.rpc.execute",
-          "workspace.usage.read",
-          "workspace.quota.read",
-          "workspace.overview.read"
+          "workspace.usage.read"
         ],
         "denied_actions": [
           "workspace.members.manage",
@@ -1150,9 +1136,7 @@
           "function.invoke",
           "app.read",
           "service_account.read",
-          "service_account.rotate",
-          "workspace.quota.read",
-          "workspace.overview.read"
+          "service_account.rotate"
         ],
         "denied_actions": [
           "workspace.update",
@@ -1182,9 +1166,7 @@
           "function.read",
           "app.read",
           "service_account.read",
-          "workspace.audit.export",
-          "workspace.quota.read",
-          "workspace.overview.read"
+          "workspace.audit.export"
         ],
         "denied_actions": [
           "workspace.update",
@@ -1212,9 +1194,7 @@
           "app.read",
           "service_account.read",
           "app.federation.read",
-          "app.templates.read",
-          "workspace.quota.read",
-          "workspace.overview.read"
+          "app.templates.read"
         ],
         "denied_actions": [
           "workspace.update",

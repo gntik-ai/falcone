@@ -1,3 +1,4 @@
+import { WorkspaceFailureState } from '../shell/WorkspaceRoleGate'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -226,7 +227,7 @@ function Documentation({ workspaceId }: { workspaceId: string }) {
     <Button type="button" variant="secondary" size="md" disabled={loading} aria-label={t('refreshLabel')} onClick={retry} className="w-full sm:w-auto">{t('refresh')}</Button>
   </div>
   return <Page width="default" header={header} actions={null} actionBar={null} className="min-w-0 wrap-anywhere">
-    {loading ? <section aria-busy="true"><PageSkeleton stats={0} rows={4} label={t('loading')} className="min-w-0" /></section> :
+    <WorkspaceFailureState workspaceId={workspaceId} failure={error}>{loading ? <section aria-busy="true"><PageSkeleton stats={0} rows={4} label={t('loading')} className="min-w-0" /></section> :
       error?.status === 403 ? <NoAccessEmpty resource="" owner="" showRequestAccess={false} defaultRequested={false} onRequestAccess={undefined} action={undefined} titleAs="h2" bordered={false} className="min-w-0"
         labels={{ title: () => t('noAccess'), description: () => error.message ?? t('errorMessage'), request: '', requested: '', sent: '' }} /> :
       error?.status === 404 ? <NotFoundEmpty title={t('notFound')} description={t('notFoundDescription')} action={<Link href="/console/workspaces" underline="always">{t('back')}</Link>} titleAs="h2" bordered={false} className="min-w-0" /> :
@@ -256,7 +257,7 @@ function Documentation({ workspaceId }: { workspaceId: string }) {
         <Notes workspaceId={workspaceId} notes={data.customNotes} onChange={(update) => setData((current) => current ? { ...current, customNotes: update(current.customNotes) } : current)} />
       </>}
     <LocalizedToaster />
-  </Page>
+  </WorkspaceFailureState></Page>
 }
 
 export default function ConsoleDocs() {

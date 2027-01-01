@@ -1,3 +1,4 @@
+import { WorkspaceAccessState, useMissingWorkspaceRole, isWorkspaceAccessRefusal } from '../shell/WorkspaceRoleGate'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Badge, Button, EmptyState, Field, FieldDescription, FieldLabel, I18nProvider, Input, JsonViewer, Link, LiveAnnouncer, Page, SimpleSelect, Text, Textarea, ToastProvider, Toaster, useAnnounce, useHasLiveAnnouncer, useToast } from '@gntik-ai/ui'
@@ -40,6 +41,7 @@ function WorkspaceGate() {
     : <Text as="p" variant="body" tone="muted">{t('workspaceDenied')}</Text>} />
 }
 function EventsConsole({ workspaceId, canWrite, canPublish }: { workspaceId: string; canWrite: boolean; canPublish: boolean }) {
+  const missingRole = useMissingWorkspaceRole()
   const { t } = useCopy(), announce = useAnnounce(), toast = useToast()
   const feedback = useRef({ t, announce, toast })
   useLayoutEffect(() => { feedback.current = { t, announce, toast } }, [t, announce, toast])
@@ -134,6 +136,7 @@ function EventsConsole({ workspaceId, canWrite, canPublish }: { workspaceId: str
   const viewerLabels = { copyPath: t('jsonCopyPath'), copyValue: t('jsonCopyValue'), copied: t('jsonCopied'), copyFailed: t('jsonCopyFailed'), selectHint: t('jsonSelectHint'), truncated: t('jsonTruncated'), copyFullHint: t('jsonCopyFullHint'), keys: (count: number) => t('jsonKeys', { count }), items: (count: number) => t('jsonItems', { count }), root: t('jsonRoot') }
   const callout = (description: string, tone: 'info' | 'destructive') => <InlineCallout tone={tone} title={tone === 'destructive' ? t('errorTitle') : t('readBadge')} description={description} actions={[]} labels={{ title: tone === 'destructive' ? t('errorTitle') : t('readBadge') }} icon={undefined} dismissible={false} open={true} onDismiss={undefined} className="min-w-0" />
   const action = (op: Operation, disabled: boolean, label: string) => <Button id={`events-${op}-button`} type={op === 'consume' ? 'button' : 'submit'} variant="primary" size="md" loading={false} disabled={disabled} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} onClick={op === 'consume' ? () => void run(op) : undefined}>{label}</Button>
+  if (isWorkspaceAccessRefusal(loadError) && missingRole) return <WorkspaceAccessState />
   if (loadError?.status === 403) return <NoAccessEmpty resource={t('title')} owner="" showRequestAccess={false} onRequestAccess={undefined} action={undefined} defaultRequested={false} titleAs="h2" bordered={false} className="min-w-0" labels={{ title: () => t('noAccess'), description: () => loadError.message || t('requestFailed'), request: '', requested: '', sent: '' }} />
   return <div className="min-w-0 space-y-6">
     {!canWrite ? callout(t(canPublish ? 'publishNote' : 'readNote'), 'info') : !canPublish ? callout(t('manageNote'), 'info') : null}

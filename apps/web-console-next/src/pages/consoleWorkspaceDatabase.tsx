@@ -1,3 +1,4 @@
+import { useMissingWorkspaceRole } from '../shell/WorkspaceRoleGate'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Badge, EmptyState, I18nProvider, LiveAnnouncer, Page, Tabs, TabsList, TabsPanel, TabsTab, Text, ToastProvider, useAnnounce, useHasLiveAnnouncer, useToast } from '@gntik-ai/ui'
 import { DescriptionListCard, PageHeader, StatusTimeline, TableSkeleton } from '@gntik-ai/blocks'
@@ -14,6 +15,7 @@ function Header({ workspace, actions, loading }: { workspace: string | null; act
   return <div className="min-w-0 space-y-4"><PageHeader as="div" wrapTitle={true} titleRef={undefined} tab="" defaultTab="" onTabChange={undefined} title={t('title')} description={t('description')} breadcrumbs={[]} status="workspace-database" statuses={{ 'workspace-database': { label: t('title'), tone: 'neutral' } }} meta={loading ? [] : [{ label: '', value: workspace ? t('activeWorkspace', { name: workspace }) : t('noWorkspace'), icon: undefined, mono: false }]} tabs={null} actions={[]} labels={{ title: t('title'), description: t('description'), moreActions: t('actions'), sections: t('tabs') }} />{loading && <TableSkeleton rows={1} columns={3} label={t('loading')} className="min-w-0" />}{actions}</div>
 }
 function Surface({ id, workspace }: { id: string; workspace: string }) {
+  const missingRole = useMissingWorkspaceRole()
   const { t } = useCopy(), announce = useAnnounce(), toast = useToast()
   const [record, setRecord] = useState<WorkspaceDatabaseRecord | null>(null)
   const [connection, setConnection] = useState<DatabaseConnection | null>(null)
@@ -43,7 +45,7 @@ function Surface({ id, workspace }: { id: string; workspace: string }) {
     } catch (cause) {
       if (!mounted.current) return
       const error = failureOf(cause, 'load')
-      if (error.status === 404) { setEmpty(true); if (userStarted) intent.current = '[data-database-provision] button' }
+      if (error.status === 404 && !missingRole) { setEmpty(true); if (userStarted) intent.current = '[data-database-provision] button' }
       else { setFailure(error); if (userStarted) intent.current = error.status === 403 ? '[data-database-failure] h2' : '[data-database-failure] button:last-child' }
     } finally {
       flight.current = false

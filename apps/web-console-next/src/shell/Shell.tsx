@@ -12,7 +12,7 @@ import { pendingConsoleRoutes } from './routes'
 import { useSession } from './session'
 import { useAccountMenu } from './AccountMenu'
 import { LocaleMenu } from '../i18n/LocaleMenu'
-import { canOpenNavigationPath, isMigratedRoute, navigation, navigationGroups } from './navigation'
+import { isNavigationVisible, isMigratedRoute, navigation, navigationGroups } from './navigation'
 import './layout.css'
 import { FlowNameProvider, usePublishedFlowName } from './useFlowName'
 import { buildBreadcrumbs } from './breadcrumbs'
@@ -66,7 +66,7 @@ function ShellContent({ platformGlobal, flowId }: { platformGlobal: boolean; flo
   const permissions = usePermissions()
   const roles = session?.principal?.platformRoles ?? []
   const visible = navigation.filter((item) =>
-    canOpenNavigationPath(item.path, roles, session?.principal?.workspaceIds) &&
+    isNavigationVisible(item.path, roles, session?.principal?.workspaceIds) &&
     (!('requiresWorkspaceSecretsAccess' in item) || canManageWorkspaceSecrets(session, context.activeWorkspaceId)))
   const groups: NavGroup[] = navigationGroups.map((group) => ({
     label: t(`shell.groups.${group}`),

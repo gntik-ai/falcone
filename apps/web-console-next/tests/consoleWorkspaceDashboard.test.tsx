@@ -28,7 +28,7 @@ function routes() {
   </Routes>
 }
 function open(response: unknown = consumption, id = 'synthetic-workspace', role = 'workspace_viewer') {
-  login([role])
+  login([role], ['synthetic-tenant'], [id])
   requests = strictFetch({ [`GET /v1/workspaces/${encodeURIComponent(id)}/consumption`]: response })
   return render(<MemoryRouter initialEntries={[`/console/workspaces/${encodeURIComponent(id)}`]}>{routes()}</MemoryRouter>)
 }
@@ -140,7 +140,7 @@ test.each(['es', 'en'] as const)('403 and 404 offer My plan with no request-acce
   await i18n.changeLanguage(locale)
   const copy = locale === 'es' ? es : en
   for (const status of [403, 404]) {
-    const page = open(() => fail(status))
+    const page = open(() => fail(status), 'synthetic-workspace', 'tenant_admin')
     expect(await screen.findByRole('heading', { name: status === 403 ? copy.noAccess : copy.unavailable })).toBeVisible()
     expect(screen.getByRole('link', { name: copy.myPlan })).toHaveAttribute('href', '/console/my-plan')
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
@@ -162,7 +162,7 @@ test.each(['es', 'en'] as const)('500 Retry sends one identical read, retains fo
     count++
     if (count === 2) await new Promise<void>((resolve) => { release = resolve })
     return count < 3 ? fail(500) : Response.json(consumption)
-  })
+  }, 'synthetic-workspace', 'tenant_admin')
   const retry = await screen.findByRole('button', { name: copy.retry })
   expect(screen.getByText('req_synthetic_workspace_500')).toBeVisible()
   expect(document.body).not.toHaveTextContent('PRIVATE_CORRELATION')
@@ -284,4 +284,11 @@ test.each([false, true])('401 shared refresh rejected=%s retries once or clears 
   const refreshCalls = requests.mock.mock.calls.filter(([url]) => url === refresh)
   expect(refreshCalls).toHaveLength(1)
   expect(JSON.parse(String(refreshCalls[0][1]?.body))).toEqual({ refreshToken: 'synthetic-refresh-token' })
+})
+
+test.each(['tenant_developer', 'tenant_admin'])('dashboard My plan link respects %s permissions', async (role) => {
+  await i18n.changeLanguage('en')
+  open(() => fail(404), 'synthetic-workspace', role)
+  await screen.findByRole('heading', { name: en.unavailable })
+  expect(screen.queryByRole('link', { name: en.myPlan }) !== null).toBe(role === 'tenant_admin')
 })
