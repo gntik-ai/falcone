@@ -71,7 +71,7 @@ export function Detail({ state: s }: { state: StorageState }) {
             { id: 'type', header: t('contentType'), sortable: false, cell: (row) => value(row.contentType) },
             { id: 'modified', header: t('lastModifiedAt'), sortable: false, cell: (row) => date(row.timestamps?.lastModifiedAt) },
             { id: 'etag', header: t('etag'), sortable: false, cell: (row) => value(row.etag) },
-            ...(canDownload || canDelete ? [{ id: 'actions', header: t('actions'), sortable: false, cell: (row: { objectKey: string }) => <div className="flex flex-wrap gap-2">
+            ...(canDownload || canDelete ? [{ id: 'actions', header: t('actions'), sortable: false, cell: (row: { objectKey: string }) => <div className="-mx-2 flex flex-wrap gap-2">
               {canDownload && <Action aria-label={t('downloadObject', { key: row.objectKey })} busy={s.download.busy && s.download.key === row.objectKey} disabled={s.download.busy} onClick={() => { void s.downloadObject(row.objectKey) }}>{t('download')}</Action>}
               {canDelete && <Action variant="destructive" aria-label={t('deleteObject', { key: row.objectKey })} onClick={(event) => { deleteOpener.current = event.currentTarget; setDeleting(row.objectKey) }}>{t('delete')}</Action>}
             </div> }] : []),
