@@ -6926,6 +6926,38 @@
         ],
         "type": "object"
       },
+      "PostgresTableDeleteResult": {
+        "additionalProperties": false,
+        "properties": {
+          "executed": {
+            "description": "False for a preview, which deletes nothing.",
+            "type": "boolean"
+          },
+          "executionMode": {
+            "enum": [
+              "execute",
+              "preview"
+            ],
+            "type": "string"
+          },
+          "statementCount": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "statements": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "executed",
+          "executionMode",
+          "statements"
+        ],
+        "type": "object"
+      },
       "PostgresTableSecurity": {
         "additionalProperties": false,
         "properties": {
@@ -12750,15 +12782,15 @@
           }
         ],
         "responses": {
-          "202": {
+          "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PostgresAdminMutationAccepted"
+                  "$ref": "#/components/schemas/PostgresTableDeleteResult"
                 }
               }
             },
-            "description": "PostgreSQL table deletion accepted."
+            "description": "PostgreSQL table deleted, or the statement previewed."
           },
           "400": {
             "content": {

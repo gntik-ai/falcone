@@ -462,6 +462,7 @@ const server = createControlPlaneServer({
   resolveDatabaseOwner: createDatabaseOwnerResolver({ pool: keyPool }),
   workspaceDocsDb: keyPool,
   idempotencyPool: keyPool,
+  recordAudit: (event) => recordAuditEvent(keyPool, event),
   controlPlaneUpstream: process.env.CONTROL_PLANE_UPSTREAM,
   // First-party MCP dispatches tool calls against this executor's own loopback base, so its local
   // routes + the control-plane fallthrough reach every management family (#642).

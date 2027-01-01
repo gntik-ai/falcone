@@ -15,6 +15,7 @@ export function useStorage(workspace: string) {
   const [objects, setObjects] = useState(initial<api.StorageObjectCollection>)
   const [metadata, setMetadata] = useState(initial<api.StorageObjectMetadata>)
   const [presigned, setPresigned] = useState(initial<api.Presigned>)
+  const [download, setDownload] = useState<{ key: string | null; busy: boolean; failure: api.Failure | null }>({ key: null, busy: false, failure: null })
   const [bucket, setBucket] = useState<api.StorageBucket | null>(null)
   const [objectKey, setObjectKey] = useState<string | null>(null)
   const [tab, setTab] = useState('objects')
@@ -108,11 +109,25 @@ export function useStorage(workspace: string) {
     catch (cause) { if (task.valid()) setPresigned({ data: null, busy: false, failure: api.failureOf(cause) }) }
     finally { if (task.valid()) busy.current.delete('presign') }
   }
+  const downloadObject = async (selectedKey: string) => {
+    if (!bucket || busy.current.has('download')) return
+    busy.current.add('download')
+    const task = begin('download')
+    setDownload({ key: selectedKey, busy: true, failure: null })
+    try {
+      const { url } = await api.presignAttachment(bucket.resourceId, selectedKey, task.signal)
+      if (!task.valid()) return
+      const anchor = document.createElement('a'); anchor.href = url; anchor.rel = 'noopener noreferrer'; anchor.click()
+      setDownload({ key: null, busy: false, failure: null })
+    } catch (cause) { if (task.valid()) setDownload({ key: selectedKey, busy: false, failure: api.failureOf(cause) }) }
+    finally { if (task.valid()) busy.current.delete('download') }
+  }
   useEffect(() => { void loadBuckets(); void loadUsage() }, [loadBuckets, loadUsage])
 
   const dismiss = (operation: Operation) => setMutations((old) => ({ ...old, [operation]: idle }))
   function cancelDetails() {
-    for (const scope of ['objects', 'metadata', 'presign', 'upload']) { tasks.current.get(scope)?.abort(); busy.current.delete(scope) }
+    for (const scope of ['objects', 'metadata', 'presign', 'upload', 'download']) { tasks.current.get(scope)?.abort(); busy.current.delete(scope) }
+    setDownload({ key: null, busy: false, failure: null })
     setObjects(initial()); setMetadata(initial()); setPresigned(initial()); setObjectKey(null); setTab('objects'); setShowUpload(false); setFile(null); setKey(''); dismiss('upload'); uploadAttempt.current = null; setAppended(0); setAppendCursor(null)
   }
   const selectBucket = (selected: api.StorageBucket | null) => { cancelDetails(); setBucket(selected); if (selected) void loadObjects(selected) }
@@ -121,6 +136,15 @@ export function useStorage(workspace: string) {
     tasks.current.get('presign')?.abort(); busy.current.delete('presign')
     setMetadata(initial()); setPresigned(initial()); setObjectKey(selected)
     if (bucket && selected) void loadMetadata(bucket, selected)
+  }
+  // After a file is gone: reload the list and the usage, superseding reads that started before it.
+  function forgetObject(removed: string, deleted = true) {
+    if (!bucket) return
+    if (objectKey === removed) selectObject(null)
+    if (download.key === removed) setDownload({ key: null, busy: false, failure: null })
+    busy.current.delete('objects'); busy.current.delete('usage')
+    setNotice(deleted ? { key: 'objectDeleted', values: { key: removed } } : null)
+    void loadObjects(bucket); void loadUsage()
   }
   async function perform(operation: Operation, retry = false, target?: api.StorageBucket) {
     if (busy.current.has(operation)) return
@@ -186,7 +210,7 @@ export function useStorage(workspace: string) {
       if (task.valid()) { busy.current.delete(operation); setMutations((old) => ({ ...old, [operation]: { ...old[operation], busy: false } })) }
     }
   }
-  return { buckets, usage, objects, metadata, presigned, bucket, objectKey, tab, setTab, selectBucket, selectObject,
+  return { buckets, usage, objects, metadata, presigned, download, downloadObject, forgetObject, bucket, objectKey, tab, setTab, selectBucket, selectObject,
     showCreate, setShowCreate, name, setName, showUpload, setShowUpload, file, setFile, key, setKey, deleting, setDeleting, exporting, setExporting,
     mutations, notice, appended, appendCursor, dismiss, perform, loadBuckets, loadUsage, loadObjects, loadMetadata, generate }
 }

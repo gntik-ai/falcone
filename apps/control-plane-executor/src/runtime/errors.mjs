@@ -21,6 +21,7 @@ export function mapPgError(error) {
   const pgCode = error?.code;
   if (typeof pgCode === 'string') {
     switch (pgCode) {
+      case '2BP01': return clientError('Other objects depend on this one; delete them first', 409, 'DEPENDENT_OBJECTS');
       case '23505': return clientError('Unique constraint violation', 409, 'UNIQUE_VIOLATION');
       case '23503': return clientError('Foreign key violation', 422, 'FOREIGN_KEY_VIOLATION');
       case '23502': return clientError('Not-null constraint violation', 400, 'NOT_NULL_VIOLATION');

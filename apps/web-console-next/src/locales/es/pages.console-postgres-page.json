@@ -267,5 +267,15 @@
   "invalidName": "Este nombre no es válido.",
   "duplicateColumn": "Otra columna ya tiene este nombre.",
   "reservedColumn": "Este nombre está reservado por la plataforma.",
-  "duplicateTable": "Este esquema ya tiene una tabla u otro objeto con este nombre."
+  "duplicateTable": "Este esquema ya tiene una tabla u otro objeto con este nombre.",
+  "delete": "Eliminar",
+  "deleting": "Eliminando…",
+  "deleteTableNamed": "Eliminar la tabla {name}",
+  "deleteTableTitle": "¿Eliminar la tabla {name}?",
+  "deleteTableImpact": "Se eliminan la tabla y todas sus filas. Esta acción no se puede deshacer.",
+  "deleteTableTypedName": "Escribe {name} para confirmar",
+  "deleteTableInUse": "Otros objetos dependen de esta tabla, como una vista o una clave ajena. Elimínalos primero.",
+  "deleteTableForbidden": "No tienes permiso para eliminar esta tabla.",
+  "deleteTableMissing": "Esta tabla ya no existe.",
+  "deleteTableError": "No se pudo eliminar la tabla. Inténtalo de nuevo."
 }

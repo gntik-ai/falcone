@@ -107,6 +107,9 @@ export function listObjects(bucket: string, after: string | null, signal: AbortS
 }
 export const getMetadata = (bucket: string, key: string, signal: AbortSignal) => request<StorageObjectMetadata>(`/v1/storage/buckets/${bucket}/objects/${encodeURIComponent(key)}/metadata`, { signal })
 export const presign = (bucket: string, key: string, signal: AbortSignal) => request<Presigned>(`/v1/storage/buckets/${bucket}/objects/${encodeURIComponent(key)}/presign`, { method: 'POST', body: { operation: 'download', ttlSeconds: 300 }, signal })
+// Asks for an attachment, so that following the link saves the file and leaves the console open.
+export const presignAttachment = (bucket: string, key: string, signal: AbortSignal) => request<Presigned>(`/v1/storage/buckets/${bucket}/objects/${encodeURIComponent(key)}/presign`, { method: 'POST', body: { operation: 'download', ttlSeconds: 300, disposition: 'attachment' }, signal })
+export const deleteObject = (bucket: string, key: string) => request<unknown>(`/v1/storage/buckets/${bucket}/objects/${encodeURIComponent(key)}`, { method: 'DELETE' })
 export const createBucket = (workspace: string, name: string, signal: AbortSignal) => request<{ bucket: StorageBucket }>(`/v1/storage/workspaces/${encodeURIComponent(workspace)}/buckets`, { method: 'POST', body: name ? { name } : {}, signal })
 export const uploadObject = (bucket: string, key: string, content: string, contentType: string, signal: AbortSignal) => request<{ objectKey: string; sizeBytes: number }>(`/v1/storage/buckets/${encodeURIComponent(bucket)}/objects/${encodeURIComponent(key)}`, { method: 'PUT', body: { content, contentType, encoding: 'base64' }, signal })
 export const exportBucket = (workspace: string, bucket: string, signal: AbortSignal) => request<Manifest>(`/v1/storage/workspaces/${encodeURIComponent(workspace)}/buckets/${encodeURIComponent(bucket)}/exports`, { method: 'POST', body: {}, signal })

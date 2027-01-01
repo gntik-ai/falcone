@@ -10,6 +10,7 @@ import { PreviewPanel, Tag } from './consolePostgres/Preview'
 import { Action, Details, Empty, FailureView, Heading, Loading } from './consolePostgres/States'
 import { Snippets } from './consolePostgres/Snippets'
 import { NewTable } from './consolePostgres/NewTable'
+import { DeleteTable } from './consolePostgres/DeleteTable'
 import { LocalizedToaster } from './consolePostgres/Toaster'
 import { useSection, type Collection } from './consolePostgres/useSection'
 import { Wizard } from './consolePostgres/Wizard'
@@ -57,6 +58,11 @@ function Surface() {
   const policies = useSection<Collection<PgPolicy>>(detailPath ? `${detailPath}/policies` : null)
   const security = useSection<PgSecurity>(detailPath ? `${detailPath}/security` : null, false)
   function clearTable() { setTable(null); setDetailTab('columns'); setPreview(null) }
+  function forgetTable(name: string) {
+    if (table === name) clearTable()
+    tables.reload()
+    schemas.reload()
+  }
   function clearSchema() { setSchema(null); setSchemaTab('tables'); setNewTableOpener(null); clearTable() }
   function chooseDatabase(name: string | null) { setDatabase(name); clearSchema() }
   function chooseSchema(name: string | null) { setSchema(name); setSchemaTab('tables'); clearTable() }
@@ -94,6 +100,7 @@ function Surface() {
         <Inventory state={tables} kind="tables" id={(row) => row.tableName} columns={[
           { id: 'name', header: t('tableName'), sortable: false, cell: (row) => <Action variant="ghost" aria-pressed={table === row.tableName} onClick={() => { setTable(row.tableName); setDetailTab('columns'); setPreview(null) }}>{row.tableName}</Action> }, stateColumn(),
           { id: 'columns', header: t('columns'), sortable: false, accessor: (row) => row.columnCount },
+          ...(can('workspace.write') ? [{ id: 'actions', header: t('actions'), sortable: false, cell: (row: PgTable) => <DeleteTable path={tablePath(database!, schema, row.tableName)} name={row.tableName} onRemoved={() => forgetTable(row.tableName)} fallbackFocus={() => document.getElementById(`pg-${tables.path}`)} /> }] : []),
         ]} />
       </>}
       {schemaTab === 'views' && <Inventory state={views} kind="views" id={(row) => row.viewName} columns={[

@@ -33,6 +33,8 @@ export function useSection<T>(path: string | null, paged = true, scope: string |
   const next = paged ? (data as Collection<unknown> | null)?.page?.nextCursor : null
   return { path, data, busy: Boolean(path) && (state.path !== path || state.busy), error: state.path === path ? state.error : null, previous: cursors.length > 1, next,
     retry: () => void load(cursors[cursors.length - 1], cursors, true),
+    // Same page again, leaving focus where it is.
+    reload: () => void load(cursors[cursors.length - 1], cursors),
     forward: () => { if (next) void load(next, [...cursors, next]) },
     back: () => { if (cursors.length > 1) { const stack = cursors.slice(0, -1); void load(stack[stack.length - 1], stack) } },
   }

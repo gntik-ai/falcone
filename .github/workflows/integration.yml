@@ -14,7 +14,7 @@ env:
   NODE_VERSION: '20'
   PNPM_VERSION: '10.0.0'
   # Publish this paired Keycloak public-path allowlist chart commit before source CI runs.
-  FALCONE_CHARTS_REF: '27225a1440456065147c53ec8ddfd3529ef653de'
+  FALCONE_CHARTS_REF: '7e2e383fafc548fcd1ca4d6e689579c19e0655f9'
 
 jobs:
   plan-enforcement:
