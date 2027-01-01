@@ -191,5 +191,7 @@
   "deleteObjectForbidden": "You do not have permission to delete this file.",
   "deleteObjectMissing": "This file no longer exists.",
   "deleteObjectError": "The file could not be deleted. Try again.",
-  "objectDeleted": "File {key} deleted."
+  "objectDeleted": "File {key} deleted.",
+  "uploadTooLarge": "This file exceeds the 8,000,000-byte request limit, including base64 encoding and JSON. Choose a smaller file.",
+  "presignInternal": "This link works only inside the installation."
 }

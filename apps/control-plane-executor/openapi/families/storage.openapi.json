@@ -1996,6 +1996,10 @@
             ],
             "type": "string"
           },
+          "publicEndpoint": {
+            "description": "True when STORAGE_S3_PUBLIC_ENDPOINT is configured; otherwise the URL works only inside the installation.",
+            "type": "boolean"
+          },
           "ttlClamped": {
             "description": "True when the requested TTL exceeded the platform maximum and was reduced.",
             "type": "boolean"

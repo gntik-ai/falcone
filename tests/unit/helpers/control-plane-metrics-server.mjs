@@ -82,7 +82,7 @@ export async function startMetricsServer({ databasePool, logger = { error() {}, 
     module: route.module?.startsWith('/repo/') ? new URL(`../../../${route.module.slice('/repo/'.length)}`, import.meta.url).href : route.module,
   })));
   return {
-    token, executorJwtVerifier: createJwtVerifier(verifierOptions),
+    server, token, executorJwtVerifier: createJwtVerifier(verifierOptions),
     async request(path, { bearer = null, method = 'GET', headers = {}, body } = {}) {
       const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]);
       Object.assign(req, { method, url: path, headers: { ...headers, ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(bearer ? { authorization: `Bearer ${bearer}` } : {}) } });

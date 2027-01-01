@@ -190,7 +190,8 @@ function lowercaseHeaders(raw) {
   for (const [k, v] of Object.entries(raw)) out[k.toLowerCase()] = Array.isArray(v) ? v.join(',') : v;
   return out;
 }
-function readBody(req, limit = 8e6) {
+const DEFAULT_BODY_LIMIT = 8e6;
+function readBody(req, limit = DEFAULT_BODY_LIMIT) {
   return new Promise((resolve, reject) => {
     const chunks = []; let len = 0; let exceeded = false;
     req.on('data', (c) => {
@@ -200,13 +201,18 @@ function readBody(req, limit = 8e6) {
       if (len > limit) {
         exceeded = true;
         chunks.length = 0;
-        if (limit === 8e6) { req.destroy(); return; }
-        reject(Object.assign(new Error(`Request body limit is ${limit} bytes`), { statusCode: 413, code: 'COMPONENT_TOO_LARGE' }));
+        // Drain without retaining bytes so proxies can finish forwarding the request.
         return;
       }
       chunks.push(bytes);
     });
-    req.on('end', () => { if (!exceeded) resolve(Buffer.concat(chunks)); });
+    req.on('end', () => {
+      if (!exceeded) return resolve(Buffer.concat(chunks));
+      const code = limit === DEFAULT_BODY_LIMIT ? 'BODY_TOO_LARGE' : 'COMPONENT_TOO_LARGE';
+      reject(Object.assign(new Error(`Request body limit is ${limit} bytes`), {
+        statusCode: 413, code, limitBytes: limit,
+      }));
+    });
     req.on('error', reject);
   });
 }
@@ -328,6 +334,8 @@ const server = http.createServer({
   // Outlive the proxies' 60-second idle timeout to avoid connection reuse races and POST 502s.
   keepAliveTimeout: 75_000,
   headersTimeout: 80_000,
+  // Bound the time spent receiving a body, including discarded oversized uploads.
+  requestTimeout: 300_000,
 }, async (req, res) => {
   const method = (req.method ?? 'GET').toUpperCase();
   // Prometheus scrape endpoint (no auth) — this process's HTTP metrics (#499).
@@ -403,7 +411,7 @@ const server = http.createServer({
     metric.tenantId = identity?.tenantId ?? '';
 
     const query = Object.fromEntries(parsed.searchParams.entries());
-    const rawBody = await readBody(req, route.bodyLimit === 'python-component' ? PYTHON_DEPLOY_BODY_LIMIT : (route.localHandler === 'fnDeploy' && process.env.FUNCTIONS_NATIVE_ALPHA === 'true' ? PYTHON_DEPLOY_BODY_LIMIT : 8e6));
+    const rawBody = await readBody(req, route.bodyLimit === 'python-component' ? PYTHON_DEPLOY_BODY_LIMIT : (route.localHandler === 'fnDeploy' && process.env.FUNCTIONS_NATIVE_ALPHA === 'true' ? PYTHON_DEPLOY_BODY_LIMIT : DEFAULT_BODY_LIMIT));
     // A background call keeps its key with the call (per workspace and Function, issue #2435).
     idempotency = isBackgroundInvocation(route, rawBody) ? null
       : await reserveHttpRequest({ pool, key: headers['idempotency-key'], method, url: parsed.href, rawBody, identity, route });
@@ -539,6 +547,7 @@ const server = http.createServer({
     const code = statusCode >= 500 ? 'CONTROL_PLANE_ERROR' : (err?.code ?? 'CONTROL_PLANE_ERROR');
     const envelope = { code, message: statusCode >= 500 ? 'Internal server error'
       : code === 'COMPONENT_TOO_LARGE' ? err.message : code };
+    if (err?.limitBytes !== undefined) envelope.limitBytes = err.limitBytes;
     if (statusCode >= 500) await idempotency?.release?.().catch(() => {});
     else await idempotency?.complete?.({ statusCode, body: envelope }).catch(() => {});
     sendJson(res, statusCode, envelope);

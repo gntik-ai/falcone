@@ -32,6 +32,7 @@ const REGION = process.env.STORAGE_S3_REGION || process.env.MINIO_REGION || 'us-
 // signature is host-bound (SignedHeaders=host), so the public endpoint MUST be the host the
 // client actually connects to or the signature will not verify. Defaults to ENDPOINT (so the
 // in-cluster default is unchanged when no external endpoint is configured).
+const PUBLIC_ENDPOINT_CONFIGURED = Boolean(process.env.STORAGE_S3_PUBLIC_ENDPOINT);
 const PUBLIC_ENDPOINT = (process.env.STORAGE_S3_PUBLIC_ENDPOINT || ENDPOINT).replace(/\/+$/, '');
 // Platform maximum TTL (seconds) for a presigned URL. Mirrors the product preview builder's
 // DEFAULT_TTL_SECONDS (packages/adapters/src/storage-multipart-presigned.mjs) and the SigV4
@@ -940,7 +941,7 @@ async function storagePresignObject(ctx) {
     : {};
   const url = presignS3Url(httpMethod, bucket, key, ttlSeconds, responseParams);
   const expiresAt = new Date(Date.now() + ttlSeconds * 1000).toISOString();
-  return ok(200, { url, operation, bucketName: bucket, objectKey: key, expiresAt, ttlSeconds, ttlClamped });
+  return ok(200, { url, operation, bucketName: bucket, objectKey: key, expiresAt, ttlSeconds, ttlClamped, publicEndpoint: PUBLIC_ENDPOINT_CONFIGURED });
 }
 
 // ---- multipart upload handlers (#676) --------------------------------------

@@ -3,7 +3,7 @@ import { Field, FieldLabel, Input, Tabs, TabsList, TabsPanel, TabsTab, Text, Tim
 import { StatusTimeline } from '@gntik-ai/blocks'
 import { usePermissions } from '../../shell/permissions'
 import { DeleteDialog } from '../deleteResource/DeleteDialog'
-import { deleteObject } from './api'
+import { deleteObject, uploadFits } from './api'
 import type { StorageState } from './useStorage'
 import { bytes, focus, focusRing, useCopy } from './copy'
 import { Action, Details, Empty, FailurePanel, Heading, Loading, Table, TextField } from './States'
@@ -58,8 +58,9 @@ export function Detail({ state: s }: { state: StorageState }) {
           <Field invalid={false} disabled={s.mutations.upload.busy} className="min-w-0"><FieldLabel htmlFor="storage-upload-file">{t('uploadFile')}</FieldLabel>
             <Input id="storage-upload-file" type="file" size="md" accept="" multiple={false} disabled={s.mutations.upload.busy} aria-describedby="storage-file-help" onChange={(event) => s.setFile(event.target.files?.[0] ?? null)} leadingIcon={undefined} trailingIcon={undefined} leadingAddon={undefined} trailingAddon={undefined} className={`w-full min-w-0 ${focusRing}`} />
             <Text id="storage-file-help" as="p" variant="supporting" tone="muted">{t('uploadFileHelp')}</Text>
+            {s.file && !uploadFits(s.file) && <Text as="p" variant="supporting" tone="muted" role="alert">{t('uploadTooLarge')}</Text>}
           </Field>
-          {!s.mutations.upload.failure && <Action id="storage-upload-submit" type="submit" disabled={!s.file} busy={s.mutations.upload.busy}>{t(s.mutations.upload.busy ? 'uploading' : 'upload')}</Action>}
+          {!s.mutations.upload.failure && <Action id="storage-upload-submit" type="submit" disabled={!s.file || !uploadFits(s.file)} busy={s.mutations.upload.busy}>{t(s.mutations.upload.busy ? 'uploading' : 'upload')}</Action>}
           <Action disabled={s.mutations.upload.busy} onClick={() => { s.setShowUpload(false); s.setFile(null); s.setKey(''); s.dismiss('upload'); focus('storage-upload-trigger') }}>{t('cancel')}</Action>
         </form>}
         {s.objects.failure && <FailurePanel section="objects" failure={s.objects.failure} busy={s.objects.busy} retry={() => { void s.loadObjects(bucket, s.appendCursor) }} back={backBuckets} backLabel={t('backBuckets')} />}
@@ -96,7 +97,7 @@ export function Detail({ state: s }: { state: StorageState }) {
           <Text as="p" variant="body" tone="default">{t('selectedObject', { key: s.objectKey })}</Text>
           <Action busy={s.presigned.busy} onClick={() => { void s.generate() }}>{t(s.presigned.busy ? 'generating' : 'generate')}</Action>
           {s.presigned.failure ? <FailurePanel section="presign" failure={s.presigned.failure} busy={s.presigned.busy} retry={() => { void s.generate() }} back={backObjects} backLabel={t('backObjects')} /> : s.presigned.busy && <Loading label={t('loading')} />}
-          {s.presigned.data && <div data-testid="storage-presigned-result"><Details title={t('presigned')} items={['operation', 'bucketName', 'objectKey', 'expiresAt', 'ttlSeconds', 'ttlClamped', 'url'].map((id) => ({ id, label: t(id === 'bucketName' ? 'bucket' : id === 'objectKey' ? 'key' : id), value: id === 'ttlClamped' ? t(s.presigned.data!.ttlClamped ? 'yes' : 'no') : id === 'operation' && s.presigned.data!.operation === 'download' ? t('download') : value(s.presigned.data![id as keyof typeof s.presigned.data]) }))} /></div>}
+          {s.presigned.data && <div data-testid="storage-presigned-result">{s.presigned.data.publicEndpoint === false && <Text as="p" variant="supporting" tone="muted">{t('presignInternal')}</Text>}<Details title={t('presigned')} items={['operation', 'bucketName', 'objectKey', 'expiresAt', 'ttlSeconds', 'ttlClamped', 'url'].map((id) => ({ id, label: t(id === 'bucketName' ? 'bucket' : id === 'objectKey' ? 'key' : id), value: id === 'ttlClamped' ? t(s.presigned.data!.ttlClamped ? 'yes' : 'no') : id === 'operation' && s.presigned.data!.operation === 'download' ? t('download') : value(s.presigned.data![id as keyof typeof s.presigned.data]) }))} /></div>}
         </>}
       </TabsPanel>
       <TabsPanel value="multipart" className="min-w-0"><Empty title={t('unsupported')} description={t('unsupportedDescription')} /></TabsPanel>

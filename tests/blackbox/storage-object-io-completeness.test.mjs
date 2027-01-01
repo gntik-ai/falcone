@@ -272,6 +272,23 @@ test('bbx-stor-io-presign-download: a download presigned URL is scoped to the bu
   assert.equal(u.searchParams.get('X-Amz-Expires'), '120');
 });
 
+test('presigned links report whether a public endpoint is configured', async () => {
+  const previous = process.env.STORAGE_S3_PUBLIC_ENDPOINT;
+  try {
+    for (const endpoint of ['', 'https://storage.example.test']) {
+      process.env.STORAGE_S3_PUBLIC_ENDPOINT = endpoint;
+      const { STORAGE_HANDLERS: handlers } = await import(`../../apps/control-plane/storage-handlers.mjs?public-endpoint=${encodeURIComponent(endpoint)}`);
+      const res = await handlers.storagePresignObject(ctxFor({ bucketId: BUCKET_A, objectKey: 'doc.txt' }, { pool: makeMockPool(), body: { operation: 'download' } }));
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.body.publicEndpoint, Boolean(endpoint));
+      if (endpoint) assert.equal(new URL(res.body.url).origin, endpoint);
+    }
+  } finally {
+    if (previous === undefined) delete process.env.STORAGE_S3_PUBLIC_ENDPOINT;
+    else process.env.STORAGE_S3_PUBLIC_ENDPOINT = previous;
+  }
+});
+
 test('bbx-stor-io-presign-attachment: a download URL asks for an attachment only when the caller does', async () => {
   const pool = makeMockPool();
   const sign = async (body) => new URL((await storagePresignObject(ctxFor({ bucketId: BUCKET_A, objectKey: 'media%2Fmy%20photo.png' }, { pool, body }))).body.url);

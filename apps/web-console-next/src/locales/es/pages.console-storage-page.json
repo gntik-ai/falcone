@@ -191,5 +191,7 @@
   "deleteObjectForbidden": "No tienes permiso para eliminar este archivo.",
   "deleteObjectMissing": "Este archivo ya no existe.",
   "deleteObjectError": "No se pudo eliminar el archivo. Inténtalo de nuevo.",
-  "objectDeleted": "Archivo {key} eliminado."
+  "objectDeleted": "Archivo {key} eliminado.",
+  "uploadTooLarge": "Este archivo supera el límite de solicitud de 8.000.000 bytes, incluida la codificación base64 y JSON. Elige un archivo más pequeño.",
+  "presignInternal": "Este enlace solo funciona dentro de la instalación."
 }

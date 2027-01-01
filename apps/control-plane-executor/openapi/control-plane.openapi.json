@@ -104468,8 +104468,43 @@
         "type": "object"
       },
       "StoragePresignedUrlRecord": {
-        "type": "object",
         "additionalProperties": false,
+        "properties": {
+          "bucketName": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "objectKey": {
+            "type": "string"
+          },
+          "operation": {
+            "enum": [
+              "download",
+              "upload"
+            ],
+            "type": "string"
+          },
+          "ttlClamped": {
+            "description": "True when the requested TTL exceeded the platform maximum and was reduced.",
+            "type": "boolean"
+          },
+          "ttlSeconds": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "url": {
+            "description": "Time-limited, scope-limited SigV4 query-presigned URL bound to exactly this bucket, object key, and operation.",
+            "format": "uri",
+            "type": "string"
+          },
+          "publicEndpoint": {
+            "description": "True when STORAGE_S3_PUBLIC_ENDPOINT is configured; otherwise the URL works only inside the installation.",
+            "type": "boolean"
+          }
+        },
         "required": [
           "url",
           "operation",
@@ -104478,38 +104513,7 @@
           "expiresAt",
           "ttlSeconds"
         ],
-        "properties": {
-          "url": {
-            "type": "string",
-            "format": "uri",
-            "description": "Time-limited, scope-limited SigV4 query-presigned URL bound to exactly this bucket, object key, and operation."
-          },
-          "operation": {
-            "type": "string",
-            "enum": [
-              "download",
-              "upload"
-            ]
-          },
-          "bucketName": {
-            "type": "string"
-          },
-          "objectKey": {
-            "type": "string"
-          },
-          "expiresAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "ttlSeconds": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "ttlClamped": {
-            "type": "boolean",
-            "description": "True when the requested TTL exceeded the platform maximum and was reduced."
-          }
-        }
+        "type": "object"
       },
       "StorageMultipartInitiateRequest": {
         "type": "object",
