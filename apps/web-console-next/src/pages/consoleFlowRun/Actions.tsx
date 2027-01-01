@@ -1,6 +1,6 @@
 // Run actions (ported from the legacy RunActionToolbar): cancel, retry, approve and reject, each
 // behind an alert-dialog and gated on the execution state.
-//   Cancel: always visible, disabled on a terminal run.   Retry: hidden on a non-terminal run.
+//   Cancel and Retry require flow.run; Cancel is disabled on a terminal run and Retry is hidden on a non-terminal run.
 //   Approve and Reject: rendered only while a node waits for approval.
 import type { JsonValue } from '@in-falcone/console-api/http'
 import { useId, useRef, useState } from 'react'
@@ -9,6 +9,7 @@ import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogFoo
 import { RunButton as Button, focus } from './controls'
 import { cancelExecution, isTerminalExecution, retryExecution, sendApprovalSignal } from './api'
 import { useActionError, useNotify } from './notify'
+import { usePermissions } from '../../shell/permissions'
 
 export interface WaitingApprovalNode { nodeId: string; signalName: string }
 type Pending = 'cancel' | 'retry' | 'approve' | 'reject'
@@ -21,6 +22,7 @@ export function Actions({ workspaceId, flowId, executionId, status, waitingAppro
   onCancelled: () => void; onSignalSent: () => void; onRetried: (executionId: string) => void
 }) {
   const { t } = useTranslation('pages.console-flow-run-page')
+  const canRun = usePermissions().can('flow.run')
   const notify = useNotify(), describe = useActionError()
   const [dialog, setDialog] = useState<Pending | null>(null)
   const [pending, setPending] = useState(false)
@@ -59,8 +61,8 @@ export function Actions({ workspaceId, flowId, executionId, status, waitingAppro
   const trigger = (key: Pending, variant: 'primary' | 'secondary' | 'destructive', disabled: boolean) =>
     <Button ref={(element) => { buttons.current[key] = element }} variant={variant} disabled={disabled} onClick={() => { setComment(''); setDialog(key) }} data-testid={`run-${key}-button`}>{t(`actions.${key}`)}</Button>
   return <div role="group" aria-label={t('actionsLabel')} className="flex min-w-0 flex-wrap items-center gap-2" data-testid="run-action-toolbar">
-    {trigger('cancel', 'secondary', terminal)}
-    {terminal && trigger('retry', 'secondary', false)}
+    {canRun && trigger('cancel', 'secondary', terminal)}
+    {canRun && terminal && trigger('retry', 'secondary', false)}
     {waitingApproval && <>{trigger('approve', 'primary', false)}{trigger('reject', 'destructive', false)}</>}
     {error && <Text variant="supporting" tone="destructive" role="alert" data-testid="run-action-error">{error}</Text>}
     {(Object.keys(dialogs) as Pending[]).map((key) => <AlertDialog key={key} open={dialog === key} onOpenChange={(open) => { if (!pending) setDialog(open ? key : null) }}>

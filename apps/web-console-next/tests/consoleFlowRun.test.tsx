@@ -14,7 +14,7 @@ import en from '../src/locales/en/pages.console-flow-run-page.json'
 const context = vi.hoisted(() => ({ value: {} as Record<string, unknown> }))
 vi.mock('../src/shell/context', () => ({ useConsoleContext: () => context.value }))
 const access = vi.hoisted(() => ({ decide: true }))
-vi.mock('../src/shell/permissions', () => ({ usePermissions: () => ({ can: (action: string) => action === 'flow.approval.decide' && access.decide }) }))
+vi.mock('../src/shell/permissions', () => ({ usePermissions: () => ({ can: (action: string) => action === 'flow.run' || (action === 'flow.approval.decide' && access.decide) }) }))
 vi.mock('@xyflow/react', async (original) => (await import('./consoleFlowRun-support')).xyflowStub(await original<typeof import('@xyflow/react')>()))
 
 let requests: ReturnType<typeof strictFetch>
