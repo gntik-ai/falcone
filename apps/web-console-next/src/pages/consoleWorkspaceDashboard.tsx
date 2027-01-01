@@ -1,3 +1,6 @@
+import { useSession } from '../shell/session'
+import { isNavigationVisible } from '../shell/navigation'
+import { WorkspaceFailureState } from '../shell/WorkspaceRoleGate'
 import { quotaState, quotaMeterThresholds, formatDimensionValue } from './shared/quota'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Link as RouterLink, useParams } from 'react-router-dom'
@@ -61,7 +64,8 @@ function WorkspaceDashboard({ workspaceId }: { workspaceId: string }) {
     else heading.current?.focus()
     retryRequested.current = false
   }, [loading, failure])
-  const back = <Link href="/console/my-plan" underline="always">{t('myPlan')}</Link>
+  const session = useSession()
+  const back = isNavigationVisible('/console/my-plan', session?.principal?.platformRoles ?? []) ? <Link href="/console/my-plan" underline="always">{t('myPlan')}</Link> : null
   const retryable = failure && ![403, 404].includes(failure.status ?? 0)
   const message = t(failure?.status ? 'errorDescription' : 'networkDescription')
   const empty = (kind: 'dimensionsEmpty' | 'capabilitiesEmpty') => <NoResultsEmpty query="" filterCount={0} entity={t(kind)}
@@ -79,6 +83,7 @@ function WorkspaceDashboard({ workspaceId }: { workspaceId: string }) {
       <RouterLink className="underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring" to={`/console/workspaces/${encodeURIComponent(workspaceId)}/docs`}>{t('documentation')}</RouterLink>
       <RouterLink className="underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring" to={`/console/workspaces/${encodeURIComponent(workspaceId)}/realtime`}>{t('realtime')}</RouterLink>
     </nav>
+    <WorkspaceFailureState workspaceId={workspaceId} failure={failure}>
     {failure?.status === 403 ? <>
       <NoAccessEmpty resource={t('workspace')} owner="" onRequestAccess={undefined} showRequestAccess={false}
         action={undefined} defaultRequested={false} titleAs="h2" bordered={false} className="min-w-0"
@@ -137,6 +142,7 @@ function WorkspaceDashboard({ workspaceId }: { workspaceId: string }) {
           </Grid>}
         </section>}
       </div>}
+    </WorkspaceFailureState>
   </Page></I18nProvider>
 }
 

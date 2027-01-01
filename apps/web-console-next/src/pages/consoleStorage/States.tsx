@@ -1,3 +1,4 @@
+import { WorkspaceAccessState, useMissingWorkspaceRole, isWorkspaceAccessRefusal } from '../../shell/WorkspaceRoleGate'
 import { useEffect, useRef, type ComponentProps } from 'react'
 import { Button, EmptyState, Field, FieldLabel, Input, Text } from '@gntik-ai/ui'
 import { DataTable, DescriptionListCard, ErrorPanel, InlineCallout, NoAccessEmpty, NotFoundEmpty, SectionHeader, TableSkeleton, type DataTableColumn, type DescriptionItem } from '@gntik-ai/blocks'
@@ -19,10 +20,12 @@ export function Notice({ children, tone = 'success' }: { children: ComponentProp
   return <InlineCallout tone={tone} title={null} description={children} actions={[]} icon={null} dismissible={false} open={true} onDismiss={undefined} className="min-w-0" labels={{ title: '', description: '', upgrade: t('actions'), viewUsage: t('usage') }} />
 }
 export function FailurePanel({ failure, section, retry, busy, close, back, backLabel, autoFocus = false, retryDisabled = false }: { failure: Failure; section: string; retry: () => void; busy: boolean; close?: () => void; back?: () => void; backLabel?: string; autoFocus?: boolean; retryDisabled?: boolean }) {
+  const missingRole = useMissingWorkspaceRole()
   const { t } = useCopy()
   const root = useRef<HTMLDivElement>(null)
   const label = t(({ presign: 'presigned' } as Record<string, string>)[section] ?? section)
   useEffect(() => { if (autoFocus && !busy) (() => { const target = root.current?.querySelector<HTMLElement>('button:not(:disabled), h3'); if (target) { if (target.tagName === 'H3') target.tabIndex = -1; target.focus() } })() }, [failure, autoFocus, busy])
+  if (missingRole && isWorkspaceAccessRefusal(failure)) return <WorkspaceAccessState />
   const title = t(failure.status === 403 ? 'noAccess' : failure.status === 404 ? 'notFound' : 'failed', { section: label })
   return <div ref={root} className="min-w-0 space-y-3" data-testid={`storage-failure-${section}`} aria-busy={busy}>
     {failure.status === 403 ? <NoAccessEmpty resource={label} owner="" onRequestAccess={undefined} showRequestAccess={false} action={undefined} defaultRequested={false} titleAs="h3" bordered={false} className="min-w-0" labels={{ title: () => title, description: () => t('noAccessDescription'), request: '', requested: '', sent: '' }} />

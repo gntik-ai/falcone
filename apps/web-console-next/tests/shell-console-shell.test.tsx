@@ -128,12 +128,8 @@ const expectedNavigation: Record<string, string[]> = {
   platform_auditor: [
     'Runtime de funciones|/console/runtime|',
     'Vista general|/console/overview|page',
-    'Mi plan|/console/my-plan|',
-    'Resumen de asignación|/console/my-plan/allocation|',
     'Servidores MCP|/console/mcp/servers|',
     'Flujos / workflows|/console/flows|',
-    'Miembros|/console/members|',
-    'Autenticación de la organización|/console/auth-config|',
     'PostgreSQL|/console/postgres|',
     'MongoDB|/console/mongo|',
     'Kafka|/console/kafka|',

@@ -1,3 +1,4 @@
+import { WorkspaceFailureState } from '../shell/WorkspaceRoleGate'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router-dom'
@@ -39,9 +40,9 @@ function Loading({ workspace = false }: { workspace?: boolean }) {
 function FailurePanel({ failure, workspace = false, retry }: { failure: Failure; workspace?: boolean; retry: () => void }) {
   const { t } = useCopy()
   const title = t(workspace ? 'workspaceError' : 'errorTitle'), message = t(workspace ? 'workspaceErrorDescription' : failure.status && [401, 409, 429].includes(failure.status) ? `errors.${failure.status}` : failure.status && failure.status >= 500 ? 'errors.server' : 'errorDescription')
-  return <ErrorPanel title={title} message={message} code={failure.status ?? null} requestId={failure.status === 500 ? failure.requestId ?? '' : ''}
+  return <WorkspaceFailureState failure={failure}><ErrorPanel title={title} message={message} code={failure.status ?? null} requestId={failure.status === 500 ? failure.requestId ?? '' : ''}
     details="" secondaryAction={null} titleAs="h2" announce={true} retryLabel={t('retry')} retrying={false} onRetry={retry} className="min-w-0"
-    labels={{ title, message, support: t('support'), retry: t('retry'), retrying: t('retrying'), retryingStatus: t('retrying'), requestId: t('requestId'), copyRequestId: t('copyRequestId'), copied: t('copied'), requestIdCopied: t('copyAnnouncement'), details: t('details') }} />
+    labels={{ title, message, support: t('support'), retry: t('retry'), retrying: t('retrying'), retryingStatus: t('retrying'), requestId: t('requestId'), copyRequestId: t('copyRequestId'), copied: t('copied'), requestIdCopied: t('copyAnnouncement'), details: t('details') }} /></WorkspaceFailureState>
 }
 function Callout({ title, description }: { title: string; description: string }) {
   return <InlineCallout tone="info" title={title} description={description} actions={[]} icon={null} dismissible={false} open={true} onDismiss={undefined} className="min-w-0" labels={{ title, description, upgrade: '', viewUsage: '' }} />
@@ -160,10 +161,10 @@ function Content({ workspaceId, serverId }: { workspaceId: string; serverId: str
   const view = loaded.attempt === attempt ? loaded.view : undefined
   const error = loaded.attempt === attempt ? loaded.error : undefined
   if (!view) return <Page width="wide" title={null} description={null} actions={null} actionBar={null} actionBarLabel={t('actions')} className="min-w-0" header={<Header />}>
-    {error?.status === 403 ? <NoAccessEmpty resource={t('title')} owner="" showRequestAccess={false} onRequestAccess={undefined} action={undefined} defaultRequested={false} titleAs="h2" bordered={false} className="min-w-0" labels={{ title: () => t('noAccess'), description: () => t('noAccessDescription'), request: '', requested: '', sent: '' }} />
+    <WorkspaceFailureState failure={error}>{error?.status === 403 ? <NoAccessEmpty resource={t('title')} owner="" showRequestAccess={false} onRequestAccess={undefined} action={undefined} defaultRequested={false} titleAs="h2" bordered={false} className="min-w-0" labels={{ title: () => t('noAccess'), description: () => t('noAccessDescription'), request: '', requested: '', sent: '' }} />
       : error?.status === 404 ? <NotFoundEmpty icon={undefined} title={t('notFound')} description={t('notFoundDescription')} titleAs="h2" bordered={false} className="min-w-0" action={<Link href="/console/overview" tone="primary" underline="always" external={false} externalLabel="" className={focus}>{t('backOverview')}</Link>} />
         : error ? <FailurePanel failure={error} retry={() => setAttempt((value) => value + 1)} /> : <Loading />}
-  </Page>
+  </WorkspaceFailureState></Page>
   const status = view.status ?? t('noStatus')
   return <>
     <ResourceDetailPage shell={null} readOnly={true} name={view.name ?? serverId} description={t('description')} status="" breadcrumbs={[]} meta={[]} actions={[]} details={[]}

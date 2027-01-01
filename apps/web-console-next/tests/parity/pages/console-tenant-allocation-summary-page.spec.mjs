@@ -149,6 +149,15 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
     test('runtime-health', async ({ parity }) => {
       for (const origin of ['/console/my-plan', '/console/overview']) {
         await parity.open(origin);
+        if (role === 'tenant_viewer') {
+          if (width < 1024) await parity.page.getByRole('button', { name: locale === 'es' ? 'Abrir navegación' : 'Open navigation', exact: true }).click();
+          const nav = parity.page.getByRole('navigation', { name: locale === 'es' ? 'Navegación de consola' : 'Console navigation', exact: true }).filter({ visible: true });
+          await expect(nav).toBeVisible();
+          await expect(nav.getByRole('link', { name: locale === 'es' ? 'Vista general' : 'Overview', exact: true })).toBeVisible();
+          await expect(parity.page.getByRole('link', { name: copy.title, exact: true })).toHaveCount(0);
+          await check.assertRuntimeHealth(parity);
+          continue;
+        }
         await parity.page.evaluate(() => { window.__allocationDocument = true; });
         const link = parity.page.getByRole('link', { name: copy.title, exact: true });
         if (!await link.first().isVisible()) await parity.page.getByRole('button', { name: locale === 'es' ? 'Abrir navegación' : 'Open navigation', exact: true }).last().click();

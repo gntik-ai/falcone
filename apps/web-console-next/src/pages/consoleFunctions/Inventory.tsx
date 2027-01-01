@@ -1,3 +1,4 @@
+import { WorkspaceFailureState } from '../../shell/WorkspaceRoleGate'
 import { Meter, Skeleton } from '@gntik-ai/ui'
 import { DataTable, KpiRow, PageToolbar, type DataTableColumn } from '@gntik-ai/blocks'
 import { functionState, hasNoServingVersion, preparationMessage, type FunctionAction, type FunctionInventory } from './api'
@@ -64,12 +65,12 @@ export function Inventory({ s }: { s: Fn }) {
       views={[]} defaultViews={[]} hiddenColumns={[]} resizable={false} virtualize={false} groupBy={undefined} showPinMenu={false} className="min-w-0"
       labels={{ scrollRegion: t('inventory.caption'), selection: t('inventory.selection'), selectRow: (label: string) => label, emptyTitle: t('inventory.empty'), emptyDescription: t('inventory.empty'), loading: () => t('inventory.loading') }} />
   }
-  return <section aria-labelledby={INVENTORY_TITLE_ID} aria-busy={inventory.phase === 'loading'} className="min-w-0 space-y-4" data-testid="functions-inventory">
+  return <WorkspaceFailureState failure={inventory.failure}><section aria-labelledby={INVENTORY_TITLE_ID} aria-busy={inventory.phase === 'loading'} className="min-w-0 space-y-4" data-testid="functions-inventory">
     <PageToolbar search="" defaultSearch="" onSearchChange={undefined} searchLabel={t('inventory.title')} searchPlaceholder={t('inventory.title')} views={[]} view="" defaultView="" onViewChange={undefined} primaryAction={null}
       aria-label={t('inventory.title')} className="functions-toolbar min-w-0"
       filters={<h2 id={INVENTORY_TITLE_ID} tabIndex={-1} className="text-lg font-semibold text-foreground outline-none">{t('inventory.title')}</h2>} />
     {inventory.data ? <Summary data={inventory.data} /> : inventory.phase === 'loading' && !inventory.failure ? <SummarySkeleton /> : null}
     {inventory.failure && inventory.data && <FailurePanel section="inventory" failure={inventory.failure} retry={s.retryInventory} retrying={inventory.retrying} />}
     {body}
-  </section>
+  </section></WorkspaceFailureState>
 }

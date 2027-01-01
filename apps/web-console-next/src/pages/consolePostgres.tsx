@@ -1,3 +1,4 @@
+import { WorkspaceAccessState, useMissingWorkspaceRole, isWorkspaceAccessRefusal } from '../shell/WorkspaceRoleGate'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Breadcrumbs, Field, FieldLabel, I18nProvider, Link, LiveAnnouncer, Page, SimpleSelect, Tabs, TabsList, TabsPanel, TabsTab, Text, ToastProvider, Toolbar, ToolbarEnd, useHasLiveAnnouncer } from '@gntik-ai/ui'
 import { PageHeader, type DataTableColumn } from '@gntik-ai/blocks'
@@ -31,6 +32,7 @@ function TabSet({ value, change, choices, label, children }: { value: string; ch
   </Tabs>
 }
 function Surface() {
+  const missingRole = useMissingWorkspaceRole()
   const { t } = useCopy(), context = useConsoleContext()
   const { activeTenantId: tenant, activeWorkspaceId: workspace } = context
   const { can } = usePermissions()
@@ -73,6 +75,7 @@ function Surface() {
   const stateColumn = <T extends { state: string }>(): DataTableColumn<T> => ({ id: 'state', header: t('state'), sortable: false, cell: (row) => <Tag>{human(row.state)}</Tag> })
   const previewAction = (kind: Kind, name: string, resource?: PgView | PgMatView) => <Action onClick={(event) => setPreview({ kind, name, resource, opener: event.currentTarget })}>{t('preview')}</Action>
   const title = (kind: string, name: string | null) => <Heading title={t(kind, { name })} description={kind === 'table' ? t('tableDescription') : t('descriptions.tables')} />
+  if (missingRole && !databases.busy && (isWorkspaceAccessRefusal(databases.error) || !databases.error && databases.data && (databases.data.items ?? []).length === 0)) return <WorkspaceAccessState />
   return <>
     <section className="min-w-0 space-y-4"><Heading title={t('navigation')} description={t('navigationDescription')} />
       <Breadcrumbs ref={breadcrumbRef} aria-label={t('navigation')} maxItems={10} separator="chevron" expandLabel={(count) => t('expandBreadcrumbs', { count })} className="max-w-full flex-wrap" items={[

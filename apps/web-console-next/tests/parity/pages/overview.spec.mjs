@@ -12,7 +12,13 @@ const copy = (parity) => parity.locale === 'es' ? es : en;
 const overview = (parity) => parity.page.locator('.console-overview');
 const variants = (variant) => ({ tenants: variant, tenant: variant, ...(variant === 'overview-without-summaries' ? { 'overview.inventory': 'empty' } : {}) });
 const summaries = { tenants: 'overview-summaries', tenant: 'overview-summaries' };
-const quickLinks = ['workspaces', 'members', 'flows', 'my-plan'];
+const quickLinks = (role) => role === 'tenant_viewer' ? ['workspaces', 'flows'] : ['workspaces', 'members', 'flows', 'my-plan'];
+async function assertQuickLinks(parity) {
+  await expect(overview(parity).getByRole('link')).toHaveCount(quickLinks(parity.role).length);
+  if (parity.role === 'tenant_viewer') for (const key of ['members', 'my-plan']) {
+    await expect(overview(parity).getByRole('link', { name: copy(parity).quick[key].label, exact: true })).toHaveCount(0);
+  }
+}
 const errors = ['403', '404', '500', 'network'];
 const emptyStates = ['overview-no-tenant', 'overview-without-summaries', 'overview-empty-quotas', 'overview-no-workspaces'];
 async function attachSurface(parity, info, state, width) {
@@ -131,7 +137,8 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
         await expect(trigger).toBeFocused();
         expect(parity.network.requests).toHaveLength(start);
       }
-      for (const key of quickLinks) {
+      await assertQuickLinks(parity);
+      for (const key of quickLinks(role)) {
         await parity.open(manifest.route);
         const link = overview(parity).getByRole('link', { name: copy(parity).quick[key].label, exact: true });
         if (key === 'flows') {
@@ -181,7 +188,7 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
         if (variant === 'overview-without-summaries') for (const kind of ['quota', 'inventory']) await expect(overview(parity).getByRole('heading', { name: text.empty[kind].title })).toBeVisible();
         if (variant === 'overview-empty-quotas') await expect(overview(parity).getByText(text.empty.quotaItems.description, { exact: true })).toBeVisible();
         if (variant === 'overview-no-workspaces') await expect(overview(parity).getByRole('button', { name: text.inventory.disclosure })).toHaveCount(0);
-        await expect(overview(parity).getByRole('link')).toHaveCount(4);
+        await assertQuickLinks(parity);
         await check.assertAccessibility(parity);
         await assertOverviewLocale(parity);
       }
@@ -191,7 +198,7 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
         await expect(overview(parity).getByTestId('console-tenant-quota-summary')).toHaveCount(0);
         await expect(overview(parity).getByTestId('console-tenant-inventory-summary')).toHaveCount(0);
         await expect(overview(parity).getByRole('button')).toHaveCount(0);
-        await expect(overview(parity).getByRole('link')).toHaveCount(4);
+        await assertQuickLinks(parity);
         await check.assertAccessibility(parity);
         await check.assertResponsive(parity, width);
         await assertOverviewLocale(parity);
@@ -206,7 +213,7 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
         parity.network.setVariants(summaries);
         await parity.page.goto(server.url('console/overview'));
         for (const label of Object.values(copy(parity).loading)) await expect(overview(parity).getByRole('status', { name: label })).toBeVisible();
-        await expect(overview(parity).getByRole('link')).toHaveCount(4);
+        await assertQuickLinks(parity);
         await check.assertAccessibility(parity);
       } finally { release(); await parity.page.unroute('**/v1/tenants**', hold); }
       await expect(overview(parity).getByTestId('console-tenant-inventory-summary')).toBeVisible();
@@ -232,7 +239,7 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
         } finally { releaseSwitch(); await parity.page.unroute('**/v1/workspaces?**', holdSwitch); }
         await expect(overview(parity).getByRole('heading', { name: copy(parity).error.title, exact: true })).toBeVisible();
         for (const kind of ['quota', 'inventory']) await expect(overview(parity).getByTestId(`console-tenant-${kind}-summary`)).toHaveCount(0);
-        await expect(overview(parity).getByRole('link')).toHaveCount(4);
+        await assertQuickLinks(parity);
         await check.assertAccessibility(parity);
         await assertOverviewLocale(parity);
       }

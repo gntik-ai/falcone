@@ -919,10 +919,6 @@
           "tenant.ownership_transfers.read",
           "workspace.read",
           "app.templates.read",
-          "tenant.quota.read",
-          "tenant.overview.read",
-          "workspace.quota.read",
-          "workspace.overview.read",
           "flow.read"
         ],
         "denied_actions": [
@@ -973,10 +969,6 @@
           "tenant.ownership_transfers.read",
           "workspace.read",
           "app.templates.read",
-          "tenant.quota.read",
-          "tenant.overview.read",
-          "workspace.quota.read",
-          "workspace.overview.read",
           "flow.read"
         ],
         "denied_actions": [
@@ -1053,8 +1045,6 @@
           "database.admin_sql.execute",
           "function.audit.read",
           "workspace.audit.export",
-          "workspace.quota.read",
-          "workspace.overview.read",
           "flow.read",
           "flow.run"
         ],
@@ -1098,8 +1088,6 @@
           "database.admin_sql.execute",
           "function.audit.read",
           "workspace.audit.export",
-          "workspace.quota.read",
-          "workspace.overview.read",
           "flow.read",
           "flow.run"
         ],
@@ -1131,8 +1119,6 @@
           "app.templates.read",
           "database.rpc.execute",
           "workspace.usage.read",
-          "workspace.quota.read",
-          "workspace.overview.read",
           "flow.read",
           "flow.run"
         ],
@@ -1171,8 +1157,6 @@
           "app.read",
           "service_account.read",
           "service_account.rotate",
-          "workspace.quota.read",
-          "workspace.overview.read",
           "flow.read"
         ],
         "denied_actions": [
@@ -1205,8 +1189,6 @@
           "app.read",
           "service_account.read",
           "workspace.audit.export",
-          "workspace.quota.read",
-          "workspace.overview.read",
           "flow.read"
         ],
         "denied_actions": [
@@ -1237,8 +1219,6 @@
           "service_account.read",
           "app.federation.read",
           "app.templates.read",
-          "workspace.quota.read",
-          "workspace.overview.read",
           "flow.read"
         ],
         "denied_actions": [

@@ -1,3 +1,4 @@
+import { WorkspaceFailureState } from '../../shell/WorkspaceRoleGate'
 import type { ReactNode } from 'react'
 import { Lock } from 'lucide-react'
 import { Button, EmptyState, StatusTag, Text, type BadgeTone } from '@gntik-ai/ui'
@@ -38,12 +39,12 @@ export function FailurePanel({ section, failure, message, retry, retrying = fals
   const { t } = useCopy()
   const title = t(titleKey(section))
   const text = message ?? describeFailure(t, failure, section)
-  return <div role="alert" data-fn-failure={section} className="min-w-0 max-w-full">
+  return <WorkspaceFailureState failure={failure}><div role="alert" data-fn-failure={section} className="min-w-0 max-w-full">
     {['oci_not_authorized', 'base_disabled', 'base_mismatch'].includes(failure.reason ?? '') && <p><span>{failure.reason}</span>{t('runtimeFailureSeparator')}<span>{failure.message}</span></p>}
     <ErrorPanel title={title} message={text} code={failure.status ?? null} requestId={failure.requestId ?? ''} details="" secondaryAction={null} titleAs="h3" announce={false} retryLabel={t('retry')} retrying={retrying}
       onRetry={canRetry && failure.status !== 403 ? retry : undefined} className="min-w-0 max-w-full"
       labels={{ title, message: text, support: t('errorPanel.support'), retry: t('retry'), retrying: t('retrying'), retryingStatus: t('retrying'), requestId: t('errorPanel.requestId'), copyRequestId: t('errorPanel.copyRequestId'), copied: t('errorPanel.copied'), requestIdCopied: t('errorPanel.copied'), details: t('errorPanel.details') }} />
-  </div>
+  </div></WorkspaceFailureState>
 }
 
 export function NoAccess({ title, message }: { title: string; message: string }) {

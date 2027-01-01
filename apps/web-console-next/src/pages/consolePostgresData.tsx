@@ -1,3 +1,4 @@
+import { WorkspaceRoleGate } from '../shell/WorkspaceRoleGate'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from 'react'
 import { Badge, EmptyState, Field, FieldLabel, I18nProvider, Link, LiveAnnouncer, Page, SimpleSelect, Text, ToastProvider, useHasLiveAnnouncer } from '@gntik-ai/ui'
 import { PageHeader, PageToolbar } from '@gntik-ai/blocks'
@@ -61,7 +62,7 @@ export default function ConsolePostgresDataPage() {
   return <I18nProvider locale={i18n.language} messages={{ 'common.close': t('close'), 'common.cancel': t('cancel'), 'common.loading': t('rows.loading'), 'common.copy': t('keys.copy'), 'common.copied': t('keys.copied'), 'common.copyFailed': t('copyFailed') }}><Announcer><ToastProvider timeout={5000} limit={3} toastManager={undefined}>
     <Page width="wide" title={null} description={null} actions={null} actionBar={null} actionBarLabel={t('title')} className="pgdata min-w-0 space-y-6 wrap-anywhere" data-testid="postgres-data-page"
       header={<PageHeader as="div" wrapTitle={true} title={t('title')} description={t('description')} breadcrumbs={[]} status="" statuses={{}} meta={[{ label: '', value: <Badge tone="neutral" variant="outline" size="sm" shape="rounded" dot={false} onRemove={undefined} removeLabel="">{t('category')}</Badge> }]} tabs={null} actions={[]} labels={{ title: t('title'), description: t('description'), moreActions: t('title'), sections: t('title') }} />}>
-      {body}
+      <WorkspaceRoleGate>{body}</WorkspaceRoleGate>
     </Page><LocalizedToaster />
   </ToastProvider></Announcer></I18nProvider>
 }

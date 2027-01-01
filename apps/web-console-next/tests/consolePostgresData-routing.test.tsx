@@ -1,3 +1,4 @@
+import workspaceAccess from '../src/locales/es/workspace-access.json'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, expect, test } from 'vitest'
@@ -23,7 +24,7 @@ const rows = (workspace: string) => `/v1/postgres/workspaces/${workspace}/data/a
 test.each(['tenant_viewer', 'tenant_owner', 'superadmin'])('authenticated %s reaches the data editor with no guard and the route is migrated', async (role) => {
   login([role], ['synthetic-tenant']); requests = strictFetch(shell()); open()
   expect(await screen.findByRole('heading', { name: 'Editor de datos' }, { timeout: 10000 })).toBeVisible(); expect(isMigratedRoute('/console/postgres/data')).toBe(true)
-  expect(await screen.findByText('Introduce una base de datos y una tabla para comenzar.', undefined, { timeout: 10000 })).toBeVisible(); expect(pageCalls()).toEqual([])
+  expect(await screen.findByText(role === 'tenant_viewer' ? workspaceAccess.description : 'Introduce una base de datos y una tabla para comenzar.', undefined, { timeout: 10000 })).toBeVisible(); expect(pageCalls()).toEqual([])
 })
 test('the shell loads rows and keys for the synthetic workspace when the target is entered', async () => {
   login(['tenant_owner'], ['synthetic-tenant']); const workspace = syntheticWorkspace()

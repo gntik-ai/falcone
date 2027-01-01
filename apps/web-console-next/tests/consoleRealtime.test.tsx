@@ -11,6 +11,7 @@ import { ready, realtimePath, capabilitiesPath, realtimeFixtures } from './parit
 import i18n from '../src/i18n'
 import es from '../src/locales/es/pages.console-realtime-page.json'
 import en from '../src/locales/en/pages.console-realtime-page.json'
+import workspaceAccess from '../src/locales/es/workspace-access.json'
 
 const context = vi.hoisted(() => ({ activeWorkspaceId: 'ws-stored' as string | null, activeTenantId: 't1' as string | null, loading: false }))
 vi.mock('../src/shell/context', () => ({ useConsoleContext: () => context }))
@@ -121,7 +122,8 @@ test.each(['es', 'en'] as const)('copy endpoint and snippet, clipboard fallback,
 })
 test.each([403, 404])('HTTP %s has a back link without requesting access', async (status) => {
   mock(() => Response.json({}, { status })); open()
-  expect(await screen.findByRole('heading', { name: status === 403 ? es.noAccess : es.notFound })).toBeVisible()
+  expect(await screen.findByRole('heading', { name: workspaceAccess.title })).toBeVisible()
+  expect(screen.getByRole('heading', { name: es.title })).toBeVisible()
   expect(screen.getByRole('link', { name: es.back })).toHaveAttribute('href', '/console/workspaces')
   expect(screen.queryByRole('button', { name: es.retry })).not.toBeInTheDocument()
 })

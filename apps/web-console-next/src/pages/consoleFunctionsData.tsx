@@ -1,3 +1,4 @@
+import { WorkspaceFailureState } from '../shell/WorkspaceRoleGate'
 import { RoleGuidance } from './consoleFunctions/RoleGuidance'
 import { sourceBuildBlocked, type FunctionInventory } from './consoleFunctions/api'
 import { useCopy as useFunctionCopy } from './consoleFunctions/copy'
@@ -56,8 +57,8 @@ function statusTone(value: string): BadgeTone {
 function FailurePanel({ failure, kind, retry, retrying = false }: { failure: Failure; kind: 'list' | 'deploy' | 'invoke' | 'activations'; retry: () => void; retrying?: boolean }) {
   const { t } = useCopy()
   const title = t(`${kind}Error`), message = failure.status === 403 ? failure.reason || failure.message || t('permissionDenied') : t(`${kind}ErrorDescription`)
-  return <ErrorPanel title={title} message={message} code={failure.status ?? null} requestId={failure.requestId ?? ''} details="" secondaryAction={null} titleAs="h3" announce={false} retryLabel={t('retry')} retrying={retrying} onRetry={failure.status === 403 ? undefined : retry} className="min-w-0"
-    labels={{ title, message, support: t('support'), retry: t('retry'), retrying: t('retrying'), retryingStatus: t('retrying'), requestId: t('requestId'), copyRequestId: t('copyRequestId'), copied: t('copied'), requestIdCopied: t('copied'), details: t('details') }} />
+  return <WorkspaceFailureState failure={failure}><ErrorPanel title={title} message={message} code={failure.status ?? null} requestId={failure.requestId ?? ''} details="" secondaryAction={null} titleAs="h3" announce={false} retryLabel={t('retry')} retrying={retrying} onRetry={failure.status === 403 ? undefined : retry} className="min-w-0"
+    labels={{ title, message, support: t('support'), retry: t('retry'), retrying: t('retrying'), retryingStatus: t('retrying'), requestId: t('requestId'), copyRequestId: t('copyRequestId'), copied: t('copied'), requestIdCopied: t('copied'), details: t('details') }} /></WorkspaceFailureState>
 }
 
 function Validations({ validation, id }: { validation: Validation | null; id: string }) {
@@ -303,7 +304,7 @@ function FunctionsConsole({ tenantId, workspaceId }: { tenantId: string; workspa
     {listBody}
   </section>
 
-  if (noAccess) return <NoAccessEmpty resource={t('listLegend')} owner="" showRequestAccess={false} onRequestAccess={undefined} action={undefined} defaultRequested={false} titleAs="h2" bordered={false} className="min-w-0" labels={{ title: () => t('noAccess'), description: () => listError?.reason || listError?.message || t('noAccessDescription'), request: '', requested: '', sent: '' }} />
+  if (noAccess) return <WorkspaceFailureState failure={listError}><NoAccessEmpty resource={t('listLegend')} owner="" showRequestAccess={false} onRequestAccess={undefined} action={undefined} defaultRequested={false} titleAs="h2" bordered={false} className="min-w-0" labels={{ title: () => t('noAccess'), description: () => listError?.reason || listError?.message || t('noAccessDescription'), request: '', requested: '', sent: '' }} /></WorkspaceFailureState>
 
   const failureView = (failure: Failure, kind: 'invoke' | 'activations', retry: () => void, retrying: boolean) => failure.status === 404
     ? <NotFoundEmpty icon={undefined} title={t('notFound')} description={t('notFoundDescription')} action={<Button type="button" variant="secondary" size="md" loading={false} disabled={false} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} onClick={backToList}>{t('backToList')}</Button>} titleAs="h3" bordered={false} className="min-w-0" />

@@ -1,3 +1,4 @@
+import { WorkspaceFailureState } from '../shell/WorkspaceRoleGate'
 import { PublishedStarts } from './flowStarts/PublishedStarts'
 import { FlowRunInput, useFlowRunInput } from './FlowRunInput'
 import { useEffect, useLayoutEffect, useId, useRef, useState } from 'react'
@@ -40,8 +41,8 @@ function FailurePanel({ failure, workspace = false, retry }: { failure: Failure;
   const { t } = useCopy()
   const title = t(workspace ? 'workspaceError' : 'errorTitle')
   const description = t(workspace ? 'workspaceErrorDescription' : failure.status === 401 ? 'errors.401' : 'errorDescription')
-  return <ErrorPanel title={title} message={description} code={failure.status ?? null} requestId={failure.requestId ?? ''} details="" secondaryAction={null} titleAs="h2" announce={false} retryLabel={t('retry')} retrying={false} onRetry={retry} className="min-w-0"
-    labels={{ title, message: description, support: t('support'), retry: t('retry'), retrying: t('retrying'), retryingStatus: t('retrying'), requestId: t('requestId'), copyRequestId: t('copyRequestId'), copied: t('copied'), requestIdCopied: t('copied'), details: t('details') }} />
+  return <WorkspaceFailureState failure={failure}><ErrorPanel title={title} message={description} code={failure.status ?? null} requestId={failure.requestId ?? ''} details="" secondaryAction={null} titleAs="h2" announce={false} retryLabel={t('retry')} retrying={false} onRetry={retry} className="min-w-0"
+    labels={{ title, message: description, support: t('support'), retry: t('retry'), retrying: t('retrying'), retryingStatus: t('retrying'), requestId: t('requestId'), copyRequestId: t('copyRequestId'), copied: t('copied'), requestIdCopied: t('copied'), details: t('details') }} /></WorkspaceFailureState>
 }
 function Callout({ title, description }: { title: string; description: string }) {
   const root = useRef<HTMLDivElement>(null)
@@ -186,7 +187,7 @@ function Flows({ workspaceId }: { workspaceId: string }) {
       </div>
     } },
   ]
-  return <>
+  return <WorkspaceFailureState failure={error}><>
     <PageToolbar search="" defaultSearch="" onSearchChange={undefined} searchLabel={t('create')} searchPlaceholder={t('newName')} views={[]} view="" defaultView="" onViewChange={undefined} primaryAction={null} aria-label={t('create')} className="console-flows-toolbar min-w-0"
       filters={canCreate ? <div className="flex w-full min-w-0 flex-col gap-2 sm:flex-row sm:items-end">
         <Field invalid={Boolean(createError)} className="w-full min-w-0 sm:w-64"><FieldLabel htmlFor="new-flow-name">{t('newName')}</FieldLabel><Input ref={input} id="new-flow-name" type="text" value={name} placeholder={t('newName')} onChange={(event) => setName(event.target.value)} className="w-full min-w-0" data-testid="new-flow-name-input" /></Field>
@@ -203,7 +204,7 @@ function Flows({ workspaceId }: { workspaceId: string }) {
         paginated={false} selectable={false} selectionMode="none" selectedIds={[]} selectionSummary={false} rowActions={undefined} toolbar={null} sort={null} defaultSort={null} manualSorting={true} loading={false} loadingRows={0} emptyState={null} showDensityToggle={false} showColumnMenu={false} showViewSwitcher={false} views={[]} defaultViews={[]} hiddenColumns={[]} resizable={false} virtualize={false} groupBy={undefined} showPinMenu={false}
         labels={{ scrollRegion: t('caption'), emptyTitle: t('empty'), emptyDescription: t('emptyDescription'), loading: () => t('loading') }} /></div>
       : <EmptyState icon={undefined} title={t('empty')} description={t(canCreate ? 'emptyDescription' : 'emptyReadOnly')} primaryAction={canCreate ? <Button type="button" variant="primary" size="md" disabled={false} loading={false} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} onClick={() => input.current?.focus()}>{t('emptyAction')}</Button> : null} secondaryAction={null} titleAs="h2" bordered={false} className="min-w-0" />}
-  </>
+  </></WorkspaceFailureState>
 }
 
 function WorkspaceGate() {

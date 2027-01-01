@@ -58,11 +58,7 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
       await expect(surface(parity).getByRole('heading', { level: 1 })).toBeFocused();
       for (const status of ['403', '404']) {
         await open(parity, status);
-        const back = surface(parity).getByRole('link', { name: copy.myPlan, exact: true });
-        await expect(back).toHaveAttribute('href', new URL(server.url('console/my-plan')).pathname);
-        await keyboardFocus(parity.page, back);
-        await parity.page.keyboard.press('Enter');
-        await expect(parity.page).toHaveURL(/\/console\/my-plan$/);
+        await expect(surface(parity).getByRole('link', { name: copy.myPlan, exact: true })).toHaveCount(0);
       }
       const beforeRefresh = parity.network.requests.length;
       await open(parity, 'workspace-consumption.401-refresh-ok');
@@ -110,8 +106,7 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
     });
     test('accessibility', async ({ parity }) => {
       await open(parity, ['500', { variant: '500', delayMs: 1000 }, 'success']);
-      await keyboardFocus(parity.page, surface(parity).getByRole('link', { name: copy.myPlan, exact: true }));
-      await parity.page.keyboard.press('Tab');
+      await keyboardFocus(parity.page, surface(parity).getByRole('button', { name: copy.retry, exact: true }));
       await expect(surface(parity).getByRole('button', { name: copy.retry, exact: true })).toBeFocused();
       await parity.page.keyboard.press('Enter');
       await expect(surface(parity).getByRole('button', { name: copy.retrying, exact: true })).toBeFocused();

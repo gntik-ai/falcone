@@ -1,3 +1,4 @@
+import { WorkspaceFailureState, useMissingWorkspaceRole, isWorkspaceAccessRefusal } from '../shell/WorkspaceRoleGate'
 import { useEffect, useRef, useState, type ComponentPropsWithRef } from 'react'
 import { Link as RouterLink, useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -33,6 +34,7 @@ function Realtime() {
   const { workspaceId: routeId } = useParams<{ workspaceId: string }>()
   const { activeWorkspaceId } = useConsoleContext()
   const workspaceId = routeId ?? activeWorkspaceId ?? ''
+  const missingRole = useMissingWorkspaceRole(workspaceId)
   const gate = useCapabilityGate('realtime')
   const [result, setResult] = useState<{ workspace: string; data: WorkspaceRealtimeResponse | null; error: Partial<ApiError> | null } | null>(null)
   const [busy, setBusy] = useState(true)
@@ -122,7 +124,7 @@ function Realtime() {
   </>
   return <div ref={container} className="console-realtime min-w-0 wrap-anywhere">
     <Page width="default" header={header} actions={null} actionBar={null} className="min-w-0">
-      {!workspaceId ? <EmptyState title={t('workspaceRequired')} description="" titleAs="h2" bordered={false} primaryAction={null} secondaryAction={null} />
+      <WorkspaceFailureState workspaceId={workspaceId} failure={error}>{!workspaceId ? <EmptyState title={t('workspaceRequired')} description="" titleAs="h2" bordered={false} primaryAction={null} secondaryAction={null} />
         : error?.status === 403 ? <NoAccessEmpty resource={t('fields.workspace')} owner="" showRequestAccess={false} onRequestAccess={undefined} defaultRequested={false} action={{ label: t('back'), href: '/console/workspaces' }} titleAs="h2" bordered={false}
           labels={{ title: () => t('noAccess'), description: () => t('noAccessDescription'), request: '', requested: '', sent: '' }} />
         : error?.status === 404 ? <EmptyState title={t('notFound')} description={t('notFoundDescription')} titleAs="h2" bordered={false} primaryAction={back} secondaryAction={null} />
@@ -130,6 +132,8 @@ function Realtime() {
           labels={{ title: t('errorTitle'), message: t('errorMessage'), support: t('support'), retry: t('retry'), retrying: t('retrying'), retryingStatus: t('retrying'), requestId: t('requestId'), copyRequestId: t('copyRequestId'), copied: t('copied'), requestIdCopied: t('copied'), details: t('details') }} />
         : busy || !data || gate.loading ? skeleton
         : <>{!gate.enabled && <div className="space-y-2"><Badge tone="neutral">{t('upgradeBadge')}</Badge><Text>{t('upgrade')}</Text></div>}<div inert={!gate.enabled} data-testid={gate.enabled ? 'realtime-enabled' : 'realtime-restricted'} className={gate.enabled ? 'min-w-0 space-y-6' : 'min-w-0 space-y-6 opacity-50'}>{body}</div></>}
+      </WorkspaceFailureState>
+      {missingRole && isWorkspaceAccessRefusal(error) && back}
     </Page>
   </div>
 }

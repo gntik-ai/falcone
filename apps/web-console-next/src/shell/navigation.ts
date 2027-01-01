@@ -1,3 +1,4 @@
+import { getConsolePermissions } from '@in-falcone/console-api/permissions'
 import { hasWorkspaceSecretsPrivilegedRole } from '@in-falcone/console-api/workspace-secrets-access'
 import { matchPath } from 'react-router-dom'
 import { pendingConsoleRoutes } from './routes'
@@ -8,8 +9,8 @@ import { Activity, Database, FolderKanban, Gauge, KeyRound, KeySquare, LayoutDas
 export const navigation = [
   { path: '/console/runtime', key: 'runtime', requiresObserverAccess: true, group: 'main', icon: Activity },
   { path: '/console/overview', key: 'overview', group: 'main', icon: LayoutDashboard },
-  { path: '/console/my-plan', key: 'my-plan', exactActive: true, group: 'main', icon: Gauge },
-  { path: '/console/my-plan/allocation', key: 'my-plan-allocation', group: 'main', icon: PieChart },
+  { path: '/console/my-plan', key: 'my-plan', exactActive: true, group: 'main', icon: Gauge, hiddenForAction: 'tenant.plan.read' },
+  { path: '/console/my-plan/allocation', key: 'my-plan-allocation', group: 'main', icon: PieChart, hiddenForAction: 'tenant.allocation.read' },
   { path: '/console/tenants', key: 'tenants', group: 'main', icon: Shield, requiresPlatformInventoryAccess: true },
   { path: '/console/workspaces', key: 'workspaces', group: 'main', icon: FolderKanban, restrictedForAction: 'tenant.workspaces.create' },
   { path: '/console/database', key: 'database', group: 'workspace', icon: Database, restrictedForAction: 'workspace.write' },
@@ -19,10 +20,10 @@ export const navigation = [
   { path: '/console/functions', key: 'functions', exactActive: true, group: 'functions', icon: Workflow, restrictedForAnyAction: ['function.deploy', 'function.invoke'] },
   { path: '/console/functions/data', key: 'functions-data', group: 'functions', icon: Rocket, restrictedForAnyAction: ['function.deploy', 'function.invoke'] },
   { path: '/console/iam-access', key: 'iam-access', group: 'administration', icon: Shield, requiresSuperadminAccess: true },
-  { path: '/console/members', key: 'members', group: 'administration', icon: Users },
+  { path: '/console/members', key: 'members', group: 'administration', icon: Users, hiddenForAction: 'tenant.members.read' },
   { path: '/console/plans', key: 'plans', group: 'administration', icon: FolderKanban, requiresSuperadminAccess: true },
   { path: '/console/auth', key: 'auth', group: 'administration', icon: Shield, requiresSuperadminAccess: true },
-  { path: '/console/auth-config', key: 'auth-config', group: 'administration', icon: LogIn },
+  { path: '/console/auth-config', key: 'auth-config', group: 'administration', icon: LogIn, hiddenForAction: 'tenant.auth-config.read' },
   { path: '/console/postgres', key: 'postgres', group: 'dataPlane', icon: Database },
   { path: '/console/mongo', key: 'mongo', group: 'dataPlane', icon: Database },
   { path: '/console/kafka', key: 'kafka', group: 'dataPlane', icon: Activity },
@@ -36,7 +37,7 @@ export const navigation = [
   { path: '/console/service-accounts', key: 'service-accounts', group: 'operations', icon: KeySquare, restrictedForAction: 'workspace.write' },
   { path: '/console/workspace-secrets', key: 'workspace-secrets', group: 'operations', icon: KeyRound, requiresWorkspaceSecretsAccess: true, restrictedForAction: 'workspace.write' },
   { path: '/console/ai-provider', key: 'ai-provider', group: 'operations', icon: Sparkles, requiresAiProviderAccess: true },
-  { path: '/console/quotas', key: 'quotas', group: 'operations', icon: Activity }
+  { path: '/console/quotas', key: 'quotas', group: 'operations', icon: Activity, restrictedForAction: 'tenant.quota.read', hiddenForAction: 'tenant.quota.read' }
 ] as const
 
 export const navigationGroups = ['main', 'workspace', 'functions', 'administration', 'dataPlane', 'operations', 'restricted'] as const
@@ -76,4 +77,11 @@ export function canOpenNavigationPath(path: string, roles: readonly string[], wo
 }
 export function firstPermittedConsolePath(roles: readonly string[]): string {
   return pendingConsoleRoutes.map((route) => `/console/${route.path}`).find((path) => canOpenNavigationPath(path, roles)) ?? '/console/overview'
+}
+
+/** Visibility only: direct routes retain their own access-denied state. */
+export function isNavigationVisible(path: string, roles: readonly string[], workspaceIds: readonly string[] = []): boolean {
+  const item = navigation.find((entry) => entry.path === path)
+  return canOpenNavigationPath(path, roles, workspaceIds)
+    && (!item || !('hiddenForAction' in item) || getConsolePermissions(roles).can(item.hiddenForAction))
 }

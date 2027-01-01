@@ -1,3 +1,4 @@
+import { WorkspaceAccessState, useMissingWorkspaceRole, isWorkspaceAccessRefusal } from '../../shell/WorkspaceRoleGate'
 import { type ComponentProps } from 'react'
 import { Button, EmptyState, Field, FieldLabel, Input, Text } from '@gntik-ai/ui'
 import { DataTable, DescriptionListCard, ErrorPanel, NoAccessEmpty, NotFoundEmpty, SectionHeader, TableSkeleton, type DataTableColumn, type DescriptionItem } from '@gntik-ai/blocks'
@@ -31,7 +32,9 @@ export function Table<T extends object>({ rows, columns, id, label }: { rows: T[
 }
 
 export function FailureView({ error, section, retry }: { error: Failure; section: string; retry: () => void }) {
+  const missingRole = useMissingWorkspaceRole()
   const { t } = useCopy()
+  if (missingRole && isWorkspaceAccessRefusal(error)) return <WorkspaceAccessState />
   const title = t(error.status === 403 ? 'noAccess' : error.status === 404 ? 'notFound' : `errors.${section}`)
   return <div data-testid={`pg-failure-${section}`} className="min-w-0">
     {error.status === 403 ? <NoAccessEmpty resource={t(section)} owner="" onRequestAccess={undefined} showRequestAccess={false} action={undefined} defaultRequested={false} titleAs="h3" bordered={false} className="min-w-0" labels={{ title: () => title, description: () => t('noAccessDescription'), request: '', requested: '', sent: '' }} />

@@ -8,6 +8,7 @@ import { ErrorPanel, FirstRunEmpty, KpiRow, NoAccessEmpty, PageHeader, SectionHe
 import i18n from '../i18n'
 import { formatValue } from './consoleQuotas/posture'
 import { useConsoleContext } from '../shell/context'
+import { isNavigationVisible } from '../shell/navigation'
 import { useSession } from '../shell/session'
 import es from '../locales/es/pages.console-overview-page.json'
 import en from '../locales/en/pages.console-overview-page.json'
@@ -39,7 +40,8 @@ function openTenantSwitcher() {
 function OverviewContent() {
   const { t, i18n: language } = useTranslation('pages.console-overview-page')
   const context = useConsoleContext()
-  const authenticated = Boolean(useSession())
+  const session = useSession()
+  const authenticated = Boolean(session)
   const [quotaOpen, setQuotaOpen] = useState(false)
   const [inventoryOpen, setInventoryOpen] = useState(false)
   const tenant = context.tenants.find((item) => item.tenantId === context.activeTenantId)
@@ -103,7 +105,7 @@ function OverviewContent() {
     <section aria-labelledby="overview-quick" className="space-y-4">
       <SectionHeader title={t('quick.title')} description={t('quick.description')} as="h2" headingId="overview-quick" count={undefined} actions={[]} bordered={false} />
       <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-        {links.map((key) => <ClickableCard key={key} title={t(`quick.${key}.label`)} description={t(`quick.${key}.description`)} href={`/console/${key}`}
+        {links.filter((key) => !session || isNavigationVisible(`/console/${key}`, session.principal?.platformRoles ?? [], session.principal?.workspaceIds)).map((key) => <ClickableCard key={key} title={t(`quick.${key}.label`)} description={t(`quick.${key}.description`)} href={`/console/${key}`}
           titleAs="h3" icon={null} meta={null} chevron={true} disabled={false} onClick={undefined} children={null} />)}
       </div>
     </section>

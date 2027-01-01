@@ -1,3 +1,4 @@
+import { WorkspaceFailureState } from '../shell/WorkspaceRoleGate'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link as RouterLink } from 'react-router-dom'
@@ -19,9 +20,9 @@ type Failure = Pick<Partial<ApiError>, 'status' | 'requestId'>
 function FailurePanel({ failure, workspace = false, retry }: { failure: Failure; workspace?: boolean; retry: () => void }) {
   const { t } = useCopy()
   const title = t(workspace ? 'workspaceError' : 'errorTitle'), message = t(workspace ? 'workspaceErrorDescription' : failure.status && [401, 409, 429].includes(failure.status) ? `errors.${failure.status}` : failure.status && failure.status >= 500 ? 'errors.server' : 'errorDescription')
-  return <ErrorPanel title={title} message={message} code={failure.status ?? null} requestId={failure.status === 500 ? failure.requestId ?? '' : ''}
+  return <WorkspaceFailureState failure={failure}><ErrorPanel title={title} message={message} code={failure.status ?? null} requestId={failure.status === 500 ? failure.requestId ?? '' : ''}
     details="" secondaryAction={null} titleAs="h2" announce={true} retryLabel={t('retry')} retrying={false} onRetry={retry} className="min-w-0"
-    labels={{ title, message, support: t('support'), retry: t('retry'), retrying: t('retrying'), retryingStatus: t('retrying'), requestId: t('requestId'), copyRequestId: t('copyRequestId'), copied: t('copied'), requestIdCopied: t('copyAnnouncement'), details: t('details') }} />
+    labels={{ title, message, support: t('support'), retry: t('retry'), retrying: t('retrying'), retryingStatus: t('retrying'), requestId: t('requestId'), copyRequestId: t('copyRequestId'), copied: t('copied'), requestIdCopied: t('copyAnnouncement'), details: t('details') }} /></WorkspaceFailureState>
 }
 function Loading({ workspace = false }: { workspace?: boolean }) {
   const { t } = useCopy()
@@ -65,8 +66,8 @@ function Content({ workspaceId }: { workspaceId: string }) {
   }, [workspaceId, attempt])
   const rows = loaded.attempt === attempt ? loaded.rows : undefined
   const error = loaded.attempt === attempt ? loaded.error : undefined
-  if (error?.status === 403) return <NoAccessEmpty resource={t('title')} owner="" showRequestAccess={false} onRequestAccess={undefined} action={undefined} defaultRequested={false} titleAs="h2" bordered={false} className="min-w-0" labels={{ title: () => t('noAccess'), description: () => t('noAccessDescription'), request: '', requested: '', sent: '' }} />
-  if (error?.status === 404) return <EmptyState icon={undefined} title={t('unavailable')} description={t('unavailableDescription')} primaryAction={null} secondaryAction={null} titleAs="h2" bordered={false} className="min-w-0" />
+  if (error?.status === 403) return <WorkspaceFailureState failure={error}><NoAccessEmpty resource={t('title')} owner="" showRequestAccess={false} onRequestAccess={undefined} action={undefined} defaultRequested={false} titleAs="h2" bordered={false} className="min-w-0" labels={{ title: () => t('noAccess'), description: () => t('noAccessDescription'), request: '', requested: '', sent: '' }} /></WorkspaceFailureState>
+  if (error?.status === 404) return <WorkspaceFailureState failure={error}><EmptyState icon={undefined} title={t('unavailable')} description={t('unavailableDescription')} primaryAction={null} secondaryAction={null} titleAs="h2" bordered={false} className="min-w-0" /></WorkspaceFailureState>
   if (error) return <FailurePanel failure={error} retry={() => setAttempt((value) => value + 1)} />
   if (!rows) return <Loading />
   if (!rows.length) return <EmptyState icon={undefined} title={t('empty')} description={t('emptyDescription')} primaryAction={null} secondaryAction={null} titleAs="h2" bordered={false} className="min-w-0" />

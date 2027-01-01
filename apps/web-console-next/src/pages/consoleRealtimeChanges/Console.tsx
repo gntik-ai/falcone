@@ -1,3 +1,4 @@
+import { WorkspaceFailureState } from '../../shell/WorkspaceRoleGate'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, EmptyState, Field, FieldLabel, Input, JsonViewer, Link, PasswordInput, SimpleSelect, StatusDot, Text, useAnnounce } from '@gntik-ai/ui'
@@ -231,7 +232,7 @@ export function RealtimeConsole({ workspaceId, gate }: { workspaceId: string | n
 
     {validation ? <InlineCallout tone="destructive" title={t(validation === 'mongo' ? 'validationMongo' : 'validationPostgres')} labels={{ title: t(validation === 'mongo' ? 'validationMongo' : 'validationPostgres') }} description="" actions={[]} icon={undefined} dismissible={false} open={true} onDismiss={undefined} className="min-w-0" /> : null}
     {failure || dropped ? <InlineCallout tone="destructive" title={t('streamError')} labels={{ title: t('streamError') }} description="" actions={[]} icon={undefined} dismissible={false} open={true} onDismiss={undefined} className="min-w-0" /> : null}
-    {failure ? failureView() : dropped ? panel(t('droppedTitle'), t('droppedDescription'), null, '') : null}
+    {failure ? <WorkspaceFailureState failure={failure}>{failureView()}</WorkspaceFailureState> : dropped ? panel(t('droppedTitle'), t('droppedDescription'), null, '') : null}
     {logRegion()}
   </section>
 }

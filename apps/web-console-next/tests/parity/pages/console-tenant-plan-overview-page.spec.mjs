@@ -174,14 +174,26 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
       await parity.page.evaluate(() => { window.__planOverviewDocument = true; });
       if (width < 1024) await parity.page.getByRole('button', { name: locale === 'es' ? 'Abrir navegación' : 'Open navigation', exact: true }).click();
       const nav = parity.page.getByRole('navigation', { name: locale === 'es' ? 'Navegación de consola' : 'Console navigation', exact: true }).filter({ visible: true });
-      await nav.getByRole('link', { name: copy.title, exact: true }).click();
-      await expect(surface(parity).getByRole('table')).toBeVisible();
-      expect(await parity.page.evaluate(() => window.__planOverviewDocument)).toBe(true);
-      await check.assertRuntimeHealth(parity);
-      await parity.open('/console/overview');
-      // overview.tsx:47 uses ClickableCard with href, so the quick card may load a new document.
-      await parity.page.locator('.console-overview').getByRole('link', { name: copy.title, exact: true }).click();
-      await expect(parity.page).toHaveURL(server.url('console/my-plan'));
+      if (role === 'tenant_viewer') {
+        await expect(nav).toBeVisible();
+        await expect(nav.getByRole('link', { name: locale === 'es' ? 'Vista general' : 'Overview', exact: true })).toBeVisible();
+        await expect(nav.getByRole('link', { name: copy.title, exact: true })).toHaveCount(0);
+        await check.assertRuntimeHealth(parity);
+        await parity.open('/console/overview');
+        await expect(parity.page.locator('.console-overview')).toBeVisible();
+        await expect(parity.page.locator('.console-overview').getByRole('link', { name: copy.title, exact: true })).toHaveCount(0);
+        await check.assertRuntimeHealth(parity);
+        await open(parity);
+      } else {
+        await nav.getByRole('link', { name: copy.title, exact: true }).click();
+        await expect(surface(parity).getByRole('table')).toBeVisible();
+        expect(await parity.page.evaluate(() => window.__planOverviewDocument)).toBe(true);
+        await check.assertRuntimeHealth(parity);
+        await parity.open('/console/overview');
+        // overview.tsx:47 uses ClickableCard with href, so the quick card may load a new document.
+        await parity.page.locator('.console-overview').getByRole('link', { name: copy.title, exact: true }).click();
+        await expect(parity.page).toHaveURL(server.url('console/my-plan'));
+      }
       await expect(surface(parity).getByRole('heading', { name: copy.title, level: 1 })).toBeVisible();
       await expect(surface(parity).getByRole('table')).toBeVisible();
       await check.assertRuntimeHealth(parity);

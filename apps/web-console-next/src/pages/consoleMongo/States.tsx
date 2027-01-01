@@ -1,3 +1,4 @@
+import { WorkspaceFailureState } from '../../shell/WorkspaceRoleGate'
 import { useLayoutEffect, useRef, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react'
 import { Badge, Button, EmptyState, Field, FieldLabel, Input, StatusTag, Text } from '@gntik-ai/ui'
 import { DataTable, ErrorPanel, NoAccessEmpty, NotFoundEmpty, SectionHeader, TableSkeleton, type DataTableColumn } from '@gntik-ai/blocks'
@@ -57,12 +58,12 @@ export function Table<T extends object>({ rows, columns, id, label, loadingLabel
 export function FailureView({ error, section, title, retry }: { error: Failure; section: string; title?: string; retry: () => void }) {
   const { t } = useCopy()
   const heading = title ?? t(`errors.${section}`)
-  return <div data-testid={`mongo-failure-${section}`} className="min-w-0">
+  return <WorkspaceFailureState failure={error}><div data-testid={`mongo-failure-${section}`} className="min-w-0">
     {error.status === 403 ? <NoAccessEmpty resource={t(section)} owner="" onRequestAccess={undefined} showRequestAccess={false} action={undefined} defaultRequested={false} titleAs="h3" bordered={false} className="min-w-0" labels={{ title: () => t('noAccess'), description: () => t('noAccessDescription'), request: '', requested: '', sent: '' }} />
       : error.status === 404 ? <NotFoundEmpty icon={undefined} title={t('notFound')} description={t('notFoundDescription')} action={null} titleAs="h3" bordered={false} className="min-w-0" />
       : <ErrorPanel title={heading} message={t(error.status ? 'serverError' : 'networkError')} code={error.status ?? null} requestId={error.requestId ?? ''} details="" secondaryAction={null} titleAs="h3" announce={true} onRetry={() => retry()} retrying={false} retryLabel={t('retry')} className="min-w-0"
         labels={{ title: heading, message: t('serverError'), support: t('support'), retry: t('retry'), retrying: t('retrying'), retryingStatus: t('retrying'), requestId: t('requestId'), copyRequestId: t('copyRequestId'), copied: t('copied'), requestIdCopied: t('copied'), details: t('details') }} />}
-  </div>
+  </div></WorkspaceFailureState>
 }
 
 // One section of the drill-down. It owns the heading, the skeleton, the failure view and the focus hand-off after Reintentar:

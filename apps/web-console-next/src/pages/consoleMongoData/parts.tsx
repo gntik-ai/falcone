@@ -1,3 +1,4 @@
+import { WorkspaceFailureState } from '../../shell/WorkspaceRoleGate'
 import { type ComponentProps, type Ref } from 'react'
 import { Button, EmptyState, Field, FieldLabel, Input, SimpleSelect, Text } from '@gntik-ai/ui'
 import { DataTable, ErrorPanel, FirstRunEmpty, NoAccessEmpty, NoResultsEmpty, SectionHeader, TableSkeleton, type DataTableColumn } from '@gntik-ai/blocks'
@@ -45,11 +46,11 @@ export function FailureView({ error, section, retry, back }: { error: Failure; s
   const { t } = useCopy()
   const noAccess = error.status === 403 && section !== 'workspace', notFound = error.status === 404 && section === 'documents'
   const title = t(noAccess ? 'noAccess' : notFound ? 'notFound' : `errors.${section}`)
-  return <div data-testid={`mongodata-failure-${section}`} className="min-w-0">
+  return <WorkspaceFailureState failure={error}><div data-testid={`mongodata-failure-${section}`} className="min-w-0">
     {noAccess ? <NoAccessEmpty resource={t(`resources.${section}`)} owner="" onRequestAccess={undefined} showRequestAccess={false} action={undefined} defaultRequested={false} titleAs="h3" bordered={false} className="min-w-0"
         labels={{ title: () => title, description: () => t(`noAccessDescription.${section}`), request: '', requested: '', sent: '' }} />
       : notFound ? <EmptyState icon={undefined} role="status" title={title} description={t('notFoundDescription')} titleAs="h3" bordered={false} size="md" primaryAction={back ?? null} secondaryAction={null} className="min-w-0" />
       : <ErrorPanel title={title} message={errorCopy(t, error)} code={error.status ?? null} requestId={error.requestId ?? ''} details="" secondaryAction={null} titleAs="h3" announce={true} onRetry={async () => retry()} retrying={false} retryLabel={t('retry')} className="min-w-0"
         labels={{ title, message: t('serverError'), support: t('support'), retry: t('retry'), retrying: t('retrying'), retryingStatus: t('retrying'), requestId: t('requestId'), copyRequestId: t('copyRequestId'), copied: t('copied'), requestIdCopied: t('copied'), details: t('details') }} />}
-  </div>
+  </div></WorkspaceFailureState>
 }
