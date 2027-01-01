@@ -1,3 +1,4 @@
+import { formatDimensionValue } from '../shared/quota'
 import { useRef, type ChangeEvent, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, NumberInput, StatusTag, Text } from '@gntik-ai/ui'
@@ -65,7 +66,7 @@ export function LimitsTable({ rows, editable, drafts, versions, outcomes, busyKe
     { id: 'value', header: t('limits.value'), sortable: false, align: 'right', cell: (row) => {
       const key = row.dimensionKey
       const id = safeId(key)
-      if (!editable) return <span className="tabular-nums">{row.effectiveValue === -1 ? t('limits.unlimited') : String(row.effectiveValue)}</span>
+      if (!editable) return <span className="tabular-nums">{row.effectiveValue === -1 ? t('limits.unlimited') : formatDimensionValue(row.effectiveValue, row)}</span>
       const draft = key in drafts ? drafts[key] : row.effectiveValue
       const validation = validateLimit(draft)
       const shown = key in drafts && garbled.current[key] && key in lastParsed.current ? lastParsed.current[key] : draft

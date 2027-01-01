@@ -70,5 +70,8 @@
   "requestId": "Request ID",
   "copyRequestId": "Copy request ID",
   "copied": "Request ID copied",
-  "details": "Details"
+  "details": "Details",
+  "origin_plan": "Plan",
+  "origin_override": "Override",
+  "origin_catalog_default": "Catalogue default"
 }

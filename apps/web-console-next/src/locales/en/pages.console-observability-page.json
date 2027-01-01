@@ -8,14 +8,17 @@
   "tabMetrics": "Metrics",
   "tabAudit": "Audit",
   "postureLabel": "Quota posture",
-  "postureLink": "{label}. View quotas.",
+  "postureLink": "{scope}: {label}. View quotas.",
   "posture": {
     "within_limit": "Within limit",
     "warning_threshold_reached": "Warning threshold",
     "hard_limit_breached": "Hard limit breached",
     "soft_limit_breached": "Soft limit breached",
     "exceeded": "Exceeded",
-    "unknown": "Unknown"
+    "unknown": "Unknown",
+    "critical": "Over limit",
+    "warning": "At or approaching limit",
+    "healthy": "Within limit (measured dimensions)"
   },
   "metrics": {
     "section": "Organization metrics",
@@ -54,7 +57,9 @@
     "quotasLink": "View organization quotas",
     "usage": "{used} of {limit}",
     "usageNoLimit": "{used} used",
-    "meterLabel": "Usage of {dimension}"
+    "meterLabel": "Usage of {dimension}",
+    "atLimit": "At limit",
+    "noData": "Data unavailable"
   },
   "series": {
     "title": "API requests",
@@ -181,5 +186,7 @@
     "details": "Details"
   },
   "backToOverview": "Back to overview",
-  "close": "Close"
+  "close": "Close",
+  "workspacePostureLabel": "Workspace quota posture",
+  "organizationPostureLabel": "Organization quota posture"
 }

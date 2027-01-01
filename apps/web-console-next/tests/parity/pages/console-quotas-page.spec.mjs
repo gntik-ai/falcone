@@ -97,14 +97,14 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
       try { await open(parity); }
       finally { if (locale === 'en') await parity.page.unroute(`**/${entry}`, clearPreference); }
       await expect(surface(parity).getByRole('table')).toHaveCount(2);
-      await expect(surface(parity).getByText('critical', { exact: true })).toBeVisible();
+      await expect(surface(parity).getByText(copy.posture.critical, { exact: true })).toBeVisible();
       await expect(surface(parity).getByRole('rowheader')).toHaveCount(9);
       const tenantTable = surface(parity).getByRole('table').first();
       for (const row of quotasTenant.dimensions) await expect(tenantTable.getByRole('rowheader', { name: row.displayName, exact: true })).toBeVisible();
       await expect(tenantTable.getByText(copy.unlimited, { exact: true })).toBeVisible();
       await expect(tenantTable.getByText(copy.exceeded, { exact: true })).toBeVisible();
       await expect(tenantTable.getByRole('meter', { name: locale === 'es' ? 'Uso de Synthetic Requests' : 'Usage for Synthetic Requests' })).toHaveAttribute('aria-valuetext', '110%');
-      await expect(surface(parity).locator('time')).toHaveText(new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(quotasTenant.evaluatedAt)));
+      await expect(surface(parity).locator('time').first()).toHaveText(new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(quotasTenant.evaluatedAt)));
       const before = parity.network.requests.length;
       const search = surface(parity).getByRole('searchbox').first();
       await search.fill('API'); await expect(tenantTable.getByRole('rowheader')).toHaveCount(1);
@@ -115,7 +115,7 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
       allowlist(parity); await check.assertLocale(parity);
       for (const posture of ['healthy', 'hard_limit_reached', 'soft_limit_exceeded', 'evidence_degraded', 'evidence_unavailable', 'unbounded']) {
         await open(parity, { 'quotas.tenantOverview': posture });
-        await expect(surface(parity).getByText(posture.replace(/_/g, ' '), { exact: true })).toBeVisible();
+        await expect(surface(parity).getByText(copy.posture.critical, { exact: true })).toBeVisible();
         await check.assertLocale(parity);
       }
     });
@@ -140,15 +140,16 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
       expect(parity.network.requests.filter((request) => request.path === '/v1/metrics/tenants/synthetic-tenant/quotas')).toHaveLength(2);
       for (const variant of ['tenant-plan-draft', 'tenant-plan-deprecated', 'tenant-plan-archived']) {
         await open(parity, { 'quotas.plan': variant });
-        const trigger = surface(parity).getByRole('button', { name: /Maximum Workspaces/ }).first(); await trigger.click();
+        const trigger = surface(parity).getByRole('button', { name: /Maximum Workspaces/ }).first();
         if (variant.endsWith('draft')) {
+          await trigger.click();
           await dialog(parity).getByRole('spinbutton').fill('500'); await button(parity, copy.save).click(); await button(parity, copy.confirm).click();
           await expect(button(parity, copy.close)).toBeVisible();
         } else {
-          await expect(dialog(parity).getByRole('link', { name: copy.openPlan })).toHaveAttribute('href', '/console/plans/synthetic-plan');
-          await expect(dialog(parity).getByRole('spinbutton')).toHaveCount(0);
+          await expect(trigger).toBeDisabled();
+          await expect(surface(parity).getByText(copy.frozenReason).first()).toBeVisible();
         }
-        await close(parity, copy);
+        if (variant.endsWith('draft')) await close(parity, copy);
       }
       await open(parity, { 'quotas.tenant': ['success', 'quotas-tenant-after-unlimited'], 'quotas.put': 'plan-limit-put-unlimited-ok' });
       await review(parity, copy, '-1'); await button(parity, copy.confirm).click(); await expect(button(parity, copy.close)).toBeVisible();
@@ -194,16 +195,23 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
       if (role === 'superadmin') {
         for (const variant of ['tenant-plan-none', 'tenant-plan-500-then-ready', 'tenant-plan-delayed', 'tenant-plan-delayed-then-500']) {
           await open(parity, { 'quotas.plan': variant });
-          await surface(parity).getByRole('button', { name: /Maximum Workspaces/ }).first().click();
+          const trigger = surface(parity).getByRole('button', { name: /Maximum Workspaces/ }).first();
           if (variant.includes('delayed')) {
-            await expect(dialog(parity).getByText(copy.resolving)).toBeVisible(); await expect(button(parity, copy.save)).toHaveCount(0); await expect(button(parity, copy.cancel)).toHaveCount(0);
+            await expect(trigger).toBeDisabled();
+            await expect(surface(parity).getByText(copy.resolving).first()).toBeVisible();
           }
-          if (variant.endsWith('none')) await expect(dialog(parity).getByRole('link', { name: copy.assignPlan })).toHaveAttribute('href', '/console/tenants/synthetic-tenant/plan');
-          else if (variant.includes('500')) {
-            await expect(dialog(parity).getByText(copy.planError, { exact: true })).toBeVisible();
-            if (variant.endsWith('ready')) { await button(parity, copy.retry).click(); await expect(dialog(parity).getByRole('spinbutton')).toBeFocused(); }
-          } else await expect(dialog(parity).getByRole('spinbutton')).toBeFocused();
-          await parity.page.keyboard.press('Escape'); await expect(dialog(parity)).toHaveCount(0);
+          if (variant.endsWith('none')) {
+            await expect(trigger).toBeDisabled();
+            await expect(surface(parity).getByText(copy.noPlanReason).first()).toBeVisible();
+          } else if (variant.includes('500')) {
+            await expect(surface(parity).getByText(copy.planErrorDescription).first()).toBeVisible();
+            await expect(trigger).toBeDisabled();
+            if (variant.endsWith('ready')) {
+              await surface(parity).getByRole('button', { name: copy.retry }).first().click();
+              await expect(trigger).toBeEnabled();
+            }
+          } else await expect(trigger).toBeEnabled();
+          await expect(dialog(parity)).toHaveCount(0);
         }
         for (const variant of ['plan-limit-put-invalid', 'plan-limit-put-frozen', 'plan-limit-put-403', 'plan-limit-put-404']) {
           await open(parity, { 'quotas.put': variant }); await review(parity, copy); await button(parity, copy.confirm).click();
@@ -269,9 +277,15 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
       if (role !== 'superadmin') return;
       for (const variant of ['tenant-plan-delayed', 'tenant-plan-none', 'tenant-plan-frozen', 'tenant-plan-500']) {
         await open(parity, { 'quotas.plan': variant });
-        await surface(parity).getByRole('button', { name: /Maximum Workspaces/ }).first().click();
-        if (variant.endsWith('delayed')) { await expect(dialog(parity).getByText(copy.resolving)).toBeVisible(); await capture('resolving'); await expect(dialog(parity).getByRole('spinbutton')).toBeFocused(); await capture('ready'); }
-        else { await expect(button(parity, copy.close)).toBeVisible(); await capture(variant); }
+        const trigger = surface(parity).getByRole('button', { name: /Maximum Workspaces/ }).first();
+        if (variant.endsWith('delayed')) {
+          await expect(trigger).toBeDisabled(); await capture('resolving');
+          await expect(trigger).toBeEnabled(); await capture('ready');
+        } else {
+          await expect(trigger).toBeDisabled();
+          const reason = variant.endsWith('none') ? copy.noPlanReason : variant.endsWith('frozen') ? copy.frozenReason : copy.planErrorDescription;
+          await expect(surface(parity).getByText(reason).first()).toBeVisible(); await capture(variant);
+        }
       }
       for (const [variant, value] of [['plan-limit-put-slow', '500'], ['plan-limit-put-unlimited-ok', '-1'], ['plan-limit-put-slow-500', '500']]) {
         await open(parity, { 'quotas.put': variant }); await review(parity, copy, value); await capture('confirm'); await button(parity, copy.confirm).click();

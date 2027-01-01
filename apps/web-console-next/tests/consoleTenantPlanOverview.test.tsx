@@ -100,7 +100,7 @@ test('absent plan has muted fallback and no status tag', async () => {
 })
 
 test.each([0, 1, 2])('over-limit callout counts %s dimensions', async (count) => {
-  open({ ...myPlanMixed, quantitativeLimits: Array.from({ length: count }, (_, index) => ({ dimensionKey: `synthetic-${index}`, usageStatus: 'over_limit' })) })
+  open({ ...myPlanMixed, quantitativeLimits: Array.from({ length: count }, (_, index) => ({ dimensionKey: `synthetic-${index}`, effectiveValue: 3, currentUsage: 4, usageStatus: 'over_limit' })) })
   await screen.findByRole('tab', { name: es.tabSummary })
   if (count === 0) expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   else expect(screen.getByRole('alert')).toHaveTextContent(count === 1 ? '1 dimensión está actualmente por encima del límite.' : '2 dimensiones están actualmente por encima del límite.')
@@ -285,4 +285,13 @@ test('CSP helper accepts only the exact GET consumption query and rejects all va
     expect(route.abort).toHaveBeenCalledTimes(accepted ? 0 : 1)
   }
   expect(unmatched).toEqual([...invalid.map((path) => `GET ${path}`), `POST ${myPlanUrl}`])
+})
+
+test('equal usage shows only at limit and byte limits use the shared format and actual origin', async () => {
+  open({ ...myPlanMixed, quantitativeLimits: [{ dimensionKey: 'storage.bytes', effectiveValue: 5368709120, currentUsage: 5368709120, usageStatus: 'over_limit', source: 'catalog_default' }] })
+  await screen.findByRole('table')
+  expect(screen.getByText(es.usage.at_limit)).toBeVisible()
+  expect(screen.queryByText(es.usage.over_limit)).not.toBeInTheDocument()
+  expect(screen.getByText('5.0 GB', { exact: true })).toBeVisible()
+  expect(screen.getByText(es.origin_catalog_default)).toBeVisible()
 })

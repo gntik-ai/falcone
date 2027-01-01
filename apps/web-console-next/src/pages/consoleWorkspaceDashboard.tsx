@@ -1,3 +1,4 @@
+import { quotaState, quotaMeterThresholds, formatDimensionValue } from './shared/quota'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Link as RouterLink, useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -144,7 +145,7 @@ function QuotaTable({ rows }: { rows: Dimension[] }) {
   const tones = { within_limit: 'success', approaching_limit: 'warning', at_limit: 'warning', over_limit: 'destructive', unknown: 'neutral' } as const
   const columns: DataTableColumn<Dimension>[] = [
     { id: 'dimension', header: t('dimension'), cell: (row: Dimension) => <Text as="span" className="font-medium">{row.displayLabel}</Text> },
-    { id: 'limit', header: t('limit'), cell: (row: Dimension) => <Text as="span">{(row.workspaceLimit ?? row.tenantEffectiveValue) === -1 ? t('unlimited') : row.workspaceLimit ?? row.tenantEffectiveValue}</Text> },
+    { id: 'limit', header: t('limit'), cell: (row: Dimension) => <Text as="span">{(row.workspaceLimit ?? row.tenantEffectiveValue) === -1 ? t('unlimited') : formatDimensionValue(row.workspaceLimit ?? row.tenantEffectiveValue, row)}</Text> },
     { id: 'source', header: t('source'), cell: (row: Dimension) => <Badge tone="neutral" variant="outline">{t(row.workspaceSource === 'workspace_sub_quota' ? 'override' : 'plan')}</Badge> },
     { id: 'consumption', header: t('consumption'), cell: (row: Dimension) => <Consumption row={row} /> },
     { id: 'status', header: t('status'), cell: (row: Dimension) => <StatusTag status={row.usageStatus} label={t(row.usageStatus)} uppercase={false}
@@ -168,18 +169,21 @@ function QuotaTable({ rows }: { rows: Dimension[] }) {
 function Consumption({ row }: { row: Dimension }) {
   const { t } = useTranslation('pages.console-workspace-dashboard-page')
   const limit = row.workspaceLimit ?? row.tenantEffectiveValue
-  const current = row.currentUsage
+  const state = quotaState(row.currentUsage, limit, row.usageStatus === 'unknown' ? 'unavailable' : undefined)
+  const current = state === 'no_data' ? null : row.currentUsage
+  const formattedLimit = formatDimensionValue(limit, row)
+  const formattedCurrent = current === null ? t('dash') : formatDimensionValue(current, row)
   const label = t('meterName', { label: row.displayLabel })
-  if (limit === -1) return <div><Text aria-label={label}>{t('usageUnlimited', { current: current ?? t('dash'), limit: t('unlimited') })}</Text>
+  if (limit === -1) return <div><Text aria-label={label}>{t('usageUnlimited', { current: formattedCurrent, limit: t('unlimited') })}</Text>
     {(current === null || row.usageStatus === 'unknown') && <Text tone="muted">{t('unavailableData')}</Text>}</div>
   if (current === null) return <Text aria-label={label} tone="muted">{t('unavailableData')}</Text>
-  const breach = current >= limit
-  const value = t('usageValue', { current, limit })
+  const breach = state === 'over'
+  const value = t('usageValue', { current: formattedCurrent, limit: formattedLimit })
   return <div className="space-y-2">
     <Text>{value}</Text>
     <Meter value={limit <= 0 ? 100 : Math.min(current, limit)} min={0} max={limit <= 0 ? 100 : limit} size="sm"
-      label={null} aria-label={label} aria-valuetext={t(limit <= 0 ? 'zeroLimitUsage' : 'usageValue', { current, limit })}
-      valueLabel={null} hideValue={true} thresholds={{ warning: 80, destructive: 100 }} higherIsBetter={false} note={null} />
+      label={null} aria-label={label} aria-valuetext={t(limit <= 0 ? 'zeroLimitUsage' : 'usageValue', { current: formattedCurrent, limit: formattedLimit })}
+      valueLabel={null} hideValue={true} thresholds={quotaMeterThresholds(state)} higherIsBetter={false} note={null} />
     {breach && <Badge tone="destructive" variant="soft">{t('over_limit')}</Badge>}
     {row.usageStatus === 'unknown' && <Text tone="muted">{t('unavailableData')}</Text>}
   </div>

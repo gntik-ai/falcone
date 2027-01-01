@@ -18,7 +18,7 @@ import en from '../locales/en/pages.console-observability-page.json'
 i18n.addResourceBundle('es', 'pages.console-observability-page', es)
 i18n.addResourceBundle('en', 'pages.console-observability-page', en)
 
-const postureTone = (posture: string) => posture.includes('breach') || posture.includes('exceeded') ? 'destructive' as const : posture.includes('warning') ? 'warning' as const : posture === 'within_limit' ? 'success' as const : 'neutral' as const
+const postureTone = (posture: string) => posture === 'critical' || posture.includes('breach') || posture.includes('exceeded') ? 'destructive' as const : posture.includes('warning') ? 'warning' as const : (posture === 'within_limit' || posture === 'healthy') ? 'success' as const : 'neutral' as const
 
 function Observability() {
   const { t } = useTranslation('pages.console-observability-page')
@@ -44,8 +44,8 @@ function Observability() {
   const postureLabel = posture === null ? '' : Object.hasOwn(es.posture, posture) ? t(`posture.${posture}`) : posture.replace(/_/g, ' ')
   const tabs: PageHeaderTab[] = [{ value: 'metrics', label: t('tabMetrics') }, ...(canReadAudit ? [{ value: 'audit', label: t('tabAudit') }] : [])]
   const header = <PageHeader as="div" wrapTitle={true} title={t('title')} description={context} breadcrumbs={null} status="" statuses={{}} actions={[]}
-    meta={posture === null ? [] : [{ label: t('postureLabel'), mono: false, value:
-      <Link render={<RouterLink to="/console/quotas" />} underline="always" external={false} externalLabel="" aria-label={t('postureLink', { label: postureLabel })} className="inline-flex items-center gap-1">
+    meta={posture === null ? [] : [{ label: t(activeWorkspaceId ? 'workspacePostureLabel' : 'organizationPostureLabel'), mono: false, value:
+      <Link render={<RouterLink to="/console/quotas" />} underline="always" external={false} externalLabel="" aria-label={t('postureLink', { scope: t(activeWorkspaceId ? 'workspacePostureLabel' : 'organizationPostureLabel'), label: postureLabel })} className="inline-flex items-center gap-1">
         <StatusTag status={posture} label={postureLabel} statuses={{ [posture]: { label: postureLabel, tone: postureTone(posture) } }} uppercase={false} /><ArrowRight aria-hidden={true} className="size-3" />
       </Link> }]}
     tabs={tabs} tab={active} defaultTab={undefined} onTabChange={(value) => setTab(value === 'audit' ? 'audit' : 'metrics')}

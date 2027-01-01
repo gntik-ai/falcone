@@ -1,3 +1,4 @@
+import { formatDimensionValue, limitUsageStatus } from '../shared/quota'
 import { useTranslation } from 'react-i18next'
 import { Badge, EmptyState, Meter, StatusTag, Text } from '@gntik-ai/ui'
 import { DataTable, DescriptionListCard, InlineCallout, type DataTableColumn } from '@gntik-ai/blocks'
@@ -9,37 +10,37 @@ const planTones = { draft: 'neutral', active: 'success', deprecated: 'warning', 
 function Consumption({ row }: { row: QuantitativeLimit }) {
   const { t } = useTranslation('pages.console-tenant-plan-overview-page')
   const limit = row.effectiveValue ?? -1
-  const used = row.currentUsage ?? null
+  const state = limitUsageStatus(row)
+  const used = state === 'unknown' ? null : row.currentUsage ?? null
+  const format = (value: number) => formatDimensionValue(value, row)
   const name = row.displayLabel ?? row.dimensionKey
-  if (limit === -1) return <div><Text as="span" aria-label={t('usageName', { dimension: name })}>{t('unlimitedUsage', { used: used ?? t('dash') })}</Text>
-    {row.usageStatus === 'unknown' && <Text as="span" tone="muted" className="block">{t('noData')}</Text>}</div>
-  if (used === null) return <Text as="span" tone="muted" aria-label={t('usageName', { dimension: name })}>{t('noData')}</Text>
-  const breached = limit > 0 && used >= limit
-  const label = t(limit > 0 ? 'usageOf' : 'zeroUsage', { used, limit }) + (limit > 0 && used > limit ? t('overUsage') : '')
+  if (used === null) return <Text as="span" tone="muted">{t('noData')}</Text>
+  if (limit === -1) return <Text as="span" aria-label={t('usageName', { dimension: name })}>{t('unlimitedUsage', { used: format(used) })}</Text>
+  const breached = state === 'over_limit'
+  const label = t(limit > 0 ? 'usageOf' : 'zeroUsage', { used: format(used), limit: format(limit) }) + (limit > 0 && used > limit ? t('overUsage') : '')
   return <div className="min-w-0 space-y-2">
-    <Text as="span">{t('usageRatio', { used, limit })}</Text>
+    <Text as="span">{t('usageRatio', { used: format(used), limit: format(limit) })}</Text>
     <Meter value={limit > 0 ? Math.min(used, limit) : used > 0 ? 100 : 0} min={0} max={limit > 0 ? limit : 100} size="sm"
       label={null} aria-label={t('usageName', { dimension: name })} aria-valuetext={label} valueLabel={null} hideValue={true}
-      thresholds={{ warning: 80, destructive: 100 }} higherIsBetter={false} note={null} />
+      thresholds={{ warning: 80, destructive: state === 'over_limit' ? 100 : 101 }} higherIsBetter={false} note={null} />
     {breached && <Badge tone="destructive" variant="soft" size="auto" shape="rounded" dot={false} onRemove={undefined} removeLabel="" className="max-w-full whitespace-normal">{t('usage.over_limit')}</Badge>}
-    {row.usageStatus === 'unknown' && <Text as="span" tone="muted">{t('noData')}</Text>}
   </div>
 }
 
 export function Summary({ data }: { data: EffectiveEntitlements }) {
   const { t } = useTranslation('pages.console-tenant-plan-overview-page')
   const limits = data.quantitativeLimits ?? []
-  const count = limits.filter((row) => row.usageStatus === 'over_limit').length
+  const count = limits.filter((row) => limitUsageStatus(row) === 'over_limit').length
   const status = data.planStatus
   const labels = (title: string) => ({ title, description: '', edit: '', copy: (label: string) => label, copied: (label: string) => label, copiedToClipboard: '' })
   const mobile = (key: string) => <Text as="span" className="mb-1 block text-sm text-muted-foreground md:hidden">{t(key)}</Text>
   const columns: DataTableColumn<QuantitativeLimit>[] = [
     { id: 'dimension', header: t('dimension'), sortable: false, cell: (row) => <>{mobile('dimension')}<Text as="span">{row.displayLabel ?? row.dimensionKey}</Text></> },
-    { id: 'limit', header: t('limit'), sortable: false, cell: (row) => <>{mobile('limit')}<Text as="span">{(row.effectiveValue ?? -1) === -1 ? t('unlimited') : String(row.effectiveValue)}</Text></> },
-    { id: 'origin', header: t('origin'), sortable: false, cell: () => <>{mobile('origin')}<Text as="span">{t('originPlan')}</Text></> },
+    { id: 'limit', header: t('limit'), sortable: false, cell: (row) => <>{mobile('limit')}<Text as="span">{(row.effectiveValue ?? -1) === -1 ? t('unlimited') : formatDimensionValue(row.effectiveValue!, row)}</Text></> },
+    { id: 'origin', header: t('origin'), sortable: false, cell: (row) => <>{mobile('origin')}<Text as="span">{t(`origin_${row.source ?? 'catalog_default'}`)}</Text></> },
     { id: 'consumption', header: t('consumption'), sortable: false, cell: (row) => <>{mobile('consumption')}<Consumption row={row} /></> },
     { id: 'status', header: t('state'), sortable: false, cell: (row) => {
-      const value = Object.hasOwn(usageTones, row.usageStatus) ? row.usageStatus : 'unknown'
+      const value = limitUsageStatus(row)
       return <>{mobile('state')}<StatusTag status={value} label={t(`usage.${value}`)}
         aria-label={t('statusName', { dimension: row.displayLabel ?? row.dimensionKey, status: t(`usage.${value}`) })}
         statuses={{ [value]: { label: t(`usage.${value}`), tone: usageTones[value] } }} uppercase={false} className="max-w-full whitespace-normal text-left" /></>

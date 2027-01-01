@@ -25,16 +25,18 @@ color-only cue (WCAG 1.4.1 requires a non-color one too).
 
 ## The severity taxonomy (shared, not re-derived per surface)
 
-Both `console-quotas.ts` and `console-metrics.ts` derive the same two booleans from `pctUsed`:
+The shared `pages/shared/quota.ts` function compares measured usage with the limit:
 
-- `isWarning = pctUsed >= 80 && pctUsed < 100`
-- `isExceeded = pctUsed >= 100`
+- `below`: usage is below the limit, or the limit is unlimited.
+- `at`: usage equals the limit; this is warning, not exceeded.
+- `over`: usage exceeds the limit; this is critical.
+- `no_data`: usage is missing, non-finite, or unavailable; no percentage is shown.
 
-A dimension **exactly at** its limit is already `isExceeded` — not a distinct "at capacity but
-still healthy" state. `ConsoleMetricDimensionView` (`lib/console-metrics.ts`) previously lacked
-these two fields (only `ConsoleQuotaDimensionView` had them); it now carries them too, computed
-identically, so the Observability metric rows and the Quotas table apply the exact same
-thresholds.
+Below-limit usage at 80% or higher is also warning. Missing readings do not
+become zero usage. Quotas labels its posture as organization quota posture;
+Observability labels its posture as workspace quota posture when a workspace is
+selected, and organization quota posture otherwise. Links to organization quotas
+name that destination explicitly.
 
 ## The fix: `ConsumptionBar`'s over-limit treatment, reused everywhere
 
