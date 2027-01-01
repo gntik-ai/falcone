@@ -11,8 +11,11 @@ const people = {
   second: { ...identity, actorId: 'actor-b' },
   elsewhere: { ...identity, actorId: 'actor-c', credentialWorkspaceId: 'workspace-b' },
   foreign: { ...identity, tenantId: 'tenant-b' },
-  sibling: { ...identity, workspaceId: 'workspace-sibling' },
+  sibling: { ...identity, workspaceId: 'workspace-sibling', workspaceIds: ['workspace-sibling'] },
   service: { ...identity, serviceAccount: true },
+  viewer: { ...identity, roles: ['workspace_viewer'] },
+  unlistedViewer: { ...identity, roles: ['workspace_viewer'], workspaceIds: undefined },
+  tenantAdmin: { ...identity, roles: ['tenant_admin'], workspaceIds: undefined },
   named: { ...identity, username: 'release-reviewer' },
 };
 
@@ -302,4 +305,12 @@ test('definition write refusals carry a step-scoped designer problem', async t =
   assert.equal(body.code, 'INVALID_APPROVERS');
   assert.deepEqual(body.errors, [{ code: 'INVALID_APPROVERS', nodeId: 'review', path: 'nodes.review.approvers', message: body.message, params: { nodeId: 'review', stepName: 'Release review' } }]);
   assert.match(body.message, /Release review/);
+});
+
+for (const [token, expected] of [['viewer', 202], ['unlistedViewer', 403], ['tenantAdmin', 202]]) test(`a named approval enforces workspace access and tenant administrator authority: ${token}`, async t => {
+  const run = await started(t, { definition: policyDefinition(['user:actor-a']) });
+  const answer = await run.decide({ approved: true }, { token });
+  assert.equal(answer.status, expected, JSON.stringify(answer.body));
+  assert.equal(run.sent().length, expected === 202 ? 1 : 0);
+  if (expected === 403) assert.equal(answer.body.code, 'FORBIDDEN');
 });

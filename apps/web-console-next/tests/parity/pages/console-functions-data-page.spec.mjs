@@ -7,6 +7,7 @@ import * as check from '../checks.mjs';
 import { consumeResourceDiagnostic } from '../resource-diagnostics.mjs';
 import { seedHistoryPrincipal } from './console-flow-history-page.session.mjs';
 const bundles = Object.fromEntries(['es', 'en'].map((locale) => [locale, JSON.parse(readFileSync(new URL(`../../../src/locales/${locale}/pages.console-functions-data-page.json`, import.meta.url), 'utf8'))]));
+const functionsBundles = Object.fromEntries(['es', 'en'].map((locale) => [locale, JSON.parse(readFileSync(new URL(`../../../src/locales/${locale}/pages.console-functions-page.json`, import.meta.url), 'utf8'))]));
 const copy = (parity) => bundles[parity.locale];
 const surface = (parity) => parity.page.getByTestId('console-functions-data-page');
 const field = (parity, key) => surface(parity).getByRole('textbox', { name: copy(parity)[key], exact: true });
@@ -48,8 +49,8 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
         await parity.open(manifest.route); await ready(parity);
         await expect(button(parity, 'deploy')).toBeDisabled();
         await expect(button(parity, 'invoke')).toBeDisabled();
-        await expect(button(parity, 'deploy')).toHaveAccessibleDescription(c.mutationRoleRequired);
-        await expect(button(parity, 'invoke')).toHaveAccessibleDescription(c.invokeRoleRequired);
+        await expect(button(parity, 'deploy')).toHaveAccessibleDescription(`${functionsBundles[parity.locale].write[role === 'superadmin' ? 'platformRoleRequired' : 'adminRoleRequired']} ${functionsBundles[parity.locale].write.membersLink}`);
+        await expect(button(parity, 'invoke')).toHaveAccessibleDescription(functionsBundles[parity.locale].invoke[role === 'superadmin' ? 'platformRoleRequired' : 'adminRoleRequired'] + ' ' + functionsBundles[parity.locale].write.membersLink);
         expect(mutations(parity)).toHaveLength(0);
         await check.assertAccessibility(parity);
         await check.assertResponsive(parity, width);

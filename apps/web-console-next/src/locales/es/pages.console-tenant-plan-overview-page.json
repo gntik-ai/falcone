@@ -70,5 +70,8 @@
   "requestId": "ID de solicitud",
   "copyRequestId": "Copiar ID de solicitud",
   "copied": "ID de solicitud copiado",
-  "details": "Detalles"
+  "details": "Detalles",
+  "origin_plan": "Plan",
+  "origin_override": "Excepción",
+  "origin_catalog_default": "Predeterminado del catálogo"
 }

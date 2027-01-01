@@ -34,7 +34,7 @@ export function Disclosure({ mode, credential, open, onClose, onClosed, finalFoc
   }
   return <Dialog open={open} modal={true} onOpenChange={(next) => { if (!next) onClose() }} onOpenChangeComplete={(next) => { if (!next) onClosed() }}>
     <DialogContent ref={panel} aria-modal="true" size="md" presentation="responsive" showClose={false} closeLabel={t('disclosure.close')} container={undefined}
-      initialFocus={() => panel.current} finalFocus={finalFocus} className="min-w-0 max-w-full wrap-anywhere">
+      initialFocus={() => panel.current} finalFocus={finalFocus} className="min-w-0 wrap-anywhere">
       <DialogHeader>
         <DialogTitle>{t(`disclosure.${mode}Title`)}</DialogTitle>
         <DialogDescription>{t(`disclosure.${mode}Description`)}</DialogDescription>

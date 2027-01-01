@@ -1,3 +1,4 @@
+import { quotaState, quotaMeterThresholds } from './shared/quota'
 import { useEffect, useState } from 'react'
 import { getTenantQuotaPosture, type TenantInventoryResponse } from '@in-falcone/console-api/clients'
 import { requestConsoleSessionJson } from '@in-falcone/console-api/session'
@@ -132,12 +133,12 @@ function OverviewContent() {
                       const formatted = formatValue(amount, { dimensionId: item.metricKey, unit: item.unit })
                       return formatted === String(amount) ? count(amount) : formatted
                     }
-                    const usage = item.freshnessStatus === 'unavailable' ? t('quota.unavailableUsage') : item.limit === null ? t('quota.unlimitedUsage', { used: value(item.used), unit: item.unit ? t('quota.unit', { unit: item.unit }) : '' }) : t('quota.usage', { used: value(item.used), limit: value(item.limit), remaining: value(item.remaining ?? 0), utilization: count(item.utilizationPercent), unit: item.unit ? t('quota.unit', { unit: item.unit }) : '' })
+                    const usage = item.freshnessStatus === 'unavailable' ? t('quota.unavailableUsage') : item.limit === null ? t('quota.unlimitedUsage', { used: value(item.used), unit: item.unit && !['count', 'bytes'].includes(item.unit) ? t('quota.unit', { unit: item.unit }) : '' }) : t('quota.usage', { used: value(item.used), limit: value(item.limit), remaining: value(item.remaining ?? 0), utilization: count(item.utilizationPercent), unit: item.unit && !['count', 'bytes'].includes(item.unit) ? t('quota.unit', { unit: item.unit }) : '' })
                     return <div key={`${item.scope}-${item.metricKey}`} className="min-w-0 space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-medium">{item.displayName || item.metricKey}</span><Badge tone="neutral" variant="soft" size="auto" shape="rounded" dot={false} onRemove={undefined} removeLabel="">{t(`quota.severity.${item.severity}`)}</Badge></div>
                       <p className="text-sm text-muted-foreground">{t('quota.scope', { scope: item.scope })}</p>
                       {item.freshnessStatus === 'unavailable' ? <p className="text-sm text-muted-foreground">{usage}</p> : <Meter value={item.utilizationPercent} min={0} max={100} size="md" label={null} aria-label={item.displayName || item.metricKey} valueLabel={usage} aria-valuetext={usage}
-                        hideValue={false} thresholds={{ warning: 80, destructive: 100 }} higherIsBetter={false} note={null} />}
+                        hideValue={false} thresholds={quotaMeterThresholds(quotaState(item.used, item.limit, item.freshnessStatus))} higherIsBetter={false} note={null} />}
                     </div>
                   })}
                 </CollapsiblePanel>

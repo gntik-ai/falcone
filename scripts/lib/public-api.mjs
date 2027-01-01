@@ -241,6 +241,7 @@ export function buildRouteCatalog(
         resourceType: operation['x-resource-type'] ?? null,
         visibility: operation['x-visibility'] ?? family?.visibility ?? 'public',
         audiences: operation['x-audiences'] ?? family?.audiences ?? [],
+        ...(operation['x-required-action'] ? { requiredAction: operation['x-required-action'] } : {}),
         authRequired: normalizeSecurity(operation),
         requiredHeaders,
         gatewayAllowedHeaders: Array.from(new Set([...requiredHeaders, ...allowedHeaders])).sort(),

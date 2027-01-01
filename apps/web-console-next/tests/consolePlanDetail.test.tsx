@@ -564,3 +564,14 @@ test('a repeated load 401 focuses the visible request error and offers Retry', a
   await waitFor(() => expect(screen.getByTestId('load-error')).toHaveFocus())
   expect(screen.getByRole('button', { name: es.retry })).toBeVisible()
 })
+
+test('read-only plan limits format backend byte values', async () => {
+  await i18n.changeLanguage('en')
+  setup({ [`GET ${limitsUrl}`]: { planId, profile: [
+    { dimensionKey: 'max_storage_bytes', displayLabel: 'Storage quota', unit: 'bytes', effectiveValue: 5368709120, source: 'explicit' },
+  ] } }, archived)
+  open()
+  await tab(en.tabs.limits)
+  expect(screen.getByText('5.0 GB')).toBeVisible()
+  expect(screen.queryByText('5368709120')).not.toBeInTheDocument()
+})

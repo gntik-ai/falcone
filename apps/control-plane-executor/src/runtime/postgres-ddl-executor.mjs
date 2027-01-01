@@ -72,6 +72,18 @@ function tableIsolationStatements(schemaName, tableName) {
   ];
 }
 
+// PostgreSQL's own schemas. Nothing in them may be dropped, whatever the connection could do.
+const SYSTEM_SCHEMA = /^(?:pg_|information_schema$)/;
+
+// RESTRICT, never CASCADE: a table that other objects depend on stays.
+function dropTableStatement(schemaName, tableName) {
+  const table = `${quoteIdent(schemaName, 'schemaName')}.${quoteIdent(tableName, 'tableName')}`;
+  if (SYSTEM_SCHEMA.test(schemaName)) {
+    throw clientError('Tables in system schemas cannot be deleted', 403, 'SYSTEM_SCHEMA_PROTECTED');
+  }
+  return `DROP TABLE ${table} RESTRICT`;
+}
+
 // Build the DDL statement plan for a resource kind. database/schema are rendered
 // directly (the adapter keeps those builders internal); everything else uses the
 // adapter's structural/governance SQL renderers.
@@ -80,6 +92,10 @@ function buildDdlPlan({ resourceKind, action, payload }) {
     if (action !== 'create') throw clientError(`Unsupported schema action ${action}`, 400, 'UNSUPPORTED_ACTION');
     const name = quoteIdent(payload.schemaName ?? payload.name, 'schemaName');
     return { statements: [`CREATE SCHEMA IF NOT EXISTS ${name}`], transactionMode: 'transactional_ddl' };
+  }
+
+  if (resourceKind === 'table' && action === 'delete') {
+    return { statements: [dropTableStatement(payload.schemaName, payload.tableName)], transactionMode: 'transactional_ddl' };
   }
 
   // Surface the pgvector `vector` type in the allowed type catalog when this DDL declares
@@ -162,6 +178,10 @@ export async function executePostgresDdl(registry, params) {
       await client.query('COMMIT');
     } catch (error) {
       try { await client.query('ROLLBACK'); } catch { /* surface original */ }
+      // A missing schema, or a view under that name, means there is no such table.
+      if (resourceKind === 'table' && action === 'delete' && ['3F000', '42809'].includes(error?.code)) {
+        throw clientError('Table not found', 404, 'TABLE_NOT_FOUND');
+      }
       throw mapVectorRouteError(error, vectorRequest, mapPgError);
     }
     return { executed: true, executionMode: 'execute', statementCount: statements.length, statements };

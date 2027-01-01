@@ -23299,12 +23299,12 @@
           }
         ],
         "responses": {
-          "202": {
-            "description": "PostgreSQL table deletion accepted.",
+          "200": {
+            "description": "PostgreSQL table deleted, or the statement previewed.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PostgresAdminMutationAccepted"
+                  "$ref": "#/components/schemas/PostgresTableDeleteResult"
                 }
               }
             }
@@ -55697,16 +55697,24 @@
         "x-scope": "workspace",
         "x-resource-type": "flow_definition",
         "x-audiences": [
-          "developer_external",
+          "tenant_owner",
+          "tenant_admin",
           "workspace_owner",
           "workspace_admin",
+          "platform_admin",
+          "superadmin",
           "workspace_developer",
-          "workspace_service_account",
-          "platform_team"
+          "tenant_developer",
+          "tenant_viewer",
+          "workspace_viewer",
+          "workspace_operator",
+          "workspace_auditor",
+          "workspace_service_account"
         ],
         "x-visibility": "public",
         "x-rate-limit-class": "data-read",
-        "x-owning-service": "control_api"
+        "x-owning-service": "control_api",
+        "x-required-action": "flow.read"
       },
       "post": {
         "operationId": "createFlow",
@@ -63353,10 +63361,13 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
+          "workspace_developer",
           "tenant_developer",
           "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_viewer",
+          "workspace_operator",
+          "workspace_auditor",
+          "workspace_service_account"
         ],
         "x-tenant-binding": "required",
         "x-workspace-binding": "required",
@@ -63366,7 +63377,8 @@
         "x-downstream-adapters": [
           "temporal",
           "postgresql"
-        ]
+        ],
+        "x-required-action": "flow.read"
       }
     },
     "/v1/flows/workspaces/{workspaceId}/flows/{flowId}": {
@@ -63530,10 +63542,13 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
+          "workspace_developer",
           "tenant_developer",
           "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_viewer",
+          "workspace_operator",
+          "workspace_auditor",
+          "workspace_service_account"
         ],
         "x-tenant-binding": "required",
         "x-workspace-binding": "required",
@@ -63543,7 +63558,8 @@
         "x-downstream-adapters": [
           "temporal",
           "postgresql"
-        ]
+        ],
+        "x-required-action": "flow.read"
       },
       "patch": {
         "operationId": "updateFlow",
@@ -63968,10 +63984,13 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
+          "workspace_developer",
           "tenant_developer",
           "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_viewer",
+          "workspace_operator",
+          "workspace_auditor",
+          "workspace_service_account"
         ],
         "x-tenant-binding": "required",
         "x-workspace-binding": "required",
@@ -63981,7 +64000,8 @@
         "x-downstream-adapters": [
           "temporal",
           "postgresql"
-        ]
+        ],
+        "x-required-action": "flow.read"
       }
     },
     "/v1/flows/workspaces/{workspaceId}/flows/{flowId}/executions/{executionId}": {
@@ -64263,10 +64283,13 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
+          "workspace_developer",
           "tenant_developer",
           "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_viewer",
+          "workspace_operator",
+          "workspace_auditor",
+          "workspace_service_account"
         ],
         "x-tenant-binding": "required",
         "x-workspace-binding": "required",
@@ -64277,7 +64300,8 @@
           "temporal",
           "postgresql"
         ],
-        "description": "Native loop nodes include loop progress: done and failed counts, a total only from terminal output.items, and at most 200 item results and errors. Running loops never infer the total from maxItems. Sub-flow nodes may include childRun {flowId, executionId}; child executions include parentRun with the same shape. Run errors retain the original failure beside the onFailure result and failure-task node output. Engine-created child runs count toward workspace run quotas."
+        "description": "Native loop nodes include loop progress: done and failed counts, a total only from terminal output.items, and at most 200 item results and errors. Running loops never infer the total from maxItems. Sub-flow nodes may include childRun {flowId, executionId}; child executions include parentRun with the same shape. Run errors retain the original failure beside the onFailure result and failure-task node output. Engine-created child runs count toward workspace run quotas.",
+        "x-required-action": "flow.read"
       }
     },
     "/v1/flows/workspaces/{workspaceId}/flows/{flowId}/executions/{executionId}/cancellations": {
@@ -64480,10 +64504,7 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
-          "tenant_developer",
-          "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_developer"
         ],
         "x-tenant-binding": "required",
         "x-workspace-binding": "required",
@@ -64493,7 +64514,8 @@
         "x-downstream-adapters": [
           "temporal",
           "postgresql"
-        ]
+        ],
+        "x-required-action": "flow.run"
       }
     },
     "/v1/flows/workspaces/{workspaceId}/flows/{flowId}/executions/{executionId}/retries": {
@@ -64712,10 +64734,7 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
-          "tenant_developer",
-          "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_developer"
         ],
         "x-tenant-binding": "required",
         "x-workspace-binding": "required",
@@ -64725,7 +64744,8 @@
         "x-downstream-adapters": [
           "temporal",
           "postgresql"
-        ]
+        ],
+        "x-required-action": "flow.run"
       }
     },
     "/v1/flows/workspaces/{workspaceId}/flows/{flowId}/executions/{executionId}/signals/{signalName}": {
@@ -65194,10 +65214,13 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
+          "workspace_developer",
           "tenant_developer",
           "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_viewer",
+          "workspace_operator",
+          "workspace_auditor",
+          "workspace_service_account"
         ],
         "x-tenant-binding": "required",
         "x-workspace-binding": "required",
@@ -65207,7 +65230,8 @@
         "x-downstream-adapters": [
           "temporal",
           "postgresql"
-        ]
+        ],
+        "x-required-action": "flow.read"
       }
     },
     "/v1/flows/workspaces/{workspaceId}/flows/{flowId}/schedule/pause": {
@@ -65384,10 +65408,7 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
-          "tenant_developer",
-          "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_developer"
         ],
         "x-tenant-binding": "required",
         "x-workspace-binding": "required",
@@ -65397,7 +65418,8 @@
         "x-downstream-adapters": [
           "temporal",
           "postgresql"
-        ]
+        ],
+        "x-required-action": "flow.run"
       }
     },
     "/v1/flows/workspaces/{workspaceId}/flows/{flowId}/schedule/resume": {
@@ -65574,10 +65596,7 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
-          "tenant_developer",
-          "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_developer"
         ],
         "x-tenant-binding": "required",
         "x-workspace-binding": "required",
@@ -65587,7 +65606,8 @@
         "x-downstream-adapters": [
           "temporal",
           "postgresql"
-        ]
+        ],
+        "x-required-action": "flow.run"
       }
     },
     "/v1/flows/workspaces/{workspaceId}/flows/{flowId}/schedule/trigger": {
@@ -65777,10 +65797,7 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
-          "tenant_developer",
-          "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_developer"
         ],
         "x-tenant-binding": "required",
         "x-workspace-binding": "required",
@@ -65790,7 +65807,8 @@
         "x-downstream-adapters": [
           "temporal",
           "postgresql"
-        ]
+        ],
+        "x-required-action": "flow.run"
       }
     },
     "/v1/flows/workspaces/{workspaceId}/flows/{flowId}/validate": {
@@ -66366,10 +66384,13 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
+          "workspace_developer",
           "tenant_developer",
           "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_viewer",
+          "workspace_operator",
+          "workspace_auditor",
+          "workspace_service_account"
         ],
         "x-tenant-binding": "required",
         "x-workspace-binding": "required",
@@ -66379,7 +66400,8 @@
         "x-downstream-adapters": [
           "temporal",
           "postgresql"
-        ]
+        ],
+        "x-required-action": "flow.read"
       }
     },
     "/v1/flows/workspaces/{workspaceId}/task-types": {
@@ -66568,10 +66590,13 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
+          "workspace_developer",
           "tenant_developer",
           "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_viewer",
+          "workspace_operator",
+          "workspace_auditor",
+          "workspace_service_account"
         ],
         "x-tenant-binding": "required",
         "x-workspace-binding": "required",
@@ -66581,7 +66606,8 @@
         "x-downstream-adapters": [
           "temporal",
           "postgresql"
-        ]
+        ],
+        "x-required-action": "flow.read"
       }
     },
     "/v1/postgres/workspaces/{workspaceId}/data/{databaseName}/schemas/{schemaName}/tables/{tableName}/rows/bulk/insert": {
@@ -69717,10 +69743,13 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
+          "workspace_developer",
           "tenant_developer",
           "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_viewer",
+          "workspace_operator",
+          "workspace_auditor",
+          "workspace_service_account"
         ],
         "x-tenant-binding": "required",
         "x-workspace-binding": "required",
@@ -69730,7 +69759,8 @@
         "x-downstream-adapters": [
           "postgresql",
           "falcone-workflow"
-        ]
+        ],
+        "x-required-action": "flow.read"
       }
     },
     "/v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks/{hookId}": {
@@ -69903,10 +69933,13 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
+          "workspace_developer",
           "tenant_developer",
           "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_viewer",
+          "workspace_operator",
+          "workspace_auditor",
+          "workspace_service_account"
         ],
         "x-tenant-binding": "required",
         "x-workspace-binding": "required",
@@ -69916,7 +69949,8 @@
         "x-downstream-adapters": [
           "postgresql",
           "falcone-workflow"
-        ]
+        ],
+        "x-required-action": "flow.read"
       }
     },
     "/v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks/{hookId}/pause": {
@@ -70102,10 +70136,7 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
-          "tenant_developer",
-          "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_developer"
         ],
         "x-tenant-binding": "required",
         "x-workspace-binding": "required",
@@ -70115,7 +70146,8 @@
         "x-downstream-adapters": [
           "postgresql",
           "falcone-workflow"
-        ]
+        ],
+        "x-required-action": "flow.run"
       }
     },
     "/v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks/{hookId}/resume": {
@@ -70301,10 +70333,7 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
-          "tenant_developer",
-          "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_developer"
         ],
         "x-tenant-binding": "required",
         "x-workspace-binding": "required",
@@ -70314,7 +70343,8 @@
         "x-downstream-adapters": [
           "postgresql",
           "falcone-workflow"
-        ]
+        ],
+        "x-required-action": "flow.run"
       }
     },
     "/v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks/{hookId}/rotate-secret": {
@@ -70500,10 +70530,7 @@
           "workspace_admin",
           "platform_admin",
           "superadmin",
-          "tenant_developer",
-          "tenant_viewer",
-          "workspace_developer",
-          "workspace_viewer"
+          "workspace_developer"
         ],
         "x-tenant-binding": "required",
         "x-workspace-binding": "required",
@@ -70513,7 +70540,8 @@
         "x-downstream-adapters": [
           "postgresql",
           "falcone-workflow"
-        ]
+        ],
+        "x-required-action": "flow.run"
       }
     },
     "/v1/flow-hooks/{hookId}": {
@@ -97806,6 +97834,10 @@
             "items": {
               "$ref": "#/components/schemas/FunctionSourceLanguage"
             }
+          },
+          "canBuildFromSource": {
+            "type": "boolean",
+            "description": "Whether the caller may build from source. Present only when source builds are enabled; applies only to sourceLanguages runtimes."
           }
         },
         "required": [
@@ -98566,6 +98598,16 @@
           },
           "page": {
             "$ref": "#/components/schemas/FunctionActionPage"
+          },
+          "canBuildFromSource": {
+            "type": "boolean",
+            "description": "Whether the caller may build from source. Present only when source builds are enabled; applies only to sourceLanguages runtimes."
+          },
+          "sourceLanguages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FunctionSourceLanguage"
+            }
           }
         }
       },
@@ -103323,7 +103365,10 @@
             "type": "string"
           },
           "value": {
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "unit": {
             "type": "string"
@@ -103569,7 +103614,10 @@
             ]
           },
           "measuredValue": {
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "unit": {
             "type": "string"
@@ -104391,26 +104439,33 @@
         }
       },
       "StoragePresignedUrlRequest": {
-        "type": "object",
         "additionalProperties": false,
-        "required": [
-          "operation"
-        ],
         "properties": {
           "operation": {
-            "type": "string",
+            "description": "The single S3 operation the presigned URL authorizes.",
             "enum": [
               "download",
               "upload"
             ],
-            "description": "The single S3 operation the presigned URL authorizes."
+            "type": "string"
           },
           "ttlSeconds": {
-            "type": "integer",
+            "description": "Requested URL lifetime in seconds; clamped to the platform maximum.",
             "minimum": 1,
-            "description": "Requested URL lifetime in seconds; clamped to the platform maximum."
+            "type": "integer"
+          },
+          "disposition": {
+            "type": "string",
+            "enum": [
+              "attachment"
+            ],
+            "description": "For a download URL, ask the object store to answer with Content-Disposition: attachment."
           }
-        }
+        },
+        "required": [
+          "operation"
+        ],
+        "type": "object"
       },
       "StoragePresignedUrlRecord": {
         "type": "object",
@@ -109599,6 +109654,38 @@
           "resource"
         ],
         "type": "object"
+      },
+      "PostgresTableDeleteResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "executed",
+          "executionMode",
+          "statements"
+        ],
+        "properties": {
+          "executed": {
+            "type": "boolean",
+            "description": "False for a preview, which deletes nothing."
+          },
+          "executionMode": {
+            "type": "string",
+            "enum": [
+              "execute",
+              "preview"
+            ]
+          },
+          "statementCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "statements": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
       }
     }
   }

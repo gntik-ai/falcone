@@ -274,15 +274,15 @@ test('native PostgreSQL mappings persist input, scope Function calls and release
   controller.abort(); sub.close(); release();
 });
 
-test('native public lifecycle and events routes return 404 for foreign recorded runs without engine calls', async t => {
-  const scopes = { verified: identity, foreign: { ...identity, tenantId: 'other' }, sibling: { ...identity, workspaceId: 'sibling' } };
+test('native public lifecycle and events routes enforce stored ownership despite workspace input overrides', async t => {
+  const scopes = { verified: identity, foreign: { ...identity, tenantId: 'other' }, sibling: { ...identity, workspaceId: 'sibling', workspaceIds: ['sibling'] } };
   const h = await harness(t, { verifiedIdentities: scopes });
   const started = await h.request();
   const before = h.calls.length;
   for (const [token, scope, requestedFlow] of [['foreign', scopes.foreign, flowId], ['sibling', scopes.sibling, flowId], ['verified', identity, 'another-flow']]) {
     const base = `/v1/flows/workspaces/${scope.workspaceId}/flows/${requestedFlow}/executions/${encodeURIComponent(started.body.executionId)}`;
     for (const [method, suffix] of [['GET', ''], ['POST', '/cancellations'], ['POST', '/retries']]) {
-      const response = await h.request(method, '', {}, { authorization: `Bearer ${token}` }, base + suffix);
+      const response = await h.request(method, '', { workspaceId: identity.workspaceId }, { authorization: `Bearer ${token}` }, base + suffix);
       assert.equal(response.status, 404);
     }
     if (token !== 'verified') {

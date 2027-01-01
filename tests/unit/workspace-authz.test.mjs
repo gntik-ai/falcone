@@ -19,3 +19,13 @@ test('workspace authority uses verified roles, tenant and workspace bindings onl
   assert.equal(canAccessWorkspace({ tenantId: 'T', roles: ['tenant_viewer'], workspaceId: 'ws2', body: { workspaceIds: ['ws2'] } }, row, actions), false);
   assert.equal(canAccessWorkspace(null, row, actions), false);
 });
+
+test('tenant read actions still require verified workspace membership', async () => {
+  const { canAccessWorkspace } = await import('../../apps/control-plane/workspace-authz.mjs');
+  for (const role of ['tenant_viewer', 'tenant_developer']) for (const actions of [['workspace.read'], ['flow.read']]) {
+    const identity = { tenantId: 'tenant', roles: [role] };
+    const record = { tenant_id: 'tenant', workspace_id: 'workspace' };
+    assert.equal(canAccessWorkspace(identity, record, actions), false);
+    assert.equal(canAccessWorkspace({ ...identity, workspaceIds: ['workspace'] }, record, actions), true);
+  }
+});

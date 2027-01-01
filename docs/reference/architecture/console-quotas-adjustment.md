@@ -57,14 +57,11 @@ active one. This is stated in the dialog body before the operator submits.
 
 ## No-plan and frozen-plan states
 
-Editing a plan limit requires an actual plan to edit. `QuotaAdjustDialog` never dead-ends
-silently:
+Editing a plan limit requires an actual plan to edit.
 
 - If the active tenant has no plan assigned (`getTenantCurrentPlan` returns
-  `{ noAssignment: true }`), the dialog explains that there is no plan limit to adjust
-  here and offers a CTA link to `/console/tenants/{tenantId}/plan` to assign one — the
-  same per-tenant plan destination the `/console/tenants` inventory rows link to (see
-  [console-tenant-inventory.md](./console-tenant-inventory.md)).
+  `{ noAssignment: true }`), Adjust quota is disabled and the reason is shown on
+  the Quotas page. The operator does not have to open a dialog to learn this.
 - If the assigned plan's status is `archived` or `deprecated` (limits are frozen — see
   `PLAN_LIMITS_FROZEN` in
   [console-plan-limit-edit-feedback.md](./console-plan-limit-edit-feedback.md)), the

@@ -85,7 +85,7 @@ function noteServer({ failFirst = false, pause } = {}) {
   return createControlPlaneServer({ registry: {}, workspaceDocsDb: pool, idempotencyPool: pool, logger: { error() {} } });
 }
 const notePath = '/v1/workspaces/fixture-workspace/docs/notes';
-const noteHeaders = { ...headers, 'x-actor-roles': 'workspace_admin' };
+const noteHeaders = { ...headers, 'x-workspace-id': 'fixture-workspace', 'x-actor-roles': 'workspace_admin' };
 
 test('executor HTTP: keyed mutations replay, changed bodies mismatch and unkeyed mutations still execute', async () => {
   const server = noteServer();

@@ -71,7 +71,7 @@ export function SectionFailure({ section, failure, retry, retrying, onBack }: { 
 }
 
 // The legacy amber notice, as an inline callout with the reason linked to the disabled actions by id.
-export function WriteBlocked({ id, reason }: { id: string; reason: string }) {
+export function WriteBlocked({ id, reason }: { id: string; reason: ReactNode }) {
   const { t } = useCopy()
   return <div id={id} data-testid="functions-write-disabled" className="min-w-0">
     <InlineCallout tone="warning" title={t('write.blocked')} labels={{ title: t('write.blocked') }} description={reason} actions={[]} icon={Lock as never} dismissible={false} open={true} onDismiss={undefined} className="min-w-0" />

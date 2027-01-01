@@ -392,6 +392,10 @@
       "FunctionActionCollection": {
         "additionalProperties": false,
         "properties": {
+          "canBuildFromSource": {
+            "description": "Whether the caller may build from source. Present only when source builds are enabled; applies only to sourceLanguages runtimes.",
+            "type": "boolean"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/FunctionAction"
@@ -400,6 +404,12 @@
           },
           "page": {
             "$ref": "#/components/schemas/FunctionActionPage"
+          },
+          "sourceLanguages": {
+            "items": {
+              "$ref": "#/components/schemas/FunctionSourceLanguage"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -1735,6 +1745,10 @@
               "$ref": "#/components/schemas/FunctionAction"
             },
             "type": "array"
+          },
+          "canBuildFromSource": {
+            "description": "Whether the caller may build from source. Present only when source builds are enabled; applies only to sourceLanguages runtimes.",
+            "type": "boolean"
           },
           "counts": {
             "additionalProperties": false,

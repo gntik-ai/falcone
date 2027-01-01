@@ -7,6 +7,8 @@
 // runs it through the executors (which build adapter plans and execute them against the
 // workspace database). Wires the Postgres data-row family (CRUD + bulk) and the Postgres
 // DDL family (schema/table/column/index); other OpenAPI families plug into the same table.
+import { canAccessWorkspace, isPlatformIdentity } from '../../../control-plane/workspace-authz.mjs';
+import { can } from '../../../control-plane/model-authz.mjs';
 import { MAX_HOOK_BYTES } from './public-flow-hooks.mjs';
 import http from 'node:http';
 import https from 'node:https';
@@ -421,6 +423,7 @@ function isStructuralWriteRequest(method, pathname) {
   if (/^\/v1\/flows\/workspaces\/[^/]+\/flows$/.test(pathname)) return method === 'POST';
   if (/^\/v1\/flows\/workspaces\/[^/]+\/flows\/[^/]+$/.test(pathname)) return method === 'PATCH' || method === 'DELETE';
   if (/^\/v1\/(flows\/workspaces\/[^/]+\/flows\/[^/]+\/versions|postgres\/databases\/[^/]+\/schemas\/[^/]+\/tables)$/.test(pathname)) return method === 'POST';
+  if (/^\/v1\/postgres\/databases\/[^/]+\/schemas\/[^/]+\/tables\/[^/]+$/.test(pathname)) return method === 'DELETE';
   return false;
 }
 
@@ -503,7 +506,16 @@ async function runWorkspaceDocs(workspaceDocsDb, c, capabilities, pathWorkspaceI
 
 // Route table: [method, RegExp(pathname) with capture groups, static metric template, handler, options?].
 // Data routes are workspace/data-scoped; DDL routes are database-scoped (workspace via header).
-function buildRoutes(registry, apiKeyStore, mongoExecutor, eventsExecutor, functionsExecutor, realtimeExecutor, pgRealtimeExecutor, embeddingExecutor, llmExecutor, mappingStore, flowExecutor, flowMonitoringExecutor, mcpEngine, controlPlaneUpstream, mcpSelfBaseUrl, mcpConfig, workspaceDocsDb, knativeRuntime, mcpRuntimeCleaner) {
+// Classify by scope shape, so new workspace families automatically use the gate.
+export function executorRouteScope(template, opts) {
+  if (opts?.noAuth) return 'public';
+  if (/\/workspaces\/\{workspaceId\}(?:\/|$)/.test(template)) return 'workspace';
+  if (template.startsWith('/v1/postgres/databases/')) return 'identity';
+  if (template === '/v1/mcp/rpc') return 'tenant';
+  return undefined;
+}
+
+export function buildRoutes(registry, apiKeyStore, mongoExecutor, eventsExecutor, functionsExecutor, realtimeExecutor, pgRealtimeExecutor, embeddingExecutor, llmExecutor, mappingStore, flowExecutor, flowMonitoringExecutor, mcpEngine, controlPlaneUpstream, mcpSelfBaseUrl, mcpConfig, workspaceDocsDb, knativeRuntime, mcpRuntimeCleaner, publicFlowHooks) {
   const data = '^/v1/postgres/workspaces/([^/]+)/data/([^/]+)/schemas/([^/]+)/tables/([^/]+)';
   const ddl = '^/v1/postgres/databases/([^/]+)/schemas';
   const keys = '^/v1/workspaces/([^/]+)/api-keys';
@@ -563,7 +575,18 @@ function buildRoutes(registry, apiKeyStore, mongoExecutor, eventsExecutor, funct
     fwh: '/v1/flows/workspaces/{workspaceId}/triggers/webhooks/{triggerId}',
     mcp: '/v1/mcp/workspaces/{workspaceId}/servers',
   };
+  const hookRoutes = [];
+  if (publicFlowHooks) {
+    const hooksPath = '^/v1/flows/workspaces/([^/]+)/flows/([^/]+)/webhooks';
+    hookRoutes.push(['GET', new RegExp(`${hooksPath}$`), '/v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks',
+      async ([, flowId], context) => ({ status: 200, body: await publicFlowHooks.list({ identity: context.identity, flowId }) })]);
+    for (const [method, suffix, action] of [['GET', '', 'get'], ['POST', '/pause', 'pause'], ['POST', '/resume', 'resume'], ['POST', '/rotate-secret', 'rotate']]) {
+      hookRoutes.push([method, new RegExp(`${hooksPath}/([A-Za-z0-9_-]{1,128})${suffix}$`), `/v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks/{hookId}${suffix}`,
+        async ([, flowId, hookId], context) => ({ status: 200, body: await publicFlowHooks.manage({ identity: context.identity, flowId, hookId, action }) })]);
+    }
+  }
   return [
+    ...hookRoutes,
     ['GET', /^\/(healthz|readyz)$/, 'health', () => ({ status: 200, body: { status: 'ok' } }), { noAuth: true }],
 
     // ---- Workspace API keys (issue/list/rotate/revoke) — admin (JWT) identity ----
@@ -627,6 +650,8 @@ function buildRoutes(registry, apiKeyStore, mongoExecutor, eventsExecutor, funct
       runDdl(registry, 'schema', { databaseName: db, schemaName: c.body.schemaName ?? c.body.name }, c)],
     ['POST', new RegExp(`${ddl}/([^/]+)/tables$`), `${templates.ddl}/{schema}/tables`, ([db, s], c) =>
       runDdl(registry, 'table', { ...c.body, databaseName: db, schemaName: s }, c), { databaseOwnerScoped: true }], // path wins over body
+    ['DELETE', new RegExp(`${ddl}/([^/]+)/tables/([^/]+)$`), `${templates.ddl}/{schema}/tables/{table}`, ([db, s, t], c) =>
+      runTableDelete(registry, { databaseName: db, schemaName: s, tableName: t }, c), { databaseOwnerScoped: true }],
     ['POST', new RegExp(`${ddl}/([^/]+)/tables/([^/]+)/columns$`), `${templates.ddl}/{schema}/tables/{table}/columns`, ([db, s, t], c) =>
       runDdl(registry, 'column', { databaseName: db, schemaName: s, tableName: t, ...c.body }, c)],
     ['POST', new RegExp(`${ddl}/([^/]+)/tables/([^/]+)/indexes$`), `${templates.ddl}/{schema}/tables/{table}/indexes`, ([db, s, t], c) =>
@@ -1279,6 +1304,24 @@ async function runDdlAction(registry, resourceKind, action, payload, c, vectorSe
   return { status: 200, body: result };
 }
 
+// The table is already gone when the audit event is written, so a failed write is logged for
+// operators and does not turn the completed delete into an error.
+async function runTableDelete(registry, target, c) {
+  const response = await runDdlAction(registry, 'table', 'delete', target, c);
+  if (response.body.executed) {
+    try {
+      await c.recordAudit?.({
+        actionType: 'workspace.postgres.table.delete', actorId: c.identity.actorId,
+        tenantId: c.identity.tenantId, workspaceId: c.identity.workspaceId,
+        correlationId: headerValue(c.headers, 'x-correlation-id') ?? null, newState: target,
+      });
+    } catch (error) {
+      c.logger.error?.('[control-plane] table delete audit write failed:', error?.code ?? error?.message);
+    }
+  }
+  return response;
+}
+
 async function runProviderConnection(executor, method, args, status) {
   const result = await executor[method](...args);
   return { status, body: method === 'listConnections' ? { items: result } : result };
@@ -1483,7 +1526,7 @@ async function runEmbeddingMapping(mappingStore, action, params, successStatus) 
   return { status: successStatus, body: result };
 }
 
-export function createControlPlaneServer({ publicFlowHooks, registry, apiKeyStore, mongoExecutor, eventsExecutor, functionsExecutor, realtimeExecutor, pgRealtimeExecutor, embeddingExecutor, llmExecutor, mappingStore, flowExecutor, workflowBackend, flowMonitoringExecutor, mcpEngine, controlPlaneUpstream, mcpSelfBaseUrl, mcpConfig = mcpConfigStore, jwtVerifier, gatewaySharedSecret, resolveWorkspaceTenant, resolveDatabaseOwner, workspaceDocsDb, knativeRuntime, mcpRuntimeCleaner, idempotencyPool, logger = console } = {}) {
+export function createControlPlaneServer({ publicFlowHooks, registry, apiKeyStore, mongoExecutor, eventsExecutor, functionsExecutor, realtimeExecutor, pgRealtimeExecutor, embeddingExecutor, llmExecutor, mappingStore, flowExecutor, workflowBackend, flowMonitoringExecutor, mcpEngine, controlPlaneUpstream, mcpSelfBaseUrl, mcpConfig = mcpConfigStore, jwtVerifier, gatewaySharedSecret, resolveWorkspaceTenant, resolveDatabaseOwner, workspaceDocsDb, knativeRuntime, mcpRuntimeCleaner, idempotencyPool, recordAudit, logger = console } = {}) {
   if (!registry) throw new TypeError('createControlPlaneServer requires a connection registry');
   if (embeddingExecutor?.store) mappingStore?.bindProviderStore?.(embeddingExecutor.store);
   // Parse + validate the upstream at startup (fail-fast). Host/port are fixed here so the
@@ -1503,16 +1546,7 @@ export function createControlPlaneServer({ publicFlowHooks, registry, apiKeyStor
     const executor = flowExecutor;
     flowExecutor = { ...executor, executeFlows: (params) => executor.executeFlows(params, { workflowBackend }) };
   }
-  const routes = buildRoutes(registry, apiKeyStore, mongoExecutor, eventsExecutor, functionsExecutor, realtimeExecutor, pgRealtimeExecutor, embeddingExecutor, llmExecutor, mappingStore, flowExecutor, flowMonitoringExecutor, mcpEngine, controlPlaneUpstream, mcpSelf, mcpConfig, workspaceDocsDb, hostedRuntime, mcpRuntimeCleaner);
-  if (publicFlowHooks) {
-    const hooksPath = '^/v1/flows/workspaces/([^/]+)/flows/([^/]+)/webhooks';
-    routes.push(['GET', new RegExp(`${hooksPath}$`), '/v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks',
-      async ([, flowId], context) => ({ status: 200, body: await publicFlowHooks.list({ identity: context.identity, flowId }) })]);
-    for (const [method, suffix, action] of [['GET', '', 'get'], ['POST', '/pause', 'pause'], ['POST', '/resume', 'resume'], ['POST', '/rotate-secret', 'rotate']]) {
-      routes.push([method, new RegExp(`${hooksPath}/([A-Za-z0-9_-]{1,128})${suffix}$`), `/v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks/{hookId}${suffix}`,
-        async ([, flowId, hookId], context) => ({ status: 200, body: await publicFlowHooks.manage({ identity: context.identity, flowId, hookId, action }) })]);
-    }
-  }
+  const routes = buildRoutes(registry, apiKeyStore, mongoExecutor, eventsExecutor, functionsExecutor, realtimeExecutor, pgRealtimeExecutor, embeddingExecutor, llmExecutor, mappingStore, flowExecutor, flowMonitoringExecutor, mcpEngine, controlPlaneUpstream, mcpSelf, mcpConfig, workspaceDocsDb, hostedRuntime, mcpRuntimeCleaner, publicFlowHooks);
   setHttpRouteTemplates([...routes.map(([, , template]) => template), ...(publicFlowHooks ? ['/v1/flow-hooks/{hookId}'] : [])]);
   return http.createServer({
     // Outlive the proxies' 60-second idle timeout to avoid connection reuse races and POST 502s.
@@ -1641,9 +1675,7 @@ export function createControlPlaneServer({ publicFlowHooks, registry, apiKeyStor
           }
         }
       }
-      // Hosted MCP has both read and dispatch routes whose dependency status and stored metadata are
-      // sensitive. A verified plural workspace claim therefore binds every hosted MCP route, not
-      // just structural writes, and is enforced before the handler can inspect runtime readiness.
+      // Preserve hosted MCP's explicit plural credential binding alongside workspace visibility.
       if (!opts?.noAuth && !tenantAdministrator && workspaceInPath && isHostedMcpWorkspaceRequest(url.pathname)
           && Array.isArray(identity.workspaceIds) && !identity.workspaceIds.includes(workspaceInPath)) {
         return sendJson(res, 403, { code: 'FORBIDDEN', message: 'Caller workspace scope does not include the requested workspace' });
@@ -1675,6 +1707,39 @@ export function createControlPlaneServer({ publicFlowHooks, registry, apiKeyStor
           }
         }
       }
+      // Every authenticated workspace handler passes the shared control-plane visibility rule.
+      // A path fallback identifies the target; it never grants workspace membership.
+      if (!opts?.noAuth) {
+        const routeScope = executorRouteScope(template, opts);
+        const tenantRoute = routeScope === 'tenant';
+        const scope = { tenant_id: owningTenantId ?? identity.tenantId, workspace_id: workspaceToCheck };
+        const credential = isApiKeyIdentity(identity) || identity.serviceAccount
+          || ['service_account', 'workspace_service_account'].includes(identity.actorType)
+          || identity.roles?.includes('workspace_service_account');
+        const boundCredential = credential && identity.credentialWorkspaceId === workspaceToCheck;
+        const accessIdentity = {
+          ...identity,
+          // Preserve the executor's existing verified superadmin role authority.
+          ...(identity.roles?.includes('superadmin') ? { actorType: 'superadmin' } : {}),
+          ...(identity.credentialWorkspaceId && !identity.workspaceIds
+            ? { workspaceIds: [identity.credentialWorkspaceId] } : {}),
+        };
+        const hostedMcpCredentialDenial = credential && identity.hostedMcpWorkspaceBindingDenied;
+        const workspaceAccess = credential
+          ? hostedMcpCredentialDenial || boundCredential || (Array.isArray(identity.workspaceIds) && identity.workspaceIds.includes(workspaceToCheck))
+          : canAccessWorkspace(accessIdentity, scope, ['workspace.read']);
+        if (!routeScope || (!tenantRoute && (!workspaceToCheck || !workspaceAccess))) {
+          return sendJson(res, 403, { code: 'FORBIDDEN', message: 'Caller workspace scope does not include the requested workspace' });
+        }
+        // Approval signals retain their named-viewer policy in the Flow executor. All other
+        // lifecycle mutations require the dedicated run capability before dispatch or streaming.
+        if (template.startsWith('/v1/flows/') && method !== 'GET' && !opts?.webhook
+            && !credential && !isPlatformIdentity(accessIdentity) && !template.includes('/signals/') && !structuralWrite
+            && !template.endsWith('/validate')
+            && !can(accessIdentity, 'flow.run', { tenantId: scope.tenant_id, workspaceId: workspaceToCheck })) {
+          return sendJson(res, 403, { code: 'FORBIDDEN', message: 'Caller role may not run flows' });
+        }
+      }
       // Key management must not be performed with an anon/service API key — admin (JWT) only.
       const isKeyMgmt = url.pathname.includes('/api-keys');
       if (isKeyMgmt && identity.dbRole) {
@@ -1698,12 +1763,6 @@ export function createControlPlaneServer({ publicFlowHooks, registry, apiKeyStor
       }
       if (structuralWrite && resolveWorkspaceTenant && workspaceToCheck && checkedWorkspaceTenant && !owningTenantId) {
         return sendJson(res, 404, { code: 'WORKSPACE_NOT_FOUND', message: `workspace ${workspaceToCheck} not found` });
-      }
-      // The AI connections, prices, limit and spending belong to one workspace (#2365, #2417): a
-      // caller scoped to other workspaces may not read them either.
-      if (!opts?.noAuth && method === 'GET' && /^\/v1\/workspaces\/[^/]+\/(?:llm-provider|llm-providers(?:\/.*)?|llm-usage(?:\/.*)?)$/.test(url.pathname)
-          && workspaceScopeDeniesStructuralWrite(identity, workspaceInPath)) {
-        return sendJson(res, 403, { code: 'FORBIDDEN', message: 'Caller workspace scope does not include the requested workspace' });
       }
       // API-key scope enforcement (#624): a scoped credential may only perform operations its scopes
       // permit (data:write for writes, ddl:write for DDL). Defense-in-depth for profiles where the gateway
@@ -1767,7 +1826,7 @@ export function createControlPlaneServer({ publicFlowHooks, registry, apiKeyStor
       // caller's behalf (the platform MCP JSON-RPC route forwards the bearer token to the upstream,
       // the only credential the control-plane accepts).
       const { status, body: out, headers } = await httpIdempotencyContext.run(idempotency, () => handler(groups, {
-        method, url, identity, body, registry, headers: req.headers,
+        method, url, identity, body, registry, headers: req.headers, recordAudit, logger,
         authorization: delegatedAuthorizationFromHeaders(req.headers),
       }));
       await idempotency?.complete?.({ statusCode: status, body: out, headers });

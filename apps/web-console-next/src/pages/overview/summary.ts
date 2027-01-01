@@ -1,3 +1,4 @@
+import { quotaState } from '../shared/quota'
 import type { QuotaPostureResponse, TenantQuotaProfile, TenantInventoryResponse } from '@in-falcone/console-api/clients'
 
 // Keep derivation identical to the legacy console context.
@@ -141,13 +142,13 @@ export function summarizeTenantQuotaPosture(posture: QuotaPostureResponse): Cons
   if (!posture.dimensions?.length) return null
   const items = posture.dimensions.map((dimension): ConsoleQuotaSummaryItem => {
     const freshnessStatus = dimension.freshnessStatus ?? 'fresh'
-    const unavailable = freshnessStatus === 'unavailable'
+    const state = quotaState(dimension.measuredValue, dimension.hardLimit, freshnessStatus)
+    const unavailable = state === 'no_data'
     const used = dimension.measuredValue ?? 0
     const limit = dimension.hardLimit ?? null
     const remaining = unavailable || limit === null ? null : dimension.remainingToHardLimit ?? Math.max(0, limit - used)
     const utilizationPercent = limit !== null && limit > 0 ? deriveUtilizationPercent(limit, used) : 0
-    const severity = unavailable ? 'unavailable' : posture.hardLimitBreaches?.includes(dimension.dimensionId ?? '')
-      ? 'blocked' : limit !== null ? deriveQuotaSeverity(limit, used, remaining ?? 0, utilizationPercent) : 'nominal'
+    const severity = unavailable ? 'unavailable' : state === 'over' ? 'blocked' : state === 'at' || utilizationPercent >= 80 ? 'warning' : 'nominal'
     return { freshnessStatus, displayName: dimension.displayName ?? undefined, metricKey: dimension.dimensionId ?? '', scope: 'tenant', used, limit, remaining,
       utilizationPercent, severity, unit: dimension.unit?.trim() || null }
   })

@@ -133,7 +133,7 @@ export function Wizard({ close, opener, onReplayUnavailable }: { close: () => vo
   }
 
   return <Dialog open={open} modal={true} disablePointerDismissal={true} onOpenChange={(next, event) => { if (busy) event.cancel(); else { if (!next) cancel(); setOpen(next) } }} onOpenChangeComplete={(next) => { if (!next) close() }}>
-    <DialogContent size="md" presentation="responsive" showClose={true} closeLabel={t('close')} container={undefined} keepMounted={false} initialFocus={true} finalFocus={() => { const node = opener(); return node?.isConnected ? node : document.getElementById('mongo-heading') }} className="min-w-0 max-w-full wrap-anywhere" data-testid="mongo-wizard">
+    <DialogContent size="md" presentation="responsive" showClose={true} closeLabel={t('close')} container={undefined} keepMounted={false} initialFocus={true} finalFocus={() => { const node = opener(); return node?.isConnected ? node : document.getElementById('mongo-heading') }} className="min-w-0 wrap-anywhere" data-testid="mongo-wizard">
       <DialogHeader><DialogTitle>{t('newDatabase')}</DialogTitle><DialogDescription>{t('wizard.description')}</DialogDescription></DialogHeader>
       <DialogBody className="min-w-0 space-y-4">
         {!allowed ? <Empty title={t('wizard.blocked')} description={t(`permissionReasons.${denialKey}`)} /> : <>

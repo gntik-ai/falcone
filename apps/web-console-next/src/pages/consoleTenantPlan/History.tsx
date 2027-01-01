@@ -5,6 +5,7 @@ import { DataTable, DescriptionListCard, ListSkeleton, StatusTimeline, type Data
 import { HISTORY_PAGE_SIZE, type HistoryPage, type PlanCapabilityImpact, type PlanChangeHistoryEntry, type PlanQuotaImpact } from './api'
 import { FailureSurface } from './Feedback'
 import { direction as directionOf, directionTones, readable, usageStatus, usageTones } from './format'
+import { formatDimensionValue } from '../shared/quota'
 import type { Remote } from './remote'
 
 function ImpactTable<T>({ rows, columns, getRowId, getRowLabel, caption }: { rows: T[]; columns: DataTableColumn<T>[]; getRowId: (row: T) => string; getRowLabel: (row: T) => string; caption: string }) {
@@ -17,14 +18,14 @@ function ImpactTable<T>({ rows, columns, getRowId, getRowLabel, caption }: { row
 
 function QuotaImpacts({ items }: { items: PlanQuotaImpact[] }) {
   const { t, i18n } = useTranslation('pages.console-tenant-plan-page')
-  const value = (kind: string | undefined, amount: number | null | undefined) => kind === 'unlimited' ? t('summary.unlimited') : kind === 'missing' ? t('summary.dash') : String(amount ?? t('summary.dash'))
+  const value = (kind: string | undefined, amount: number | null | undefined, row: PlanQuotaImpact) => kind === 'unlimited' ? t('summary.unlimited') : kind === 'missing' ? t('summary.dash') : amount == null ? t('summary.dash') : formatDimensionValue(amount, row)
   const comparison = (key: string) => i18n.exists(`quotaComparison.${key}`, { ns: 'pages.console-tenant-plan-page' }) ? t(`quotaComparison.${key}`) : readable(key)
   const columns: DataTableColumn<PlanQuotaImpact>[] = [
     { id: 'dimension', header: t('summary.dimension'), sortable: false, accessor: (row) => row.displayLabel ?? row.dimensionKey },
-    { id: 'previous', header: t('history.previous'), sortable: false, accessor: (row) => value(row.previousEffectiveValueKind, row.previousEffectiveValue) },
-    { id: 'new', header: t('history.newEffective'), sortable: false, accessor: (row) => value(row.newEffectiveValueKind, row.newEffectiveValue) },
+    { id: 'previous', header: t('history.previous'), sortable: false, accessor: (row) => value(row.previousEffectiveValueKind, row.previousEffectiveValue, row) },
+    { id: 'new', header: t('history.newEffective'), sortable: false, accessor: (row) => value(row.newEffectiveValueKind, row.newEffectiveValue, row) },
     { id: 'comparison', header: t('history.comparison'), sortable: false, accessor: (row) => comparison(row.comparison) },
-    { id: 'usage', header: t('history.usage'), sortable: false, align: 'right', accessor: (row) => String(row.observedUsage ?? t('summary.dash')) },
+    { id: 'usage', header: t('history.usage'), sortable: false, align: 'right', accessor: (row) => row.observedUsage == null ? t('summary.dash') : formatDimensionValue(row.observedUsage, row) },
     { id: 'state', header: t('summary.state'), sortable: false, cell: (row) => {
       const status = usageStatus(row.usageStatus)
       return <StatusTag status={status} label={t(`usage.${status}`)} statuses={{ [status]: { label: t(`usage.${status}`), tone: usageTones[status] } }} uppercase={false} />

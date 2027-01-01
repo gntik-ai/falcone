@@ -491,3 +491,23 @@ test('the free plan fixture and the legacy default selection stay in sync', () =
   expect(freePlan.assignment?.planId).toBe('plan-free')
   expect(activePlans.filter((plan) => plan.status === 'active').map((plan) => plan.id)).toEqual(['plan-free', 'plan-pro', 'plan-team'])
 })
+
+test('equal byte usage shows at limit with a catalogue origin when no plan is assigned', async () => {
+  setup({ [`GET ${planUrl}`]: unassignedPlan, [`GET ${entitlementsUrl}`]: { ...entitlementsMixed, quantitativeLimits: [{ dimensionKey: 'storage.bytes', effectiveValue: 5368709120, currentUsage: 5368709120, usageStatus: 'over_limit', source: 'catalog_default' }] } })
+  open(); await ready()
+  expect(screen.getByText(es.usage.at_limit)).toBeVisible()
+  expect(screen.queryByText(es.usage.over_limit)).not.toBeInTheDocument()
+  expect(screen.getByText('5.0 GB', { exact: true })).toBeVisible()
+  expect(screen.getByText(es.summary.origin_catalog_default)).toBeVisible()
+})
+
+
+test('history formats byte limits and observed usage with the shared units', async () => {
+  const entry = { ...historyEntries[0], previousPlanId: 'plan-free', quotaImpacts: [{ dimensionKey: 'max_storage_bytes', previousEffectiveValueKind: 'bounded', previousEffectiveValue: 5368709120, newEffectiveValueKind: 'bounded', newEffectiveValue: 10737418240, comparison: 'increased', observedUsage: 51, usageStatus: 'within_limit' }] }
+  setup({ [`GET ${historyUrl(1)}`]: { items: [entry], total: 1, page: 1, pageSize: 20 } })
+  open(); await openHistory()
+  fireEvent.click(await screen.findByRole('button', { name: i18n.t('history.showDetailsFor', { ns: 'pages.console-tenant-plan-page', change: `${entry.previousPlanId} → ${entry.newPlanId}` }) }))
+  expect(await screen.findByText('5.0 GB')).toBeVisible()
+  expect(screen.getByText('10 GB')).toBeVisible()
+  expect(screen.getByText('51 B')).toBeVisible()
+})

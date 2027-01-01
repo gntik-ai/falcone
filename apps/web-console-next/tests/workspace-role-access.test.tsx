@@ -4,6 +4,8 @@ import { FailureView as PostgresWorkspaceFailure } from '../src/pages/consolePos
 import { FailureView as MongoWorkspaceFailure } from '../src/pages/consoleMongoData/parts'
 import FlowHistory from '../src/pages/consoleFlowHistory'
 import FlowRun from '../src/pages/consoleFlowRun'
+import { LoadFailure as RunFailure } from '../src/pages/consoleFlowRun/chrome'
+import runCopy from '../src/locales/en/pages.console-flow-run-page.json'
 import McpServerDetail from '../src/pages/consoleMcpServerDetail'
 import Docs from '../src/pages/consoleDocs'
 import WorkspaceDashboard from '../src/pages/consoleWorkspaceDashboard'
@@ -160,4 +162,12 @@ test('MongoDB explains missing membership instead of offering database creation 
   render(<MemoryRouter><Mongo /></MemoryRouter>)
   expect(await screen.findByText(en.description)).toBeVisible()
   expect(screen.queryByRole('button', { name: /new database/i })).not.toBeInTheDocument()
+})
+
+test.each([403, 404])('flow run keeps its heading when workspace membership is missing (HTTP %s)', async (status) => {
+  await i18n.changeLanguage('en')
+  render(<MemoryRouter><RunFailure flowId="flow" error={{ status }} retry={vi.fn()} /></MemoryRouter>)
+  expect(screen.getByText(en.description)).toBeVisible()
+  expect(screen.getByRole('heading', { level: 1, name: runCopy.title })).toBeVisible()
+  expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument()
 })

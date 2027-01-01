@@ -39,7 +39,7 @@ export function DeleteDialog({ name, onConfirm, returnFocus, onClose }: Props) {
   }
 
   return <AlertDialog open={open} onOpenChange={(next) => { if (!next && inFlight.current) return; setOpen(next) }} onOpenChangeComplete={(next) => { if (!next) onClose() }}>
-    <AlertDialogContent size="md" container={undefined} finalFocus={() => returnFocus() ?? true} className="min-w-0 max-w-full wrap-anywhere">
+    <AlertDialogContent size="md" container={undefined} finalFocus={() => returnFocus() ?? true} className="min-w-0 wrap-anywhere">
       <AlertDialogHeader tone="destructive" icon={undefined}>
         <AlertDialogTitle>{t('deleteTitle')}</AlertDialogTitle>
         <AlertDialogDescription>{t('deleteDescription', { name })}</AlertDialogDescription>

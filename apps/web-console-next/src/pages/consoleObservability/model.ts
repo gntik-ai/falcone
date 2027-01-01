@@ -1,7 +1,9 @@
+import { quotaState, quotaPercent, quotaPosture, type QuotaState } from '../shared/quota'
+export { formatBytes, formatDimensionValue } from '../shared/quota'
 import type { AuditCollectionResponse, ExportResult, OverviewResponse, SeriesResponse, UsageResponse } from './api'
 
 export interface Dimension {
-  dimensionId: string; displayName: string; measuredValue: number; hardLimit: number | null; pctUsed: number | null
+  dimensionId: string; displayName: string; measuredValue: number | null; state: QuotaState; hardLimit: number | null; pctUsed: number | null
   policyMode: 'enforced' | 'unbounded' | 'not_enforced'; freshnessStatus: 'fresh' | 'degraded' | 'unavailable'
   isWarning: boolean; isExceeded: boolean; unit?: string
 }
@@ -25,19 +27,21 @@ export function normalizeMetrics(overview: OverviewResponse | null | undefined, 
   const dimensions = (overview?.dimensions ?? []).map((dimension): Dimension => {
     const key = dimension.dimensionId ?? ''
     const used = lookup.get(key)
-    const measuredValue = typeof dimension.measuredValue === 'number' ? dimension.measuredValue
-      : typeof used?.measuredValue === 'number' ? used.measuredValue : typeof used?.value === 'number' ? used.value : 0
+    const reading = typeof dimension.measuredValue === 'number' ? dimension.measuredValue
+      : typeof used?.measuredValue === 'number' ? used.measuredValue : typeof used?.value === 'number' ? used.value : null
     const hardLimit = typeof dimension.hardLimit === 'number' ? dimension.hardLimit : null
-    const pctUsed = hardLimit && hardLimit > 0 ? Math.round(measuredValue / hardLimit * 100) : null
-    const isExceeded = (pctUsed ?? 0) >= 100
-    return { dimensionId: key, displayName: dimension.displayName ?? key, measuredValue, hardLimit, pctUsed, policyMode: dimension.policyMode ?? 'enforced',
-      freshnessStatus: dimension.freshnessStatus ?? 'fresh', isWarning: !isExceeded && (pctUsed ?? 0) >= 80, isExceeded, unit: dimension.unit }
+    const state = quotaState(reading, hardLimit, dimension.freshnessStatus)
+    const measuredValue = state === 'no_data' ? null : reading
+    const pctUsed = quotaPercent(measuredValue, hardLimit)
+    const isExceeded = state === 'over'
+    return { state, dimensionId: key, displayName: dimension.displayName ?? key, measuredValue, hardLimit, pctUsed, policyMode: dimension.policyMode ?? 'enforced',
+      freshnessStatus: measuredValue === null ? 'unavailable' : dimension.freshnessStatus ?? 'unavailable', isWarning: !isExceeded && (pctUsed ?? 0) >= 80, isExceeded, unit: dimension.unit }
   })
   // Empty series points fall back to the usage points, as the legacy page does.
   const seriesPoints = series?.points?.length
     ? series.points.map((point) => ({ timestamp: point.timestamp ?? '', value: point.value ?? 0 }))
     : (usage?.dimensions ?? []).flatMap((dimension) => (dimension.points ?? []).map((point) => ({ timestamp: point.timestamp ?? '', value: point.value ?? 0 })))
-  return { generatedAt: overview?.generatedAt ?? usage?.measuredAt ?? '', overallPosture: overview?.overallPosture ?? null, dimensions, seriesPoints }
+  return { generatedAt: overview?.generatedAt ?? usage?.measuredAt ?? '', overallPosture: quotaPosture(dimensions), dimensions, seriesPoints }
 }
 
 export function normalizeAuditRecord(record: Record<string, any>): AuditRecord {
@@ -66,17 +70,6 @@ export const exportStatus = (result: ExportResult) => result && typeof result ==
 export const exportId = (result: ExportResult) => result && typeof result === 'object' && typeof result.exportId === 'string' && result.exportId.trim() ? result.exportId.trim() : null
 export const exportMessage = (result: ExportResult) => result && typeof result === 'object' && typeof result.message === 'string' && result.message.trim() ? result.message.trim() : null
 
-export function formatBytes(value: number) {
-  if (Number.isNaN(value) || value < 0) return '—'
-  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']
-  let size = value, index = 0
-  while (size >= 1024 && index < units.length - 1) { size /= 1024; index++ }
-  return `${index ? size.toFixed(size >= 10 ? 0 : 1) : size} ${units[index]}`
-}
-// Legacy fallback: bytes by unit, or by a dimension id ending in bytes when the unit is absent.
-export function formatDimensionValue(value: number, dimension: Pick<Dimension, 'unit' | 'dimensionId'>) {
-  return dimension.unit === 'bytes' || (!dimension.unit && /(?:^|[._])bytes$/i.test(dimension.dimensionId)) ? formatBytes(value) : String(value)
-}
 export function downloadName(id: string) { return `${id.replace(/[^a-zA-Z0-9_.-]/g, '-') || 'audit-export'}.json` }
 
 // Local calendar days, as the legacy <input type="date"> produced and consumed them.

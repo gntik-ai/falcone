@@ -995,3 +995,15 @@ test.each(['es', 'en'] as const)('management requires a reported running version
   expect(screen.queryByText(copy.builds.state.building)).toBeNull()
   fireEvent.click(invoke); expect(writes()).toHaveLength(0)
 })
+
+
+test.each(['provisioning', 'degraded', 'suspended', 'disabled'] as const)('Invoke explains the runtime restriction for a non-tester when %s', async state => {
+  setup({
+    [`GET ${inventoryPath}`]: { ...inventory(), canBuildFromSource: false, sourceLanguages: [{ runtimeIds: ['nodejs:20'], language: 'javascript', entryPoint: 'main', plainSettings: true, starterExample: 'exports.main = () => ({})' }] },
+    [`GET ${detailPath}`]: action(1, 'synthetic-hello', state),
+  })
+  open(); await select(); await openTab(es.tabs.invoke)
+  expect(button(es.invoke.action)).toBeDisabled()
+  expect(button(es.invoke.action)).toHaveAccessibleDescription(es.write[state])
+  expect(screen.getByTestId('functions-write-disabled')).toHaveTextContent(es.write.sourceBuildNotAllowed)
+})

@@ -1,3 +1,5 @@
+import { RoleGuidance } from './consoleFunctions/RoleGuidance'
+import { useFunctionPermissions } from '../shell/permissions'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link as RouterLink } from 'react-router-dom'
@@ -43,6 +45,8 @@ function FailurePanel({ failure, kind, retry, retrying = false }: { failure: Fai
 }
 function Registry({ workspaceId }: { workspaceId: string }) {
   const { t } = useCopy()
+  const { activeTenantId } = useConsoleContext()
+  const { canMutate } = useFunctionPermissions(activeTenantId ?? '', workspaceId)
   const announce = useAnnounce(), toast = useToast()
   const feedback = useRef({ t, announce })
   // Keep asynchronous feedback localized without restarting the workspace load.
@@ -121,7 +125,7 @@ function Registry({ workspaceId }: { workspaceId: string }) {
       }}
       onClose={(stale) => { setDeleting(null); if (stale) void load() }}
       finalFocus={() => opener.current?.isConnected ? opener.current : input.current} />}
-    <FormSection title={t('register')} description={t('registrationScope')} actions={null} headingLevel="h2" divided={false} labels={{ title: t('register'), description: '' }} className="min-w-0">
+    <FormSection title={t('register')} description={<><span>{t('registrationScope')}</span>{!canMutate && <> <RoleGuidance tenantId={activeTenantId ?? ''} /></>}</>} actions={null} headingLevel="h2" divided={false} labels={{ title: t('register'), description: '' }} className="min-w-0">
       <form className="grid min-w-0 gap-4 sm:grid-cols-3" onSubmit={(event) => { event.preventDefault(); void register() }}>
         <Field invalid={false} className="min-w-0"><FieldLabel htmlFor="function-name">{t('name')}</FieldLabel><Input ref={input} id="function-name" type="text" value={name} onChange={(event) => setName(event.target.value)} placeholder={t('namePlaceholder')} required className="w-full min-w-0" /></Field>
         <Field invalid={false} className="min-w-0"><FieldLabel htmlFor="function-runtime">{t('runtime')}</FieldLabel><Input id="function-runtime" type="text" value={runtime} onChange={(event) => setRuntime(event.target.value)} className="w-full min-w-0" /></Field>

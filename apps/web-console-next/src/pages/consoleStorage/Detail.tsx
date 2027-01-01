@@ -1,7 +1,9 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Field, FieldLabel, Input, Tabs, TabsList, TabsPanel, TabsTab, Text, Timestamp, useAnnounce } from '@gntik-ai/ui'
 import { StatusTimeline } from '@gntik-ai/blocks'
 import { usePermissions } from '../../shell/permissions'
+import { DeleteDialog } from '../deleteResource/DeleteDialog'
+import { deleteObject } from './api'
 import type { StorageState } from './useStorage'
 import { bytes, focus, focusRing, useCopy } from './copy'
 import { Action, Details, Empty, FailurePanel, Heading, Loading, Table, TextField } from './States'
@@ -13,6 +15,11 @@ export function Detail({ state: s }: { state: StorageState }) {
   const announce = useAnnounce()
   const { can } = usePermissions()
   const canUpload = can('bucket.write')
+  const canDownload = can('bucket.read')
+  // The API keeps deleting a file with tenant administration, as it does deleting a bucket.
+  const canDelete = can('bucket.manage')
+  const [deleting, setDeleting] = useState<string | null>(null)
+  const deleteOpener = useRef<HTMLElement | null>(null)
   useEffect(() => { if (s.appended > 0) announce(t('appended', { count: s.appended }), 'polite') }, [s.appended, s.objects.data?.items.length, announce, t])
   useEffect(() => { if (s.showUpload) uploadRef.current?.focus() }, [s.showUpload])
   const bucket = s.bucket
@@ -59,12 +66,17 @@ export function Detail({ state: s }: { state: StorageState }) {
         {s.objects.busy && !s.objects.failure && !s.appendCursor && <Loading label={t('loading')} />}
         {s.objects.data && <>
           {s.objects.data.items.length ? <Table rows={s.objects.data.items} id={(row) => row.objectKey} label={t('objects')} columns={[
-            { id: 'key', header: t('key'), sortable: false, cell: (row) => <Action variant="ghost" aria-pressed={s.objectKey === row.objectKey} onClick={() => s.selectObject(row.objectKey)}>{row.objectKey}</Action> },
+            { id: 'key', header: t('key'), sortable: false, cell: (row) => <Action className={`storage-object-key ${focusRing}`} variant="ghost" aria-pressed={s.objectKey === row.objectKey} onClick={() => s.selectObject(row.objectKey)}>{row.objectKey}</Action> },
             { id: 'size', header: t('size'), sortable: false, cell: (row) => bytes(row.sizeBytes) ?? t('none') },
             { id: 'type', header: t('contentType'), sortable: false, cell: (row) => value(row.contentType) },
             { id: 'modified', header: t('lastModifiedAt'), sortable: false, cell: (row) => date(row.timestamps?.lastModifiedAt) },
             { id: 'etag', header: t('etag'), sortable: false, cell: (row) => value(row.etag) },
+            ...(canDownload || canDelete ? [{ id: 'actions', header: t('actions'), sortable: false, cell: (row: { objectKey: string }) => <div className="-mx-2 flex flex-wrap gap-2">
+              {canDownload && <Action aria-label={t('downloadObject', { key: row.objectKey })} busy={s.download.busy && s.download.key === row.objectKey} disabled={s.download.busy} onClick={() => { void s.downloadObject(row.objectKey) }}>{t('download')}</Action>}
+              {canDelete && <Action variant="destructive" aria-label={t('deleteObject', { key: row.objectKey })} onClick={(event) => { deleteOpener.current = event.currentTarget; setDeleting(row.objectKey) }}>{t('delete')}</Action>}
+            </div> }] : []),
           ]} /> : <Empty title={t('noObjects')} description={t('noObjectsDescription')} action={canUpload ? <Action onClick={() => s.setShowUpload(true)}>{t('uploadFirst')}</Action> : undefined} />}
+          {s.download.failure && <FailurePanel section="download" failure={s.download.failure} busy={s.download.busy} retry={() => { void s.downloadObject(s.download.key!) }} back={backObjects} backLabel={t('backObjects')} />}
           {cursor && <Action busy={s.objects.busy} onClick={() => { void s.loadObjects(bucket, cursor) }}>{t(s.objects.busy ? 'loading' : 'next')}</Action>}
         </>}
         {s.objectKey && <section className="min-w-0 space-y-4" aria-label={t('metadata')}>
@@ -89,5 +101,12 @@ export function Detail({ state: s }: { state: StorageState }) {
       </TabsPanel>
       <TabsPanel value="multipart" className="min-w-0"><Empty title={t('unsupported')} description={t('unsupportedDescription')} /></TabsPanel>
     </Tabs>
+    {deleting && <DeleteDialog key={deleting} name={deleting}
+      copy={{ title: t('deleteObjectTitle', { key: deleting }), impact: t('deleteObjectImpact'), typedName: t('deleteObjectTypedName', { key: deleting }), cancel: t('cancel'), confirm: t('delete'), pending: t('deleting') }}
+      onDelete={() => deleteObject(bucket.resourceId, deleting)}
+      errorMessage={(failure) => t(failure.status === 403 ? 'deleteObjectForbidden' : failure.status === 404 ? 'deleteObjectMissing' : 'deleteObjectError')}
+      onDeleted={() => { setDeleting(null); s.forgetObject(deleting) }}
+      onClose={(stale) => { setDeleting(null); if (stale) s.forgetObject(deleting, false) }}
+      finalFocus={() => deleteOpener.current?.isConnected ? deleteOpener.current : (document.getElementById('storage-objects-heading') ?? true)} />}
   </section>
 }

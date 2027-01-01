@@ -1,4 +1,7 @@
 import { WorkspaceFailureState } from '../shell/WorkspaceRoleGate'
+import { RoleGuidance } from './consoleFunctions/RoleGuidance'
+import { sourceBuildBlocked, type FunctionInventory } from './consoleFunctions/api'
+import { useCopy as useFunctionCopy } from './consoleFunctions/copy'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link as RouterLink } from 'react-router-dom'
@@ -81,6 +84,8 @@ function findRetry(root: RefObject<HTMLElement | null>, label: string) {
 
 function FunctionsConsole({ tenantId, workspaceId }: { tenantId: string; workspaceId: string }) {
   const { t, i18n: language } = useCopy()
+  const { t: functionCopy } = useFunctionCopy()
+  const [buildPermissions, setBuildPermissions] = useState<Pick<FunctionInventory, 'canBuildFromSource' | 'sourceLanguages'>>()
   const { canMutate, canInvoke } = useFunctionPermissions(tenantId, workspaceId)
   const announce = useAnnounce(), toast = useToast()
   const feedback = useRef({ t, announce, toast })
@@ -99,6 +104,11 @@ function FunctionsConsole({ tenantId, workspaceId }: { tenantId: string; workspa
   const [listError, setListError] = useState<Failure | null>(null)
   const [selected, setSelected] = useState('')
   const [deploySpec, setDeploySpec] = useState('{"name":"hello","runtime":"nodejs","code":"module.exports=async()=>({ok:true})"}')
+  const parsedSpec = parseJsonObject(deploySpec)
+  const spec = parsedSpec.ok ? parsedSpec.value : {}
+  const execution = spec.execution as { runtime?: string } | undefined
+  const deployBlocked = listLoading || !canMutate || sourceBuildBlocked(buildPermissions, execution?.runtime ?? (typeof spec.runtime === 'string' ? (spec.runtime === 'nodejs' ? 'nodejs:20' : spec.runtime) : ''))
+
   const [input, setInput] = useState('{}')
   const [operation, setOperation] = useState<Operation | null>(null)
   const [deployValidation, setDeployValidation] = useState<Validation | null>(null)
@@ -117,6 +127,7 @@ function FunctionsConsole({ tenantId, workspaceId }: { tenantId: string; workspa
       const res = await (pending ?? listFunctions(workspaceId))
       if (!mounted.current || token !== sequence.current) return
       const next = res.items ?? []
+      setBuildPermissions(res)
       setItems(next)
       setSelected((current) => next.some((fn) => fn.resourceId === current) ? current : '')
     } catch (cause) {
@@ -198,7 +209,7 @@ function FunctionsConsole({ tenantId, workspaceId }: { tenantId: string; workspa
   }
 
   async function deploy(viaRetry = false) {
-    if (!canMutate) return
+    if (deployBlocked) return
     if (inFlight.current) return
     setDeployValidation(null)
     const parsed = parseJsonObject(deploySpec)
@@ -305,17 +316,17 @@ function FunctionsConsole({ tenantId, workspaceId }: { tenantId: string; workspa
       <div className="grid min-w-0 gap-6 lg:grid-cols-2">
         <section aria-labelledby="functions-data-deploy" className="min-w-0 space-y-3">
           <SectionHeader title={t('deployTitle')} description={null} count={undefined} actions={[]} as="h2" bordered={true} headingId="functions-data-deploy" />
+          {!listLoading && deployBlocked && <Text id="functions-data-deploy-denied">{!canMutate ? <RoleGuidance tenantId={tenantId} /> : functionCopy('write.sourceBuildNotAllowed')}</Text>}
           <Field invalid={deployInvalid} className="min-w-0">
             <FieldLabel htmlFor="functions-data-spec">{t('deploySpecLabel')}</FieldLabel>
-            <Textarea id="functions-data-spec" value={deploySpec} onChange={(event) => setDeploySpec(event.target.value)} invalid={deployInvalid} disabled={busy} rows={7} resize="vertical" size="md" className="min-w-0 font-mono" />
+            <Textarea id="functions-data-spec" value={deploySpec} onChange={(event) => setDeploySpec(event.target.value)} invalid={deployInvalid} disabled={busy || listLoading} rows={7} resize="vertical" size="md" className="min-w-0 font-mono" />
             <FieldDescription className="sr-only">{t('deploySpecHelp')}</FieldDescription>
           </Field>
           <div className="flex min-w-0 flex-wrap gap-2">
-            <Button aria-describedby={!canMutate ? 'functions-data-deploy-denied' : undefined} ref={deployButton} type="button" variant="primary" size="md" loading={false} disabled={busy || !canMutate} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} onClick={() => void deploy()}>{operation === 'deploy' ? t('deploying') : t('deploy')}</Button>
+            <Button aria-describedby={deployBlocked ? 'functions-data-deploy-denied' : undefined} ref={deployButton} type="button" variant="primary" size="md" loading={false} disabled={busy || deployBlocked} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} onClick={() => void deploy()}>{operation === 'deploy' ? t('deploying') : t('deploy')}</Button>
             <Button type="button" variant="secondary" size="md" loading={false} disabled={busy} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focus} onClick={formatSpec}>{t('format')}</Button>
           </div>
           <Validations validation={deployValidation} id="functions-data-deploy-validation" />
-          {!canMutate && <Text id="functions-data-deploy-denied">{t('mutationRoleRequired')}</Text>}
           <div ref={deployPanel}>{deployError ? <FailurePanel failure={deployError} kind="deploy" retry={() => void deploy(true)} retrying={operation === 'deploy'} /> : null}</div>
         </section>
         <section aria-labelledby="functions-data-invoke" className="min-w-0 space-y-3">
@@ -333,7 +344,7 @@ function FunctionsConsole({ tenantId, workspaceId }: { tenantId: string; workspa
           {invokeUnavailable && <Text id="functions-data-invoke-unavailable">{t(selectedFunction ? 'invokeUnavailable' : 'selectToInvoke')}</Text>}
           {preparation && <div role="status" data-testid="functions-data-preparing"><Text variant="body" tone="muted">{t(preparation.key, preparation.values)}</Text></div>}
           {failedBuild?.previousVersionServing && failedBuild.message && <div role="status" data-testid="functions-data-build-failed"><Text variant="body" tone="muted">{failedBuild.message}</Text></div>}
-          {!canInvoke && <Text id="functions-data-invoke-denied">{t('invokeRoleRequired')}</Text>}
+          {!canInvoke && <Text id="functions-data-invoke-denied"><RoleGuidance tenantId={tenantId} action="invoke" /></Text>}
           <Validations validation={invokeValidation} id="functions-data-invoke-validation" />
         </section>
       </div>

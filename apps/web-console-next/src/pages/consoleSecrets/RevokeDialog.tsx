@@ -33,7 +33,7 @@ export function RevokeDialog({ row, trigger, onClose }: { row: SecretRow; trigge
   const terminal = failure?.status === 403 || failure?.status === 404
   const close = <AlertDialogCancel disabled={pending} className={focusRing}>{t(failure?.status === 404 ? 'backInventory' : 'close')}</AlertDialogCancel>
   return <AlertDialog open={open} onOpenChange={(next, event) => { if (!next && inFlight.current) { event.cancel(); return } setOpen(next) }} onOpenChangeComplete={(next) => { if (!next) onClose() }}>
-    <AlertDialogContent size="md" container={undefined} initialFocus={() => input.current} finalFocus={() => trigger} className="min-w-0 max-w-full wrap-anywhere">
+    <AlertDialogContent size="md" container={undefined} initialFocus={() => input.current} finalFocus={() => trigger} className="min-w-0 wrap-anywhere">
       <AlertDialogHeader tone="destructive" icon={undefined}>
         <AlertDialogTitle>{t('revokeTitle')}</AlertDialogTitle>
         <AlertDialogDescription>{t('revokeDescription', { name: row.name, version: row.currentVersion!.vaultVersion })}</AlertDialogDescription>

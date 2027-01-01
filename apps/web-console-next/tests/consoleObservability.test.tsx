@@ -57,7 +57,7 @@ test('workspace scope sends exactly overview, usage, the windowed series and the
   expect(screen.getByText(es.metrics.unlimited)).toBeVisible()
   // Legacy change 22072f17: a dimension the policy does not enforce says so.
   expect(screen.getByText(es.metrics.notEnforced)).toBeVisible()
-  expect(screen.getByRole('link', { name: 'Límite duro superado. Ver cuotas.' })).toHaveAttribute('href', '/console/quotas')
+  expect(screen.getByRole('link', { name: es.postureLink.replace('{scope}', es.workspacePostureLabel).replace('{label}', es.posture.critical) })).toHaveAttribute('href', '/console/quotas')
   expect(screen.getByText('2.0 KB de 8.0 KB')).toBeVisible()
 })
 
@@ -436,4 +436,17 @@ test('the parity registry matches every request the page sends and coexists with
   // The landing suites register these reads next to their own page endpoints without collisions.
   expect(() => createEndpointRegistry(endpoints, () => ({}), { ...myPlanEndpoints, ...observabilityEndpoints })).not.toThrow()
   expect(() => createEndpointRegistry(endpoints, () => ({}), loginManifest.endpoints!)).not.toThrow()
+})
+
+test('workspace equality and unavailable readings agree with quota states', async () => {
+  setup({ [`GET ${workspace}/overview`]: { overallPosture: 'critical', dimensions: [
+    { dimensionId: 'max_workspaces', displayName: 'Workspaces', hardLimit: 3, measuredValue: 3 },
+    { dimensionId: 'storage.bytes', displayName: 'Storage', hardLimit: 100, measuredValue: 0, freshnessStatus: 'unavailable' },
+  ] } })
+  open(); await screen.findByRole('heading', { name: 'Workspaces' })
+  expect(screen.getByText(es.metrics.atLimit)).toBeVisible()
+  expect(screen.queryByText(es.metrics.exceeded)).not.toBeInTheDocument()
+  expect(screen.getByText(es.metrics.noData)).toBeVisible()
+  expect(screen.queryByText('0% usado')).not.toBeInTheDocument()
+  expect(screen.getByText(es.workspacePostureLabel)).toBeVisible()
 })

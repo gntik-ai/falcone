@@ -10,17 +10,17 @@ const runtime = read('apps/control-plane/route-map.runtime.json');
 const openapi = read('apps/control-plane-executor/openapi/control-plane.openapi.json');
 
 // Only the two handlers used by this walkthrough that the executor OpenAPI omits.
-// Each citation is checked against the exact declaration at the current source line.
+// Each citation is the exact declaration, found once in the source, so unrelated edits cannot move it.
 const executorSource = 'apps/control-plane-executor/src/runtime/server.mjs';
 const exceptions = [
   {
     method: 'POST', path: '/v1/flows/workspaces/{workspaceId}/flows/{flowId}/executions',
-    source: executorSource, line: 810,
+    source: executorSource,
     declaration: "['POST', new RegExp(`${fl}/([^/]+)/executions$`), `${templates.fl}/{flowId}/executions`, ([w, f], c) =>",
   },
   {
     method: 'DELETE', path: '/v1/flows/workspaces/{workspaceId}/flows/{flowId}',
-    source: executorSource, line: 798,
+    source: executorSource,
     declaration: "['DELETE', new RegExp(`${fl}/([^/]+)$`), `${templates.fl}/{flowId}`, ([w, f], c) =>",
   },
 ];
@@ -56,12 +56,12 @@ function requestViolations(markdown, runtimeJson, openapiJson) {
 
 function citationViolations(server, openapiJson) {
   const paths = JSON.parse(openapiJson).paths;
-  const lines = server.split('\n');
+  const lines = server.split('\n').map(line => line.trim());
   return exceptions.flatMap(entry => {
-    const citation = `${entry.source}:${entry.line}`;
+    const citation = `${entry.source}: ${entry.method} ${entry.path}`;
     const errors = [];
     if (paths[entry.path]?.[entry.method.toLowerCase()]) errors.push(`${citation}: exception is now declared in OpenAPI`);
-    if (lines[entry.line - 1]?.trim() !== entry.declaration) errors.push(`${citation}: handler declaration drifted`);
+    if (lines.filter(line => line === entry.declaration).length !== 1) errors.push(`${citation}: handler declaration drifted`);
     return errors;
   });
 }
@@ -194,7 +194,11 @@ test('allow-list citations point to current executor regexes and operations abse
   assert.deepEqual(citationViolations(server, openapi), []);
   assert.ok(server.includes("const fl = '^/v1/flows/workspaces/([^/]+)/flows';"));
   assert.ok(server.includes("fl: '/v1/flows/workspaces/{workspaceId}/flows',"));
-  assert.ok(citationViolations(`\n${server}`, openapi).length > 0, 'line drift must fail');
+  assert.deepEqual(citationViolations(`\n${server}`, openapi), [], 'moved lines keep their citation');
+  const { declaration } = exceptions[0];
+  for (const changed of [server.replace(declaration, ''), `${server}\n${declaration}`]) {
+    assert.ok(citationViolations(changed, openapi).length > 0, 'a missing or repeated declaration must fail');
+  }
   const updatedOpenapi = JSON.parse(openapi);
   updatedOpenapi.paths[exceptions[0].path].post = {};
   assert.ok(citationViolations(server, JSON.stringify(updatedOpenapi)).some(error => error.includes('now declared')));

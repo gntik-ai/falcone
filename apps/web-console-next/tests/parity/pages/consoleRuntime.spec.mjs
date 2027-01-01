@@ -17,7 +17,9 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
     });
     test('action', async ({ parity }) => {
       await parity.open(manifest.route);
-      const link = parity.page.locator('.console-runtime a');
+      const copy = locale === 'es' ? es : en;
+      const link = parity.page.getByRole('link', { name: copy.inspectFunctions, exact: true });
+      await expect(parity.page.getByRole('link', { name: copy.inspectHostedMcp, exact: true })).toHaveAttribute('href', '/console/mcp/servers');
       await expect(link).toHaveAttribute('href', '/console/functions');
       await link.focus(); await expect(link).toBeFocused();
     });

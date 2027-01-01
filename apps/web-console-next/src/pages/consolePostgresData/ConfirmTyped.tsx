@@ -26,7 +26,7 @@ export function ConfirmTyped({ title, description, consequences, expected, confi
     try { await onConfirm() } finally { inFlight.current = false; setPending(false); setOpen(false) }
   }
   return <AlertDialog open={open} onOpenChange={(next, event) => { if (!next && inFlight.current) { event.cancel(); return } setOpen(next) }} onOpenChangeComplete={(next) => { if (!next) onClose() }}>
-    <AlertDialogContent size="md" container={undefined} initialFocus={() => input.current} finalFocus={() => trigger?.isConnected ? trigger : true} className="min-w-0 max-w-full wrap-anywhere" data-testid="pgdata-confirm">
+    <AlertDialogContent size="md" container={undefined} initialFocus={() => input.current} finalFocus={() => trigger?.isConnected ? trigger : true} className="min-w-0 wrap-anywhere" data-testid="pgdata-confirm">
       <AlertDialogHeader tone="destructive" icon={undefined}>
         <AlertDialogTitle>{title}</AlertDialogTitle>
         <AlertDialogDescription>{description}</AlertDialogDescription>

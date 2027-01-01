@@ -508,6 +508,10 @@
       "service_account.admin",
       "service_account.credentials.issue",
       "service_account.credentials.revoke"
+    ],
+    "flow": [
+      "flow.read",
+      "flow.run"
     ]
   },
   "resource_semantics": [
@@ -744,7 +748,9 @@
           "tenant.quota.read",
           "tenant.overview.read",
           "workspace.quota.read",
-          "workspace.overview.read"
+          "workspace.overview.read",
+          "flow.read",
+          "flow.run"
         ],
         "denied_actions": []
       },
@@ -828,7 +834,9 @@
           "workspace.overview.read",
           "database.admin",
           "bucket.admin",
-          "topic.admin"
+          "topic.admin",
+          "flow.read",
+          "flow.run"
         ],
         "denied_actions": [
           "function.admin",
@@ -877,7 +885,9 @@
           "workspace.overview.read",
           "database.admin",
           "bucket.admin",
-          "topic.admin"
+          "topic.admin",
+          "flow.read",
+          "flow.run"
         ],
         "denied_actions": [
           "tenant.suspend",
@@ -908,7 +918,8 @@
           "tenant.effective_permissions.read",
           "tenant.ownership_transfers.read",
           "workspace.read",
-          "app.templates.read"
+          "app.templates.read",
+          "flow.read"
         ],
         "denied_actions": [
           "tenant.update",
@@ -943,7 +954,8 @@
           "service_account.admin",
           "service_account.rotate",
           "service_account.credentials.issue",
-          "service_account.credentials.revoke"
+          "service_account.credentials.revoke",
+          "flow.run"
         ]
       },
       {
@@ -956,7 +968,8 @@
           "tenant.effective_permissions.read",
           "tenant.ownership_transfers.read",
           "workspace.read",
-          "app.templates.read"
+          "app.templates.read",
+          "flow.read"
         ],
         "denied_actions": [
           "tenant.update",
@@ -991,7 +1004,8 @@
           "service_account.rotate",
           "service_account.admin",
           "service_account.credentials.issue",
-          "service_account.credentials.revoke"
+          "service_account.credentials.revoke",
+          "flow.run"
         ]
       }
     ],
@@ -1030,7 +1044,9 @@
           "database.rpc.execute",
           "database.admin_sql.execute",
           "function.audit.read",
-          "workspace.audit.export"
+          "workspace.audit.export",
+          "flow.read",
+          "flow.run"
         ],
         "denied_actions": [
           "tenant.members.manage",
@@ -1071,7 +1087,9 @@
           "database.rpc.execute",
           "database.admin_sql.execute",
           "function.audit.read",
-          "workspace.audit.export"
+          "workspace.audit.export",
+          "flow.read",
+          "flow.run"
         ],
         "denied_actions": [
           "tenant.members.manage",
@@ -1100,7 +1118,9 @@
           "app.attribute_mappers.manage",
           "app.templates.read",
           "database.rpc.execute",
-          "workspace.usage.read"
+          "workspace.usage.read",
+          "flow.read",
+          "flow.run"
         ],
         "denied_actions": [
           "workspace.members.manage",
@@ -1136,7 +1156,8 @@
           "function.invoke",
           "app.read",
           "service_account.read",
-          "service_account.rotate"
+          "service_account.rotate",
+          "flow.read"
         ],
         "denied_actions": [
           "workspace.update",
@@ -1150,7 +1171,8 @@
           "app.deploy",
           "service_account.admin",
           "service_account.credentials.issue",
-          "service_account.credentials.revoke"
+          "service_account.credentials.revoke",
+          "flow.run"
         ]
       },
       {
@@ -1166,7 +1188,8 @@
           "function.read",
           "app.read",
           "service_account.read",
-          "workspace.audit.export"
+          "workspace.audit.export",
+          "flow.read"
         ],
         "denied_actions": [
           "workspace.update",
@@ -1178,7 +1201,8 @@
           "service_account.rotate",
           "service_account.admin",
           "service_account.credentials.issue",
-          "service_account.credentials.revoke"
+          "service_account.credentials.revoke",
+          "flow.run"
         ]
       },
       {
@@ -1194,7 +1218,8 @@
           "app.read",
           "service_account.read",
           "app.federation.read",
-          "app.templates.read"
+          "app.templates.read",
+          "flow.read"
         ],
         "denied_actions": [
           "workspace.update",
@@ -1213,7 +1238,8 @@
           "app.attribute_mappers.manage",
           "app.logout.manage",
           "database.rpc.execute",
-          "database.admin_sql.execute"
+          "database.admin_sql.execute",
+          "flow.run"
         ]
       },
       {
@@ -1250,7 +1276,8 @@
           "service_account.admin",
           "service_account.credentials.issue",
           "service_account.credentials.revoke",
-          "database.admin_sql.execute"
+          "database.admin_sql.execute",
+          "flow.run"
         ]
       }
     ]

@@ -2023,6 +2023,13 @@
       "StoragePresignedUrlRequest": {
         "additionalProperties": false,
         "properties": {
+          "disposition": {
+            "description": "For a download URL, ask the object store to answer with Content-Disposition: attachment.",
+            "enum": [
+              "attachment"
+            ],
+            "type": "string"
+          },
           "operation": {
             "description": "The single S3 operation the presigned URL authorizes.",
             "enum": [

@@ -8,8 +8,9 @@ const routeTable = readFileSync(new URL('../../deploy/kind/apisix/apisix.yaml', 
 const route = (id) => {
   const start = routeTable.indexOf(`  - id: "${id}"\n`);
   assert.notEqual(start, -1, `missing route ${id}`);
-  const end = routeTable.indexOf('\n  - id: ', start + 1);
-  return routeTable.slice(start, end < 0 ? undefined : end);
+  // A comment at route indentation introduces the next route, so the block ends before it.
+  const length = routeTable.slice(start + 1).search(/\n  (?:- id: |#)/);
+  return routeTable.slice(start, length < 0 ? undefined : start + 1 + length);
 };
 const priority = (block) => Number(block.match(/priority: (\d+)/)[1]);
 const methods = (block) => {
@@ -143,7 +144,7 @@ test('only POST on the tables collection is opened to the executor for signed-in
   const collection = '/v1/postgres/databases/database-example/schemas/public/tables';
   assert.deepEqual(methods(create), ['POST']);
   const plugins = (block) => block.split('    plugins:\n')[1];
-  assert.equal(plugins(create), plugins(route('2005-data')).replace(/\n  # Create a table[\s\S]*$/, ''),
+  assert.equal(plugins(create), plugins(route('2005-data')),
     'same verification, limits, header stripping and upstream as 2005-data');
   for (const headers of [{ authorization: 'Bearer test-token' }, {}, { authorization: 'Bearer invalid' }]) {
     assert.equal(selectRoute('POST', collection, headers)?.id, '2005-tables');
@@ -158,8 +159,27 @@ test('only POST on the tables collection is opened to the executor for signed-in
     ...['GET', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'].map((method) => [method, collection]),
   ];
   for (const [method, uri] of others) assert.equal(selectRoute(method, uri)?.id, '2005', `${method} ${uri}`);
-  assert.deepEqual(routes.filter(({ id }) => id !== '2005-tables' && vars(route(id))
+  assert.deepEqual(routes.filter(({ id }) => !['2005-tables', '2005-table-delete'].includes(id) && vars(route(id))
     .some(([, , pattern]) => pattern.includes('postgres/databases'))), []);
+});
+
+test('only DELETE of one table is also opened to the executor for signed-in users (#2400)', () => {
+  const remove = route('2005-table-delete');
+  const collection = '/v1/postgres/databases/database-example/schemas/public/tables';
+  const table = `${collection}/table-example`;
+  assert.deepEqual(methods(remove), ['DELETE']);
+  const plugins = (block) => block.split('    plugins:\n')[1];
+  assert.equal(plugins(remove), plugins(route('2005-tables')));
+  for (const headers of [{ authorization: 'Bearer test-token' }, {}, { authorization: 'Bearer invalid' }]) {
+    assert.equal(selectRoute('DELETE', table, headers)?.id, '2005-table-delete');
+  }
+  assert.equal(selectRoute('DELETE', table, { apikey: 'flc_test_only' })?.id, '2005-key');
+  for (const [method, uri] of [
+    ['GET', table], ['PUT', table], ['PATCH', table], ['POST', table], ['DELETE', collection],
+    ['DELETE', `${table}/`], ['DELETE', `${table}/columns/column-example`],
+    ['DELETE', '/v1/postgres/databases/database-example'],
+    ['DELETE', '/v1/postgres/databases/database-example/schemas/public'],
+  ]) assert.equal(selectRoute(method, uri)?.id, '2005', `${method} ${uri}`);
 });
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url));

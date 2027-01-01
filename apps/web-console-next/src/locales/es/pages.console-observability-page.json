@@ -8,14 +8,17 @@
   "tabMetrics": "Métricas",
   "tabAudit": "Auditoría",
   "postureLabel": "Postura de cuotas",
-  "postureLink": "{label}. Ver cuotas.",
+  "postureLink": "{scope}: {label}. Ver cuotas.",
   "posture": {
     "within_limit": "Dentro del límite",
     "warning_threshold_reached": "Umbral de advertencia",
     "hard_limit_breached": "Límite duro superado",
     "soft_limit_breached": "Límite blando superado",
     "exceeded": "Superado",
-    "unknown": "Desconocido"
+    "unknown": "Desconocido",
+    "critical": "Límite superado",
+    "warning": "En el límite o cerca",
+    "healthy": "Dentro del límite (dimensiones medidas)"
   },
   "metrics": {
     "section": "Métricas de la organización",
@@ -54,7 +57,9 @@
     "quotasLink": "Ver cuotas de la organización",
     "usage": "{used} de {limit}",
     "usageNoLimit": "{used} usados",
-    "meterLabel": "Uso de {dimension}"
+    "meterLabel": "Uso de {dimension}",
+    "atLimit": "En el límite",
+    "noData": "Datos no disponibles"
   },
   "series": {
     "title": "Solicitudes de API",
@@ -181,5 +186,7 @@
     "details": "Detalles"
   },
   "backToOverview": "Volver a la vista general",
-  "close": "Cerrar"
+  "close": "Cerrar",
+  "workspacePostureLabel": "Estado de cuotas del espacio de trabajo",
+  "organizationPostureLabel": "Estado de cuotas de la organización"
 }

@@ -45,7 +45,7 @@ export function ConfirmTyped({ title, description, consequences, expected, confi
     return () => cancelAnimationFrame(frame)
   }, [failure])
   return <AlertDialog open={open} onOpenChange={(next, event) => { if (!next && inFlight.current) { event.cancel(); return } setOpen(next) }} onOpenChangeComplete={(next) => { if (!next) onClose() }}>
-    <AlertDialogContent ref={popup} size="md" container={undefined} initialFocus={() => input.current} finalFocus={() => succeeded.current ? survivor() ?? true : trigger?.isConnected ? trigger : true} className="min-w-0 max-w-full wrap-anywhere" data-testid="mongodata-confirm">
+    <AlertDialogContent ref={popup} size="md" container={undefined} initialFocus={() => input.current} finalFocus={() => succeeded.current ? survivor() ?? true : trigger?.isConnected ? trigger : true} className="min-w-0 wrap-anywhere" data-testid="mongodata-confirm">
       <AlertDialogHeader tone="destructive" icon={undefined}>
         <AlertDialogTitle>{title}</AlertDialogTitle>
         <AlertDialogDescription>{description}</AlertDialogDescription>

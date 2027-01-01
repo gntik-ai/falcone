@@ -1,25 +1,26 @@
+import { formatDimensionValue, limitUsageStatus } from '../shared/quota'
 import { useTranslation } from 'react-i18next'
 import { EmptyState, Meter, StatusTag, Text } from '@gntik-ai/ui'
 import { DataTable, DescriptionListCard, type DataTableColumn } from '@gntik-ai/blocks'
 import type { EffectiveEntitlements, PlanStatus, QuantitativeLimit, TenantPlanAssignment } from './api'
-import { usageStatus, usageTones } from './format'
+import { usageTones } from './format'
 
 const planTones = { draft: 'neutral', active: 'success', deprecated: 'warning', archived: 'neutral' } as const
 
 function Consumption({ row }: { row: QuantitativeLimit }) {
   const { t } = useTranslation('pages.console-tenant-plan-page')
   const limit = row.effectiveValue ?? -1
-  const used = row.currentUsage ?? null
+  const state = limitUsageStatus(row)
+  const used = state === 'unknown' ? null : row.currentUsage ?? null
+  const format = (value: number) => formatDimensionValue(value, row)
   const name = row.displayLabel ?? row.dimensionKey
-  // Legacy ConsumptionBar: unlimited shows the raw usage, unknown usage shows no data.
-  if (limit === -1) return <Text as="span">{t('summary.unlimitedUsage', { used: used ?? t('summary.dash') })}</Text>
   if (used === null) return <Text as="span" tone="muted">{t('summary.noData')}</Text>
-  const label = t('summary.usageOf', { used, limit })
-  const over = limit > 0 ? used >= limit : used > 0
+  if (limit === -1) return <Text as="span">{t('summary.unlimitedUsage', { used: format(used) })}</Text>
+  const label = t('summary.usageOf', { used: format(used), limit: format(limit) })
+  const over = state === 'over_limit'
   return <div className="min-w-0 space-y-1">
     <Meter value={limit > 0 ? Math.min(used, limit) : over ? 1 : 0} min={0} max={limit > 0 ? limit : 1} size="sm" label={null} aria-label={t('summary.usageName', { dimension: name })}
-      aria-valuetext={label} valueLabel={label} hideValue={false} thresholds={{ warning: 80, destructive: 100 }} higherIsBetter={false} note={over ? t('usage.over_limit') : null} />
-    {row.usageStatus === 'unknown' && <Text as="span" tone="muted">{t('summary.noData')}</Text>}
+      aria-valuetext={label} valueLabel={label} hideValue={false} thresholds={{ warning: 80, destructive: state === 'over_limit' ? 100 : 101 }} higherIsBetter={false} note={over ? t('usage.over_limit') : null} />
   </div>
 }
 
@@ -38,11 +39,11 @@ export function Summary({ tenantId, assignment, entitlements }: { tenantId: stri
   ]
   const columns: DataTableColumn<QuantitativeLimit>[] = [
     { id: 'dimension', header: t('summary.dimension'), sortable: false, accessor: (row) => row.displayLabel ?? row.dimensionKey },
-    { id: 'limit', header: t('summary.limit'), sortable: false, accessor: (row) => (row.effectiveValue ?? -1) === -1 ? t('summary.unlimited') : String(row.effectiveValue) },
-    { id: 'origin', header: t('summary.origin'), sortable: false, accessor: () => t('summary.originPlan') },
+    { id: 'limit', header: t('summary.limit'), sortable: false, accessor: (row) => (row.effectiveValue ?? -1) === -1 ? t('summary.unlimited') : formatDimensionValue(row.effectiveValue!, row) },
+    { id: 'origin', header: t('summary.origin'), sortable: false, accessor: (row) => t(`summary.origin_${row.source ?? 'catalog_default'}`) },
     { id: 'consumption', header: t('summary.consumption'), sortable: false, cell: (row) => <Consumption row={row} /> },
     { id: 'usageStatus', header: t('summary.state'), sortable: false, cell: (row) => {
-      const value = usageStatus(row.usageStatus)
+      const value = limitUsageStatus(row)
       return <StatusTag status={value} label={t(`usage.${value}`)} statuses={{ [value]: { label: t(`usage.${value}`), tone: usageTones[value] } }} uppercase={false} />
     } },
   ]

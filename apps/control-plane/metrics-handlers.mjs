@@ -23,13 +23,13 @@ const ENTITLEMENTS = new URL('../../packages/provisioning-orchestrator/src/actio
 const WS_CONSUMPTION = '/repo/packages/provisioning-orchestrator/src/actions/workspace-consumption-get.mjs';
 
 // Normalized limit row -> posture/overview dimension (shared by quotas + observability).
-export function dimensionsFromLimits(limits) {
+export function dimensionsFromLimits(limits, measuredAt = nowIso()) {
   const dimensions = [];
   const breaches = [];
   for (const l of limits) {
     const hardLimit = typeof l.effectiveValue === 'number' && l.effectiveValue !== -1 ? l.effectiveValue : null;
-    const measured = typeof l.currentUsage === 'number' ? l.currentUsage : 0;
-    const known = Boolean(l.usageStatus) && l.usageStatus !== 'unknown';
+    const known = Number.isFinite(l.currentUsage) && Boolean(l.usageStatus) && l.usageStatus !== 'unknown';
+    const measured = known ? l.currentUsage : null;
     if (known && hardLimit != null && measured >= hardLimit) breaches.push(l.dimensionKey);
     dimensions.push({
       dimensionId: l.dimensionKey,
@@ -37,8 +37,10 @@ export function dimensionsFromLimits(limits) {
       policyMode: !ENFORCED_DIMENSION_KEYS.has(l.dimensionKey) ? 'not_enforced' : hardLimit == null ? 'unbounded' : 'enforced',
       hardLimit,
       softLimit: null,
+      unit: l.unit,
       measuredValue: measured,
-      remainingToHardLimit: hardLimit != null ? Math.max(0, hardLimit - measured) : null,
+      measuredAt: known ? measuredAt : null,
+      remainingToHardLimit: known && hardLimit != null ? Math.max(0, hardLimit - measured) : null,
       freshnessStatus: known ? 'fresh' : 'unavailable'
     });
   }
@@ -106,7 +108,7 @@ async function usage(ctx) {
   return ok(200, {
     measuredAt: nowIso(),
     dimensions: limits.map((l) => {
-      const value = typeof l.currentUsage === 'number' ? l.currentUsage : 0;
+      const value = l.usageStatus !== 'unknown' && Number.isFinite(l.currentUsage) ? l.currentUsage : null;
       return { dimensionId: l.dimensionKey, metricKey: l.dimensionKey, value, measuredValue: value, points: [] };
     })
   });

@@ -272,6 +272,17 @@ test('bbx-stor-io-presign-download: a download presigned URL is scoped to the bu
   assert.equal(u.searchParams.get('X-Amz-Expires'), '120');
 });
 
+test('bbx-stor-io-presign-attachment: a download URL asks for an attachment only when the caller does', async () => {
+  const pool = makeMockPool();
+  const sign = async (body) => new URL((await storagePresignObject(ctxFor({ bucketId: BUCKET_A, objectKey: 'media%2Fmy%20photo.png' }, { pool, body }))).body.url);
+  const attached = await sign({ operation: 'download', disposition: 'attachment' });
+  assert.equal(attached.searchParams.get('response-content-disposition'), "attachment; filename*=UTF-8''my%20photo.png");
+  assert.ok(attached.searchParams.get('X-Amz-Signature'));
+  for (const body of [{ operation: 'download' }, { operation: 'upload', disposition: 'attachment' }]) {
+    assert.equal((await sign(body)).searchParams.has('response-content-disposition'), false);
+  }
+});
+
 test('bbx-stor-io-presign-clamp: a TTL beyond the platform max is clamped (ttlClamped=true)', async () => {
   const pool = makeMockPool();
   const res = await storagePresignObject(ctxFor({ bucketId: BUCKET_A, objectKey: 'doc.txt' }, { pool, body: { operation: 'upload', ttlSeconds: 9999999 } }));

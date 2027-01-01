@@ -422,7 +422,7 @@ for (const driver of drivers) {
     const apiKeyStore = { async verifyKey(key) { return { keyId: key === 'flc_second' ? 'second' : 'first', tenantId: 'tenant', workspaceId: 'ws', dbRole: 'falcone_service', scopes: key === 'flc_read' ? ['data:read'] : ['data:read', 'data:write'] }; } };
     const server = createControlPlaneServer({ registry, llmExecutor: executor, apiKeyStore, logger: { error() {} } });
     const base = '/v1/workspaces/ws/llm/completions/batches';
-    const headers = { 'x-tenant-id': 'tenant', 'x-auth-subject': 'caller', 'x-workspace-id': 'ws' };
+    const headers = { 'x-actor-roles': 'workspace_admin', 'x-tenant-id': 'tenant', 'x-auth-subject': 'caller', 'x-workspace-id': 'ws' };
     const request = (method, path = base, body = {}, extra = {}) => httpRequest(server, { method, path, body: JSON.stringify(body), headers: { ...headers, ...extra } });
     try {
       for (const key of ['', 'short', 'invalid key', 'x'.repeat(129)]) {

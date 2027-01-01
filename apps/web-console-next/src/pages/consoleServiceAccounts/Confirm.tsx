@@ -38,7 +38,7 @@ export function ConfirmDialog({ action, account, open, pending, failure, onConfi
   // Reintentar resends the destructive request, so it needs the same exact name as the confirm button.
   const retry = () => { if (matches && !pending) onRetry() }
   return <AlertDialog open={open} onOpenChange={(next, event) => { if (!next && pending) { event.cancel(); return } if (!next) onClose() }} onOpenChangeComplete={(next) => { if (!next) onClosed() }}>
-    <AlertDialogContent size="md" aria-modal="true" container={undefined} initialFocus={() => input.current} finalFocus={finalFocus} className="min-w-0 max-w-full wrap-anywhere">
+    <AlertDialogContent size="md" aria-modal="true" container={undefined} initialFocus={() => input.current} finalFocus={finalFocus} className="min-w-0 wrap-anywhere">
       <AlertDialogHeader tone="destructive" icon={undefined}>
         <AlertDialogTitle>{t(`confirm.${action}.title`, { name })}</AlertDialogTitle>
         <AlertDialogDescription>{t(`confirm.${action}.description`)}</AlertDialogDescription>

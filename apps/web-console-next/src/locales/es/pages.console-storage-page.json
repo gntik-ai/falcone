@@ -182,5 +182,14 @@
   "workspaceLoadingDescription": "Consultando las áreas de trabajo accesibles de la organización activa.",
   "workspaceCreate": "Crear área de trabajo",
   "workspaceDenied": "Esta organización todavía no tiene áreas de trabajo. Pide a un propietario o administrador de la organización (o del área de trabajo) que cree la primera.",
-  "workspacePlaceholder": "Selecciona un área de trabajo…"
+  "workspacePlaceholder": "Selecciona un área de trabajo…",
+  "downloadObject": "Descargar {key}",
+  "deleteObject": "Eliminar archivo {key}",
+  "deleteObjectTitle": "¿Eliminar el archivo {key}?",
+  "deleteObjectImpact": "El archivo se elimina del bucket. Esta acción no se puede deshacer.",
+  "deleteObjectTypedName": "Escribe {key} para confirmar",
+  "deleteObjectForbidden": "No tienes permiso para eliminar este archivo.",
+  "deleteObjectMissing": "Este archivo ya no existe.",
+  "deleteObjectError": "No se pudo eliminar el archivo. Inténtalo de nuevo.",
+  "objectDeleted": "Archivo {key} eliminado."
 }

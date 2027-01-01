@@ -140,6 +140,11 @@
     "confirming": "Eliminar…"
   },
   "write": {
+    "platformRoleRequired": "El acceso a la plataforma no permite desplegar en esta área de trabajo. En Miembros y roles de la organización, asigna workspace_admin o workspace_developer para esta área de trabajo a una cuenta de esta organización y después inicia sesión con esa cuenta.",
+
+    "membersLink": "Miembros y roles de la organización",
+    "sourceBuildNotAllowed": "La compilación de una Function desde código fuente está limitada a los probadores designados para esta instalación. Pide al administrador de la instalación que añada tu nombre de usuario.",
+
     "blocked": "Escritura bloqueada.",
     "provisioning": "Las acciones de escritura están deshabilitadas mientras la función termina de aprovisionarse.",
     "degraded": "Las acciones de escritura están deshabilitadas porque el aprovisionamiento de la función está degradado.",
@@ -148,6 +153,7 @@
     "deletion_pending": "Las acciones de escritura están deshabilitadas porque la eliminación de la función está pendiente de limpieza.",
     "disabled": "Las acciones de escritura están deshabilitadas porque el entorno está deshabilitado.",
     "deploying": "Las acciones de escritura están deshabilitadas mientras se despliega la función.",
+    "adminRoleRequired": "Asígnate workspace_admin o workspace_developer para esta área de trabajo en Miembros y roles de la organización y vuelve a iniciar sesión antes de desplegar.",
     "roleRequired": "Requiere workspace_owner, workspace_admin o workspace_developer vinculado a esta área de trabajo. Pide a un propietario o administrador de la organización que te asigne uno de estos roles del área de trabajo."
   },
   "fields": {
@@ -353,7 +359,9 @@
     "viewActivation": "Ver activación",
     "inlineResult": "Resultado de la invocación",
     "inlineLogs": "Registros de la invocación",
-    "denied": "Requiere workspace_owner, workspace_admin, workspace_developer, workspace_operator, service_account, workspace_service_account o developer_external con acceso a esta área de trabajo. Pide a un propietario o administrador de la organización que te asigne el rol y acceso al área de trabajo.",
+    "denied": "Para invocar una Function, pide a un propietario o administrador de la organización que te asigne workspace_admin, workspace_developer o workspace_operator para esta área de trabajo.",
+    "adminRoleRequired": "Para invocar una Function, asígnate workspace_admin, workspace_developer o workspace_operator para esta área de trabajo en Miembros y roles de la organización y vuelve a iniciar sesión.",
+    "platformRoleRequired": "Para invocar una Function, asigna a una cuenta de esta organización workspace_admin, workspace_developer o workspace_operator para esta área de trabajo en Miembros y roles de la organización e inicia sesión con esa cuenta.",
     "selectFirst": "Selecciona una función del inventario para invocarla."
   },
   "form": {

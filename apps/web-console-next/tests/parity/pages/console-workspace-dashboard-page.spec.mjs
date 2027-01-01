@@ -129,7 +129,9 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
       for (const index of [3, 4, 5, 6]) {
         const meter = rows.nth(index).getByRole('meter');
         expect(await meter.getAttribute('aria-valuenow')).toBe(await meter.getAttribute('aria-valuemax'));
-        await expect(rows.nth(index).getByText(copy.over_limit, { exact: true }).first()).toBeVisible();
+        const atLimit = index === 3 || index === 5;
+        await expect(rows.nth(index).getByText(atLimit ? copy.at_limit : copy.over_limit, { exact: true }).first()).toBeVisible();
+        if (atLimit) await expect(rows.nth(index).getByText(copy.over_limit, { exact: true })).toHaveCount(0);
       }
     });
     test('runtime-health', async ({ parity, server }) => {

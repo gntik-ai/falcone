@@ -181,7 +181,7 @@ async function s3(method, path, { query = {}, headers = {}, body, signal } = {})
 // (required for an upload PUT). The host comes from PUBLIC_ENDPOINT so the URL targets the
 // externally-routable gateway; the signature verifies because we sign the same host. The
 // SECRET never appears in the URL — only the derived HMAC signature does (standard SigV4).
-function presignS3Url(method, bucket, key, expiresSeconds) {
+function presignS3Url(method, bucket, key, expiresSeconds, responseParams = {}) {
   const url = new URL(PUBLIC_ENDPOINT);
   const host = url.host;
   const { amzDate, dateStamp } = amzDates();
@@ -192,7 +192,8 @@ function presignS3Url(method, bucket, key, expiresSeconds) {
     'X-Amz-Credential': `${ACCESS}/${scope}`,
     'X-Amz-Date': amzDate,
     'X-Amz-Expires': String(expiresSeconds),
-    'X-Amz-SignedHeaders': 'host'
+    'X-Amz-SignedHeaders': 'host',
+    ...responseParams
   };
   const canonicalQuery = Object.keys(queryParams).sort()
     .map((k) => `${enc(k)}=${enc(queryParams[k])}`).join('&');
@@ -933,7 +934,11 @@ async function storagePresignObject(ctx) {
   const ttlClamped = requestedTtl > PRESIGN_MAX_TTL_SECONDS;
   const ttlSeconds = ttlClamped ? PRESIGN_MAX_TTL_SECONDS : requestedTtl;
   const httpMethod = operation === 'upload' ? 'PUT' : 'GET';
-  const url = presignS3Url(httpMethod, bucket, key, ttlSeconds);
+  // A browser shows images and text instead of saving them unless the response says otherwise.
+  const responseParams = operation === 'download' && ctx.body?.disposition === 'attachment'
+    ? { 'response-content-disposition': `attachment; filename*=UTF-8''${enc(key.split('/').filter(Boolean).pop() ?? key)}` }
+    : {};
+  const url = presignS3Url(httpMethod, bucket, key, ttlSeconds, responseParams);
   const expiresAt = new Date(Date.now() + ttlSeconds * 1000).toISOString();
   return ok(200, { url, operation, bucketName: bucket, objectKey: key, expiresAt, ttlSeconds, ttlClamped });
 }

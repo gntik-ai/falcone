@@ -59,7 +59,7 @@ export function KeyPanel({ target, onError }: { target: Target; onError: (messag
       <Button type="button" variant="primary" size="md" loading={false} disabled={issuing} iconOnly={false} icon={undefined} trailingIcon={undefined} className={focusRing} onClick={(event) => void issue(event.currentTarget)}>{t('keys.issueAnon')}</Button>
     </div>
     <Dialog open={open} modal={true} onOpenChange={(next) => { if (!next) setOpen(false) }} onOpenChangeComplete={(next) => { if (!next) { previewToken.current++; previewing.current = false; setIssued(null); setSnippetCopied(null); setPreview(idle) } }}>
-      <DialogContent aria-modal="true" size="lg" presentation="responsive" showClose={false} closeLabel={t('close')} container={undefined} initialFocus={true} finalFocus={() => opener.current?.isConnected ? opener.current : true} className="min-w-0 max-w-full wrap-anywhere" data-testid="mongodata-reveal">
+      <DialogContent aria-modal="true" size="lg" presentation="responsive" showClose={false} closeLabel={t('close')} container={undefined} initialFocus={true} finalFocus={() => opener.current?.isConnected ? opener.current : true} className="min-w-0 wrap-anywhere" data-testid="mongodata-reveal">
         <DialogHeader>
           <DialogTitle>{t('keys.revealTitle')}</DialogTitle>
           <DialogDescription>{t('keys.revealDescription')}</DialogDescription>

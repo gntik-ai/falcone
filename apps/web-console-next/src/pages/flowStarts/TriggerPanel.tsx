@@ -116,6 +116,7 @@ export function TriggerPanel({ nativeFlow = true, workspaceId, flowId, definitio
   const errorsFor = (index: number) => mappedErrors.filter(error => error.path === `/triggers/${index}` || error.path?.startsWith(`/triggers/${index}/`) || error.path === `triggers[${index}]` || error.path?.startsWith(`triggers[${index}].`) || error.path?.startsWith(`triggers.${index}.`))
   const rows = useRef<{ trigger: FlowTrigger; key: number }[]>([])
   const nextKey = useRef(0)
+  if (!canRun) return <section aria-label={t('title')}><h2>{t('title')}</h2><p>{t('readonly')}</p></section>
   const previous = [...rows.current]
   rows.current = triggers.map(trigger => {
     const index = previous.findIndex(row => row.trigger === trigger || triggerSignature(row.trigger) === triggerSignature(trigger))
@@ -138,9 +139,8 @@ export function TriggerPanel({ nativeFlow = true, workspaceId, flowId, definitio
     onChange({ ...definition, triggers: triggers.filter((_, i) => i !== index) })
   }
   return <section aria-label={t('title')} className="min-w-0 space-y-3 wrap-anywhere"><h2>{t('title')}</h2><p>{t('manual')}</p>{invalid && !controlledDrafts && <p role="alert">{t('invalidMatches')}</p>}
-    {!canRun && <p>{t('readonly')}</p>}
     {aliases ? <p>{t('unsupported', { name: t('aliases') })}</p> : triggers.map((trigger, index) => !editableTrigger(trigger) ? <p key={index}>{t('unsupported', { name: typeof trigger?.kind === 'string' ? trigger.kind : t('unknown') })}</p> : <fieldset key={rows.current[index].key} className="min-w-0 space-y-2 rounded border p-2"><legend>{t(trigger.kind)}</legend>
-      {trigger.kind === 'cron' && <ScheduleEditor nativeFlow={nativeFlow} fieldErrors={errorsFor(index)} workspaceId={workspaceId} flowId={flowId} trigger={trigger} disabled={!canRun} onChange={value => change(index, value)} />}
+      {trigger.kind === 'cron' && <ScheduleEditor nativeFlow={nativeFlow} fieldErrors={errorsFor(index)} workspaceId={workspaceId} flowId={flowId} trigger={trigger} disabled={false} onChange={value => change(index, value)} />}
       {trigger.kind === 'platform-event' && <EventEditor matches={currentDrafts[index] ? currentDrafts[index].matches : Object.entries(trigger.filter ?? {}).map(([field, value]) => ({ field, text: JSON.stringify(value) }))} onMatches={matches => {
         let nextTrigger = trigger
         if (!invalidStartDrafts({ 0: { matches, signature: undefined } })) {
@@ -148,11 +148,11 @@ export function TriggerPanel({ nativeFlow = true, workspaceId, flowId, definitio
           change(index, nextTrigger)
         }
         setDrafts({ ...currentDrafts, [index]: { signature: triggerSignature(nextTrigger), matches } })
-      }} fieldErrors={errorsFor(index)} workspaceId={workspaceId} trigger={trigger} disabled={!canRun} onChange={value => change(index, value)} />}
-      {trigger.kind === 'webhook' && <label className="block">{t('path')}<Input disabled={!canRun} aria-label={t('path')} value={trigger.path ?? ''} aria-invalid={errorsFor(index).some(error => error.path?.endsWith('path'))} aria-describedby={errorsFor(index).some(error => error.path?.endsWith('path')) ? `${flowId}-${index}-path-error` : undefined} onChange={event => change(index, { ...trigger, path: event.target.value })} /><span>{t('publishFirst')}</span>{errorsFor(index).filter(error => error.path?.endsWith('path')).map((error, i) => <span key={i} id={`${flowId}-${index}-path-error`} role="alert">{error.message}</span>)}</label>}
+      }} fieldErrors={errorsFor(index)} workspaceId={workspaceId} trigger={trigger} disabled={false} onChange={value => change(index, value)} />}
+      {trigger.kind === 'webhook' && <label className="block">{t('path')}<Input aria-label={t('path')} value={trigger.path ?? ''} aria-invalid={errorsFor(index).some(error => error.path?.endsWith('path'))} aria-describedby={errorsFor(index).some(error => error.path?.endsWith('path')) ? `${flowId}-${index}-path-error` : undefined} onChange={event => change(index, { ...trigger, path: event.target.value })} /><span>{t('publishFirst')}</span>{errorsFor(index).filter(error => error.path?.endsWith('path')).map((error, i) => <span key={i} id={`${flowId}-${index}-path-error`} role="alert">{error.message}</span>)}</label>}
       {errorsFor(index).filter(error => !/(?:\.|\/)(schedule|timezone|topic|eventType|filter|path)$/.test(error.path ?? '')).map((error, i) => <p role="alert" key={i}>{error.message}</p>)}
-      {canRun && <Button variant="ghost" onClick={() => remove(index)}>{t('remove')}</Button>}
+      <Button variant="ghost" onClick={() => remove(index)}>{t('remove')}</Button>
     </fieldset>)}
-    {canRun && !aliases && <div className="flex flex-wrap gap-2">{['cron', 'webhook', 'platform-event'].map(kind => <Button key={kind} variant="secondary" onClick={() => onChange({ ...definition, triggers: [...triggers, { kind, ...(kind === 'cron' ? { schedule: '0 * * * *', ...(nativeFlow ? { options: { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } } : {}) } : kind === 'webhook' ? { path: `hook-${hookNumber}` } : { topic: '' }) }] })}>{`${t('add')}: ${t(kind)}`}</Button>)}</div>}
+    {!aliases && <div className="flex flex-wrap gap-2">{['cron', 'webhook', 'platform-event'].map(kind => <Button key={kind} variant="secondary" onClick={() => onChange({ ...definition, triggers: [...triggers, { kind, ...(kind === 'cron' ? { schedule: '0 * * * *', ...(nativeFlow ? { options: { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } } : {}) } : kind === 'webhook' ? { path: `hook-${hookNumber}` } : { topic: '' }) }] })}>{`${t('add')}: ${t(kind)}`}</Button>)}</div>}
   </section>
 }

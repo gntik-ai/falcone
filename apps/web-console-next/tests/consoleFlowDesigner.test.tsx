@@ -19,10 +19,10 @@ import { chooseOption, login, strictFetch } from './shell-support'
 import i18n from '../src/i18n'
 import es from '../src/locales/es/pages.console-flow-designer-page.json'
 import en from '../src/locales/en/pages.console-flow-designer-page.json'
-const context = vi.hoisted(() => ({ value: {} as Record<string, unknown> }))
+const context = vi.hoisted(() => ({ value: {} as Record<string, unknown>, canRun: true }))
 const canvas = vi.hoisted(() => ({ ariaLabelConfig: {} as Partial<import('@xyflow/react').AriaLabelConfig>, nodes: [] as import('@xyflow/react').Node[], nodeKeyDown: vi.fn(), connect: (_connection: import('@xyflow/react').Connection) => {} }))
 vi.mock('../src/shell/context', () => ({ useConsoleContext: () => context.value }))
-vi.mock('../src/shell/permissions', () => ({ usePermissions: () => ({ can: (action: string) => action === 'flow.run' }) }))
+vi.mock('../src/shell/permissions', () => ({ usePermissions: () => ({ can: (action: string) => action === 'flow.run' && context.canRun }) }))
 vi.mock('../src/pages/consoleFlowDesigner/MonacoYamlSurface', () => ({ default: ({ value, onChange }: { value: string; onChange: (text: string) => void }) => {
   const previousValue = useRef(value)
   useEffect(() => {
@@ -58,7 +58,7 @@ function setup(routes: Record<string, unknown> = {}) {
 function Probe() { const location = useLocation(); return <output data-testid="location">{location.pathname}{JSON.stringify(location.state)}</output> }
 function open(path = '/console/flows/f1') { return render(<StrictMode><MemoryRouter initialEntries={[path]}><Routes><Route path="/console/flows/:flowId" element={<ConsoleFlowDesignerPage />} /><Route path="/missing" element={<ConsoleFlowDesignerPage />} /><Route path="/console/flows/:flowId/runs" element={<Probe />} /></Routes></MemoryRouter></StrictMode>) }
 async function ready() { await screen.findByRole('heading', { name: flowRecord.name }); await screen.findByTestId('flow-palette-item-synthetic-task') }
-beforeEach(() => { Object.defineProperty(Element.prototype, 'getAnimations', { configurable: true, value: () => [] }); login(); context.value = { activeWorkspaceId: 'synthetic-workspace', loading: false, workspaces: [], selectWorkspace: vi.fn() }; Object.assign(flowStoreState, { nodesDraggable: true, snapToGrid: false, snapGrid: [15, 15] }); flowStore.setState.mockClear(); canvas.nodeKeyDown.mockClear() })
+beforeEach(() => { context.canRun = true; Object.defineProperty(Element.prototype, 'getAnimations', { configurable: true, value: () => [] }); login(); context.value = { activeWorkspaceId: 'synthetic-workspace', loading: false, workspaces: [], selectWorkspace: vi.fn() }; Object.assign(flowStoreState, { nodesDraggable: true, snapToGrid: false, snapGrid: [15, 15] }); flowStore.setState.mockClear(); canvas.nodeKeyDown.mockClear() })
 afterEach(() => requests?.verify())
 
 test.each(['es', 'en'] as const)('ports the legacy header, all node kinds and history navigation in %s', async (locale) => {
@@ -962,4 +962,10 @@ test.each(['en', 'es'].flatMap(locale => ['canvas', 'side-by-side'].map(mode => 
   fireEvent.change(input(), { target: { value: '1.05' } })
   fireEvent.click(screen.getByTestId('save-draft-button'))
   await waitFor(() => expect(calls().find(call => call.method === 'PATCH')?.body.definition.triggers[0].filter).toEqual({ status: 1.05 }))
+})
+
+test('viewer permissions hide Run now and start settings in the designer', async () => {
+  context.canRun = false; setup(); open(); await ready()
+  expect(screen.queryByTestId('flow-run-now-button')).toBeNull()
+  expect(screen.queryByRole('textbox', { name: /Cron|Schedule|Programación/ })).toBeNull()
 })

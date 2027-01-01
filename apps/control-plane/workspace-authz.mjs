@@ -37,6 +37,9 @@ export function canAccessWorkspace(identity, record, actions, { allowUnmapped = 
   if (!record || (!allowUnmapped && (!record.tenant_id || !record.workspace_id))) return false;
   if (record.tenant_id && identity.tenantId === record.tenant_id
     && hasVerifiedTenantAdminRole(identity)) return true;
+  // Tenant-wide read capabilities do not grant membership in every workspace.
+  if (!identity.roles?.includes('platform_admin') && (identity.tenantId !== record.tenant_id
+    || !Array.isArray(identity.workspaceIds) || !identity.workspaceIds.includes(record.workspace_id))) return false;
   const scope = { tenantId: record.tenant_id, workspaceId: record.workspace_id };
   if (actions.some((action) => can(identity, action, scope))) return true;
   return Boolean(record.tenant_id && identity.tenantId === record.tenant_id && record.workspace_id

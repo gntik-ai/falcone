@@ -120,3 +120,23 @@ test.each(['es', 'en'] as const)('a tenant switch hides previous summaries durin
   expect(screen.getByRole('heading', { name: copy.empty.tenant.title })).toBeVisible()
   assertLinks()
 })
+
+test.each(['es', 'en'] as const)('formats backend count and bytes units without redundant suffixes and warns at the limit in %s', async (locale) => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'es' ? es : en
+  state.context.tenants = [{ ...overviewTenant, quotaProfile: { limits: [
+    { metricKey: 'max_workspaces', scope: 'tenant', used: 3, limit: 3, remaining: 0, unit: 'count' },
+    { metricKey: 'max_storage_bytes', scope: 'tenant', used: 5368709120, limit: 5368709120, remaining: 0, unit: 'bytes' },
+  ] } }]
+  render(<Overview />)
+  fireEvent.click(screen.getByRole('button', { name: copy.quota.disclosure }))
+  const meters = screen.getAllByRole('meter')
+  expect(meters).toHaveLength(2)
+  for (const meter of meters) {
+    expect(meter).toHaveAttribute('data-level', 'warning')
+    expect(meter).toHaveAttribute('aria-valuenow', '100')
+    expect(meter.getAttribute('aria-valuetext')).not.toMatch(/count|bytes/)
+  }
+  expect(meters[0]).toHaveAttribute('aria-valuetext', expect.stringContaining('3 / 3'))
+  expect(meters[1]).toHaveAttribute('aria-valuetext', expect.stringContaining('5.0 GB / 5.0 GB'))
+})
