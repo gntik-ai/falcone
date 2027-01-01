@@ -20,7 +20,7 @@ All calls use console-api requestConsoleSessionJson without changing shared code
 | Load/retry roles | GET /v1/iam/realms/{realm}/roles | page[size]=100 |
 | Open invite | GET /v1/metrics/tenants/{tenant}/quotas and /overview | none |
 | Open invite | GET /v1/metrics/workspaces/{workspace}/quotas and /overview | none |
-| Create user and reload | POST /v1/tenants/{tenant}/users | trimmed username/password, optional trimmed email, roles array |
+| Create user and reload | POST /v1/tenants/{tenant}/users | trimmed username, unchanged password, optional trimmed email, roles array |
 | Submit invite | POST /v1/tenants/{tenant}/invitations | exactly email, role, workspaceId; idempotent=true; wiz X-Request-Id |
 | Load/retry invitations (extra action 1) | GET /v1/tenants/{tenant}/invitations | none |
 | Revoke (extra action 2) | POST .../invitations/{id}/revocation | {} |
@@ -47,7 +47,7 @@ its existing per-attempt Idempotency-Key generation and preserved X-Request-Id.
 
 Revision 5's four steps, no message, exact POST and shared localized create/IAM
 5xx copy supersede the earlier blueprint text. Invitation lifecycle additions
-since blueprint are preserved, including masked/trimmed password, pending-only
+since blueprint are preserved, including masked password sent unchanged, pending-only
 revoke, non-accepted resend, legacy fragment proof and proof cleanup.
 
 ## Fixtures and evidence

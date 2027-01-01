@@ -159,7 +159,7 @@ export function useIamAccess(realm: string, notify: Notify) {
     if (!username) return false
     let created = false
     await mutate(async () => {
-      const response = await createIamUser(realm, { username, email: input.email?.trim() || undefined, temporaryPassword: input.temporaryPassword?.trim() || undefined, role: input.role?.trim() || undefined })
+      const response = await createIamUser(realm, { username, email: input.email?.trim() || undefined, temporaryPassword: input.temporaryPassword?.trim() ? input.temporaryPassword : undefined, role: input.role?.trim() || undefined })
       created = true
       const id = response?.userId ?? response?.id ?? null
       await loadCatalog({ preserveSelection: false, preferredUserId: id, focusKey: id ? `user-row-${id}` : 'create-user-username', success: { key: 'success.userCreated' } })
