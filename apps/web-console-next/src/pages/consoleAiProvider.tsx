@@ -4,6 +4,7 @@ import { ErrorPanel, PageHeader, TableSkeleton } from '@gntik-ai/blocks'
 import { canChangeAiProvider } from '../shell/aiProviderAccess'
 import { useConsoleContext } from '../shell/context'
 import { useSession } from '../shell/session'
+import { WorkspaceFailureState } from '../shell/WorkspaceRoleGate'
 import { listConnections, readProvider, readSecretNames, type Connection, type Provider } from './consoleAiProvider/api'
 import { Connections } from './consoleAiProvider/Connections'
 import { useCopy } from './consoleAiProvider/copy'
@@ -34,8 +35,8 @@ function Surface({ workspaceId }: { workspaceId: string }) {
   if (state.status === 'loading') return <section role="status" aria-label={t('loading')} aria-busy={true} className="min-w-0"><TableSkeleton rows={4} columns={1} label={t('loading')} className="min-w-0" /></section>
   if (state.status === 'failed') {
     const message = t(errorKey(state.failure))
-    return <ErrorPanel title={t('loadError')} message={message} code={state.failure.status ?? null} requestId="" details="" secondaryAction={null} titleAs="h2" announce={true} retryLabel={t('errorPanel.retry')} retrying={false} className="min-w-0" onRetry={() => { void load() }}
-      labels={{ title: t('loadError'), message, support: t('errorPanel.support'), retry: t('errorPanel.retry'), retrying: t('errorPanel.retrying'), retryingStatus: t('errorPanel.retrying'), requestId: t('errorPanel.requestId'), copyRequestId: t('errorPanel.copyRequestId'), copied: t('errorPanel.copied'), requestIdCopied: t('errorPanel.copied'), details: t('errorPanel.details') }} />
+    return <WorkspaceFailureState failure={state.failure} workspaceId={workspaceId}><ErrorPanel title={t('loadError')} message={message} code={state.failure.status ?? null} requestId="" details="" secondaryAction={null} titleAs="h2" announce={true} retryLabel={t('errorPanel.retry')} retrying={false} className="min-w-0" onRetry={() => { void load() }}
+      labels={{ title: t('loadError'), message, support: t('errorPanel.support'), retry: t('errorPanel.retry'), retrying: t('errorPanel.retrying'), retryingStatus: t('errorPanel.retrying'), requestId: t('errorPanel.requestId'), copyRequestId: t('errorPanel.copyRequestId'), copied: t('errorPanel.copied'), requestIdCopied: t('errorPanel.copied'), details: t('errorPanel.details') }} /></WorkspaceFailureState>
   }
   return <div className="min-w-0 space-y-8">
     <Spending workspaceId={workspaceId} writable={writable} onLimitChange={() => setLimitRevision((value) => value + 1)} />
