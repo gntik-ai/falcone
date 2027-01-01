@@ -128,6 +128,7 @@
     "UNIQUE_VIOLATION": "Ya existe una fila con el mismo valor único.",
     "NOT_NULL_VIOLATION": "Una columna obligatoria no tiene valor.",
     "FOREIGN_KEY_VIOLATION": "Los datos hacen referencia a una fila que no existe, o una fila sigue referenciada.",
+    "DEPENDENT_OBJECTS": "La base de datos rechazó el cambio porque otros objetos dependen de lo que se eliminaría.",
     "CHECK_VIOLATION": "Los datos no cumplen una regla de la tabla.",
     "DATA_EXCEPTION": "Un valor tiene un formato incorrecto o está fuera del rango de su columna.",
     "SYNTAX_OR_ACCESS": "La base de datos rechazó la operación por no ser válida o no estar permitida.",

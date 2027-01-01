@@ -423,6 +423,7 @@ function isStructuralWriteRequest(method, pathname) {
   if (/^\/v1\/flows\/workspaces\/[^/]+\/flows$/.test(pathname)) return method === 'POST';
   if (/^\/v1\/flows\/workspaces\/[^/]+\/flows\/[^/]+$/.test(pathname)) return method === 'PATCH' || method === 'DELETE';
   if (/^\/v1\/(flows\/workspaces\/[^/]+\/flows\/[^/]+\/versions|postgres\/databases\/[^/]+\/schemas\/[^/]+\/tables)$/.test(pathname)) return method === 'POST';
+  if (/^\/v1\/postgres\/databases\/[^/]+\/schemas\/[^/]+\/tables\/[^/]+$/.test(pathname)) return method === 'DELETE';
   return false;
 }
 
@@ -649,6 +650,8 @@ export function buildRoutes(registry, apiKeyStore, mongoExecutor, eventsExecutor
       runDdl(registry, 'schema', { databaseName: db, schemaName: c.body.schemaName ?? c.body.name }, c)],
     ['POST', new RegExp(`${ddl}/([^/]+)/tables$`), `${templates.ddl}/{schema}/tables`, ([db, s], c) =>
       runDdl(registry, 'table', { ...c.body, databaseName: db, schemaName: s }, c), { databaseOwnerScoped: true }], // path wins over body
+    ['DELETE', new RegExp(`${ddl}/([^/]+)/tables/([^/]+)$`), `${templates.ddl}/{schema}/tables/{table}`, ([db, s, t], c) =>
+      runTableDelete(registry, { databaseName: db, schemaName: s, tableName: t }, c), { databaseOwnerScoped: true }],
     ['POST', new RegExp(`${ddl}/([^/]+)/tables/([^/]+)/columns$`), `${templates.ddl}/{schema}/tables/{table}/columns`, ([db, s, t], c) =>
       runDdl(registry, 'column', { databaseName: db, schemaName: s, tableName: t, ...c.body }, c)],
     ['POST', new RegExp(`${ddl}/([^/]+)/tables/([^/]+)/indexes$`), `${templates.ddl}/{schema}/tables/{table}/indexes`, ([db, s, t], c) =>
@@ -1301,6 +1304,24 @@ async function runDdlAction(registry, resourceKind, action, payload, c, vectorSe
   return { status: 200, body: result };
 }
 
+// The table is already gone when the audit event is written, so a failed write is logged for
+// operators and does not turn the completed delete into an error.
+async function runTableDelete(registry, target, c) {
+  const response = await runDdlAction(registry, 'table', 'delete', target, c);
+  if (response.body.executed) {
+    try {
+      await c.recordAudit?.({
+        actionType: 'workspace.postgres.table.delete', actorId: c.identity.actorId,
+        tenantId: c.identity.tenantId, workspaceId: c.identity.workspaceId,
+        correlationId: headerValue(c.headers, 'x-correlation-id') ?? null, newState: target,
+      });
+    } catch (error) {
+      c.logger.error?.('[control-plane] table delete audit write failed:', error?.code ?? error?.message);
+    }
+  }
+  return response;
+}
+
 async function runProviderConnection(executor, method, args, status) {
   const result = await executor[method](...args);
   return { status, body: method === 'listConnections' ? { items: result } : result };
@@ -1505,7 +1526,7 @@ async function runEmbeddingMapping(mappingStore, action, params, successStatus) 
   return { status: successStatus, body: result };
 }
 
-export function createControlPlaneServer({ publicFlowHooks, registry, apiKeyStore, mongoExecutor, eventsExecutor, functionsExecutor, realtimeExecutor, pgRealtimeExecutor, embeddingExecutor, llmExecutor, mappingStore, flowExecutor, workflowBackend, flowMonitoringExecutor, mcpEngine, controlPlaneUpstream, mcpSelfBaseUrl, mcpConfig = mcpConfigStore, jwtVerifier, gatewaySharedSecret, resolveWorkspaceTenant, resolveDatabaseOwner, workspaceDocsDb, knativeRuntime, mcpRuntimeCleaner, idempotencyPool, logger = console } = {}) {
+export function createControlPlaneServer({ publicFlowHooks, registry, apiKeyStore, mongoExecutor, eventsExecutor, functionsExecutor, realtimeExecutor, pgRealtimeExecutor, embeddingExecutor, llmExecutor, mappingStore, flowExecutor, workflowBackend, flowMonitoringExecutor, mcpEngine, controlPlaneUpstream, mcpSelfBaseUrl, mcpConfig = mcpConfigStore, jwtVerifier, gatewaySharedSecret, resolveWorkspaceTenant, resolveDatabaseOwner, workspaceDocsDb, knativeRuntime, mcpRuntimeCleaner, idempotencyPool, recordAudit, logger = console } = {}) {
   if (!registry) throw new TypeError('createControlPlaneServer requires a connection registry');
   if (embeddingExecutor?.store) mappingStore?.bindProviderStore?.(embeddingExecutor.store);
   // Parse + validate the upstream at startup (fail-fast). Host/port are fixed here so the
@@ -1805,7 +1826,7 @@ export function createControlPlaneServer({ publicFlowHooks, registry, apiKeyStor
       // caller's behalf (the platform MCP JSON-RPC route forwards the bearer token to the upstream,
       // the only credential the control-plane accepts).
       const { status, body: out, headers } = await httpIdempotencyContext.run(idempotency, () => handler(groups, {
-        method, url, identity, body, registry, headers: req.headers,
+        method, url, identity, body, registry, headers: req.headers, recordAudit, logger,
         authorization: delegatedAuthorizationFromHeaders(req.headers),
       }));
       await idempotency?.complete?.({ statusCode: status, body: out, headers });

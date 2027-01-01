@@ -50,7 +50,7 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) test.de
   test('action', async ({ parity }) => {
     await harness.open(); await ready(parity); await create(parity, '  Mi Bucket  ');
     await expect.poll(() => harness.calls.filter(({ name }) => name === 'create')).toEqual([{ name: 'create', method: 'POST', path: createPath, body: { name: 'Mi Bucket' } }]);
-    await expect(button(parity, 'newBucket')).toBeVisible(); await selectObject(parity); await button(parity, 'next').click(); await expect(parity.page.getByRole('button', { name: 'media/manual.pdf' })).toBeVisible();
+    await expect(button(parity, 'newBucket')).toBeVisible(); await selectObject(parity); await button(parity, 'next').click(); await expect(parity.page.getByRole('button', { name: 'media/manual.pdf', exact: true })).toBeVisible();
     await upload(parity); await expect.poll(() => harness.calls.filter(({ name }) => name === 'upload').map(({ body }) => body)).toEqual([{ content: 'aGVsbG8=', contentType: 'text/plain', encoding: 'base64' }]);
     const downloadPromise = parity.page.waitForEvent('download'); await rowAction(parity, 'exportBucket').click(); const download = await downloadPromise; expect(download.suggestedFilename()).toBe('manifest-synthetic.json');
     await rowAction(parity, 'deleteBucket').click(); await expect(button(parity, 'delete', parity.page.getByRole('alertdialog'))).toBeDisabled(); await parity.page.getByLabel(c(parity).typedName).fill(`${bucket.bucketName} `); await expect(button(parity, 'delete', parity.page.getByRole('alertdialog'))).toBeDisabled(); await parity.page.getByLabel(c(parity).typedName).fill(bucket.bucketName); await button(parity, 'delete', parity.page.getByRole('alertdialog')).click();

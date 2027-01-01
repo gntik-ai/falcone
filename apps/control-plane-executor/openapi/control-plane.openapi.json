@@ -23299,12 +23299,12 @@
           }
         ],
         "responses": {
-          "202": {
-            "description": "PostgreSQL table deletion accepted.",
+          "200": {
+            "description": "PostgreSQL table deleted, or the statement previewed.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PostgresAdminMutationAccepted"
+                  "$ref": "#/components/schemas/PostgresTableDeleteResult"
                 }
               }
             }
@@ -104419,26 +104419,33 @@
         }
       },
       "StoragePresignedUrlRequest": {
-        "type": "object",
         "additionalProperties": false,
-        "required": [
-          "operation"
-        ],
         "properties": {
           "operation": {
-            "type": "string",
+            "description": "The single S3 operation the presigned URL authorizes.",
             "enum": [
               "download",
               "upload"
             ],
-            "description": "The single S3 operation the presigned URL authorizes."
+            "type": "string"
           },
           "ttlSeconds": {
-            "type": "integer",
+            "description": "Requested URL lifetime in seconds; clamped to the platform maximum.",
             "minimum": 1,
-            "description": "Requested URL lifetime in seconds; clamped to the platform maximum."
+            "type": "integer"
+          },
+          "disposition": {
+            "type": "string",
+            "enum": [
+              "attachment"
+            ],
+            "description": "For a download URL, ask the object store to answer with Content-Disposition: attachment."
           }
-        }
+        },
+        "required": [
+          "operation"
+        ],
+        "type": "object"
       },
       "StoragePresignedUrlRecord": {
         "type": "object",
@@ -109627,6 +109634,38 @@
           "resource"
         ],
         "type": "object"
+      },
+      "PostgresTableDeleteResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "executed",
+          "executionMode",
+          "statements"
+        ],
+        "properties": {
+          "executed": {
+            "type": "boolean",
+            "description": "False for a preview, which deletes nothing."
+          },
+          "executionMode": {
+            "type": "string",
+            "enum": [
+              "execute",
+              "preview"
+            ]
+          },
+          "statementCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "statements": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
       }
     }
   }

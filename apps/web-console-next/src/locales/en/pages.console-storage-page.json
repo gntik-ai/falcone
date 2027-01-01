@@ -182,5 +182,14 @@
   "workspaceLoadingDescription": "Loading accessible workspaces for the active organisation.",
   "workspaceCreate": "Create workspace",
   "workspaceDenied": "This organisation has no workspaces yet. Ask an organisation or workspace owner or administrator to create the first one.",
-  "workspacePlaceholder": "Select a workspace…"
+  "workspacePlaceholder": "Select a workspace…",
+  "downloadObject": "Download {key}",
+  "deleteObject": "Delete file {key}",
+  "deleteObjectTitle": "Delete file {key}?",
+  "deleteObjectImpact": "The file is removed from the bucket. This cannot be undone.",
+  "deleteObjectTypedName": "Type {key} to confirm",
+  "deleteObjectForbidden": "You do not have permission to delete this file.",
+  "deleteObjectMissing": "This file no longer exists.",
+  "deleteObjectError": "The file could not be deleted. Try again.",
+  "objectDeleted": "File {key} deleted."
 }

@@ -61,6 +61,7 @@ export const ACTION_CATEGORY_BY_TYPE = Object.freeze({
   'workspace.iam-client.create': 'configuration_change',
   'workspace.mongo.data.export': 'configuration_change',
   'workspace.mongo.data.import': 'configuration_change',
+  'workspace.postgres.table.delete': 'resource_deletion',
   'workspace.postgres.data.export': 'configuration_change',
   'workspace.postgres.data.import': 'configuration_change',
   'workspace.secret.replace': 'configuration_change',

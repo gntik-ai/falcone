@@ -267,5 +267,15 @@
   "invalidName": "This name is not valid.",
   "duplicateColumn": "Another column already has this name.",
   "reservedColumn": "This name is reserved by the platform.",
-  "duplicateTable": "This schema already has a table or other object with this name."
+  "duplicateTable": "This schema already has a table or other object with this name.",
+  "delete": "Delete",
+  "deleting": "Deleting…",
+  "deleteTableNamed": "Delete table {name}",
+  "deleteTableTitle": "Delete table {name}?",
+  "deleteTableImpact": "The table and all its rows are removed. This cannot be undone.",
+  "deleteTableTypedName": "Type {name} to confirm",
+  "deleteTableInUse": "Other objects depend on this table, such as a view or a foreign key. Delete them first.",
+  "deleteTableForbidden": "You do not have permission to delete this table.",
+  "deleteTableMissing": "This table no longer exists.",
+  "deleteTableError": "The table could not be deleted. Try again."
 }

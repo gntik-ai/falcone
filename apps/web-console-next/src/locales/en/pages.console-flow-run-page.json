@@ -128,6 +128,7 @@
     "UNIQUE_VIOLATION": "A row with the same unique value already exists.",
     "NOT_NULL_VIOLATION": "A required column has no value.",
     "FOREIGN_KEY_VIOLATION": "The data refers to a row that does not exist, or a row is still referenced.",
+    "DEPENDENT_OBJECTS": "The database refused the change because other objects depend on what it would remove.",
     "CHECK_VIOLATION": "The data does not satisfy a rule of the table.",
     "DATA_EXCEPTION": "A value has the wrong format or is out of range for its column.",
     "SYNTAX_OR_ACCESS": "The database rejected the operation as invalid or not permitted.",
