@@ -51,14 +51,15 @@ function DimensionRow({ dimension }: { dimension: Dimension }) {
       <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1 text-sm">
         {percent !== null ? <>
           <span className={`tabular-nums ${dimension.isExceeded ? 'font-semibold text-destructive-text' : dimension.isWarning ? 'font-medium text-warning-text' : 'text-muted-foreground'}`}>{t('metrics.percentUsed', { percent })}</span>
+          {dimension.state === 'at' && <Badge tone="warning" variant="soft">{t('metrics.atLimit')}</Badge>}
           {dimension.isExceeded && <Badge tone="destructive" variant="soft"><AlertTriangle aria-hidden={true} className="size-3" />{t('metrics.exceeded')}</Badge>}
-        </> : <span className="text-muted-foreground">{t('metrics.unlimited')}</span>}
+        </> : <span className="text-muted-foreground">{t(dimension.state === 'no_data' ? 'metrics.noData' : 'metrics.unlimited')}</span>}
       </div>
     </div>
-    <Meter value={Math.min(percent ?? 0, 100)} min={0} max={100} size="md" label={null}
-      valueLabel={dimension.hardLimit === null ? t('metrics.usageNoLimit', { used: format(dimension.measuredValue) }) : t('metrics.usage', { used: format(dimension.measuredValue), limit: format(dimension.hardLimit) })} hideValue={false}
+    {dimension.measuredValue !== null && <Meter value={Math.min(percent ?? 0, 100)} min={0} max={100} size="md" label={null}
+      valueLabel={dimension.hardLimit === null || dimension.hardLimit < 0 ? t('metrics.usageNoLimit', { used: format(dimension.measuredValue) }) : t('metrics.usage', { used: format(dimension.measuredValue), limit: format(dimension.hardLimit) })} hideValue={false}
       aria-label={t('metrics.meterLabel', { dimension: dimension.displayName })} aria-valuetext={percent === null ? t('metrics.unlimited') : t('metrics.percentUsed', { percent })}
-      thresholds={{ warning: 80, destructive: 100 }} higherIsBetter={false} note={null} />
+      thresholds={{ warning: 80, destructive: dimension.isExceeded ? 100 : 101 }} higherIsBetter={false} note={null} />}
     {dimension.isExceeded && <Link render={<RouterLink to="/console/quotas" />} tone="primary" underline="always" external={false} externalLabel="">{t('metrics.quotasLink')}</Link>}
   </li>
 }

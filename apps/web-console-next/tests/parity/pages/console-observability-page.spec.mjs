@@ -127,7 +127,7 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
       await expect(surface(parity).getByRole('link', { name: copy.metrics.quotasLink })).toHaveAttribute('href', /\/console\/quotas$/);
       await expect(surface(parity).getByText(copy.metrics.unlimited, { exact: true })).toBeVisible();
       await expect(surface(parity).getByText(copy.metrics.notEnforced, { exact: true })).toBeVisible();
-      await expect(surface(parity).getByRole('link', { name: copy.postureLink.replace('{label}', copy.posture.hard_limit_breached) })).toBeVisible();
+      await expect(surface(parity).getByRole('link', { name: copy.postureLink.replace('{scope}', copy.workspacePostureLabel).replace('{label}', copy.posture.critical) })).toBeVisible();
       await expect(surface(parity).locator('time').first()).toHaveText(new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(overviewMixed.generatedAt)));
       // Exactly one series variant renders and no range toggle (90d or otherwise) exists.
       await expect(surface(parity).getByRole('heading', { name: copy.series.title, level: 2 })).toBeVisible();

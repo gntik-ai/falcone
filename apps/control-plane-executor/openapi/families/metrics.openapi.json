@@ -1371,7 +1371,10 @@
             ]
           },
           "measuredValue": {
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "policyMode": {
             "enum": [
@@ -1998,7 +2001,10 @@
             "type": "string"
           },
           "value": {
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ]
           }
         },
         "required": [

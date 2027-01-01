@@ -42,9 +42,9 @@ test('quota posture preserves unlimited limits and display names and ranks warni
     { dimensionId: 'breached', hardLimit: 10, measuredValue: 11, remainingToHardLimit: 0 },
     { dimensionId: 'explicit', hardLimit: 100, measuredValue: 1, remainingToHardLimit: 99 },
   ], hardLimitBreaches: ['explicit'] })
-  expect(summary?.totals).toEqual({ nominal: 1, warning: 1, blocked: 2 })
-  expect(summary?.items.map((item) => item.metricKey)).toEqual(['breached', 'explicit', 'warning', 'unlimited'])
-  expect(summary?.items[3]).toMatchObject({ displayName: 'Unlimited resources', limit: null, remaining: null, used: 5, utilizationPercent: 0, severity: 'nominal' })
+  expect(summary?.totals).toEqual({ nominal: 2, warning: 1, blocked: 1 })
+  expect(summary?.items.map((item) => item.metricKey)).toEqual(['breached', 'warning', 'unlimited', 'explicit'])
+  expect(summary?.items[2]).toMatchObject({ displayName: 'Unlimited resources', limit: null, remaining: null, used: 5, utilizationPercent: 0, severity: 'nominal' })
   expect(summarizeTenantQuotaPosture({ dimensions: [] })).toBeNull()
 })
 
@@ -54,4 +54,9 @@ test('unavailable quota usage is neither nominal nor blocked even with a zero ha
   ] })
   expect(summary?.totals).toEqual({ nominal: 0, warning: 0, blocked: 0, unavailable: 1 })
   expect(summary?.items[0]).toMatchObject({ freshnessStatus: 'unavailable', severity: 'unavailable', remaining: null })
+})
+
+
+test('equality is a warning even when the backend lists a hard limit breach', () => {
+  expect(summarizeTenantQuotaPosture({ dimensions: [{ dimensionId: 'max_workspaces', hardLimit: 3, measuredValue: 3, freshnessStatus: 'fresh' }], hardLimitBreaches: ['max_workspaces'] })?.items[0].severity).toBe('warning')
 })

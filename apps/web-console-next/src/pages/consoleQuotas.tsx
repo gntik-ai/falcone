@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { AlertTriangle } from 'lucide-react'
 import { Badge, Button, EmptyState, I18nProvider, Link, LiveAnnouncer, Meter, Page, StatusTag, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow, Text, Timestamp, ToastProvider, Toaster } from '@gntik-ai/ui'
 import { ErrorPanel, NoAccessEmpty, NotFoundEmpty, PageHeader, PageToolbar, SectionHeader, TableSkeleton } from '@gntik-ai/blocks'
-import { getTenantQuotaOverview, getTenantQuotaPosture, getWorkspaceQuotaOverview, getWorkspaceQuotaPosture } from '@in-falcone/console-api/clients'
+import { getQuotaTenantPlan, getTenantQuotaOverview, getTenantQuotaPosture, getWorkspaceQuotaOverview, getWorkspaceQuotaPosture } from '@in-falcone/console-api/clients'
 import type { ApiError } from '@in-falcone/console-api/http'
 import i18n from '../i18n'
 import { useConsoleContext } from '../shell/context'
@@ -27,6 +27,16 @@ function Quotas() {
   const [failure, setFailure] = useState<Partial<ApiError> | null>(null)
   const [loading, setLoading] = useState(true)
   const [attempt, setAttempt] = useState(0)
+  const [planAttempt, setPlanAttempt] = useState(0)
+  const [adjustReason, setAdjustReason] = useState('resolving')
+  useEffect(() => {
+    let active = true
+    setAdjustReason('resolving')
+    if (canAdjust && activeTenantId) void getQuotaTenantPlan(activeTenantId).then((plan) => {
+      if (active) setAdjustReason(plan.noAssignment || !plan.plan || !(plan.assignment?.planId ?? plan.plan.id) ? 'noPlanReason' : ['deprecated', 'archived'].includes(plan.plan.status ?? '') ? 'frozenReason' : '')
+    }).catch(() => { if (active) setAdjustReason('planErrorDescription') })
+    return () => { active = false }
+  }, [activeTenantId, canAdjust, planAttempt])
   const [target, setTarget] = useState<AdjustTarget | null>(null)
   const returnFocus = useRef<string | null>(null)
   const retry = useRef(false)
@@ -66,7 +76,7 @@ function Quotas() {
   const data = result?.context === context ? result : null
   const posture = data?.tenant.overallPosture ?? 'unknown'
   const postureLabel = Object.hasOwn(es.posture, posture) ? t(`posture.${posture}`) : posture.replace(/_/g, ' ')
-  const tone = posture.includes('breach') || posture.includes('exceeded') ? 'destructive' : posture.includes('warning') ? 'warning' : posture === 'within_limit' ? 'success' : 'neutral'
+  const tone = posture === 'critical' || posture.includes('breach') || posture.includes('exceeded') ? 'destructive' : posture.includes('warning') ? 'warning' : (posture === 'within_limit' || posture === 'healthy') ? 'success' : 'neutral'
   const header = <PageHeader as="div" wrapTitle={true} title={t('title')} titleRef={heading} description={tenants.find((tenant) => tenant.tenantId === activeTenantId)?.displayName ?? t('activeTenant')}
     breadcrumbs={null} status="" statuses={{}} actions={[]} tabs={null}
     meta={[{ label: t('postureLabel'), value: <StatusTag status={posture} label={postureLabel} statuses={{ [posture]: { label: postureLabel, tone } }} uppercase={false} />, mono: false },
@@ -86,13 +96,13 @@ function Quotas() {
         labels={{ title: t('error'), message: t('errorDescription'), support: '', retry: t('retry'), retrying: t('retrying'), retryingStatus: t('retrying'), requestId: t('requestId'), copyRequestId: t('copyRequestId'), copied: t('copied'), requestIdCopied: t('copied'), details: t('details') }} /> :
       data && <>
         {data.tenant.dimensions.length === 0 ? <EmptyState title={t('empty')} description={t('emptyDescription')} icon={undefined} primaryAction={null} secondaryAction={null} titleAs="h2" bordered={false} /> :
-          <QuotaTable scope="tenant" posture={data.tenant} canAdjust={canAdjust} onAdjust={(dimension) => setTarget({ tenantId: activeTenantId, dimension, key: `tenant-${dimension.dimensionId}` })} />}
-        {data.workspace && <QuotaTable scope="workspace" posture={data.workspace} canAdjust={canAdjust} onAdjust={(dimension) => setTarget({ tenantId: activeTenantId, dimension, key: `workspace-${dimension.dimensionId}` })} />}
+          <QuotaTable scope="tenant" posture={data.tenant} canAdjust={canAdjust} adjustReason={adjustReason} onRetryPlan={() => setPlanAttempt((count) => count + 1)} onAdjust={(dimension) => setTarget({ tenantId: activeTenantId, dimension, key: `tenant-${dimension.dimensionId}` })} />}
+        {data.workspace && <QuotaTable scope="workspace" posture={data.workspace} canAdjust={canAdjust} adjustReason={adjustReason} onRetryPlan={() => setPlanAttempt((count) => count + 1)} onAdjust={(dimension) => setTarget({ tenantId: activeTenantId, dimension, key: `workspace-${dimension.dimensionId}` })} />}
       </>}
     {target && <AdjustDialog key={target.key} target={target} onClose={() => { returnFocus.current = target.key; setTarget(null) }} onAdjusted={reload} />}
   </Page>
 }
-function QuotaTable({ scope, posture, canAdjust, onAdjust }: { scope: 'tenant' | 'workspace'; posture: Posture; canAdjust: boolean; onAdjust: (row: Dimension) => void }) {
+function QuotaTable({ scope, posture, canAdjust, adjustReason, onRetryPlan, onAdjust }: { scope: 'tenant' | 'workspace'; posture: Posture; canAdjust: boolean; adjustReason: string; onRetryPlan: () => void; onAdjust: (row: Dimension) => void }) {
   const { t } = useTranslation('pages.console-quotas-page')
   const [search, setSearch] = useState('')
   const section = useRef<HTMLElement>(null)
@@ -102,6 +112,7 @@ function QuotaTable({ scope, posture, canAdjust, onAdjust }: { scope: 'tenant' |
   // The 0.11.0 DataTable cell slot always renders td; all optional table features stay absent.
   return <section ref={section} className="min-w-0 space-y-4" aria-labelledby={`quota-${scope}`}>
     <SectionHeader title={t(scope)} description={t('count', { count: posture.dimensions.length })} count={undefined} actions={[]} as="h2" bordered={true} headingId={`quota-${scope}`} className="min-w-0" />
+    {canAdjust && adjustReason && <div><Text id={`quota-reason-${scope}`}>{t(adjustReason)}</Text>{adjustReason === 'planErrorDescription' && <Button onClick={onRetryPlan}>{t('retry')}</Button>}</div>}
     <PageToolbar search={search} defaultSearch="" onSearchChange={setSearch} searchLabel={t('searchLabel', { scope: t(scope) })} searchPlaceholder={t('searchPlaceholder')}
       views={[]} view="" defaultView="" onViewChange={undefined} filters={null} primaryAction={null} aria-label={t('searchLabel', { scope: t(scope) })} className="min-w-0" />
     {!rows.length && search !== '' ? <EmptyState title={t('noResults')} description={t('noResultsDescription')} icon={undefined} primaryAction={null} secondaryAction={null} titleAs="h3" bordered={false}>
@@ -112,12 +123,13 @@ function QuotaTable({ scope, posture, canAdjust, onAdjust }: { scope: 'tenant' |
       <TableBody>{rows.map((row) => <TableRow key={row.dimensionId}>
         <th scope="row" className="px-4 py-3 text-left font-medium">{row.displayName}</th>
         <TableCell>{row.hardLimit === null || row.hardLimit === -1 ? t('unlimited') : formatValue(row.hardLimit, row)}</TableCell>
-        <TableCell>{formatValue(row.measuredValue, row)}</TableCell>
-        <TableCell>{row.pctUsed === null ? t('missing') : <Meter value={row.pctUsed} min={0} max={100} size="sm" label={null} valueLabel={`${row.pctUsed}%`} hideValue={false}
-          aria-label={t('usageLabel', { dimension: row.displayName })} aria-valuetext={`${row.pctUsed}%`} thresholds={{ warning: 80, destructive: 100 }} higherIsBetter={false} note={null} />}
+        <TableCell>{row.measuredValue === null ? t('noData') : formatValue(row.measuredValue, row)}</TableCell>
+        <TableCell>{row.pctUsed === null ? t(row.state === 'no_data' ? 'noData' : 'missing') : <Meter value={row.pctUsed} min={0} max={100} size="sm" label={null} valueLabel={`${row.pctUsed}%`} hideValue={false}
+          aria-label={t('usageLabel', { dimension: row.displayName })} aria-valuetext={`${row.pctUsed}%`} thresholds={{ warning: 80, destructive: row.isExceeded ? 100 : 101 }} higherIsBetter={false} note={null} />}
+          {row.state === 'at' && <Badge tone="warning" variant="soft">{t('atLimit')}</Badge>}
           {row.isExceeded && <Badge tone="destructive" variant="soft"><AlertTriangle aria-hidden={true} className="size-3" />{t('exceeded')}</Badge>}</TableCell>
-        <TableCell>{t(`policy.${row.policyMode}`)}</TableCell><TableCell>{t(`fresh.${row.freshnessStatus}`)}</TableCell>
-        {canAdjust && <TableCell><Button type="button" variant="secondary" size="sm" data-quota-adjust-trigger={`${scope}-${row.dimensionId}`} aria-label={t('adjustName', { dimension: row.displayName })} onClick={() => onAdjust(row)}>{t('adjust')}</Button></TableCell>}
+        <TableCell>{t(`policy.${row.policyMode}`)}</TableCell><TableCell>{t(`fresh.${row.freshnessStatus}`)}<Text as="span" className="block"><Timestamp value={row.measuredAt ?? ''} format="absolute" live={false} tooltip={false} fallback={t('notMeasured')} /></Text></TableCell>
+        {canAdjust && <TableCell><Button type="button" variant="secondary" size="sm" disabled={Boolean(adjustReason)} aria-describedby={adjustReason ? `quota-reason-${scope}` : undefined} data-quota-adjust-trigger={`${scope}-${row.dimensionId}`} aria-label={t('adjustName', { dimension: row.displayName })} onClick={() => onAdjust(row)}>{t('adjust')}</Button></TableCell>}
       </TableRow>)}</TableBody>
     </Table>}
   </section>

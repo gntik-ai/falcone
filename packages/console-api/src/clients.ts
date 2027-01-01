@@ -64,12 +64,13 @@ export function removeIamUserFromGroup(realmId: string, userId: string, groupId:
 
 // Quota page contracts are pinned to the legacy metrics and plan clients until publication.
 export interface QuotaDimension {
+  measuredAt?: string | null
   dimensionId?: string
   displayName?: string
   policyMode?: 'enforced' | 'unbounded' | 'not_enforced'
   hardLimit?: number | null
   softLimit?: number | null
-  measuredValue?: number
+  measuredValue?: number | null
   remainingToHardLimit?: number | null
   freshnessStatus?: 'fresh' | 'degraded' | 'unavailable'
   unit?: string

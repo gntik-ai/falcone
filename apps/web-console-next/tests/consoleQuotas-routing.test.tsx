@@ -9,7 +9,7 @@ import FixtureRoutes from '../src/shell/fixtures/FixtureRoutes'
 import { pendingConsoleRoutes } from '../src/shell/routes'
 import { isMigratedRoute } from '../src/shell/navigation'
 import { login, strictFetch, tenantUrl, workspaceUrl } from './shell-support'
-import { overviewTenant, overviewWorkspace, quotasTenant, quotasWorkspace } from './parity/pages/console-quotas-page.manifest'
+import { overviewTenant, overviewWorkspace, quotasTenant, quotasWorkspace, tenantPlanReady } from './parity/pages/console-quotas-page.manifest'
 import i18n from '../src/i18n'
 
 const catalogs = import.meta.glob('../src/locales/*/*.json', { eager: true, import: 'default' })
@@ -26,6 +26,7 @@ function setup(extra: Parameters<typeof strictFetch>[0] = {}) {
   requests = strictFetch({ [`GET ${tenantUrl}`]: buildTenantCollectionFixture(), [`GET ${workspaceUrl('synthetic-tenant')}`]: buildWorkspaceCollectionFixture(),
     [`GET ${metrics}`]: quotasTenant, 'GET /v1/metrics/tenants/synthetic-tenant/overview': overviewTenant,
     'GET /v1/metrics/workspaces/synthetic-workspace/quotas': quotasWorkspace, 'GET /v1/metrics/workspaces/synthetic-workspace/overview': overviewWorkspace,
+    'GET /v1/tenants/synthetic-tenant/plan': tenantPlanReady,
     'GET /v1/auth/signups/policy': buildConsoleSignupPolicyFixture(), ...extra })
 }
 function open(path = '/next/console/quotas') { return render(<MemoryRouter basename="/next" initialEntries={[path]}><App /></MemoryRouter>) }

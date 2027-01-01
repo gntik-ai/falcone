@@ -103365,7 +103365,10 @@
             "type": "string"
           },
           "value": {
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "unit": {
             "type": "string"
@@ -103611,7 +103614,10 @@
             ]
           },
           "measuredValue": {
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "unit": {
             "type": "string"

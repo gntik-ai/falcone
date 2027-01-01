@@ -4,6 +4,7 @@ import { requestConsoleSessionJson } from '@in-falcone/console-api/session'
 export type UsageStatus = 'within_limit' | 'approaching_limit' | 'at_limit' | 'over_limit' | 'unknown'
 export type PlanStatus = 'draft' | 'active' | 'deprecated' | 'archived'
 export interface QuantitativeLimit {
+  source?: 'override' | 'plan' | 'catalog_default'
   dimensionKey: string
   displayLabel?: string
   unit?: string | null

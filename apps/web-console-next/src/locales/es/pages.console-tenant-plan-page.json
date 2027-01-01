@@ -80,7 +80,10 @@
     "dash": "—",
     "noData": "Datos no disponibles",
     "usageOf": "{used} / {limit}",
-    "usageName": "{dimension}: consumo"
+    "usageName": "{dimension}: consumo",
+    "origin_plan": "Plan",
+    "origin_override": "Excepción",
+    "origin_catalog_default": "Predeterminado del catálogo"
   },
   "history": {
     "title": "Historial de cambios del plan",

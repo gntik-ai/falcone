@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Alert, Button, Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Field, FieldDescription, FieldLabel, Input, Link, Text, useAnnounce, useToast } from '@gntik-ai/ui'
 import { InlineCallout } from '@gntik-ai/blocks'
 import { getQuotaTenantPlan, setQuotaPlanLimit } from '@in-falcone/console-api/clients'
-import type { Dimension } from './posture'
+import { formatValue, type Dimension } from './posture'
 
 function errorMessage(cause: unknown, fallback: string) {
   const message = (cause as { message?: unknown } | null)?.message
@@ -52,7 +52,7 @@ export function AdjustDialog({ target, onClose, onAdjusted }: { target: AdjustTa
       else input.current?.focus()
     }
   }, [resolution.state, confirm, saved])
-  const limit = (number: number | null) => number === null || number === -1 ? t('unlimited') : String(number)
+  const limit = (number: number | null) => number === null || number === -1 ? t('unlimited') : formatValue(number, target.dimension)
   const planName = 'name' in resolution ? resolution.name : ''
   const variables = { dimension: target.dimension.displayName, plan: planName, value: limit(saved) }
   function close() { if (!inFlight.current) setOpen(false) }

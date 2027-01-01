@@ -55,11 +55,16 @@ after(async () => {
 
 const PROD_DIMENSIONS = ['max_workspaces', 'max_pg_databases', 'max_mongo_databases', 'max_functions', 'max_kafka_topics', 'max_api_keys', 'max_storage_bytes', 'max_workspace_members'];
 
-test('every production dimension is measured against the live tables (no NO_QUERY_MAPPING / FAILED)', async () => {
+test('production dimensions use live tables and report missing sources honestly', async () => {
   const counts = await resolveDimensionCounts(pool, TEN, PROD_DIMENSIONS);
   for (const d of PROD_DIMENSIONS) {
     const entry = counts.get(d);
     assert.ok(entry, `dimension ${d} resolved`);
+    if (['max_storage_bytes', 'max_workspace_members'].includes(d)) {
+      assert.equal(entry.usageStatus, 'unknown');
+      assert.equal(entry.usageUnknownReason, 'NO_QUERY_MAPPING');
+      continue;
+    }
     assert.equal(entry.usageUnknownReason, null, `${d} is measured (not ${entry.usageUnknownReason})`);
     assert.equal(typeof entry.currentUsage, 'number', `${d} has a numeric usage`);
   }
@@ -69,9 +74,9 @@ test('every production dimension is measured against the live tables (no NO_QUER
   assert.equal(counts.get('max_functions').currentUsage, 4);
   assert.equal(counts.get('max_kafka_topics').currentUsage, 2);
   assert.equal(counts.get('max_api_keys').currentUsage, 5);
-  // No control-plane source → measured 0 (documented gap), but NOT an error.
-  assert.equal(counts.get('max_storage_bytes').currentUsage, 0);
-  assert.equal(counts.get('max_workspace_members').currentUsage, 0);
+  // No control-plane source means no measured usage.
+  assert.equal(counts.get('max_storage_bytes').currentUsage, null);
+  assert.equal(counts.get('max_workspace_members').currentUsage, null);
 });
 
 test('counts are tenant-scoped (another tenant\'s rows are not counted)', async () => {

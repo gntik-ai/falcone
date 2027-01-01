@@ -34,7 +34,10 @@
     "hard_limit_breached": "Límite duro superado",
     "soft_limit_breached": "Límite blando superado",
     "exceeded": "Superado",
-    "unknown": "Desconocido"
+    "unknown": "Desconocido",
+    "critical": "Límite superado",
+    "warning": "En el límite o cerca",
+    "healthy": "Dentro del límite (dimensiones medidas)"
   },
   "searchLabel": "Buscar dimensiones en {scope}",
   "searchPlaceholder": "Buscar por nombre de dimensión",
@@ -91,6 +94,11 @@
   "confirm": "Confirmar",
   "back": "Volver",
   "confirmDescription": "Confirma el límite {value} para {dimension} en el plan «{plan}». Se aplica a todas las organizaciones que usan ese plan.",
-  "postureLabel": "Postura",
-  "notifications": "Notificaciones"
+  "postureLabel": "Estado de cuotas de la organización",
+  "notifications": "Notificaciones",
+  "atLimit": "En el límite",
+  "noData": "Datos no disponibles",
+  "notMeasured": "Sin medición",
+  "noPlanReason": "No hay un plan asignado. Asigna un plan para ajustar las cuotas.",
+  "frozenReason": "El plan asignado ya no admite cambios de cuotas."
 }

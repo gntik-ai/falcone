@@ -130,7 +130,9 @@ test.each(['es', 'en'] as const)('meter edges retain unlimited, unknown, zero, e
   for (const row of rows.slice(2)) {
     const meter = within(row).getByRole('meter')
     expect(meter.getAttribute('aria-valuenow')).toBe(meter.getAttribute('aria-valuemax'))
-    expect(row).toHaveTextContent(copy.over_limit)
+    const atLimit = row === rows[2] || row === rows[4]
+    expect(row).toHaveTextContent(atLimit ? copy.at_limit : copy.over_limit)
+    if (atLimit) expect(row).not.toHaveTextContent(copy.over_limit)
   }
   expect(within(rows[4]).getByRole('meter')).toHaveAttribute('aria-valuetext', '6 / 6')
   expect(within(rows[5]).getByRole('meter')).toHaveAttribute('aria-valuetext', '10 / 6')
@@ -284,4 +286,19 @@ test.each([false, true])('401 shared refresh rejected=%s retries once or clears 
   const refreshCalls = requests.mock.mock.calls.filter(([url]) => url === refresh)
   expect(refreshCalls).toHaveLength(1)
   expect(JSON.parse(String(refreshCalls[0][1]?.body))).toEqual({ refreshToken: 'synthetic-refresh-token' })
+})
+
+
+test('workspace consumption formats byte usage and limits consistently', async () => {
+  open({ ...consumption, dimensions: [{ ...consumption.dimensions[0], dimensionKey: 'max_storage_bytes', unit: 'bytes', workspaceLimit: 5368709120, currentUsage: 51, usageStatus: 'within_limit' }] })
+  const table = await screen.findByRole('table')
+  expect(table).toHaveTextContent('51 B / 5.0 GB')
+  expect(table).not.toHaveTextContent('5368709120')
+})
+
+test('at-limit workspace meters warn while over-limit meters are destructive', async () => {
+  open(meterEdges)
+  const rows = within(await screen.findByRole('table')).getAllByRole('row').slice(1)
+  for (const index of [2, 4]) expect(within(rows[index]).getByRole('meter')).toHaveAttribute('data-level', 'warning')
+  for (const index of [3, 5]) expect(within(rows[index]).getByRole('meter')).toHaveAttribute('data-level', 'critical')
 })

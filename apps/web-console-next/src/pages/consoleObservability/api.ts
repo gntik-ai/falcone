@@ -14,12 +14,12 @@ export interface OverviewResponse {
   generatedAt?: string
   overallPosture?: string
   hardLimitDimensions?: string[]
-  dimensions?: Array<{ dimensionId?: string; displayName?: string; measuredValue?: number; hardLimit?: number | null
+  dimensions?: Array<{ dimensionId?: string; displayName?: string; measuredValue?: number | null; hardLimit?: number | null
     policyMode?: 'enforced' | 'unbounded' | 'not_enforced'; freshnessStatus?: 'fresh' | 'degraded' | 'unavailable'; unit?: string }>
 }
 export interface UsageResponse {
   measuredAt?: string
-  dimensions?: Array<{ metricKey?: string; dimensionId?: string; value?: number; measuredValue?: number; points?: Array<{ timestamp?: string; value?: number }> }>
+  dimensions?: Array<{ metricKey?: string; dimensionId?: string; value?: number | null; measuredValue?: number | null; points?: Array<{ timestamp?: string; value?: number }> }>
 }
 export interface SeriesResponse { points?: Array<{ timestamp?: string; value?: number }> }
 export interface AuditCollectionResponse {
