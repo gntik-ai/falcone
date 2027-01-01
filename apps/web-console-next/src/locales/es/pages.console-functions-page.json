@@ -359,7 +359,9 @@
     "viewActivation": "Ver activación",
     "inlineResult": "Resultado de la invocación",
     "inlineLogs": "Registros de la invocación",
-    "denied": "Requiere workspace_owner, workspace_admin, workspace_developer, workspace_operator, service_account, workspace_service_account o developer_external con acceso a esta área de trabajo. Pide a un propietario o administrador de la organización que te asigne el rol y acceso al área de trabajo.",
+    "denied": "Para invocar una Function, pide a un propietario o administrador de la organización que te asigne workspace_admin, workspace_developer o workspace_operator para esta área de trabajo.",
+    "adminRoleRequired": "Para invocar una Function, asígnate workspace_admin, workspace_developer o workspace_operator para esta área de trabajo en Miembros y roles de la organización y vuelve a iniciar sesión.",
+    "platformRoleRequired": "Para invocar una Function, asigna a una cuenta de esta organización workspace_admin, workspace_developer o workspace_operator para esta área de trabajo en Miembros y roles de la organización e inicia sesión con esa cuenta.",
     "selectFirst": "Selecciona una función del inventario para invocarla."
   },
   "form": {

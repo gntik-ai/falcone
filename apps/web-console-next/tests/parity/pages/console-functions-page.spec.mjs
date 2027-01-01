@@ -444,7 +444,7 @@ test.describe('platform Function invocation permission', () => {
     await expect(button(parity, c.deploy)).toBeDisabled();
     await expect(button(parity, c.deploy)).toHaveAccessibleDescription(`${c.write.platformRoleRequired} ${c.write.membersLink}`);
     await expect(button(parity, c.invoke.action)).toBeDisabled();
-    await expect(surface(parity).getByText(c.invoke.denied, { exact: true })).toBeVisible();
+    await expect(button(parity, c.invoke.action)).toHaveAccessibleDescription(`${c.invoke.platformRoleRequired} ${c.write.membersLink}`);
     expect(calls(parity).filter(({ method }) => method === 'POST')).toEqual([]);
     await check.assertAccessibility(parity);
     await check.assertResponsive(parity, 1280);

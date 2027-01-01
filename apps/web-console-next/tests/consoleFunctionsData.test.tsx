@@ -345,9 +345,9 @@ test.each(['es', 'en'] as const)('explains disabled Function actions and workspa
   expect(button(copy.deploy)).toBeDisabled()
   expect(button(copy.invoke)).toBeDisabled()
   expect(screen.getByText(guidance.adminRoleRequired)).toBeVisible()
-  expect(screen.getByText(copy.invokeRoleRequired)).toBeVisible()
+  expect(screen.getByText((locale === 'es' ? functionsEs : functionsEn).invoke.adminRoleRequired)).toBeVisible()
   expect(button(copy.deploy)).toHaveAccessibleDescription(guidance.adminRoleRequired + ' ' + guidance.membersLink)
-  expect(button(copy.invoke)).toHaveAccessibleDescription(copy.invokeRoleRequired)
+  expect(button(copy.invoke)).toHaveAccessibleDescription((locale === 'es' ? functionsEs : functionsEn).invoke.adminRoleRequired + ' ' + guidance.membersLink)
   expect(calls().every((call) => call.method === 'GET')).toBe(true)
 })
 

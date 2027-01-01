@@ -343,7 +343,7 @@ function FunctionsConsole({ tenantId, workspaceId }: { tenantId: string; workspa
           {invokeUnavailable && <Text id="functions-data-invoke-unavailable">{t(selectedFunction ? 'invokeUnavailable' : 'selectToInvoke')}</Text>}
           {preparation && <div role="status" data-testid="functions-data-preparing"><Text variant="body" tone="muted">{t(preparation.key, preparation.values)}</Text></div>}
           {failedBuild?.previousVersionServing && failedBuild.message && <div role="status" data-testid="functions-data-build-failed"><Text variant="body" tone="muted">{failedBuild.message}</Text></div>}
-          {!canInvoke && <Text id="functions-data-invoke-denied">{t('invokeRoleRequired')}</Text>}
+          {!canInvoke && <Text id="functions-data-invoke-denied"><RoleGuidance tenantId={tenantId} action="invoke" /></Text>}
           <Validations validation={invokeValidation} id="functions-data-invoke-validation" />
         </section>
       </div>

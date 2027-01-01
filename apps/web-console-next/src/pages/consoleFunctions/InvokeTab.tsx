@@ -1,3 +1,4 @@
+import { RoleGuidance } from './RoleGuidance'
 import { Play } from 'lucide-react'
 import { Alert, Button, CodeBlock, Field, FieldLabel, SimpleSelect, Text, Textarea } from '@gntik-ai/ui'
 import { InlineCallout, SectionHeader } from '@gntik-ai/blocks'
@@ -38,7 +39,7 @@ export function InvokeTab({ s }: { s: Fn }) {
     </div>
     {s.invokeUnavailable && <Text as="p" variant="body" tone="muted" id="functions-invoke-unavailable">{latestBuild && <span className="block">{t(`builds.state.${latestBuild.status}`)}</span>}<span className="block">{t('builds.nothingServes')}</span><span className="block">{latestBuild?.message}</span>{typeof latestBuild?.line === 'number' && <span className="block">{t('builds.line', { line: latestBuild.line })}</span>}</Text>}
     {s.canInvoke && s.runtimeReason && ['roleRequired', 'sourceBuildNotAllowed'].includes(s.writeReason ?? '') && <Text as="p" variant="body" tone="muted" id="functions-invoke-runtime-denied">{t(`write.${s.runtimeReason}`)}</Text>}
-    {!s.canInvoke && <Text as="p" variant="body" tone="muted" id="functions-invoke-denied">{t('invoke.denied')}</Text>}
+    {!s.canInvoke && <Text as="p" variant="body" tone="muted" id="functions-invoke-denied"><RoleGuidance tenantId={s.tenantId} action="invoke" /></Text>}
     {invokeOp.failure && <div className="min-w-0 space-y-2">
       <FailurePanel section="invoke" failure={invokeOp.failure} retry={() => void s.invoke(true)} retrying={invokeOp.busy} canRetry={!s.runtimeBlocked && !s.invokeUnavailable && s.canInvoke} />
       {showLimitsHint(invokeOp.failure) && <Text as="p" variant="body" tone="muted" data-testid="functions-limits-hint">{t('errors.limitsHint')}</Text>}
