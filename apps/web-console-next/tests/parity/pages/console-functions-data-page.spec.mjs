@@ -50,7 +50,7 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
         await expect(button(parity, 'deploy')).toBeDisabled();
         await expect(button(parity, 'invoke')).toBeDisabled();
         await expect(button(parity, 'deploy')).toHaveAccessibleDescription(`${functionsBundles[parity.locale].write[role === 'superadmin' ? 'platformRoleRequired' : 'adminRoleRequired']} ${functionsBundles[parity.locale].write.membersLink}`);
-        await expect(button(parity, 'invoke')).toHaveAccessibleDescription(c.invokeRoleRequired);
+        await expect(button(parity, 'invoke')).toHaveAccessibleDescription(functionsBundles[parity.locale].invoke[role === 'superadmin' ? 'platformRoleRequired' : 'adminRoleRequired'] + ' ' + functionsBundles[parity.locale].write.membersLink);
         expect(mutations(parity)).toHaveLength(0);
         await check.assertAccessibility(parity);
         await check.assertResponsive(parity, width);
