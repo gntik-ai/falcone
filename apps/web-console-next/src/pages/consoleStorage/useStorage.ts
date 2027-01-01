@@ -115,9 +115,13 @@ export function useStorage(workspace: string) {
     const task = begin('download')
     setDownload({ key: selectedKey, busy: true, failure: null })
     try {
-      const { url } = await api.presignAttachment(bucket.resourceId, selectedKey, task.signal)
+      const { contentBase64, contentType } = await api.getObject(bucket.resourceId, selectedKey, task.signal)
       if (!task.valid()) return
-      const anchor = document.createElement('a'); anchor.href = url; anchor.rel = 'noopener noreferrer'; anchor.click()
+      const bytes = Uint8Array.from(atob(contentBase64), (character) => character.charCodeAt(0))
+      const url = URL.createObjectURL(new Blob([bytes], { type: contentType || 'application/octet-stream' }))
+      try {
+        const anchor = document.createElement('a'); anchor.href = url; anchor.download = selectedKey.split('/').pop() || selectedKey; anchor.click()
+      } finally { setTimeout(() => URL.revokeObjectURL(url), 1000) }
       setDownload({ key: null, busy: false, failure: null })
     } catch (cause) { if (task.valid()) setDownload({ key: selectedKey, busy: false, failure: api.failureOf(cause) }) }
     finally { if (task.valid()) busy.current.delete('download') }
@@ -151,6 +155,7 @@ export function useStorage(workspace: string) {
     const selected = operation === 'delete' ? deleting : operation === 'export' ? target ?? exporting : bucket
     if (operation !== 'create' && !selected) return
     if (operation === 'upload' && !file && !uploadAttempt.current) return
+    if (operation === 'upload' && file && (!retry || !uploadAttempt.current) && !api.uploadFits(file)) return
     busy.current.add(operation)
     const task = begin(operation)
     setMutations((old) => ({ ...old, [operation]: { ...old[operation], busy: true } }))

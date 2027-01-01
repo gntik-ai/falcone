@@ -126,7 +126,8 @@ Response (mirrors the product `StoragePresignedUrlRecord` shape):
   "objectKey": "<key>",
   "expiresAt": "2026-06-22T00:05:00.000Z",
   "ttlSeconds": 300,
-  "ttlClamped": false
+  "ttlClamped": false,
+  "publicEndpoint": true
 }
 ```
 
@@ -145,12 +146,24 @@ Set **`STORAGE_S3_PUBLIC_ENDPOINT`** to the externally-routable S3 gateway addre
 then signed and built against that host while the control plane keeps using the internal endpoint for
 its own traffic. Because SigV4 is host-bound (`SignedHeaders=host`), `STORAGE_S3_PUBLIC_ENDPOINT`
 **must** be the host the client actually connects to, or the signature will not verify. When unset, it
-defaults to `STORAGE_S3_ENDPOINT` (so the in-cluster default is unchanged).
+defaults to `STORAGE_S3_ENDPOINT` (so the in-cluster default is unchanged). The optional
+`publicEndpoint` response field is `false` when no public endpoint is configured: the link works
+only inside the installation. The console warns about this for its link action. Its Download
+action instead saves the file through the signed-in GET route, so the file store can stay private.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `STORAGE_S3_PUBLIC_ENDPOINT` | = `STORAGE_S3_ENDPOINT` | Host baked into presigned URLs handed to callers; point at the external gateway. |
 | `STORAGE_PRESIGN_MAX_TTL_SECONDS` | `3600` | Platform maximum presigned-URL lifetime (hard-capped at the SigV4 7-day ceiling). Requests above this are clamped (`ttlClamped: true`). |
+
+Single-request uploads have an 8,000,000-byte request-body limit, including the JSON envelope
+and base64 expansion. Requests above that limit return HTTP 413 with JSON:
+
+```json
+{ "code": "BODY_TOO_LARGE", "message": "BODY_TOO_LARGE", "limitBytes": 8000000 }
+```
+
+The console checks the encoded request size before sending an upload.
 
 ## Multipart / resumable upload
 

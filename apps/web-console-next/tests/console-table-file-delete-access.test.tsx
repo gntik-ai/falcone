@@ -9,7 +9,7 @@ import ConsolePostgresPage from '../src/pages/consolePostgres'
 import ConsoleStoragePage from '../src/pages/consoleStorage'
 import { login, strictFetch } from './shell-support'
 import { metrics, pageUrl, paths, reads } from './parity/pages/console-postgres-page.manifest'
-import { bucket, bucketsPath, mockBuckets, mockObjects, mockUsage, objectsPath, presignPath, usagePath } from './parity/pages/console-storage-page.manifest'
+import { bucket, bucketsPath, mockBuckets, mockObjects, mockUsage, objectsPath, usagePath } from './parity/pages/console-storage-page.manifest'
 
 const context = vi.hoisted(() => ({ value: {} as Record<string, unknown>, role: 'superadmin' }))
 vi.mock('../src/shell/context', () => ({ useConsoleContext: () => context.value }))
@@ -37,17 +37,26 @@ const choose = async (name: string) => fireEvent.click(await screen.findByRole('
 const storageReads = () => ({ [`GET ${bucketsPath}`]: mockBuckets(), [`GET ${usagePath}`]: mockUsage(), [`GET ${objectsPath}`]: () => Response.json(mockObjects()) })
 const tableReads = () => ({ ...reads, ...metrics, [`GET ${pageUrl(paths.tables)}`]: () => Response.json({ items: [{ tableName: 'accounts', state: 'active', columnCount: 2 }], page: {} }) })
 
-test('Download signs an attachment URL and follows it in one click', async () => {
-  const url = 'https://storage.example.test/media/hero.png'
+test('Download saves a private object as a named Blob in one click', async () => {
+  const objectPath = `/v1/storage/buckets/${bucket.resourceId}/objects/media%2Fhero.png`
+  const createObjectURL = vi.fn((_blob: Blob) => 'blob:private-object')
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL = createObjectURL
+    static revokeObjectURL = vi.fn()
+  })
   const followed = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
-  server = strictFetch({ ...storageReads(), [`POST ${presignPath}`]: () => Response.json({ url }) })
+  server = strictFetch({ ...storageReads(), [`GET ${objectPath}`]: () => Response.json({ contentBase64: 'AP+ADQpB', contentType: 'image/png' }) })
   open(<ConsoleStoragePage />)
   await choose(bucket.bucketName)
   await choose('Download media/hero.png')
   await waitFor(() => expect(followed).toHaveBeenCalledTimes(1))
-  expect((followed.mock.contexts[0] as HTMLAnchorElement).href).toBe(url)
-  const request = server.mock.mock.calls.find(([path]) => String(path) === presignPath)
-  expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({ operation: 'download', disposition: 'attachment' })
+  const anchor = followed.mock.contexts[0] as HTMLAnchorElement
+  expect(anchor.href).toBe('blob:private-object')
+  expect(anchor.download).toBe('hero.png')
+  expect(createObjectURL).toHaveBeenCalledTimes(1)
+  expect(createObjectURL.mock.calls[0][0]).toBeInstanceOf(Blob)
+  expect(createObjectURL.mock.calls[0][0].type).toBe('image/png')
+  expect(server.mock.mock.calls.some(([path]) => String(path).endsWith('/presign'))).toBe(false)
 })
 
 test('a developer can download a file and is not offered to delete it', async () => {

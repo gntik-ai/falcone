@@ -91,7 +91,7 @@ export type StorageUsageSnapshot = {
 }
 
 
-export interface Presigned { url: string; operation: string; bucketName: string; objectKey: string; expiresAt: string; ttlSeconds: number; ttlClamped?: boolean }
+export interface Presigned { url: string; operation: string; bucketName: string; objectKey: string; expiresAt: string; ttlSeconds: number; ttlClamped?: boolean; publicEndpoint?: boolean }
 export interface Manifest { manifestId: string; totalObjects: number; [key: string]: unknown }
 export interface Failure { status?: number; requestId?: string }
 export function failureOf(cause: unknown): Failure {
@@ -107,8 +107,7 @@ export function listObjects(bucket: string, after: string | null, signal: AbortS
 }
 export const getMetadata = (bucket: string, key: string, signal: AbortSignal) => request<StorageObjectMetadata>(`/v1/storage/buckets/${bucket}/objects/${encodeURIComponent(key)}/metadata`, { signal })
 export const presign = (bucket: string, key: string, signal: AbortSignal) => request<Presigned>(`/v1/storage/buckets/${bucket}/objects/${encodeURIComponent(key)}/presign`, { method: 'POST', body: { operation: 'download', ttlSeconds: 300 }, signal })
-// Asks for an attachment, so that following the link saves the file and leaves the console open.
-export const presignAttachment = (bucket: string, key: string, signal: AbortSignal) => request<Presigned>(`/v1/storage/buckets/${bucket}/objects/${encodeURIComponent(key)}/presign`, { method: 'POST', body: { operation: 'download', ttlSeconds: 300, disposition: 'attachment' }, signal })
+export const getObject = (bucket: string, key: string, signal: AbortSignal) => request<{ contentBase64: string; contentType?: string }>(`/v1/storage/buckets/${bucket}/objects/${encodeURIComponent(key)}`, { signal })
 export const deleteObject = (bucket: string, key: string) => request<unknown>(`/v1/storage/buckets/${bucket}/objects/${encodeURIComponent(key)}`, { method: 'DELETE' })
 export const createBucket = (workspace: string, name: string, signal: AbortSignal) => request<{ bucket: StorageBucket }>(`/v1/storage/workspaces/${encodeURIComponent(workspace)}/buckets`, { method: 'POST', body: name ? { name } : {}, signal })
 export const uploadObject = (bucket: string, key: string, content: string, contentType: string, signal: AbortSignal) => request<{ objectKey: string; sizeBytes: number }>(`/v1/storage/buckets/${encodeURIComponent(bucket)}/objects/${encodeURIComponent(key)}`, { method: 'PUT', body: { content, contentType, encoding: 'base64' }, signal })
@@ -137,4 +136,11 @@ export function readBase64(file: File): Promise<string> {
 export function reconcileCreate(collection: StorageBucketCollection, workspace: string, name: string, before: readonly string[]) {
   const matches = collection.items.filter((bucket) => bucket.workspaceId === workspace && bucket.bucketName === name)
   return name && !collection.page?.after && !collection.page?.nextCursor && matches.length === 1 && !before.includes(matches[0].resourceId) ? matches[0] : null
+}
+
+// Include the JSON envelope and UTF-8 content type in the unchanged HTTP body limit.
+export const uploadBodyLimit = 8e6
+export function uploadFits(file: File) {
+  const envelope = JSON.stringify({ content: '', contentType: file.type || 'application/octet-stream', encoding: 'base64' })
+  return Math.ceil(file.size / 3) * 4 + new TextEncoder().encode(envelope).length <= uploadBodyLimit
 }
