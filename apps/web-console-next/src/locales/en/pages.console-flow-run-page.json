@@ -1,4 +1,9 @@
 {
+  "reminders": {
+    "sent": "{node}: {count, plural, one {# reminder} other {# reminders}} sent.",
+    "next": "Next one due {time}.",
+    "failed": "{node}: a reminder could not be sent. The run is not affected."
+  },
   "loopItemName": "{step}, item {index}",
   "handledStatusChanged": "{node}: Failed, handled. Error path taken: {next}",
   "loopItemStatus": "Item {index}: {status}",
@@ -285,6 +290,10 @@
   },
   "commentLabel": "Comment (optional)",
   "approval": {
+    "values": "Values given for {node}",
+    "valueLabel": "{label}:",
+    "yes": "Yes",
+    "no": "No",
     "you": "you",
     "waiting": "Step {node} is waiting for a decision.",
     "approved": "Step {node}: approved by {person} on {time}.",

@@ -1,4 +1,9 @@
 {
+  "reminders": {
+    "sent": "{node}: {count, plural, one {# recordatorio enviado} other {# recordatorios enviados}}.",
+    "next": "El siguiente toca el {time}.",
+    "failed": "{node}: no se pudo enviar un recordatorio. La ejecución no se ve afectada."
+  },
   "loopItemName": "{step}, elemento {index}",
   "handledStatusChanged": "{node}: Fallido, gestionado. Ruta de error seguida: {next}",
   "loopItemStatus": "Elemento {index}: {status}",
@@ -285,6 +290,10 @@
   },
   "commentLabel": "Comentario (opcional)",
   "approval": {
+    "values": "Valores indicados en {node}",
+    "valueLabel": "{label}:",
+    "yes": "Sí",
+    "no": "No",
     "you": "ti",
     "waiting": "El paso {node} espera una decisión.",
     "approved": "Paso {node}: aprobado por {person} el {time}.",

@@ -1,0 +1,20 @@
+{
+  "required": "(obligatorio)",
+  "choose": "Elija…",
+  "yes": "Sí",
+  "no": "No",
+  "numberHint": "Use una coma para los decimales, por ejemplo 1.234,50.",
+  "maxLengthHint": "Como máximo {count} caracteres.",
+  "error": {
+    "required": "Este campo es obligatorio.",
+    "invalid_type": "Introduzca un valor del tipo que pide este campo.",
+    "invalid_date": "Introduzca una fecha real.",
+    "invalid_choice": "Elija una de las opciones.",
+    "too_long": "Este texto es demasiado largo.",
+    "invalid_text": "Este texto tiene caracteres que no se pueden guardar.",
+    "too_large": "Los valores son demasiado grandes.",
+    "unknown_field": "Un valor no pertenece a este formulario. Recargue la página.",
+    "expected_object": "No se pudieron leer los valores. Recargue la página.",
+    "no_form": "Este paso ya no pide valores. Recargue la página."
+  }
+}

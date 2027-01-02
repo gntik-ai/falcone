@@ -54,6 +54,8 @@ export function buildFlowAuditEvent({
   nodeId = null,
   decision = null,
   matchedApprover = null,
+  // Only that form values were given with the decision, never the values.
+  valuesGiven = false,
 } = {}) {
   if (!ALL_EVENT_TYPES.has(eventType)) {
     throw new Error(`flow audit: unknown eventType "${eventType}"`);
@@ -76,7 +78,7 @@ export function buildFlowAuditEvent({
     correlationId,
     outcome,
     ...(eventId ? { eventId } : {}),
-    ...(decision ? { nodeId, decision, ...(matchedApprover ? { matchedApprover } : {}) } : {}),
+    ...(decision ? { nodeId, decision, ...(matchedApprover ? { matchedApprover } : {}), ...(valuesGiven ? { valuesGiven: true } : {}) } : {}),
     occurredAt,
   };
 }

@@ -17,10 +17,13 @@ const deadlineSchema = JSON.parse(readFileSync(new URL('../../../../docs/contrac
 const MAX_HISTORY_ENGINE_PAGES = 10;
 const MAX_INPUT_BYTES = 256 * 1024;
 const MAX_COMMENT_CHARACTERS = 1000;
+const MAX_VALUES_BYTES = 64 * 1024;
+// The engine's closed list of reasons for a refused form value.
+const VALUE_REASONS = new Set(['required', 'unknown_field', 'invalid_type', 'invalid_date', 'invalid_choice', 'too_long', 'invalid_text', 'too_large', 'expected_object', 'no_form']);
 // Every reason or code a refusal of the engine may carry; see tests/support/workflow-engine-errors.mjs.
 const ENGINE_REFUSALS = new Set(['invalid_request', 'identity_required', 'not_found', 'unknown_plan', 'unsupported_version', 'invalid_input', 'start_expired',
   'attributes_limit_exceeded', 'idempotency_conflict', 'commit_not_performed', 'read_unavailable', 'unsupported_node', 'invalid_sequence', 'invalid_value',
-  'immutable_version_conflict', 'already_terminal', 'rerun_unavailable', 'run_not_failed', 'child_run', 'state_unavailable', 'start_request_unavailable', 'unsupported_plan', 'outcome_unknown', 'already_decided', 'not_waiting', 'internal_error']);
+  'immutable_version_conflict', 'already_terminal', 'rerun_unavailable', 'run_not_failed', 'child_run', 'state_unavailable', 'start_request_unavailable', 'unsupported_plan', 'outcome_unknown', 'already_decided', 'not_waiting', 'invalid_values', 'internal_error']);
 const ajv = new Ajv({ strict: false });
 ajv.addFormat('date-time', value => !Number.isNaN(Date.parse(value)));
 ajv.addSchema(schema);
@@ -93,10 +96,22 @@ export function createTemporalWorkflowBackend() {
   return { execute, start: execute, get: execute };
 }
 
+// The reason is one of a closed list: a refused value is never repeated.
+const invalidValues = (field, reason) => Object.assign(failure(422, 'APPROVAL_VALUES_INVALID', `Invalid approval value for "${field}": ${reason}`), { field, reason });
+
+// A waiting form reaches the run view only through the approval policy of someone who may decide.
+const withoutForm = ({ form: _form, ...node }) => node;
+const withoutForms = definition => definition?.nodes?.some(node => node.form !== undefined)
+  ? { ...definition, nodes: definition.nodes.map(withoutForm) }
+  : definition;
+
 // Public answer for the engine's decision route. The run is already known to be the caller's, so
 // the engine's 404 means the named node is not one that can wait.
-function decisionReceipt(status, data) {
+function decisionReceipt(status, data, sentValues) {
   if (status === 200 && typeof data?.approved === 'boolean' && typeof data.decidedAt === 'string') return data;
+  if (status === 422 && data?.reason === 'invalid_values' && typeof data.field === 'string' && VALUE_REASONS.has(data.detail)) throw invalidValues(data.field, data.detail);
+  // Everything else was checked here, so an engine that knows no values is what refuses the request.
+  if (status === 400 && sentValues) throw failure(422, 'APPROVAL_VALUES_UNSUPPORTED', 'The workflow engine refused the approval values. It may be older than approval forms; ask an administrator to update it.');
   if (status === 400) throw failure(400, 'INVALID_WORKFLOW_REQUEST', 'Invalid workflow request');
   if (status === 409 && data?.reason === 'already_decided') {
     const { decidedBy = null, decidedAt } = data;
@@ -153,12 +168,15 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
       throw failure(502, 'WORKFLOW_BACKEND_INVALID_RESPONSE', 'Invalid workflow backend response');
     }
     if (definition) {
-      if (response.status === 422) throw failure(422, 'NATIVE_DEFINITION_REJECTED', `Unsupported node: ${data.node ?? data.unsupportedNode ?? data.nodeId ?? 'unknown'}${typeof data.reason === 'string' ? ` (${data.reason})` : ''}`);
+      const extended = body?.definition?.graph?.nodes?.some(node => node.type === 'approval' && (node.form !== undefined || node.notices !== undefined));
+      const older = extended ? '. The workflow engine may be older than approval forms and reminders; ask an administrator to update it.' : '';
+      if (response.status === 422) throw failure(422, 'NATIVE_DEFINITION_REJECTED', `Unsupported node: ${data.node ?? data.unsupportedNode ?? data.nodeId ?? 'unknown'}${typeof data.reason === 'string' ? ` (${data.reason})` : ''}${older}`);
+      if (response.status === 400 && extended) throw failure(422, 'NATIVE_DEFINITION_REJECTED', `The definition was refused${older}`);
       if (![200, 201].includes(response.status)) throw unavailable();
       return data;
     }
     if (response.status >= 500) throw unavailable();
-    if (resource === 'decision') return decisionReceipt(response.status, data);
+    if (resource === 'decision') return decisionReceipt(response.status, data, body?.values !== undefined);
     if (resource === 'rerun' && response.status === 400 && body?.from === 'failed') throw failure(400, 'RUN_CONTINUATION_UNSUPPORTED', 'The workflow engine refused continuation. Run again from the beginning explicitly or ask an administrator to update the engine.');
     if (resource === 'rerun' && response.status === 409) {
       const refusals = {
@@ -229,12 +247,19 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
     }
     if (!services?.authorizeNativeApproval) throw unavailable();
     const policy = await services.authorizeNativeApproval({ identity, flowId, flowVersion: row.version, nodeId, authorization });
+    // Values are looked at only once the caller is known to be allowed to decide.
+    const values = payload?.values;
+    if (values !== undefined) {
+      if (values === null || typeof values !== 'object' || Array.isArray(values)) throw invalidValues('values', 'expected_object');
+      if (Buffer.byteLength(JSON.stringify(values)) > MAX_VALUES_BYTES) throw invalidValues('values', 'too_large');
+    }
     const release = await services?.reserveNativeSignal?.({ identity });
     let receipt;
     try {
-      const idempotencyKey = createHash('sha256').update(JSON.stringify([identity.actorId, approved, comment ?? null])).digest('hex');
+      const answers = values === undefined ? [] : [Object.entries(values).sort(([a], [b]) => (a < b ? -1 : 1))];
+      const idempotencyKey = createHash('sha256').update(JSON.stringify([identity.actorId, approved, comment ?? null, ...answers])).digest('hex');
       receipt = await request('POST', `/runs/${encodeURIComponent(row.runId)}/nodes/${encodeURIComponent(nodeId)}/decision`, identity,
-        { idempotencyKey, approved, ...(comment === undefined ? {} : { comment }), decidedBy: identity.actorId }, false, 'decision');
+        { idempotencyKey, approved, ...(comment === undefined ? {} : { comment }), ...(values === undefined ? {} : { values }), decidedBy: identity.actorId }, false, 'decision');
     } catch (error) {
       release?.();
       throw error;
@@ -242,7 +267,7 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
     // A repeat carries the same event id, so audit consumers count the decision once.
     const hex = createHash('sha256').update(JSON.stringify([row.runId, nodeId, receipt.decidedAt])).digest('hex');
     const eventId = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
-    await services?.acceptNativeDecision?.({ identity, flowId, executionId, flowVersion: row.version, nodeId, approved: receipt.approved, eventId, matchedApprover: policy?.matchedApprover });
+    await services?.acceptNativeDecision?.({ identity, flowId, executionId, flowVersion: row.version, nodeId, approved: receipt.approved, eventId, matchedApprover: policy?.matchedApprover, valuesGiven: Object.keys(receipt.values ?? {}).length > 0 });
     return { executionId, workflowId: executionId, signal: signalName, delivered: true };
   }
   async function finishRun(executionId, row, view) {
@@ -507,6 +532,8 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
         // Run timeout, cancellation and uncaught failures do not carry that marker.
         const ended = events.findLast(event => event.kind === 'node.ended' && event.nodeId === node.nodeId && !Number.isInteger(event.itemIndex));
         if (node.status === 'failed' && step?.onError && ended?.outcome === 'failed' && ended.error) node.handledNext = step.onError.next;
+        // Names and labels for the recorded answers.
+        if (node.decision?.values && step?.form) node.decision.fields = step.form.map(({ name, label, type }) => ({ name, label, type }));
         if (step?.type === 'map') node.loop = nativeLoopProgress(node, loopEvents, loopChildren);
         const reference = step?.type === 'sub-flow' ? step : step?.body?.type === 'sub-flow' ? step.body : null;
         if (!reference || node.reused) continue;
@@ -584,7 +611,7 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
       return { executionId: params.executionId, workflowId: params.executionId, status, triggerType: row.triggerType ?? 'unknown', version: String(row.version), startedAt: time(view.startedAt) ?? time(events.find(event => event.kind === 'run.started')?.at), closedAt: time(view.closedAt) ?? (view.executionStatus === 'terminal' ? time(events.at(-1)?.at) : null),
         ...(status === 'Failed' && definition && nodePage.nodes.length ? { continuationPreview: nativeContinuationPreview(definition, nodePage.nodes, nodes) } : {}),
         ...(source ? { continuedFrom: source.executionId } : {}), ...(Array.isArray(view.resumedFrom) ? { resumedFrom: view.resumedFrom } : {}), ...(continuations.length ? { continuations } : {}),
-        input: row.input ?? null, result: view.terminalOutcome === 'succeeded' ? view.output ?? null : null, ...(error ? { error } : {}), ...(onFailure !== undefined ? { onFailure } : {}), ...(parentRun ? { parentRun } : {}), ...(hasControls ? { definition } : {}), events: [], nodes };
+        input: row.input ?? null, result: view.terminalOutcome === 'succeeded' ? view.output ?? null : null, ...(error ? { error } : {}), ...(onFailure !== undefined ? { onFailure } : {}), ...(parentRun ? { parentRun } : {}), ...(hasControls ? { definition: withoutForms(definition) } : {}), events: [], nodes };
     }
   };
   const prepareStart = backend.prepareStart;

@@ -1936,6 +1936,7 @@ export function createControlPlaneServer({ publicFlowHooks, registry, apiKeyStor
       if (err.dimension && statusCode < 500) envelope.dimension = err.dimension;
       // A second, different approval decision says who decided first and when.
       if (err.code === 'ALREADY_DECIDED') Object.assign(envelope, { decidedBy: err.decidedBy, decidedAt: err.decidedAt });
+      if (err.code === 'APPROVAL_VALUES_INVALID') Object.assign(envelope, { field: err.field, reason: err.reason });
       if (err.code === 'RUN_OUTCOME_UNKNOWN') envelope.stepIds = err.stepIds;
       // A retry can recover a lost engine receipt with this same operation key. Do not
       // freeze a temporary preflight refusal into its final response for 24 hours.

@@ -1,4 +1,4 @@
-import { validNativeRunTimeout } from './flow-native-limits.mjs';
+import { nativeDurationMs, validNativeRunTimeout } from './flow-native-limits.mjs';
 import { parseFlowCron, flowCatchupMs } from './flow-cron.mjs';
 /**
  * Semantic validator for the Falcone flow DSL.
@@ -193,6 +193,107 @@ function error(code, nodeId, message, params) {
   return { code, nodeId, message, params };
 }
 
+// Approval forms and reminders. The limits are those of the native engine
+// (packages/engine/src/graph/approval-form.ts and approval-notices.ts in gntik-ai/falcone-workflow).
+const FIELD_KEYS = ['name', 'label', 'type', 'required', 'options', 'maxLength'];
+const FIELD_TYPES = ['text', 'number', 'boolean', 'date', 'choice'];
+const REMINDER_KEYS = ['to', 'subject', 'text', 'onStart', 'after', 'every', 'max'];
+const MIN_REMINDER_MS = 300_000;
+const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+// NUL and unpaired surrogates cannot be stored by the engine.
+const storable = (value) => typeof value === 'string' && !/[\u0000]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(value);
+// The address rule of the email step (apps/workflow-worker/src/activities/email-address.mjs).
+const ATOM = "[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+";
+const LABEL = '[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?';
+const ADDRESS = new RegExp(`^${ATOM}(?:\\.${ATOM})*@${LABEL}(?:\\.${LABEL})*$`);
+export const isReminderAddress = (value) => typeof value === 'string' && value.length <= 254
+  && value.indexOf('@') <= 64 && ADDRESS.test(value) && !value.includes('${');
+const HEADER_UNSAFE = /[\u0000-\u0008\u000a-\u001f\u007f\u0085\u2028\u2029]/;
+
+// Returns [field, reason] pairs; never the value that was refused.
+function formProblems(form) {
+  if (!Array.isArray(form) || form.length < 1 || form.length > 20) return [['form', 'field_count']];
+  const problems = [];
+  const names = new Set();
+  form.forEach((field, index) => {
+    const path = `form/${index}`;
+    if (!isPlainObject(field) || Object.keys(field).some((key) => !FIELD_KEYS.includes(key))) { problems.push([path, 'unknown_setting']); return; }
+    if (!storable(field.name) || !field.name) problems.push([`${path}/name`, 'name']);
+    else if (names.has(field.name)) problems.push([`${path}/name`, 'duplicate_name']);
+    else names.add(field.name);
+    if (!storable(field.label) || !field.label) problems.push([`${path}/label`, 'label']);
+    if (!FIELD_TYPES.includes(field.type)) problems.push([`${path}/type`, 'type']);
+    if (field.required !== undefined && typeof field.required !== 'boolean') problems.push([`${path}/required`, 'yes_or_no']);
+    if (field.maxLength !== undefined && (field.type !== 'text' || !Number.isSafeInteger(field.maxLength) || field.maxLength < 1)) problems.push([`${path}/maxLength`, 'max_length']);
+    if (field.type === 'choice') {
+      if (!Array.isArray(field.options) || !field.options.length || field.options.length > 50
+        || !field.options.every(storable) || new Set(field.options).size !== field.options.length) problems.push([`${path}/options`, 'options']);
+    } else if (field.options !== undefined) problems.push([`${path}/options`, 'options_without_choice']);
+  });
+  return problems;
+}
+
+function reminderProblems(reminders, timeout) {
+  if (!isPlainObject(reminders) || Object.keys(reminders).some((key) => !REMINDER_KEYS.includes(key))) return [['reminders', 'unknown_setting']];
+  const problems = [];
+  const add = (key, reason) => problems.push([`reminders/${key}`, reason]);
+  const { to, subject, text, onStart, after, every, max } = reminders;
+  if (!Array.isArray(to) || to.length < 1 || to.length > 10) add('to', 'recipient_count');
+  else to.forEach((address, index) => { if (!isReminderAddress(address)) add(`to/${index}`, 'address'); });
+  for (const [key, value, limit] of [['subject', subject, 250], ['text', text, 16000]]) {
+    if (value === undefined) continue;
+    if (!storable(value) || value.length > limit || (key === 'subject' && HEADER_UNSAFE.test(value))) add(key, key);
+    else if (value.includes('${')) add(key, 'no_expression');
+  }
+  if (onStart !== undefined && typeof onStart !== 'boolean') add('onStart', 'yes_or_no');
+  if (max !== undefined && (!Number.isInteger(max) || max < 1 || max > 10)) add('max', 'reminder_count');
+  for (const [key, value] of [['after', after], ['every', every]]) {
+    if (value !== undefined && !(nativeDurationMs(value) >= MIN_REMINDER_MS)) add(key, 'interval');
+  }
+  if (after === undefined && (every !== undefined || max !== undefined)) add('after', 'after_required');
+  if (every !== undefined && (max ?? 1) <= 1) add('max', 'max_with_every');
+  if (every === undefined && (max ?? 1) > 1) add('every', 'every_with_max');
+  if (after !== undefined && timeout !== undefined && nativeDurationMs(after) >= nativeDurationMs(timeout)) add('after', 'after_timeout');
+  return problems;
+}
+
+const APPROVAL_REASONS = {
+  field_count: 'a form has 1 to 20 fields', unknown_setting: 'it has a setting that is not supported', name: 'the field needs a name',
+  duplicate_name: 'another field has the same name', label: 'the field needs a label', type: 'the type is text, number, boolean, date or choice',
+  yes_or_no: 'the value is true or false', max_length: 'maxLength is a positive whole number and applies to text fields only',
+  options: 'a choice field needs 1 to 50 different options', options_without_choice: 'only a choice field has options',
+  recipient_count: 'reminders have 1 to 10 addresses', address: 'this is not a plain email address', subject: 'the subject is one line of at most 250 characters',
+  text: 'the text has at most 16000 characters', no_expression: 'expressions are not allowed here', reminder_count: 'max is a whole number from 1 to 10',
+  interval: 'the duration must be ISO 8601 and at least 5 minutes', after_required: 'every and max need after', max_with_every: 'every needs max from 2 to 10',
+  every_with_max: 'max above 1 needs every', after_timeout: 'after must be shorter than the time limit of the step',
+};
+
+/** Every error names the step and the field of an approval's form or reminders. */
+export function validateApprovalExtensions(definition) {
+  const errors = [];
+  if (!Array.isArray(definition?.nodes)) return errors;
+  definition.nodes.forEach((node, index) => {
+    if (node?.type !== 'approval') return;
+    const problems = [
+      ...(node.form === undefined ? [] : formProblems(node.form)),
+      ...(node.reminders === undefined ? [] : reminderProblems(node.reminders, node.timeout)),
+    ];
+    const stepName = String(node.name || node.id);
+    for (const [path, reason] of problems) {
+      // A form field is named by its own name where it has one.
+      const name = path.startsWith('form/') ? node.form[Number(path.split('/')[1])]?.name : undefined;
+      const field = path.replaceAll('/', '.');
+      const label = typeof name === 'string' && name ? `${field} ("${name}")` : field;
+      errors.push({
+        code: 'APPROVAL_SETTINGS_INVALID', nodeId: node.id ?? null, path: `/nodes/${index}/${path}`,
+        message: `Step "${stepName}", ${label}: ${APPROVAL_REASONS[reason]}.`,
+        params: { nodeId: String(node.id), stepName, field: label, reason },
+      });
+    }
+  });
+  return errors;
+}
+
 /**
  * Run the full semantic rule set over a flow definition.
  *
@@ -221,6 +322,8 @@ export function validateFlowDefinition(definition, options = {}) {
   }
 
   const nodes = definition.nodes;
+
+  errors.push(...validateApprovalExtensions(definition));
 
   // FLW-E001: unique node IDs.
   const seen = new Set();

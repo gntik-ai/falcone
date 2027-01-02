@@ -250,6 +250,7 @@ activity/database settings retain their environment configuration.
 | `FLOW_SMTP_USERNAME` | Optional sign-in name; requires `FLOW_SMTP_PASSWORD_FILE` |
 | `FLOW_SMTP_PASSWORD_FILE` | Mounted file holding the sign-in password (one trailing newline is ignored) |
 | `FLOW_SMTP_FROM` | Sender of every message: one address without a display name |
+| `NATIVE_WORKER_CONSOLE_URL` | Optional public address of the console (http or https). Approval reminder mail links to the run with it; without it the mail names the run's id |
 
 Mount secrets using the existing installation secret mechanism. Never put signing
 keys, database passwords or execution tokens in the JSON configuration file.

@@ -78,6 +78,7 @@ export const flowLifecycleEvent = {
     nodeId: { type: 'string', description: 'Approval node id, only on a flow.signal_sent that records a decision' },
     decision: { type: 'string', enum: ['approved', 'rejected'], description: 'Only on a recorded approval decision; the comment is never included' },
     matchedApprover: { type: 'string', description: 'The pinned user: or role: entry that authorized the approval decision, or workspace-admin:no-named-user-exists when an administrator of the workspace decided for deleted approvers' },
+    valuesGiven: { type: 'boolean', description: 'Present and true when a recorded approval decision came with form values; the values are never included' },
     occurredAt: { type: 'string', description: 'ISO 8601 UTC timestamp' }
   }
 };

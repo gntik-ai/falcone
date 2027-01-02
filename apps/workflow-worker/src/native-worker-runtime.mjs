@@ -6,6 +6,8 @@ import { createServer } from 'node:http';
 import timers from 'node:timers/promises';
 import pg from 'pg';
 import { runTask } from './activities/run-task.mjs';
+import { consoleUrlSetting, isApprovalReminder, reminderMail } from './activities/approval-reminder.mjs';
+import { emailSend } from './activities/email-send.mjs';
 import { TaskError } from './activities/task-context.mjs';
 import { assertExecutionToken } from './activities/execution-token.mjs';
 import { loadSmtpSettings } from './activities/smtp-settings.mjs';
@@ -238,6 +240,8 @@ export async function loadConfig(env = process.env) {
     // Environment only; without settings email.send fails with CAPABILITY_UNAVAILABLE.
     smtp: await loadSmtpSettings(env),
   };
+  // Optional: without it a reminder mail names the run instead of linking to it.
+  try { config.consoleUrl = consoleUrlSetting(value('CONSOLE_URL')); } catch { throw fail('NATIVE_CONFIG_INVALID'); }
   if (![config.issuer, config.audience, config.caller, config.keyId, config.actorSubject, config.signingKeyFile].every(text) ||
     (config.invokeOrigin && !text(config.invokeAudience)) || !Number.isInteger(config.healthPort) || config.healthPort < 0 || config.healthPort > 65535) throw fail('NATIVE_CONFIG_INVALID');
   return config;
@@ -285,6 +289,12 @@ export function createNativeStore(pool) {
     async owns(scope, task) {
       return (await pool.query(`SELECT 1 FROM flow_native_runs WHERE run_id=$1
         AND tenant_id=$2 AND workspace_id=$3 AND finished_at IS NULL`, [task.rootRunId, scope.tenantId, scope.workspaceId])).rows.length === 1;
+    },
+    // The console addresses a run by its own execution id, not by the engine's run id. A step of a
+    // sub-flow is decided in the child run, so this is the task's run and not the root run.
+    async runLink(scope, task) {
+      return (await pool.query(`SELECT execution_id AS "executionId", flow_id AS "flowId" FROM flow_native_runs
+        WHERE run_id=$1 AND tenant_id=$2 AND workspace_id=$3`, [task.runId, scope.tenantId, scope.workspaceId])).rows[0];
     },
     async probe() { await pool.query('SELECT 1'); },
   };
@@ -472,12 +482,14 @@ export async function executeNativeTask({ scope, task, engine, store, deps = {},
         // Start admission binds routing and the credential after the engine accepts the run.
         // Keep renewing the lease while that bounded metadata window is open.
         const deadline = Date.now() + metadataWaitMs;
+        // A reminder reads no tenant data, and an approval may wait longer than a run's credential lasts.
+        const reminder = isApprovalReminder(task);
         let token, pause = 50;
         for (;;) {
           try {
             try {
               if (!await store.owns(scope, task)) throw fail('RUN_SCOPE_MISMATCH');
-              token = await store.credential(scope, task);
+              if (!reminder) token = await store.credential(scope, task);
             } catch (error) {
               if (error instanceof TaskError) throw error;
               throw fail('DATABASE_UNAVAILABLE', true);
@@ -498,7 +510,12 @@ export async function executeNativeTask({ scope, task, engine, store, deps = {},
         if (controller.signal.aborted) return;
         record(() => { finishStep = metrics?.start(task.type); });
         try {
-          output = await run({ taskType: task.type, params: isFunction ? { actionId: task.target, params: task.input } : task.input,
+          if (reminder) {
+            let link;
+            try { link = await store.runLink?.(scope, task); } catch { /* The mail then names the run's id. */ }
+            const params = reminderMail(task.input, { consoleUrl: config.consoleUrl, run: link, runId: task.runId, workspaceId: scope.workspaceId });
+            await emailSend({ params, tenant: scope, context }, deps);
+          } else output = await run({ taskType: task.type, params: isFunction ? { actionId: task.target, params: task.input } : task.input,
             tenant: { ...scope, ...(token ? { executionToken: token } : {}) }, context }, {
             ...deps,
             ...(task.type === 'llm.complete' ? { executeLlmComplete: createAiCompletionInvoker(config, assertion, scope, task, controller.signal, fetchImpl) } : {}),

@@ -2989,7 +2989,7 @@
     },
     "/v1/flows/workspaces/{workspaceId}/flows/{flowId}/executions/{executionId}/signals/{signalName}": {
       "post": {
-        "description": " Approval decisions enforce the approvers of the run's pinned version: at most 20 user:<name or id> or role:<role> entries. Current roles are read from the identity service, never from token roles. Service accounts and API keys match user entries only (API keys use their key id). Omitting approvers preserves the existing workspace rule. Refused decisions record nothing. The audit names matchedApprover.",
+        "description": " Approval decisions enforce the approvers of the run's pinned version: at most 20 user:<name or id> or role:<role> entries. Current roles are read from the identity service, never from token roles. Service accounts and API keys match user entries only (API keys use their key id). Omitting approvers preserves the existing workspace rule. Refused decisions record nothing. The audit names matchedApprover. values answers the form of the approval step and is checked after the right to decide: numbers are JSON numbers, dates YYYY-MM-DD, at most 64 KiB. A refusal is 422 APPROVAL_VALUES_INVALID with field and reason, never the value.",
         "operationId": "signalFlowExecution",
         "parameters": [
           {
@@ -3056,6 +3056,10 @@
                   },
                   "nodeId": {
                     "type": "string"
+                  },
+                  "values": {
+                    "additionalProperties": true,
+                    "type": "object"
                   }
                 },
                 "required": [],
@@ -3165,7 +3169,7 @@
                 }
               }
             },
-            "description": "Flow validation or signal validation failed (FLOW_VALIDATION_FAILED or UNKNOWN_SIGNAL)."
+            "description": "Flow validation or signal validation failed (FLOW_VALIDATION_FAILED, UNKNOWN_SIGNAL, APPROVAL_VALUES_INVALID with field and reason, or APPROVAL_VALUES_UNSUPPORTED)."
           },
           "429": {
             "content": {

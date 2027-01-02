@@ -243,6 +243,46 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
       await check.assertAccessibility(parity);
       await screenshot(parity, info, `approver-policy-${canDecide ? 'allowed' : 'refused'}`);
     });
+    test('an approval form is filled in by keyboard, marks the wrong field and fits the screen', async ({ parity }, info) => {
+      const waiting = executionVariants['waiting-approval'];
+      const form = [
+        { name: 'amount', label: 'Synthetic amount', type: 'number', required: true },
+        { name: 'reason', label: 'Synthetic note', type: 'text', required: true, maxLength: 200 },
+        { name: 'urgent', label: 'Synthetic flag', type: 'boolean' },
+        { name: 'needed', label: 'Synthetic day', type: 'date' },
+        { name: 'team', label: 'Synthetic group', type: 'choice', options: ['sales', 'support'] },
+      ];
+      const reminders = { sent: 1, failed: true, nextAt: '2026-01-03T00:00:00Z' };
+      await parity.page.route((url) => url.pathname === executionPath, async (route) => {
+        await route.fulfill({ json: { ...waiting, nodes: waiting.nodes.map((step) => step.nodeId === 'review' ? { ...step, reminders, approvalPolicy: { approvers: [], canDecide: true, form } } : step) } });
+      });
+      await parity.page.route((url) => url.pathname === signalPath, async (route) => {
+        parity.network.requests.push({ method: 'POST', path: signalPath, body: route.request().postDataJSON() });
+        await route.fulfill({ status: 202, json: { executionId: 'e1', signal: 'review', delivered: true } });
+      });
+      await open(parity, 'waiting-approval');
+      await select(parity, 'review');
+      await expect(parity.page.getByTestId('run-approval-reminders')).toBeVisible();
+      await parity.page.keyboard.press('Escape');
+      const trigger = parity.page.getByTestId('run-approve-button');
+      await trigger.focus(); await parity.page.keyboard.press('Enter');
+      const dialog = parity.page.getByRole('alertdialog');
+      await expect(dialog).toBeVisible();
+      const amount = dialog.getByLabel(/Synthetic amount/);
+      const reason = dialog.getByLabel(/Synthetic note/);
+      await amount.focus(); await parity.page.keyboard.type(locale === 'es' ? '1.234,5' : '1,234.5');
+      await parity.page.getByTestId('confirm-action-confirm').focus(); await parity.page.keyboard.press('Enter');
+      await expect(reason).toBeFocused();
+      await expect(reason).toHaveAttribute('aria-invalid', 'true');
+      await expect(amount).toHaveValue(locale === 'es' ? '1.234,5' : '1,234.5');
+      await check.assertAccessibility(parity);
+      await check.assertResponsive(parity, width);
+      await screenshot(parity, info, 'approval-form-error');
+      await parity.page.keyboard.type('laptops');
+      await parity.page.getByTestId('confirm-action-confirm').focus(); await parity.page.keyboard.press('Enter');
+      await expect.poll(() => runCalls(parity).filter(({ method, path }) => method === 'POST' && path === signalPath)).toHaveLength(1);
+      expect(runCalls(parity).find(({ path }) => path === signalPath).body).toEqual({ approved: true, nodeId: 'review', values: { amount: 1234.5, reason: 'laptops' } });
+    });
     test('approving a waiting run shows the decision, the person and the time', async ({ parity }) => {
       let decided = false;
       const waiting = executionVariants['waiting-approval'];

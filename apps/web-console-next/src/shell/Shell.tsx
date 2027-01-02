@@ -38,7 +38,9 @@ const shellRoutes: RouteObject[] = [{ path: '/console', children: pendingConsole
 export function Shell() {
   const location = useLocation()
   const matches = matchRoutes(shellRoutes, location) ?? []
-  const routeWorkspaceId = matches.at(-1)?.params.workspaceId
+  // A run link from a reminder mail names the run's workspace, which may not be the selected one.
+  const linkedWorkspaceId = matches.at(-1)?.params.executionId ? new URLSearchParams(location.search).get('workspaceId') : null
+  const routeWorkspaceId = matches.at(-1)?.params.workspaceId ?? linkedWorkspaceId
   const platformGlobal = matches.some((match) => match.route.handle?.platformGlobal)
   return <ConsoleContextProvider routeWorkspaceId={routeWorkspaceId}><PermissionsProvider><FlowNameProvider><ShellContent platformGlobal={platformGlobal} flowId={matches.at(-1)?.params.flowId} /></FlowNameProvider></PermissionsProvider></ConsoleContextProvider>
 }

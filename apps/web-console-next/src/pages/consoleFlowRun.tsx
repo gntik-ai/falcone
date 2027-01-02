@@ -116,6 +116,13 @@ function RunView({ workspaceId, flowId, executionId }: { workspaceId: string; fl
     const ended = [...previous].some(id => !current.has(id) && !detail?.nodes?.some(node => node.nodeId === id && node.decision))
     if (began || ended) void load()
   }, [waitingApprovals, detail, load])
+  // Reminder events change no step status, so a waiting step with reminders is read again every minute.
+  const remindersPending = detail?.nodes?.some(node => node.status === 'waiting-approval' && node.reminders) === true
+  useEffect(() => {
+    if (!remindersPending || terminal) return
+    const timer = setInterval(() => { void load() }, 60_000)
+    return () => clearInterval(timer)
+  }, [remindersPending, terminal, load])
   const selectedDetail = useMemo(() => detail?.nodes?.find((node) => node.nodeId === selectedNodeId) ?? null, [detail, selectedNodeId])
 
   useEffect(() => { if (focusRequest) document.getElementById(inspectorHeadingId)?.focus() }, [focusRequest])
@@ -157,7 +164,7 @@ function RunView({ workspaceId, flowId, executionId }: { workspaceId: string; fl
       {detail?.continuedFrom && <p>{t('continuesRun')} <a href={`${runsHref(flowId)}/${encodeURIComponent(detail.continuedFrom)}`}>{detail.continuedFrom}</a></p>}
       {detail?.continuations?.map(id => <p key={id}>{t('continuationRun')} <a href={`${runsHref(flowId)}/${encodeURIComponent(id)}`}>{id}</a></p>)}
       {detail?.resumedFrom && <p>{t('restartSteps', { steps: detail.resumedFrom.map(id => formatStepId(id, t)).join(', ') })}</p>}
-      {definition && <Actions workspaceId={workspaceId} flowId={flowId} executionId={executionId} status={detail?.status} waitingApproval={canDecide ? waitingApproval : null} replay={detail?.input != null && detail.version != null ? { input: detail.input, version: detail.version } : undefined}
+      {definition && <Actions workspaceId={workspaceId} flowId={flowId} executionId={executionId} status={detail?.status} waitingApproval={canDecide && waitingApproval ? { ...waitingApproval, form: approvalPolicy?.form } : null} replay={detail?.input != null && detail.version != null ? { input: detail.input, version: detail.version } : undefined}
         nodes={detail?.nodes} continuations={detail?.continuations} continuationPreview={detail?.continuationPreview}
         onCancelled={() => void load()} onSignalSent={() => void load()} onRetried={(id) => navigate(`${runsHref(flowId)}/${encodeURIComponent(id)}`)} />}
       {waitingApprovals.map(waiting => {

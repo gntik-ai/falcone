@@ -20,6 +20,8 @@ export interface ApiError {
   // verbatim so callers can map them back onto UI elements (e.g. canvas nodes).
   errors?: JsonValue
   stepIds?: string[]
+  // The form field an approval value was refused for (APPROVAL_VALUES_INVALID).
+  field?: string
 }
 
 export interface JsonRequestOptions {
@@ -117,6 +119,7 @@ function normalizeApiError(payload: unknown, fallbackError: ApiError): ApiError 
     errors: Array.isArray((maybeError as { errors?: unknown }).errors)
       ? ((maybeError as { errors?: JsonValue }).errors)
       : undefined,
+    field: typeof maybeError.field === 'string' ? maybeError.field : undefined,
     stepIds: Array.isArray(maybeError.stepIds) && maybeError.stepIds.every(id => typeof id === 'string') ? maybeError.stepIds : undefined
   }
 }

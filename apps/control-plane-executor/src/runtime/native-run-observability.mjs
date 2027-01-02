@@ -64,7 +64,12 @@ export function nativeNodes(nodes, events, runError) {
     if (!attempts.length && (node.startedAt || node.attempt)) attempts.push({ attemptNumber: node.attempt ?? 1, startedAt: node.startedAt ?? null, completedAt: node.endedAt ?? null, status });
     if (attempts.length) attempts.at(-1).status = status;
     // The comment is left out here: only the decision, who decided and when.
-    const decision = node.decision ? { approved: node.decision.approved, decidedBy: node.decision.decidedBy, decidedAt: node.decision.decidedAt } : null;
-    return { nodeId: node.nodeId, status, attempts, ...(node.reused === true ? { reused: true } : {}), ...(decision ? { decision } : {}), input: input ?? null, output: output ?? null, ...(error ? { error } : {}), ...(operationId ? { operationId } : {}) };
+    // Form values come only with the run's data (include=data).
+    const decision = node.decision ? { approved: node.decision.approved, decidedBy: node.decision.decidedBy, decidedAt: node.decision.decidedAt, ...(node.decision.values ? { values: node.decision.values } : {}) } : null;
+    // The engine's remindersSent counts reminders that fell due, also pending, failed and dropped ones.
+    // Only notice.sent says a mail was accepted; the first mail (`requested`) is not a reminder.
+    const sent = history.filter(event => event.kind === 'notice.sent' && event.noticeKind !== 'requested').length;
+    const reminders = Number.isInteger(node.remindersSent) ? { sent, failed: history.some(event => event.kind === 'notice.failed'), ...(node.nextReminderAt ? { nextAt: node.nextReminderAt } : {}) } : null;
+    return { nodeId: node.nodeId, status, attempts, ...(node.reused === true ? { reused: true } : {}), ...(decision ? { decision } : {}), ...(reminders ? { reminders } : {}), input: input ?? null, output: output ?? null, ...(error ? { error } : {}), ...(operationId ? { operationId } : {}) };
   });
 }

@@ -46,6 +46,19 @@ test.each(['superadmin', 'tenant_viewer', 'workspace_viewer'])('the run route ha
   expect(pendingConsoleRoutes.find(({ path }) => path === 'flows/:flowId/runs/:executionId')?.migrated).toBe(true)
 })
 
+test('a reminder link opens the run in its workspace while another one is selected', async () => {
+  const { initial } = setup()
+  const workspaces = buildWorkspaceCollectionFixture()
+  workspaces.items.unshift({ ...workspaces.items[0], workspaceId: 'other-workspace', displayName: 'Other' })
+  localStorage.setItem('in-falcone.console-active-context', JSON.stringify({ userId: initial.principal!.userId, tenantId: 'synthetic-tenant', workspaceId: 'other-workspace', updatedAt: '2027-01-01T00:00:00Z' }))
+  const answer = requests.mock.getMockImplementation()!
+  requests.mock.mockImplementation(async (input, init) => String(input) === workspaceUrl('synthetic-tenant') ? Response.json(workspaces) : answer(input, init))
+  render(<MemoryRouter initialEntries={[`${runRoute}?workspaceId=synthetic-workspace`]}><App /></MemoryRouter>)
+  await screen.findByTestId('console-flow-run-page', {}, routeWait)
+  expect(runs()).toHaveLength(1)
+  expect(calls().some(([url]) => String(url).includes('/workspaces/other-workspace/flows'))).toBe(false)
+})
+
 test('isMigratedRoute is true for the run path and unchanged for its siblings', () => {
   expect(isMigratedRoute('/console/flows/f1/runs/e1')).toBe(true)
   expect(isMigratedRoute('/console/flows')).toBe(true)
