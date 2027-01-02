@@ -10,7 +10,7 @@ import { reconcileOperations, type ReconciliationDelta } from '../src/pages/cons
 import { operations, running, completed, listBody, listResponse, reconciliationBody } from './parity/pages/console-operations.manifest'
 import i18n from '../src/i18n'
 
-const context = vi.hoisted(() => ({ workspaces: [{ workspaceId: 'synthetic-workspace', displayName: 'Operations workspace' }], tenants: [] as Array<{ tenantId: string; identityContext?: { consoleUserRealm: string } }>, activeTenantId: 'synthetic-tenant' as string | null, activeWorkspaceId: 'synthetic-workspace' as string | null }))
+const context = vi.hoisted(() => ({ workspaces: [{ workspaceId: 'synthetic-workspace', displayName: 'Operations workspace' }], tenants: [] as Array<{ tenantId: string; identityContext?: { consoleUserRealm: string }; consoleRights?: { quota: boolean; inventory: boolean; operations: boolean; users: boolean } }>, activeTenantId: 'synthetic-tenant' as string | null, activeWorkspaceId: 'synthetic-workspace' as string | null }))
 vi.mock('../src/shell/context', () => ({ useConsoleContext: () => context }))
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); context.tenants = []; context.activeTenantId = 'synthetic-tenant'; context.activeWorkspaceId = 'synthetic-workspace' })
 function mockList(rows = operations) {
@@ -141,7 +141,7 @@ test.each([401, 403, 404, 500, 'network'])('handles %s without adding an auth gu
     expect(screen.getByRole('heading', { name: 'No se pudieron cargar las operaciones.' })).toBeVisible()
     expect(document.querySelector('[data-live-announcer="polite"]')).toHaveTextContent('No se pudieron cargar las operaciones.')
     expect(screen.getByRole('button', { name: /Reintentar/ })).toBeVisible()
-  } else if (status === 403) expect(screen.getByText('No tienes permiso para ver esta página.')).toBeVisible()
+  } else if (status === 403) expect(screen.getByText('No tienes permiso para ver esto')).toBeVisible()
   else if (status === 404) expect(screen.getByRole('link', { name: 'Volver al resumen' })).toHaveAttribute('href', '/console/overview')
   else {
     expect(request).toHaveBeenCalledTimes(3)
@@ -359,4 +359,23 @@ test('operation rows resolve workspace and actor names with identifier fallbacks
   expect(screen.getByText('Operations workspace')).toBeVisible()
   expect(screen.getByText('unknown-actor')).toBeVisible()
   expect(screen.getByText('unknown-workspace')).toBeVisible()
+})
+
+
+test.each(['superadmin', 'tenant_admin', 'workspace_developer', 'workspace_viewer', 'tenant_developer'])('%s operations does not request unauthorized user names', async (role) => {
+  await i18n.changeLanguage('en')
+  const usersAllowed = ['superadmin', 'tenant_admin'].includes(role)
+  context.tenants = [{ tenantId: 'synthetic-tenant', identityContext: { consoleUserRealm: 'own' },
+    consoleRights: { quota: usersAllowed, inventory: true, operations: true, users: usersAllowed } }]
+  const calls: string[] = []
+  vi.spyOn(transport, 'requestConsoleSessionJson').mockImplementation(async (path) => {
+    calls.push(path)
+    if (path === '/v1/iam/realms/own/users') return { items: [], page: { after: null } } as never
+    if (path.startsWith('/v1/iam/realms/own/users?')) return { items: [], page: { after: null } } as never
+    return listResponse([], 0) as never
+  })
+  open()
+  await screen.findByText('No operations have been recorded for this organization.')
+  expect(calls.filter((path) => path.startsWith('/v1/iam/'))).toHaveLength(usersAllowed ? 1 : 0)
+  expect(calls.filter((path) => path === '/v1/async-operation-query')).toHaveLength(1)
 })

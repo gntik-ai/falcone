@@ -39,3 +39,8 @@ export function WorkspaceRoleGate({ children }: { children: ReactNode }) {
   const { error } = useConsoleContext()
   return missingRole && (!error || isWorkspaceAccessRefusal(error)) ? <WorkspaceAccessState /> : children
 }
+
+export function PermissionRefusalState() {
+  const { t } = useTranslation('workspace-access')
+  return <EmptyState title={t('title')} description={t('permissionRefused')} titleAs="h2" icon={undefined} size="md" bordered={false} primaryAction={null} secondaryAction={null} />
+}

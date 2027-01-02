@@ -55,6 +55,8 @@ test.each(['missing', '404', 'empty', '403', '500', 'network'])('F20/error prece
   if (['missing', '404', 'empty'].includes(state)) expect(screen.getByRole('heading', { name: 'Operación no encontrada o no disponible.' })).toBeVisible()
   else if (state === '403') {
     expect(screen.getByText('No tienes permiso para ver esta operación.')).toBeVisible()
+    expect(screen.getByText('No tienes permiso para ver esto')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Reintentar' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Solicitar/ })).not.toBeInTheDocument()
   } else {
     expect(screen.getByRole('heading', { name: 'No se pudo cargar: Metadatos' })).toBeVisible()

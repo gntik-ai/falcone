@@ -12,7 +12,7 @@
 // Honest: limits are real; usage/series/audit reflect what's actually available.
 import { randomUUID } from 'node:crypto';
 import * as store from './tenant-store.mjs';
-import { canManageTenant } from './tenant-scope.mjs';
+import { canReadTenantMetrics } from './tenant-scope.mjs';
 import { queryAuditEvents, auditRowToRecord } from './audit-store.mjs';
 import { ENFORCED_DIMENSION_KEYS } from './dimension-quota.mjs';
 
@@ -243,12 +243,7 @@ function guarded(handler) {
   return async (ctx) => {
     const scope = await resolveScopeTenant(ctx);
     if (scope.error) return scope.error;
-    const platformRoles = ['platform_operator', 'platform_auditor', 'platform_admin', 'superadmin'];
-    const trustedPlatform = ctx.identity?.trustKind === 'platform'
-      && platformRoles.some((role) => ctx.identity?.roles?.includes(role));
-    const spoofedPlatformRole = ctx.identity?.trustKind !== 'platform'
-      && platformRoles.some((role) => ctx.identity?.roles?.includes(role));
-    if (spoofedPlatformRole || (!trustedPlatform && !canManageTenant(ctx.identity, scope.tenantId))) {
+    if (!canReadTenantMetrics(ctx.identity, scope.tenantId)) {
       return err(403, 'FORBIDDEN', 'cannot read another tenant’s metrics');
     }
     const result = await handler(ctx);

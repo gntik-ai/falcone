@@ -1,4 +1,5 @@
 {
+  "permissionRefused": "You don't have the right to see this",
   "title": "Operation detail",
   "description": "View the metadata, summarized logs and final result of the selected operation.",
   "back": "Back to operations",

@@ -76,7 +76,15 @@ export interface TenantInventoryResponse {
   workspaces?: TenantInventoryWorkspaceSummary[]
 }
 
+export interface ConsoleRights {
+  quota: boolean
+  inventory: boolean
+  operations: boolean
+  users: boolean
+}
+
 export interface Tenant {
+  consoleRights?: ConsoleRights
   tenantId: string
   displayName: string
   slug: string
@@ -89,6 +97,7 @@ export interface Tenant {
 }
 
 export interface Workspace {
+  canOpen?: boolean
   workspaceId: string
   tenantId: string
   displayName: string

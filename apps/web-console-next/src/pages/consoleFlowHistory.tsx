@@ -58,9 +58,14 @@ function History({ workspaceId, flowId }: { workspaceId: string; flowId: string 
   const [dateInputs, setDateInputs] = useState({ startedAfter: historyDateInput(filters.startedAfter), startedBefore: historyDateInput(filters.startedBefore) })
   useEffect(() => { setDateInputs({ startedAfter: historyDateInput(filters.startedAfter), startedBefore: historyDateInput(filters.startedBefore) }) }, [location.search])
   const invalidVersion = versionInput !== '' && !/^[1-9][0-9]*$/.test(versionInput)
-  const busy = result.key !== key
-  const data = result.data
-  const error = busy ? null : result.error
+  const invalidDateRange = (after: string, before: string) => Boolean(after && before && Date.parse(after) >= Date.parse(before))
+  const invalidDates = invalidDateRange(
+    dateInputs.startedAfter === historyDateInput(filters.startedAfter) ? filters.startedAfter : dateInputs.startedAfter,
+    dateInputs.startedBefore === historyDateInput(filters.startedBefore) ? filters.startedBefore : dateInputs.startedBefore)
+  const invalidQueryDates = invalidDateRange(filters.startedAfter, filters.startedBefore)
+  const busy = !invalidQueryDates && result.key !== key
+  const data = invalidQueryDates ? null : result.data
+  const error = busy || invalidQueryDates ? null : result.error
   const rows = data?.items ?? []
   const self = readConsoleShellSession()?.principal?.userId
   const names = useUserNames(rows.some(item => item.triggerType === 'manual' && !!item.startedActor && item.startedActor !== self))
@@ -68,6 +73,7 @@ function History({ workspaceId, flowId }: { workspaceId: string; flowId: string 
   const trigger = (location.state as { flowTrigger?: { flowId: string; scheduleId: string } } | null)?.flowTrigger
   const retry = () => setQuery((current) => ({ ...current, attempt: current.attempt + 1 }))
   useEffect(() => {
+    if (invalidQueryDates) return
     let active = true
     // StrictMode effect replay shares the same request; new filters/tokens always get a new one.
     if (!flowRequest.current) flowRequest.current = getFlow(workspaceId, flowId).catch(error => { flowRequest.current = null; throw error })
@@ -131,10 +137,10 @@ function History({ workspaceId, flowId }: { workspaceId: string; flowId: string 
           items={[{ value: '', label: t('anyStatus') }, ...filterStatuses.map((value) => ({ value, label: t(`status.${value}`) }))]} /></Field>
         <Field invalid={false}><FieldLabel htmlFor="flow-trigger">{t('triggerLabel')}</FieldLabel><SimpleSelect id="flow-trigger" value={query.filters.triggerType} defaultValue="" onValueChange={(value) => change('triggerType', value ?? '')} placeholder={t('anyTrigger')} clearable={false} size="md" className="w-full min-w-0"
           items={[{ value: '', label: t('anyTrigger') }, ...triggers.map((value) => ({ value, label: t(`trigger.${value}`) }))]} /></Field>
-        {(['startedAfter', 'startedBefore'] as const).map((name) => <Field key={name} invalid={false} className="min-w-0"><FieldLabel htmlFor={`flow-${name}`}>{t('dateFilterLabel', { label: t(name), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })}</FieldLabel><Input id={`flow-${name}`} type="datetime-local" value={dateInputs[name]} onChange={(event) => setDateInputs(current => ({ ...current, [name]: event.target.value }))} onBlur={() => change(name, dateInputs[name])} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }} className="w-full min-w-0" /></Field>)}
+        {(['startedAfter', 'startedBefore'] as const).map((name) => <Field key={name} invalid={invalidDates} className="min-w-0"><FieldLabel htmlFor={`flow-${name}`}>{t('dateFilterLabel', { label: t(name), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })}</FieldLabel><Input id={`flow-${name}`} type="datetime-local" aria-invalid={invalidDates} aria-describedby={invalidDates ? `flow-${name}-error` : undefined} value={dateInputs[name]} onChange={(event) => setDateInputs(current => ({ ...current, [name]: event.target.value }))} onBlur={() => change(name, dateInputs[name])} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }} className="w-full min-w-0" />{invalidDates && <FieldError id={`flow-${name}-error`} match={true}>{t('invalidDateRange')}</FieldError>}</Field>)}
       </div>} />
     <Text variant="supporting" tone="muted">{t('dateTimeZone', { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })}</Text>
-    {error?.status === 403 ? <NoAccessEmpty resource={t('title')} owner="" showRequestAccess={false} onRequestAccess={undefined} action={undefined} defaultRequested={false} titleAs="h2" bordered={false} className="min-w-0"
+    {invalidQueryDates ? null : error?.status === 403 ? <NoAccessEmpty resource={t('title')} owner="" showRequestAccess={false} onRequestAccess={undefined} action={undefined} defaultRequested={false} titleAs="h2" bordered={false} className="min-w-0"
       labels={{ title: () => t('noAccess'), description: () => error.message || t('noAccessDescription'), request: '', requested: '', sent: '' }} />
       : error?.status === 404 ? <NotFoundEmpty icon={undefined} title={t('notFound')} description={t('notFoundDescription')} action={link('/console/flows', t('back'))} titleAs="h2" bordered={false} className="min-w-0" />
       : error ? errorPanel(error)
@@ -151,10 +157,10 @@ function History({ workspaceId, flowId }: { workspaceId: string; flowId: string 
         labels={{ title: () => t('noResults'), queryTitle: () => t('noResults'), description: () => t('noResultsDescription'), clearFilters: t('clear'), clearSearch: t('clear') }} />
         : <EmptyState icon={undefined} title={t('empty')} description={t('emptyDescription')} primaryAction={link(`/console/flows/${encodeURIComponent(flowId)}`, t('designer'))} secondaryAction={null} titleAs="h2" bordered={false} className="min-w-0" />}
     <Toolbar variant="plain" aria-label={t('paging')} className="flex min-w-0 flex-wrap justify-between gap-2">
-      <ToolbarButton variant="secondary" size="sm" icon={undefined} disabled={busy || query.tokens.length === 0} className={focus}
+      <ToolbarButton variant="secondary" size="sm" icon={undefined} disabled={invalidQueryDates || busy || query.tokens.length === 0} className={focus}
         onClick={() => { if (!busy && query.tokens.length) setQuery((current) => ({ ...current, search: location.search, tokens: query.tokens.slice(0, -1) })) }}>{t('previous')}</ToolbarButton>
       <Text variant="supporting" tone="muted" aria-live="polite" aria-atomic={true}>{busy ? t('loadingCount') : t('count', { count: rows.length })}</Text>
-      <ToolbarButton variant="secondary" size="sm" icon={undefined} disabled={busy || !data?.nextPageToken} className={focus}
+      <ToolbarButton variant="secondary" size="sm" icon={undefined} disabled={invalidQueryDates || busy || !data?.nextPageToken} className={focus}
         onClick={() => { if (!busy && data?.nextPageToken) setQuery((current) => ({ ...current, search: location.search, tokens: [...query.tokens, data.nextPageToken!] })) }}>{t('next')}</ToolbarButton>
     </Toolbar>
   </WorkspaceFailureState></Page>

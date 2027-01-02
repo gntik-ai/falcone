@@ -1,4 +1,5 @@
 {
+  "permissionRefused": "No tienes permiso para ver esto",
   "title": "Gestión de áreas de trabajo",
   "pageDescription": "Alta guiada de áreas de trabajo dentro de la organización operativa activa.",
   "activeTenant": "Organización activa",
@@ -93,7 +94,7 @@
   "inventoryEmptyDescription": "Crea un área de trabajo para comenzar.",
   "environment": "Entorno",
   "status": "Estado",
-  "inventoryEmptyReadOnlyDescription": "Esta organización aún no tiene áreas de trabajo.",
+  "inventoryEmptyReadOnlyDescription": "No tienes áreas de trabajo a las que puedas acceder.",
   "workspaceStates": {
     "active": "Activa",
     "provisioning": "En aprovisionamiento",

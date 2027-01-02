@@ -84,3 +84,30 @@ test('quota details format byte values and show unavailable usage without a mete
     expect(within(card).queryByRole('meter', { name: 'Unknown usage' })).not.toBeInTheDocument()
   } finally { requests.verify() }
 })
+
+test.each([
+  ['superadmin', true], ['tenant_admin', true], ['workspace_developer', false],
+  ['workspace_viewer', false], ['tenant_developer', false],
+] as const)('%s overview sends only the reads advertised by the server', async (role, quotaAllowed) => {
+  await i18n.changeLanguage('en')
+  login([role], [tenant.tenantId])
+  const scopedTenant = { ...tenant, consoleRights: { quota: quotaAllowed, inventory: true, operations: true, users: quotaAllowed } }
+  const requests = strictFetch({
+    [`GET ${tenantUrl}`]: { items: [scopedTenant] },
+    [`GET /v1/tenants/${tenant.tenantId}`]: scopedTenant,
+    [`GET ${workspaceUrl(tenant.tenantId)}`]: { items: [] },
+    [`GET /v1/tenants/${tenant.tenantId}/inventory`]: inventory,
+    ...(quotaAllowed ? { [`GET /v1/metrics/tenants/${tenant.tenantId}/quotas`]: quota } : {}),
+  })
+  try {
+    render(<MemoryRouter initialEntries={['/console/overview']}><App /></MemoryRouter>)
+    await screen.findByTestId('console-tenant-inventory-summary')
+    await waitFor(() => expect(screen.queryByRole('status', { name: en.loading.inventory })).not.toBeInTheDocument())
+    expect(Boolean(screen.queryByTestId('console-tenant-quota-summary'))).toBe(quotaAllowed)
+    expect(requests.mock.mock.calls.map(([url]) => url).sort()).toEqual([
+      role === 'superadmin' ? tenantUrl : `/v1/tenants/${tenant.tenantId}`,
+      workspaceUrl(tenant.tenantId), `/v1/tenants/${tenant.tenantId}/inventory`,
+      ...(quotaAllowed ? [`/v1/metrics/tenants/${tenant.tenantId}/quotas`] : []),
+    ].sort())
+  } finally { requests.verify() }
+})

@@ -93,11 +93,12 @@ for (const path of [quotasPath, overviewPath]) for (const kind of [403, 404, 500
     let count = 0
     setup({ [`GET ${path}`]: () => { if (++count > 1) return Response.json(path === quotasPath ? available : { hardLimitDimensions: [] }); if (kind === 'network') throw new TypeError(rawMessage); return fail(kind)() } }); open(); await nameStep(); change(es.nameLabel, 'Synthetic workspace')
     expect(button(es.next)).toBeEnabled(); expect(screen.getByRole('heading', { name: kind === 403 ? es.quotaDenied : kind === 404 ? es.quotaNotFound : es.quotaFailure })).toBeVisible()
+    if (kind === 403) { expect(screen.getByText(es.permissionRefused)).toBeVisible(); expect(screen.queryByRole('button', { name: es.retry })).toBeNull(); return }
     const retry = button(es.retry); retry.focus(); fireEvent.click(retry); await waitFor(() => expect(screen.getByRole('textbox', { name: new RegExp(es.nameLabel) })).toHaveFocus()); expect(screen.queryByRole('button', { name: es.retry })).toBeNull()
     expect(calls().filter(({ path }) => path === quotasPath)).toHaveLength(2); expect(calls().filter(({ path }) => path === overviewPath)).toHaveLength(2); expect(creates()).toEqual([])
   })
 }
-test.each([403, 404, 500, 'network'] as const)('keeps retry focus on another %s quota failure', async (kind) => {
+test.each([404, 500, 'network'] as const)('keeps retry focus on another %s quota failure', async (kind) => {
   setup({ [`GET ${quotasPath}`]: kind === 'network' ? () => { throw new TypeError(rawMessage) } : fail(kind) }); open(); await nameStep(); const retry = button(es.retry); retry.focus(); fireEvent.click(retry)
   await waitFor(() => expect(calls().filter(({ path }) => path === quotasPath)).toHaveLength(2)); await waitFor(() => expect(button(es.retry)).toHaveFocus())
 })
@@ -105,7 +106,7 @@ for (const locale of ['es', 'en'] as const) for (const kind of [403, 404, 409, 4
   test(`maps create ${kind} to ${locale} namespace copy with collapsed technical details`, async () => {
     setup({ [`POST ${createPath}`]: kind === 'network' ? () => { throw new TypeError(rawMessage) } : fail(kind) }); open(); await summary(); await act(async () => { await i18n.changeLanguage(locale) }); const c = locale === 'es' ? es : en
     fireEvent.click(button(c.finish)); const title = kind === 403 ? c.deniedTitle : kind === 404 ? c.notFoundTitle : c.failureTitle; const heading = await screen.findByRole('heading', { name: title })
-    const description = kind === 403 ? c.deniedDescription : kind === 404 ? c.notFoundDescription : kind === 409 ? c.conflict : kind === 422 ? c.invalidData : c.failureDescription
+    const description = kind === 403 ? c.permissionRefused : kind === 404 ? c.notFoundDescription : kind === 409 ? c.conflict : kind === 422 ? c.invalidData : c.failureDescription
     expect(screen.getAllByText(description).length).toBeGreaterThan(0); const details = button(c.details); expect(details).toHaveAttribute('aria-expanded', 'false'); expect(screen.queryByText(rawMessage)).toBeNull()
     const announcements = [...document.querySelectorAll('[aria-live], [role="alert"]')].map((node) => node.textContent).join(' '); expect(announcements).not.toContain(rawMessage); expect(announcements).not.toContain('synthetic-workspaces-request')
     await waitFor(() => expect(screen.getByTestId('workspace-wizard').querySelector('[data-live-announcer="assertive"]')).toHaveTextContent(`${title} ${description}`))
@@ -158,4 +159,27 @@ test('refreshes Inventory after creation while preserving success and focus retu
   fireEvent.keyDown(screen.getByTestId('workspace-wizard'), { key: 'Escape' })
   expect(await screen.findByRole('link', { name: 'Synthetic workspace' })).toHaveAttribute('href', `/console/workspaces/${success.workspaceId}`)
   await waitFor(() => expect(button(es.create)).toHaveFocus())
+})
+
+test.each(['en', 'es'] as const)('workspace inventory refusal in %s has a permission message without Retry', async (locale) => {
+  await i18n.changeLanguage(locale)
+  const reloadWorkspaces = vi.fn()
+  vi.mocked(useConsoleContext).mockReturnValue({ ...context(), error: { status: 403 }, reloadWorkspaces })
+  setup(); open(); await ready()
+  expect(screen.getByText(locale === 'en' ? "You don't have the right to see this" : 'No tienes permiso para ver esto')).toBeVisible()
+  expect(screen.queryByRole('button', { name: locale === 'en' ? en.retry : es.retry })).not.toBeInTheDocument()
+  expect(reloadWorkspaces).not.toHaveBeenCalled()
+})
+
+test.each(['superadmin', 'tenant_admin', 'workspace_developer', 'workspace_viewer', 'tenant_developer'])('%s workspace management honors server quota visibility', async (role) => {
+  const allowed = ['superadmin', 'tenant_admin'].includes(role)
+  const value = context()
+  vi.mocked(useConsoleContext).mockReturnValue({ ...value, tenants: [{ ...tenant,
+    consoleRights: { quota: allowed, inventory: true, operations: true, users: allowed }
+  }] })
+  vi.mocked(usePermissions).mockReturnValue(getConsolePermissions([role]))
+  setup(); open()
+  if (allowed) await ready()
+  else await act(async () => { await Promise.resolve() })
+  expect(calls().filter(({ method }) => method === 'GET').map(({ path }) => path).sort()).toEqual(allowed ? [quotasPath, overviewPath].sort() : [])
 })

@@ -28,7 +28,7 @@ function setup(routes: Record<string, unknown> = {}) {
   requests = strictFetch({ [`GET ${historyPath.replace('/executions', '')}`]: { flowId: 'f1', name: 'Readable flow', nativeFlow: false }, [`GET ${historyPath}`]: firstPage, ...routes })
 }
 function open(state?: unknown, route = '/console/flows/f1/runs') {
-  return render(<StrictMode><MemoryRouter initialEntries={[{ pathname: route, state }]}><Routes>
+  return render(<StrictMode><MemoryRouter initialEntries={[{ pathname: route.split('?')[0], search: route.includes('?') ? route.slice(route.indexOf('?')) : '', state }]}><Routes>
     <Route path="/console/flows/:flowId/runs" element={<ConsoleFlowHistoryPage />} />
     <Route path="/missing" element={<ConsoleFlowHistoryPage />} />
   </Routes></MemoryRouter></StrictMode>)
@@ -465,4 +465,59 @@ test('typing a local date commits on Enter and Back restores the previous range'
   await ready()
   expect(input).toHaveValue('')
   expect(screen.getByTestId('history-address')).toBeEmptyDOMElement()
+})
+
+test.each(['en', 'es'] as const)('rejects equal and reversed run dates at the fields and resumes after correction in %s', async (locale) => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'en' ? en : es
+  const after = '2026-02-02T00:00'
+  const before = '2026-02-03T00:00'
+  setup({
+    [`GET ${path({ startedAfter: after })}`]: firstPage,
+    [`GET ${path({ startedAfter: after, startedBefore: before })}`]: firstPage,
+  })
+  open(); await ready()
+  const from = screen.getByLabelText(copy.startedAfter, { exact: false })
+  const to = screen.getByLabelText(copy.startedBefore, { exact: false })
+  fireEvent.change(from, { target: { value: after } }); fireEvent.blur(from)
+  await waitFor(() => expect(calls()).toHaveLength(2))
+  for (const value of ['2026-02-01T00:00', after]) {
+    fireEvent.change(to, { target: { value } }); fireEvent.blur(to)
+    await waitFor(() => expect(from).toHaveAttribute('aria-invalid', 'true'))
+    expect(screen.getAllByText(copy.invalidDateRange)).toHaveLength(2)
+    expect(calls()).toHaveLength(2)
+    expect(screen.queryByRole('button', { name: copy.retry })).toBeNull()
+  }
+  fireEvent.change(to, { target: { value: before } }); fireEvent.blur(to)
+  await waitFor(() => expect(calls()).toHaveLength(3))
+  expect(from).toHaveAttribute('aria-invalid', 'false')
+  expect(screen.queryByText(copy.invalidDateRange)).toBeNull()
+})
+
+test.each(['2026-02-01T00:00:00Z', '2026-02-02T00:00:00Z'])('invalid dates in a shared address send no request: %s', async (before) => {
+  await i18n.changeLanguage('en'); setup()
+  const search = new URLSearchParams({ startedAfter: '2026-02-02T00:00:00Z', startedBefore: before })
+  open(undefined, `/console/flows/f1/runs?${search}`)
+  expect(await screen.findAllByText(en.invalidDateRange)).toHaveLength(2)
+  expect(requests.mock).not.toHaveBeenCalled()
+  expect(screen.queryByRole('button', { name: en.retry })).toBeNull()
+})
+
+test('an upper run date alone sends a valid request', async () => {
+  await i18n.changeLanguage('en')
+  const startedBefore = '2026-02-02T00:00:00Z'
+  setup({ [`GET ${path({ startedBefore })}`]: firstPage })
+  open(undefined, `/console/flows/f1/runs?${new URLSearchParams({ startedBefore })}`)
+  await ready()
+  expect(calls().map(({ url }) => url)).toEqual([path({ startedBefore })])
+})
+
+test('shared dates within one minute remain valid in both fields and request', async () => {
+  await i18n.changeLanguage('en')
+  const filters = { startedAfter: '2026-02-02T10:00:10Z', startedBefore: '2026-02-02T10:00:50Z' }
+  setup({ [`GET ${path(filters)}`]: firstPage })
+  open(undefined, `/console/flows/f1/runs?${new URLSearchParams(filters)}`)
+  await ready()
+  expect(screen.queryByText(en.invalidDateRange)).toBeNull()
+  expect(calls().map(({ url }) => url)).toEqual([path(filters)])
 })

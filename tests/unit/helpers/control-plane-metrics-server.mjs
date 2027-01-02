@@ -9,6 +9,7 @@ import { loadRoutes as compileRoutes, matchRoute as matchCompiledRoute } from '.
 import { invokeRoute } from '../../../apps/control-plane/route-invoke.mjs';
 import { routes } from '../../../apps/control-plane/routes.mjs';
 import * as store from '../../../apps/control-plane/tenant-store.mjs';
+import { consoleRights } from '../../../apps/control-plane/console-rights.mjs';
 import * as audit from '../../../apps/control-plane/audit-writer.mjs';
 import * as metrics from '../../../apps/control-plane/metrics-registry.mjs';
 import * as requestBody from '../../../apps/control-plane/request-body.mjs';
@@ -61,11 +62,11 @@ export async function startMetricsServer({ databasePool, logger = { error() {}, 
     return `${content}.${sign('sha256', Buffer.from(content), privateKey).toString('base64url')}`;
   };
   // Use the real tenant read handler, with its real store and permission predicate.
-  const locals = new Function('store', [
+  const locals = new Function('store', 'consoleRights', [
     localSource.match(/^const ok = .*$/m)[0], localSource.match(/^const err = .*$/m)[0],
     ...['tenantOut', 'canManageTenant', 'getTenant'].map((name) => declaration(localSource, name)),
     'return { getTenant };',
-  ].join('\n'))(store);
+  ].join('\n'))(store, consoleRights);
   const bindings = {
     http, pool, jwtVerifier, PYTHON_DEPLOY_BODY_LIMIT, normalizeWorkspaceBinding, reserveHttpRequest, requestErrorForLog, compileRoutes, matchCompiledRoute, invokeRoute, PORT: 0, seedRoutes: routes, LOCAL_HANDLERS: { ...locals, ...localHandlers },
     console: logger,

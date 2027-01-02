@@ -35,3 +35,10 @@ export function isWorkspaceInviteOperator(identity, workspaceId, tenantId) {
   const workspaceIds = new Set([identity.workspaceId, ...(identity.workspaceIds ?? [])].filter(Boolean).map(String));
   return workspaceIds.has(workspaceId);
 }
+
+export function canReadTenantMetrics(identity, tenantId) {
+  const platformRoles = ['platform_operator', 'platform_auditor', 'platform_admin', 'superadmin'];
+  const hasPlatformRole = platformRoles.some((role) => identity?.roles?.includes(role));
+  if (hasPlatformRole && identity?.trustKind !== 'platform') return false;
+  return Boolean(hasPlatformRole && identity?.trustKind === 'platform' || canManageTenant(identity, tenantId));
+}

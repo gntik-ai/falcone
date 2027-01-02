@@ -1,3 +1,4 @@
+import { consoleRights } from './console-rights.mjs';
 import { approvalRoles } from './approval-roles.mjs';
 import { createAlphaProofOperator } from './alpha-proof-operator.mjs';
 import { BACKEND_SELECTION_HANDLERS } from './functions-api/backend-selection/index.mjs';
@@ -9,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { getOciAuthorization, putOciAuthorization, getEffectiveOciAuthorization } from './oci-authorization.mjs';
 import { getEffectiveQuotaPolicy } from './quota-policy.mjs';
 import { can } from './model-authz.mjs';
+import { canAccessWorkspace } from './workspace-authz.mjs';
 import { deriveRealmTopology } from './jwt-verify.mjs';
 import { resolveWorkspaceForManage, kcBackedErr, statusFromError } from './workspace-iam-context.mjs';
 import { createWorkspaceIamClient } from './workspace-iam-client-handlers.mjs';
@@ -228,11 +230,11 @@ async function createTenant(ctx) {
 
 // GET /v1/tenants  (superadmin) — list tenants from the registry.
 async function listTenants(ctx) {
-  const { query, pool } = ctx;
+  const { query, pool, identity } = ctx;
   const limit = Number(query['page[size]'] ?? query.limit ?? 100) || 100;
   const offset = Number(query.offset ?? 0) || 0;
   const res = await store.listTenants(pool, { limit, offset });
-  return ok(200, collection(res.items.map(tenantOut), res.total));
+  return ok(200, collection(res.items.map((tenant) => ({ ...tenantOut(tenant), consoleRights: consoleRights(identity, tenant.id) })), res.total));
 }
 
 // GET /v1/tenants/{tenantId}  (superadmin any; tenant_owner own) — get one.
@@ -242,7 +244,8 @@ async function getTenant(ctx) {
   if (!t) return err(404, 'TENANT_NOT_FOUND', `tenant ${params.tenantId} not found`);
   if (identity.actorType !== 'superadmin' && identity.actorType !== 'internal' && identity.tenantId !== t.id)
     return err(403, 'FORBIDDEN', 'cannot read another tenant');
-  return ok(200, { tenant: tenantOut(t), ...tenantOut(t) });
+  const tenant = { ...tenantOut(t), consoleRights: consoleRights(identity, t.id) };
+  return ok(200, { tenant, ...tenant });
 }
 
 // Inventory is readable by authenticated members of the owning tenant.
@@ -503,9 +506,16 @@ async function listWorkspaces(ctx) {
   // to the unscoped (all-tenants) listing. By-id reads already 403 such a principal (canManageTenantId);
   // the list MUST agree and return no rows rather than leak every tenant's workspace inventory.
   if (!isPlatform && !tenantId) return ok(200, collection([], 0));
-  const res = await store.listWorkspaces(pool, { tenantId, allTenants: isPlatform && !tenantId,
-    limit: Number(query['page[size]'] ?? query.limit ?? 100) || 100, offset: Number(query.offset ?? 0) || 0 });
-  return ok(200, collection(res.items.map(workspaceOut), res.total));
+  const limit = Number(query['page[size]'] ?? query.limit ?? 100);
+  const offset = Number(query['page[after]'] ?? query.offset ?? 0);
+  if (!Number.isSafeInteger(limit) || limit < 1 || !Number.isSafeInteger(offset) || offset < 0) {
+    return err(400, 'INVALID_PAGINATION', 'Workspace pagination requires a positive size and a non-negative offset');
+  }
+  const res = await store.listWorkspaces(pool, { tenantId, allTenants: isPlatform && !tenantId, limit, offset });
+  const body = collection(res.items.map((workspace) => ({ ...workspaceOut(workspace),
+    canOpen: canAccessWorkspace(identity, { tenant_id: workspace.tenant_id, workspace_id: workspace.id }, ['workspace.read']) })), res.total);
+  body.page.after = res.items.length && offset + res.items.length < res.total ? String(offset + res.items.length) : null;
+  return ok(200, body);
 }
 // GET /v1/tenants/{tenantId}/workspaces
 async function listTenantWorkspaces(ctx) {
@@ -514,7 +524,8 @@ async function listTenantWorkspaces(ctx) {
   if (!tenant) return err(404, 'TENANT_NOT_FOUND', `tenant ${params.tenantId} not found`);
   if (!canManageTenantId(identity, tenant.id)) return err(403, 'FORBIDDEN', 'requires superadmin or tenant owner/admin');
   const res = await store.listWorkspaces(pool, { tenantId: tenant.id });
-  return ok(200, collection(res.items.map(workspaceOut), res.total));
+  return ok(200, collection(res.items.map((workspace) => ({ ...workspaceOut(workspace),
+    canOpen: canAccessWorkspace(identity, { tenant_id: workspace.tenant_id, workspace_id: workspace.id }, ['workspace.read']) })), res.total));
 }
 // GET /v1/workspaces/{workspaceId}
 async function getWorkspace(ctx) {

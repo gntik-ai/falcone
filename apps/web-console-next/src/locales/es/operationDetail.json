@@ -1,4 +1,5 @@
 {
+  "permissionRefused": "No tienes permiso para ver esto",
   "title": "Detalle de operación",
   "description": "Consulta los metadatos, registros resumidos y resultado final de la operación seleccionada.",
   "back": "Volver a operaciones",

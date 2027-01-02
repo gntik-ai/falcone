@@ -70,6 +70,37 @@ for (const locale of ['es', 'en']) for (const width of [360, 768, 1280]) {
         if (index >= 0) parity.faults.splice(index, 1);
       });
     });
+    if (width === 360) for (const colorScheme of ['light', 'dark']) test.describe(`run date validation ${colorScheme}`, () => {
+      test.use({ viewport: { width: 375, height: 900 }, colorScheme });
+      test('invalid run dates prevent requests and recover with keyboard correction', async ({ parity }, info) => {
+        await open(parity); await ready(parity);
+        const from = surface(parity).getByLabel(copy(parity).startedAfter, { exact: false });
+        const to = surface(parity).getByLabel(copy(parity).startedBefore, { exact: false });
+        await from.fill('2026-02-02T00:00'); await from.press('Enter');
+        expect(calls(parity)).toHaveLength(2);
+        for (const value of ['2026-02-01T00:00', '2026-02-02T00:00']) {
+          await to.fill(value); await to.press('Enter');
+          await expect(from).toHaveAttribute('aria-invalid', 'true');
+          await expect(surface(parity).getByText(copy(parity).invalidDateRange, { exact: true })).toHaveCount(2);
+          expect(calls(parity)).toHaveLength(2);
+          await expect(button(parity, 'retry')).toHaveCount(0);
+        }
+        expect(await parity.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+        await check.assertAccessibility(parity);
+        await screenshot(parity, info, `invalid-run-dates-${colorScheme}`);
+        await to.fill('2026-02-03T00:00'); await to.press('Enter');
+        await expect(from).toHaveAttribute('aria-invalid', 'false');
+        expect(calls(parity)).toHaveLength(3);
+        await ready(parity);
+      });
+      for (const startedBefore of ['2026-02-01T00:00:00Z', '2026-02-02T00:00:00Z']) test(`invalid shared run dates send no request: ${startedBefore}`, async ({ parity }) => {
+        const search = new URLSearchParams({ startedAfter: '2026-02-02T00:00:00Z', startedBefore });
+        await parity.open(`${manifest.route}?${search}`);
+        await expect(surface(parity).getByText(copy(parity).invalidDateRange, { exact: true })).toHaveCount(2);
+        expect(calls(parity)).toHaveLength(0);
+        await expect(button(parity, 'retry')).toHaveCount(0);
+      });
+    });
     test.describe(`console-flow-history-page | superadmin | ${locale} | ${width}`, () => {
     test('data', async ({ parity }) => {
       await open(parity); await ready(parity);

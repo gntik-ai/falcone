@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import { readAuthorizationModel } from '../../packages/internal-contracts/src/index.mjs';
 import { TENANT_REALM_ROLES, WORKSPACE_ID_MAPPER } from '../../apps/control-plane/kc-admin.mjs';
 
-test('workspace SA catalog, unchanged 13-action grant and tenant realm provisioning agree', () => {
+test('workspace SA catalog, consumption read grant and tenant realm provisioning agree', () => {
   const model = readAuthorizationModel();
   const role = model.role_catalog.workspace.find(role => role.id === 'workspace_service_account');
   assert.equal(role.scope, 'workspace');
   const grants = model.permission_matrix.workspace.filter(entry => entry.role === 'workspace_service_account');
   assert.equal(grants.length, 1);
   assert.deepEqual(grants[0].allowed_actions, [
-    'workspace.read', 'database.read', 'database.write', 'bucket.read', 'bucket.write',
+    'workspace.read', 'workspace.usage.read', 'database.read', 'database.write', 'bucket.read', 'bucket.write',
     'topic.read', 'topic.publish', 'topic.consume', 'function.read', 'function.invoke',
     'app.read', 'service_account.read', 'database.rpc.execute',
   ]);

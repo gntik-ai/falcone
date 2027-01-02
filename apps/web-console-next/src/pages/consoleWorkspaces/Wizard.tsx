@@ -84,7 +84,7 @@ export function Wizard({ tenantId, quota, onClose, onCreated, returnFocusRef }: 
           {current === 1 && <div className="min-w-0 space-y-4">
             <Field invalid={Boolean(nameError || quotaError)}><FieldLabel htmlFor="workspace-name" required={true}>{t('nameLabel')}</FieldLabel><Control id="workspace-name" ref={name} value={data.name} onValueChange={(value) => setData({ ...data, name: value })} invalid={Boolean(nameError || quotaError)} aria-invalid={Boolean(nameError || quotaError)} aria-describedby={nameError || quotaError ? 'workspace-name-error' : undefined} />{(nameError || quotaError) && <Text id="workspace-name-error" as="p" variant="body" tone="destructive">{nameError || quotaError}</Text>}</Field>
             {quota.pending && !quota.failure && <TableSkeleton columns={1} rows={1} label={t('quotaLoading')} className="min-w-0" />}
-            {quota.failure && <><FailureView failure={quota.failure} quota={true} /><Action ref={retry} disabled={quota.pending} focusableWhenDisabled={true} onClick={() => void retryQuota()}>{t('retry')}</Action></>}
+            {quota.failure && <><FailureView failure={quota.failure} quota={true} />{quota.failure.status !== 403 && <Action ref={retry} disabled={quota.pending} focusableWhenDisabled={true} onClick={() => void retryQuota()}>{t('retry')}</Action>}</>}
           </div>}
           {current === 2 && <div className="min-w-0 space-y-4">
             <Field invalid={false}><FieldLabel htmlFor="workspace-description" required={false}>{t('description')}</FieldLabel><Textarea id="workspace-description" value={data.description} onChange={(event) => setData({ ...data, description: event.target.value })} size="md" disabled={false} invalid={false} placeholder={undefined} autosize={false} className={`min-w-0 ${focusRing}`} /></Field>
@@ -110,7 +110,7 @@ function Announcements({ failure, createdId, current, quota }: { failure: Failur
     if (createdId !== null) announce(t('successAnnouncement', { id: createdId }), 'polite')
   }, [createdId, t, announce])
   useEffect(() => {
-    if (current === 1 && quota.failure && !quota.pending) announce(`${t(quotaTitleKey(quota.failure.status))} ${t('quotaFailureDescription')}`, 'polite')
+    if (current === 1 && quota.failure && !quota.pending) announce(`${t(quotaTitleKey(quota.failure.status))} ${t(quota.failure.status === 403 ? 'permissionRefused' : 'quotaFailureDescription')}`, 'polite')
   }, [current, quota.failure, quota.pending, t, announce])
   return null
 }

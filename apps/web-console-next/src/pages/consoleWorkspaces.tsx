@@ -1,3 +1,4 @@
+import { PermissionRefusalState } from '../shell/WorkspaceRoleGate'
 import { Link } from 'react-router-dom'
 import { Lock } from 'lucide-react'
 import { useRef, useState } from 'react'
@@ -11,8 +12,10 @@ import { Wizard } from './consoleWorkspaces/Wizard'
 import { useQuota } from './consoleWorkspaces/useQuota'
 
 function Workspaces({ tenantId, tenantLabel }: { tenantId: string | null; tenantLabel: string | null }) {
-  const { t } = useCopy(), permissions = usePermissions(), quota = useQuota(tenantId)
+  const { t } = useCopy(), permissions = usePermissions()
   const context = useConsoleContext()
+  const rights = context.tenants.find((tenant) => tenant.tenantId === tenantId)?.consoleRights
+  const quota = useQuota(rights?.quota === false ? null : tenantId)
   const workspaces = context.workspaces.filter((workspace) => workspace.tenantId === tenantId)
   const retry = context.tenantsError ? context.reloadTenants : context.reloadWorkspaces
   const [open, setOpen] = useState(false)
@@ -22,6 +25,7 @@ function Workspaces({ tenantId, tenantLabel }: { tenantId: string | null; tenant
     header={<div className="flex min-w-0 flex-wrap items-start justify-between gap-4"><PageHeader className="min-w-0 basis-full sm:flex-1 sm:basis-auto" titleRef={undefined} tab="" defaultTab="" onTabChange={undefined} as="div" wrapTitle={true} title={t('title')} description={t('pageDescription')} breadcrumbs={[]} status="workspaces" statuses={{ workspaces: { label: t('badge'), tone: 'neutral' } }} meta={[{ label: t('activeTenant'), value: tenantLabel ?? t('noTenantSelected'), icon: undefined, mono: false }]} tabs={null}
       actions={[]} labels={{ title: t('title'), description: t('pageDescription'), moreActions: t('actions'), sections: t('actions') }} /><div className="max-w-full">{permissions.can('tenant.workspaces.create') ? <Action ref={trigger} variant="primary" onClick={() => setOpen(true)}>{t('create')}</Action> : <Badge tone="warning" variant="soft" size="sm" shape="rounded" dot={false} onRemove={undefined} removeLabel="" className={`max-w-full whitespace-normal text-left ${focusRing}`} tabIndex={0} title={t(reasonKey(permissions.roles))} data-testid="workspaces-read-only-indicator"><Lock size={14} aria-hidden={true} className="shrink-0" />{t('readOnly', { role: t(`roleLabels.${roleKey(permissions.roles)}`) })}<VisuallyHidden>{' '}{t(reasonKey(permissions.roles))}</VisuallyHidden></Badge>}</div></div>}>
     <Section variant="plain" padding="none" divided={false} headingLevel="h2" bodyClassName="min-w-0" title={t('inventory')} description={t('inventoryDescription')} actions={null} className="min-w-0 space-y-3">{context.loading ? <p role="status">{t('inventoryLoading')}</p>
+      : context.error?.status === 403 ? <PermissionRefusalState />
       : context.error ? <div role="alert"><p>{t('inventoryError')}</p>{retry && <Action onClick={() => void retry()}>{t('retry')}</Action>}</div>
       : !tenantId ? <Empty title={t('noTenant')} description={t('tenantRequired')} />
       : workspaces.length === 0 ? <Empty title={t('inventoryEmpty')} description={t(permissions.can('tenant.workspaces.create') ? 'inventoryEmptyDescription' : 'inventoryEmptyReadOnlyDescription')} />

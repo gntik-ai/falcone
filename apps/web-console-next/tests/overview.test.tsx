@@ -10,7 +10,7 @@ const state = vi.hoisted(() => ({ context: {} as ReturnType<typeof import('../sr
 vi.mock('../src/shell/context', () => ({ useConsoleContext: () => state.context }))
 beforeEach(() => {
   state.context = { tenants: [structuredClone(overviewTenant)], workspaces: [], activeTenantId: 'synthetic-tenant', activeWorkspaceId: null,
-    loading: false, error: null, selectTenant: vi.fn(), selectWorkspace: vi.fn() }
+    loading: false, error: null, selectTenant: vi.fn(), selectWorkspace: vi.fn(), reloadWorkspaces: vi.fn() }
 })
 const quickLinks = ['/console/workspaces', '/console/members', '/console/flows', '/console/my-plan']
 function assertLinks() {
@@ -79,7 +79,7 @@ test.each(['es', 'en'] as const)('loading retains quick links and labels both sk
   assertLinks()
 })
 
-test.each(['es', 'en'] as const)('error states clear stale summaries and expose no unsupported actions in %s', async (locale) => {
+test.each(['es', 'en'] as const)('error states clear stale summaries and retry only recoverable reads in %s', async (locale) => {
   await i18n.changeLanguage(locale)
   const copy = locale === 'es' ? es : en
   const view = render(<Overview />)
@@ -90,7 +90,13 @@ test.each(['es', 'en'] as const)('error states clear stale summaries and expose 
     if (status === 404 || status === 500) expect(screen.getByText(String(status), { exact: true })).toBeVisible()
     expect(screen.queryByTestId('console-tenant-quota-summary')).not.toBeInTheDocument()
     expect(screen.queryByTestId('console-tenant-inventory-summary')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+    if (status === 403) expect(screen.getByText(copy.noAccess.description)).toBeVisible()
+    if (status === 403 || status === 401) expect(screen.queryByRole('button')).not.toBeInTheDocument()
+    else {
+      const retry = screen.getByRole('button', { name: copy.error.retry })
+      fireEvent.click(retry)
+      expect(state.context.reloadWorkspaces).toHaveBeenCalled()
+    }
     assertLinks()
   }
 })

@@ -10,7 +10,7 @@ import McpServerDetail from '../src/pages/consoleMcpServerDetail'
 import Docs from '../src/pages/consoleDocs'
 import WorkspaceDashboard from '../src/pages/consoleWorkspaceDashboard'
 import WorkspaceDatabase from '../src/pages/consoleWorkspaceDatabase'
-import { WorkspaceFailureState } from '../src/shell/WorkspaceRoleGate'
+import { PermissionRefusalState, WorkspaceFailureState } from '../src/shell/WorkspaceRoleGate'
 import Mongo from '../src/pages/consoleMongo'
 import PostgresData from '../src/pages/consolePostgresData'
 import MongoData from '../src/pages/consoleMongoData'
@@ -170,4 +170,12 @@ test.each([403, 404])('flow run keeps its heading when workspace membership is m
   expect(screen.getByText(en.description)).toBeVisible()
   expect(screen.getByRole('heading', { level: 1, name: runCopy.title })).toBeVisible()
   expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument()
+})
+
+
+test.each(['en', 'es'])('a permission refusal in %s replaces retry without changing missing-role copy', async (locale) => {
+  await i18n.changeLanguage(locale)
+  render(<MemoryRouter><PermissionRefusalState /></MemoryRouter>)
+  expect(screen.getByText(locale === 'en' ? "You don't have the right to see this" : 'No tienes permiso para ver esto')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
 })

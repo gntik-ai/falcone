@@ -35,7 +35,7 @@
   "noResultsDescription": "Prueba con otros filtros o bórralos para ver todas las operaciones.",
   "clearFilters": "Borrar filtros",
   "noAccess": "No tienes permiso para ver esta página.",
-  "noAccessDescription": "No tienes permiso para consultar las operaciones de esta organización.",
+  "noAccessDescription": "No tienes permiso para ver esto",
   "notFound": "Operaciones no disponibles.",
   "notFoundDescription": "No se encontró el servicio de operaciones.",
   "back": "Volver al resumen",

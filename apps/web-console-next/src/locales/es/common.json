@@ -15,6 +15,7 @@
     "workspace": "Área de trabajo activa",
     "selectTenant": "Selecciona una organización",
     "noTenants": "No hay organizaciones",
+    "noWorkspaces": "No tienes áreas de trabajo a las que puedas acceder.",
     "selectWorkspace": "Selecciona un área de trabajo",
     "groups": {
       "main": "Principal",

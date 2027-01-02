@@ -1,4 +1,5 @@
 {
   "title": "No access",
-  "description": "You have no role in this workspace; an organization owner or administrator can grant one."
+  "description": "You have no role in this workspace; an organization owner or administrator can grant one.",
+  "permissionRefused": "You don't have the right to see this"
 }

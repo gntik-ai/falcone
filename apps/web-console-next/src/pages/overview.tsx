@@ -42,10 +42,17 @@ function OverviewContent() {
   const context = useConsoleContext()
   const session = useSession()
   const authenticated = Boolean(session)
+  const [retry, setRetry] = useState(0)
+  const retrySummaries = () => {
+    if (context.error) void (context.tenantsError ? context.reloadTenants?.() : context.reloadWorkspaces?.())
+    else setRetry((value) => value + 1)
+  }
   const [quotaOpen, setQuotaOpen] = useState(false)
   const [inventoryOpen, setInventoryOpen] = useState(false)
   const tenant = context.tenants.find((item) => item.tenantId === context.activeTenantId)
   const tenantId = tenant?.tenantId
+  const canReadQuota = tenant?.consoleRights?.quota !== false
+  const canReadInventory = tenant?.consoleRights?.inventory !== false
   const quotaProfile = tenant?.quotaProfile
   const inventorySummary = tenant?.inventorySummary
   const [summaries, setSummaries] = useState<{
@@ -62,18 +69,18 @@ function OverviewContent() {
     const fail = (kind: 'quotaError' | 'inventoryError') => (cause: unknown) => {
       if (active) setSummaries((value) => ({ ...value, tenantId, [kind]: cause as { status?: number } }))
     }
-    if (!quotaProfile) {
+    if (canReadQuota && !quotaProfile) {
       getTenantQuotaPosture(tenantId).then((posture) => {
         if (active) setSummaries((value) => ({ ...value, tenantId, quota: summarizeTenantQuotaPosture(posture) }))
       }).catch(fail('quotaError'))
     }
-    if (!inventorySummary) {
+    if (canReadInventory && !inventorySummary) {
       requestConsoleSessionJson<TenantInventoryResponse>(`/v1/tenants/${encodeURIComponent(tenantId)}/inventory`).then((inventory) => {
         if (active) setSummaries((value) => ({ ...value, tenantId, inventory }))
       }).catch(fail('inventoryError'))
     }
     return () => { active = false }
-  }, [authenticated, tenantId, quotaProfile, inventorySummary, context.error])
+  }, [authenticated, tenantId, quotaProfile, inventorySummary, context.error, canReadQuota, canReadInventory, retry])
   const current = summaries?.tenantId === tenant?.tenantId ? summaries : null
   const error = context.error
   const loading = context.loading
@@ -88,8 +95,8 @@ function OverviewContent() {
     if (cardError?.status === 401) return <></>
     if (cardError?.status === 403) return <NoAccessEmpty resource={t(`${kind}.title`)} owner="" showRequestAccess={false} action={undefined} defaultRequested={false} onRequestAccess={undefined}
       titleAs="h3" bordered={false} labels={{ title: () => t('noAccess.title'), description: () => t('noAccess.description'), request: '', requested: '', sent: '' }} />
-    if (cardError) return <ErrorPanel icon={undefined} title={t('error.title')} message={t('error.message')} code={cardError.status ?? null} requestId="" details="" onRetry={undefined}
-      retrying={false} retryLabel="" secondaryAction={null} titleAs="h3" announce={false} labels={{ title: t('error.title'), message: t('error.message'), support: '', retry: '', retrying: '', retryingStatus: '', requestId: '', copyRequestId: '', copied: '', requestIdCopied: '', details: '' }} />
+    if (cardError) return <ErrorPanel icon={undefined} title={t('error.title')} message={t('error.message')} code={cardError.status ?? null} requestId="" details="" onRetry={retrySummaries}
+      retrying={false} retryLabel={t('error.retry')} secondaryAction={null} titleAs="h3" announce={false} labels={{ title: t('error.title'), message: t('error.message'), support: '', retry: t('error.retry'), retrying: '', retryingStatus: '', requestId: '', copyRequestId: '', copied: '', requestIdCopied: '', details: '' }} />
     return null
   }
   const count = (value: number) => new Intl.NumberFormat(language.language).format(value)
@@ -116,12 +123,12 @@ function OverviewContent() {
       </div> : error?.status === 401 ? null
         : error?.status === 403 ? <NoAccessEmpty resource={t('summaries')} owner="" showRequestAccess={false} action={undefined} defaultRequested={false} onRequestAccess={undefined}
           titleAs="h2" bordered={false} labels={{ title: () => t('noAccess.title'), description: () => t('noAccess.description'), request: '', requested: '', sent: '' }} />
-        : error ? <ErrorPanel icon={undefined} title={t('error.title')} message={t('error.message')} code={error.status ?? null} requestId="" details="" onRetry={undefined}
-          retrying={false} retryLabel="" secondaryAction={null} titleAs="h2" announce={false} labels={{ title: t('error.title'), message: t('error.message'), support: '', retry: '', retrying: '', retryingStatus: '', requestId: '', copyRequestId: '', copied: '', requestIdCopied: '', details: '' }} />
+        : error ? <ErrorPanel icon={undefined} title={t('error.title')} message={t('error.message')} code={error.status ?? null} requestId="" details="" onRetry={retrySummaries}
+          retrying={false} retryLabel={t('error.retry')} secondaryAction={null} titleAs="h2" announce={false} labels={{ title: t('error.title'), message: t('error.message'), support: '', retry: t('error.retry'), retrying: '', retryingStatus: '', requestId: '', copyRequestId: '', copied: '', requestIdCopied: '', details: '' }} />
         : !tenant ? <FirstRunEmpty icon={undefined} title={t('empty.tenant.title')} description={t('empty.tenant.description')} actionLabel={t('empty.tenant.action')} onAction={openTenantSwitcher}
           secondary={null} steps={[]} titleAs="h2" bordered={false} labels={{ title: t('empty.tenant.title'), description: t('empty.tenant.description'), action: t('empty.tenant.action'), guide: '' }} />
         : <>
-          <Card variant="default" className="min-w-0" data-testid="console-tenant-quota-summary" aria-busy={quotaLoading}><CardBody className="space-y-4">
+          {canReadQuota && <Card variant="default" className="min-w-0" data-testid="console-tenant-quota-summary" aria-busy={quotaLoading}><CardBody className="space-y-4">
             <SectionHeader title={t('quota.title')} description={t('quota.description')} as="h2" headingId="overview-quota" count={undefined} actions={[]} bordered={false} />
             {cardState('quota') ?? (quota ? <>
               <div className="flex flex-wrap gap-2">{severities.filter((severity) => severity !== 'unavailable' || quota.totals.unavailable).map((severity) => <Badge key={severity} tone="neutral" variant="outline" size="auto" shape="rounded" dot={false} onRemove={undefined} removeLabel="">{t(`quota.total.${severity}`, { total: count(quota.totals[severity] ?? 0) })}</Badge>)}</div>
@@ -144,8 +151,8 @@ function OverviewContent() {
                 </CollapsiblePanel>
               </Collapsible> : empty('quotaItems')}
             </> : empty('quota'))}
-          </CardBody></Card>
-          <Card variant="default" className="min-w-0" data-testid="console-tenant-inventory-summary" aria-busy={inventoryLoading}><CardBody className="space-y-4">
+          </CardBody></Card>}
+          {canReadInventory && <Card variant="default" className="min-w-0" data-testid="console-tenant-inventory-summary" aria-busy={inventoryLoading}><CardBody className="space-y-4">
             <SectionHeader title={t('inventory.title')} description={t('inventory.description')} as="h2" headingId="overview-inventory" count={undefined} actions={[]} bordered={false} />
             {cardState('inventory') ?? (inventory ? <>
               <KpiRow items={counts.map((key) => ({ id: key, label: t(`inventory.${key}`), value: count(inventory[key]), delta: undefined, trend: undefined, trendTone: undefined }))}
@@ -158,7 +165,7 @@ function OverviewContent() {
                 </div>)}</CollapsiblePanel>
               </Collapsible>}
             </> : empty('inventory'))}
-          </CardBody></Card>
+          </CardBody></Card>}
         </>}
     </section>
   </Page>
