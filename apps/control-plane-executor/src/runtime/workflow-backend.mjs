@@ -549,6 +549,20 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
 export function createWorkflowBackend({ nativeAlpha = false, temporalAvailable = true, native, cohort = () => false, locator = createBackendLocator() } = {}) {
   const temporal = createTemporalWorkflowBackend();
   const backend = {
+    async hasActiveExecutions({ identity, flowId }) {
+      if (!native) {
+        if (nativeAlpha && !temporalAvailable) throw unavailable();
+        return false;
+      }
+      const rows = await locator.list(identity, flowId);
+      let after;
+      do {
+        const page = await native.list({ identity, flowId, status: 'Running', page: { size: 200, ...(after ? { after } : {}) } }, rows);
+        if (page.items.length) return true;
+        after = page.nextPageToken;
+      } while (after);
+      return false;
+    },
     async execute(params, dispatch, services) {
       // Definition reads and writes learn whether the flow would run natively for editor and server validation.
       if (nativeAlpha && nativeChecked.has(params.operation)) {
