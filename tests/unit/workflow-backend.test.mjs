@@ -5,11 +5,11 @@ import { harness, identity, flowId, runId } from '../support/workflow-backend.mj
 
 const databaseUrl = process.env.DATABASE_URL ?? process.env.HTTP_IDEMPOTENCY_TEST_DATABASE_URL ?? process.env.TEST_DATABASE_URL;
 
-test('WorkflowBackend switch off preserves every operation and argument by identity', async () => {
+test('WorkflowBackend switch off preserves legacy operation arguments by identity', async () => {
   const backend = createWorkflowBackend({ nativeAlpha: false, native: { execute() { assert.fail('native must remain disabled'); } }, cohort: () => true });
   const operations = ['start_execution', 'get_execution', 'list_executions', 'cancel_execution', 'terminate_execution', 'retry_execution', 'send_signal', 'create_definition', 'list_definitions', 'get_definition', 'update_definition', 'delete_definition', 'validate', 'publish_version', 'list_versions', 'get_version', 'webhook_trigger', 'list_schedules', 'get_schedule', 'pause_schedule', 'resume_schedule', 'trigger_schedule'];
   for (const operation of operations) {
-    const params = { operation, identity, flowId, version: 7, input: { original: true }, executionId: 'original', query: 'original', payload: { original: true } };
+    const params = { operation, identity, flowId, ...(operation === 'list_executions' ? {} : { version: 7 }), input: { original: true }, executionId: 'original', query: 'original', payload: { original: true } };
     const result = {};
     assert.equal(await backend.execute(params, received => { assert.equal(received, params); return result; }), result);
   }
@@ -253,4 +253,13 @@ test('native terminal status reads tolerate a failed routing metadata update', a
         : ({ runId, acceptance: 'accepted', executionStatus: 'terminal', terminalOutcome: 'succeeded', output: {} }) }),
   });
   assert.equal((await native.get({ operation: 'get_execution', identity, flowId, executionId: 'execution' })).status, 'Completed');
+});
+
+test('Temporal history translates typed filters to scoped visibility terms', async () => {
+  const backend = createWorkflowBackend({ nativeAlpha: false });
+  const params = { operation: 'list_executions', identity, flowId, version: '2', startedBy: 'schedule', startedAfter: '2026-01-01T00:00:00Z', startedBefore: '2026-02-01T00:00:00Z' };
+  await backend.execute(params, received => {
+    assert.equal(received.query, "flowVersion = '2' AND triggerType = 'cron' AND StartTime >= '2026-01-01T00:00:00Z' AND StartTime <= '2026-02-01T00:00:00Z'");
+    assert.equal(received.identity, identity);
+  });
 });

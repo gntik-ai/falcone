@@ -238,7 +238,7 @@ export function createPublicFlowHooks({ pool, prepare, send, accept, now = Date.
         const window = (await client.query(`SELECT count(*)::int AS count,min(created_at) AS first FROM flow_hook_deliveries WHERE hook_id=$1 AND created_at>$2`, [hookId, new Date(now() - 60000)])).rows[0];
         if (window.count >= 60) { record('quota'); throw limited(+window.first + 60000); }
         const identity = { tenantId: current.tenant_id, workspaceId: current.workspace_id, actorId: current.created_by, roleName: 'service' };
-        const prepared = await prepare({ identity, flowId: row.flow_id, version: current.version, input, triggerType: 'webhook' });
+        const prepared = await prepare({ identity, startedActor: current.trigger_id, flowId: row.flow_id, version: current.version, input, triggerType: 'webhook' });
         prepared.body.idempotencyKey = createHash('sha256').update(JSON.stringify([hookId, deliveryId])).digest('hex');
         delivery = (await client.query(`INSERT INTO flow_hook_deliveries (hook_id,delivery_id,prepared,execution_id,created_at,prepared_at) VALUES ($1,$2,$3,$4,$5,$5) RETURNING *`,
         [hookId, deliveryId, prepared, prepared.workflowId, new Date(now())])).rows[0];

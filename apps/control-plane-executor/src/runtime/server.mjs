@@ -845,6 +845,10 @@ export function buildRoutes(registry, apiKeyStore, mongoExecutor, eventsExecutor
           operation: 'list_executions', identity: c.identity, flowId: f,
           backend: c.url.searchParams.get('backend') ?? undefined,
           triggerType: c.url.searchParams.get('triggerType') ?? undefined,
+          startedAfter: c.url.searchParams.get('startedAfter') ?? undefined,
+          startedBefore: c.url.searchParams.get('startedBefore') ?? undefined,
+          version: c.url.searchParams.get('version') ?? undefined,
+          startedBy: c.url.searchParams.get('startedBy') ?? undefined,
           page: pageFromQuery(c.url.searchParams),
           status: c.url.searchParams.get('status') ?? undefined,
           // A client-supplied visibility query/filter is captured but NEVER trusted: the executor
