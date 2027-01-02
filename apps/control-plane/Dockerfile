@@ -169,9 +169,13 @@ RUN ln -sfn /repo/packages /packages
 # missing COPY into a build failure instead of a runtime 500.
 RUN node -e "const fs=require('fs');const list=JSON.parse(fs.readFileSync('./route-map.runtime.json','utf8'));const mods=[...new Set(list.filter(r=>typeof r.module==='string').map(r=>r.module))];const miss=mods.filter(p=>!fs.existsSync(p));if(miss.length){console.error('[build] route map references missing handler modules:\n  '+miss.join('\n  '));process.exit(1)}console.log('[build] all '+mods.length+' route handler modules resolve')"
 
-# Reconcile using a read-only build context mount; the catalog is never shipped
+# Reconcile using a build context mount; the catalog is never shipped
 # in the runtime image. The installed runtime dependencies resolve via /node_modules.
-RUN --mount=type=bind,source=.,target=/source node /source/scripts/check-control-plane-routes.mjs
+# The CEL parser needs the same package-local link under /source as under /repo;
+# `rw` allows creating it, and writes to a bind mount are discarded after the step.
+RUN --mount=type=bind,source=.,target=/source,rw \
+  ln -sfn /app/node_modules /source/packages/internal-contracts/node_modules \
+  && node /source/scripts/check-control-plane-routes.mjs
 
 # Import the side-effect-free database-startup seam that server.mjs imports at
 # boot. This makes an incomplete explicit COPY list fail during image build,
