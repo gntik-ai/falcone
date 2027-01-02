@@ -1148,11 +1148,9 @@ export function createFlowExecutor({
     return { items };
   }
 
-  // Are there active (non-terminal) executions of this flow? Used to gate delete with 409. When
-  // no Temporal client is connected the check is a no-op (returns false) so the rest of the
-  // control-plane (and the in-memory black-box mode) deletes without infra; a live deployment
-  // always has Temporal, so the guard is real where it matters.
-  async function hasActiveExecutions({ identity, flowId }) {
+  // Check both backends: a flow can retain runs from before a backend migration.
+  async function hasActiveExecutions({ identity, flowId, workflowBackend }) {
+    if (await workflowBackend?.hasActiveExecutions?.({ identity, flowId })) return true;
     let client;
     try {
       client = await temporal.getClient();
@@ -1712,7 +1710,7 @@ export function createFlowExecutor({
     const method = params.operation === 'start_execution' ? 'start' : params.operation === 'get_execution' ? 'get' : 'execute';
     const dispatch = workflowBackend[method] ?? workflowBackend.execute;
     if (!dispatch) return executeTemporalFlows(params);
-    return dispatch.call(workflowBackend, params, executeTemporalFlows, { ...nativeStartServices });
+    return dispatch.call(workflowBackend, params, (request, options) => executeTemporalFlows(request, { ...options, workflowBackend }), { ...nativeStartServices });
   }
 
   function withoutPublicationPins(published, draft) {
@@ -1728,7 +1726,7 @@ export function createFlowExecutor({
     return { ...record, publishedTriggerKinds: [...new Set((published?.definition?.triggers ?? []).map(trigger => trigger.kind))], hasUnpublishedChanges: Boolean(published && !isDeepStrictEqual(withoutPublicationPins(record.definition, record.definition), withoutPublicationPins(published.definition, record.definition))) };
   }
 
-  async function executeTemporalFlows(params = {}, { nativeFlow = false, acceptNativeDefinition } = {}) {
+  async function executeTemporalFlows(params = {}, { nativeFlow = false, acceptNativeDefinition, workflowBackend } = {}) {
     const { operation, identity } = params;
     requireIdentity(identity);
     // Role-gate the DEFINITION-WRITE operations (create / update / delete / publish a version) —
@@ -1776,7 +1774,7 @@ export function createFlowExecutor({
         const users = await publishedFlowUsers({ identity, flowId, store });
         if (users.length) throw Object.assign(clientError(`Flow is used by ${users.map(user => `${user.name} (${user.flowId}@${user.version})`).join(', ')}`, 409, 'FLOW_IN_USE'), { users });
         // Reject the delete while any non-terminal execution still references the flow (spec).
-        if (await hasActiveExecutions({ identity, flowId })) {
+        if (await hasActiveExecutions({ identity, flowId, workflowBackend })) {
           throw clientError('Flow has active executions and cannot be deleted', 409, 'FLOW_HAS_ACTIVE_EXECUTIONS');
         }
         const removed = await mutateWithAudit(FLOW_AUDIT_EVENT_TYPES.DEFINITION_DELETED, identity, flowId, params.correlationId,

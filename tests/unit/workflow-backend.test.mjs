@@ -263,3 +263,25 @@ test('Temporal history translates typed filters to scoped visibility terms', asy
     assert.equal(received.identity, identity);
   });
 });
+
+test('WorkflowBackend active execution checks follow native history pages independently of cohort admission', async () => {
+  const calls = [];
+  let active = true;
+  const backend = createWorkflowBackend({ nativeAlpha: false, cohort: () => false, native: {
+    async list(params) {
+      calls.push(params);
+      if (!params.page.after) return { items: [], nextPageToken: 'next-page' };
+      return { items: active ? [{ status: 'Running' }] : [] };
+    },
+  } });
+  assert.equal(await backend.hasActiveExecutions({ identity, flowId }), true);
+  assert.deepEqual(calls.map(params => params.page.after), [undefined, 'next-page']);
+  assert.ok(calls.every(params => params.identity === identity && params.flowId === flowId && params.status === 'Running'));
+  active = false;
+  assert.equal(await backend.hasActiveExecutions({ identity, flowId }), false);
+});
+
+test('WorkflowBackend active execution checks propagate native outages', async () => {
+  const backend = createWorkflowBackend({ native: { async list() { throw new Error('engine unavailable'); } } });
+  await assert.rejects(backend.hasActiveExecutions({ identity, flowId }), /engine unavailable/);
+});
