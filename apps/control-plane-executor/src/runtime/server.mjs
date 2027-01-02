@@ -16,6 +16,7 @@ import { randomUUID } from 'node:crypto';
 import { httpIdempotencyContext, reserveHttpRequest, invalidIdempotencyKeyResponse, isMutationMethod } from '../../../../packages/internal-contracts/src/http-idempotency.mjs';
 import { normalizeWorkspaceBinding } from '../../../../packages/internal-contracts/src/workspace-binding.mjs';
 import { requestErrorForLog } from '../../../../packages/internal-contracts/src/request-log.mjs';
+import { validateFlowRetryRequest } from '../../../../packages/internal-contracts/src/flow-retry-request.mjs';
 import { recordHttp, recordMcpDependency, renderMetrics, setHttpRouteTemplates, METRICS_CONTENT_TYPE } from './metrics-registry.mjs';
 import { executePostgresData } from './postgres-data-executor.mjs';
 import { executePostgresDdl } from './postgres-ddl-executor.mjs';
@@ -911,8 +912,10 @@ export function buildRoutes(registry, apiKeyStore, mongoExecutor, eventsExecutor
         runFlows(flowExecutor, { operation: 'get_execution', authorization: c.authorization, identity: c.identity, flowId: f, executionId: decodeURIComponent(e) }, 200)],
       ['POST', new RegExp(`${fl}/([^/]+)/executions/([^/]+)/cancellations$`), `${templates.fl}/{flowId}/executions/{executionId}/cancellations`, ([w, f, e], c) =>
         runFlows(flowExecutor, { operation: 'cancel_execution', identity: c.identity, flowId: f, executionId: decodeURIComponent(e) }, 202)],
-      ['POST', new RegExp(`${fl}/([^/]+)/executions/([^/]+)/retries$`), `${templates.fl}/{flowId}/executions/{executionId}/retries`, ([w, f, e], c) =>
-        runFlows(flowExecutor, { operation: 'retry_execution', identity: c.identity, flowId: f, executionId: decodeURIComponent(e) }, 201)],
+      ['POST', new RegExp(`${fl}/([^/]+)/executions/([^/]+)/retries$`), `${templates.fl}/{flowId}/executions/{executionId}/retries`, ([w, f, e], c) => {
+        if (!validateFlowRetryRequest(c.body)) throw Object.assign(new Error('Invalid continuation options'), { statusCode: 400, code: 'INVALID_WORKFLOW_REQUEST' });
+        return runFlows(flowExecutor, { operation: 'retry_execution', identity: c.identity, flowId: f, executionId: decodeURIComponent(e), ...c.body }, 201);
+      }],
       ['POST', new RegExp(`${fl}/([^/]+)/executions/([^/]+)/signals/([^/]+)$`), `${templates.fl}/{flowId}/executions/{executionId}/signals/{signalName}`, ([w, f, e, s], c) =>
         runFlows(flowExecutor, { operation: 'send_signal', authorization: c.authorization, identity: c.identity, flowId: f, executionId: decodeURIComponent(e), signalName: decodeURIComponent(s), payload: c.body }, 202)],
 
@@ -1933,7 +1936,13 @@ export function createControlPlaneServer({ publicFlowHooks, registry, apiKeyStor
       if (err.dimension && statusCode < 500) envelope.dimension = err.dimension;
       // A second, different approval decision says who decided first and when.
       if (err.code === 'ALREADY_DECIDED') Object.assign(envelope, { decidedBy: err.decidedBy, decidedAt: err.decidedAt });
-      if (statusCode >= 500) await idempotency?.release?.().catch(() => {});
+      if (err.code === 'RUN_OUTCOME_UNKNOWN') envelope.stepIds = err.stepIds;
+      // A retry can recover a lost engine receipt with this same operation key. Do not
+      // freeze a temporary preflight refusal into its final response for 24 hours.
+      const retryPreflightRefusal = method === 'POST'
+        && metric.route.endsWith('/executions/{executionId}/retries')
+        && !idempotency?.retryEngineContacted && [401, 403, 429].includes(statusCode);
+      if (statusCode >= 500 || retryPreflightRefusal) await idempotency?.release?.().catch(() => {});
       else await idempotency?.complete?.({ statusCode, body: envelope }).catch(() => {});
       return sendJson(res, statusCode, envelope, err.retryAfter ? { 'Retry-After': String(err.retryAfter) } : undefined);
     }

@@ -55,6 +55,13 @@ function validate(schema, value) {
   const check = validator(schema);
   assert.ok(check(value), JSON.stringify(check.errors));
 }
+function validateRequestBody(operation, body) {
+  if (operation.requestBody) {
+    if (body !== undefined || operation.requestBody.required) {
+      validate(operation.requestBody.content['application/json'].schema, body);
+    }
+  } else assert.equal(body, undefined, 'bodyless operations send no body');
+}
 function operationFor(row) {
   const matches = operations.filter(op => routeKey(op) === routeKey(row));
   assert.equal(matches.length, 1, `row ${row.n} must have one published operation`);
@@ -212,8 +219,7 @@ for (const scenario of cases) {
     const h = await harness();
     try {
       const url = path.replace(/\{([^}]+)\}/g, (_, name) => encodeURIComponent(h.values[name]));
-      if (operation.requestBody) validate(operation.requestBody.content['application/json'].schema, scenario.body);
-      else assert.equal(scenario.body, undefined, 'bodyless operations send no body');
+      validateRequestBody(operation, scenario.body);
       const response = await h.request(row.method, url, scenario.body);
       assert.equal(response.status, scenario.status, JSON.stringify(response.body));
       const content = operation.responses[scenario.status]?.content;
@@ -289,6 +295,11 @@ for (const scenario of cases) {
 
 test('the success table covers all 21 TO_PUBLISH rows exactly once', () => {
   assert.deepEqual(cases.map(c => c.n).sort((a, b) => a - b), rows.filter(row => row.disposition === 'TO_PUBLISH').map(row => row.n));
+});
+test('request validation rejects a missing required body', () => {
+  const { operation } = operationFor(rows.find(row => row.n === 41));
+  assert.equal(operation.requestBody.required, true);
+  assert.throws(() => validateRequestBody(operation, undefined), /must be object/);
 });
 for (const invalid of [
   { n: 6, body: { definition: { apiVersion: 'unsupported', nodes: [] } }, code: 'FLOW_DEFINITION_INVALID' },

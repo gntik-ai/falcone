@@ -2123,6 +2123,42 @@
                         "null"
                       ]
                     },
+                    "continuationPreview": {
+                      "additionalProperties": false,
+                      "description": "Estimate derived from the saved nodes. The accepted engine receipt remains authoritative.",
+                      "properties": {
+                        "kept": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "restarted": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "kept",
+                        "restarted"
+                      ],
+                      "type": "object"
+                    },
+                    "continuations": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "continuedFrom": {
+                      "type": "string"
+                    },
+                    "definition": {
+                      "description": "Pinned flow definition for native control-flow and continued runs, including when a newer version is published.",
+                      "type": "object"
+                    },
                     "events": {
                       "items": {
                         "additionalProperties": false,
@@ -2177,6 +2213,10 @@
                           "nodeId": {
                             "type": "string"
                           },
+                          "reused": {
+                            "description": "Taken over from the source run, including its output, decision and original times.",
+                            "type": "boolean"
+                          },
                           "status": {
                             "type": "string"
                           }
@@ -2189,6 +2229,13 @@
                       "type": "array"
                     },
                     "result": {},
+                    "resumedFrom": {
+                      "description": "Steps restarted by the engine; kept steps have reused=true.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
                     "startedAt": {
                       "type": [
                         "string",
@@ -2626,6 +2673,43 @@
             "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "anyOf": [
+                  {
+                    "required": [
+                      "from"
+                    ]
+                  },
+                  {
+                    "not": {
+                      "required": [
+                        "repeatUnknown"
+                      ]
+                    }
+                  }
+                ],
+                "properties": {
+                  "from": {
+                    "enum": [
+                      "failed"
+                    ],
+                    "type": "string"
+                  },
+                  "repeatUnknown": {
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "description": "Omit the body to run every step again. Continue a failed root run using its pinned version with from=failed; repeatUnknown defaults to false and requires from. Refusals start nothing.",
+          "required": false
+        },
         "responses": {
           "201": {
             "content": {
@@ -2633,8 +2717,18 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "continued": {
+                      "const": true
+                    },
                     "executionId": {
                       "type": "string"
+                    },
+                    "resumedFrom": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "type": "array"
                     },
                     "retriedFrom": {
                       "type": "string"
@@ -2674,11 +2768,42 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "INVALID_WORKFLOW_REQUEST",
+                            "RUN_CONTINUATION_UNSUPPORTED"
+                          ],
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "stepIds": {
+                          "items": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Invalid request (INVALID_JSON, FLOW_DEFINITION_INVALID, INVALID_KEY_TYPE, SCOPE_EXCEEDS_KEY_TYPE or PLAN_REJECTED)."
+            "description": "Invalid continuation options or RUN_CONTINUATION_UNSUPPORTED: the engine refused continuation; no run was started."
           },
           "401": {
             "content": {
@@ -2714,11 +2839,46 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "RUN_NOT_FAILED",
+                            "RUN_IS_CHILD",
+                            "RUN_NOT_RESUMABLE",
+                            "RUN_OUTCOME_UNKNOWN",
+                            "WORKFLOW_START_CONFLICT",
+                            "WORKFLOW_RERUN_UNAVAILABLE"
+                          ],
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "stepIds": {
+                          "items": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Request conflicts with current resource state (EXECUTION_NOT_RUNNING or UNIQUE_VIOLATION)."
+            "description": "Continuation refused: RUN_NOT_FAILED, RUN_IS_CHILD, RUN_NOT_RESUMABLE or RUN_OUTCOME_UNKNOWN (stepIds identifies effects that may have happened). Idempotency conflicts retain their existing codes."
           },
           "413": {
             "content": {
@@ -2786,7 +2946,7 @@
             "bearerAuth": []
           }
         ],
-        "summary": "Retry flow execution",
+        "summary": "Retry or continue a flow execution",
         "tags": [
           "Flows"
         ],

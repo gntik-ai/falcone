@@ -1242,7 +1242,8 @@ export function createFlowExecutor({
     return { executionId, workflowId: executionId, status: 'Cancelling' };
   }
 
-  async function retryExecution({ identity, flowId, executionId }) {
+  async function retryExecution({ identity, flowId, executionId, from }) {
+    if (from !== undefined) throw clientError('This workflow engine does not support continuation. Run again from the beginning explicitly.', 400, 'RUN_CONTINUATION_UNSUPPORTED');
     assertOwnedWorkflowId(executionId, identity, { workspaceId: identity.workspaceId, flowId, forbid: true });
     await enforceStartQuotas(identity, 'flow.execution.retry');
     const client = await temporal.getClient();
@@ -1660,7 +1661,8 @@ export function createFlowExecutor({
           body: { idempotencyKey: randomUUID(), input } };
       },
       prepareNativeCredential: ({ identity, workflowId }) => prepareCredential(identity, workflowId, null),
-      async prepareNativeStart({ identity, flowId, version, nativeUsage, triggerType }) {
+      async prepareNativeStart({ identity, flowId, version, nativeUsage, triggerType, from }) {
+        if (from === 'failed' && !await store.getDefinition({ ...identity, flowId })) throw clientError('Flow not found', 404, 'FLOW_NOT_FOUND');
         const pinned = await resolvePinnedVersion({ identity, flowId, requestedVersion: version });
         await enforceStartQuotas(identity, 'flow.execution.start', quotaGate && nativeUsage ? await nativeUsage() : {});
         const workflowId = buildWorkflowId(identity.tenantId, identity.workspaceId, flowId, `native-${randomUUID()}`);

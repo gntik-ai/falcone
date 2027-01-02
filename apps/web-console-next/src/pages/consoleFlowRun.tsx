@@ -1,3 +1,4 @@
+import { formatStepId } from './consoleFlowRun/formatStepId'
 import { usePublishFlowName } from '../shell/useFlowName'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -140,7 +141,7 @@ function RunView({ workspaceId, flowId, executionId }: { workspaceId: string; fl
     toolbar={null} smallScreenNotice={<></>}
     paletteOpen={false} defaultPaletteOpen={false} onPaletteOpenChange={undefined} paletteLabel={t('canvas')} palette={null}
     inspectorOpen={inspectorOpen} defaultInspectorOpen={false} onInspectorOpenChange={(open) => { if (open) setInspectorOpen(true); else close(false) }} inspectorLabel={t('inspector')}
-    inspector={selectedNodeId ? <Inspector key={selectedNodeId} nodeId={selectedNodeId} detail={selectedDetail} liveStatus={(nodeStatuses.get(selectedNodeId) as NodeStatusSnapshot | undefined) ?? null} onClose={() => close(true)} />
+    inspector={selectedNodeId ? <Inspector sourceHref={detail?.continuedFrom ? `${runsHref(flowId)}/${encodeURIComponent(detail.continuedFrom)}` : undefined} key={selectedNodeId} nodeId={selectedNodeId} detail={selectedDetail} liveStatus={(nodeStatuses.get(selectedNodeId) as NodeStatusSnapshot | undefined) ?? null} onClose={() => close(true)} />
       : <Text variant="body" tone="muted">{t('inspectorEmpty')}</Text>}
     console={null} consoleLabel={t('canvas')} consoleActions={null} consoleOpen={false} defaultConsoleOpen={false} onConsoleOpenChange={undefined}
     header={<div className="min-w-0 w-full space-y-3">
@@ -153,7 +154,11 @@ function RunView({ workspaceId, flowId, executionId }: { workspaceId: string; fl
             : <StatusDot tone="neutral" pulse={false} label={t('notLive')} data-testid="run-not-live-indicator" />}
       </div>
       {detail?.parentRun && <a href={`${runsHref(detail.parentRun.flowId)}/${encodeURIComponent(detail.parentRun.executionId)}`}>{t('parentRun')}</a>}
+      {detail?.continuedFrom && <p>{t('continuesRun')} <a href={`${runsHref(flowId)}/${encodeURIComponent(detail.continuedFrom)}`}>{detail.continuedFrom}</a></p>}
+      {detail?.continuations?.map(id => <p key={id}>{t('continuationRun')} <a href={`${runsHref(flowId)}/${encodeURIComponent(id)}`}>{id}</a></p>)}
+      {detail?.resumedFrom && <p>{t('restartSteps', { steps: detail.resumedFrom.map(id => formatStepId(id, t)).join(', ') })}</p>}
       {definition && <Actions workspaceId={workspaceId} flowId={flowId} executionId={executionId} status={detail?.status} waitingApproval={canDecide ? waitingApproval : null} replay={detail?.input != null && detail.version != null ? { input: detail.input, version: detail.version } : undefined}
+        nodes={detail?.nodes} continuations={detail?.continuations} continuationPreview={detail?.continuationPreview}
         onCancelled={() => void load()} onSignalSent={() => void load()} onRetried={(id) => navigate(`${runsHref(flowId)}/${encodeURIComponent(id)}`)} />}
       {waitingApprovals.map(waiting => {
         const policy = detail?.nodes?.find(node => node.nodeId === waiting.nodeId)?.approvalPolicy

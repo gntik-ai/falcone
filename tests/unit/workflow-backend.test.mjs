@@ -74,11 +74,11 @@ test('WorkflowBackend native routing records survive adapter recreation', { skip
   t.after(async () => { await pool.end(); await admin.query(`DROP SCHEMA ${schema} CASCADE`); await admin.end(); });
   const first = createNativeRunStore(pool);
   await first.ensureSchema();
-  const row = { ...identity, flowId, runId, version: 1, input: { amount: 42 }, flowRef: 'published-order', parentExecutionId: 'parent-example' };
+  const row = { ...identity, flowId, runId, version: 1, input: { amount: 42 }, flowRef: 'published-order', parentExecutionId: 'parent-example', continuedFrom: 'source-example' };
   const executionId = 'tenant-a:workspace-a:order:native-example';
   await first.set(executionId, row);
   const restored = await createNativeRunStore(pool).get(executionId);
-  assert.deepEqual(restored, { tenantId: identity.tenantId, workspaceId: identity.workspaceId, flowId, version: 1, runId, input: row.input, flowRef: row.flowRef, parentExecutionId: row.parentExecutionId });
+  assert.deepEqual(restored, { tenantId: identity.tenantId, workspaceId: identity.workspaceId, flowId, version: 1, runId, input: row.input, flowRef: row.flowRef, parentExecutionId: row.parentExecutionId, continuedFrom: row.continuedFrom });
   assert.deepEqual(await first.unfinished(), [{ executionId, tenantId: identity.tenantId, workspaceId: identity.workspaceId, runId, parentExecutionId: row.parentExecutionId }]);
   assert.equal(await first.get("' OR true --"), undefined);
   await first.finish(executionId, { ...row, workspaceId: 'foreign' });

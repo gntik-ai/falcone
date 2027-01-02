@@ -18,6 +18,8 @@ export function failureFrom(cause: unknown): Failure {
 export function useActionError() {
   const { t } = useTranslation('pages.console-flow-run-page')
   return useCallback((cause: unknown) => {
+    const code = (cause as { code?: string })?.code
+    if (code && ['RUN_NOT_FAILED', 'RUN_IS_CHILD', 'RUN_NOT_RESUMABLE', 'RUN_OUTCOME_UNKNOWN', 'RUN_CONTINUATION_UNSUPPORTED'].includes(code)) return t(`continuationErrors.${code}`)
     const { status, message } = failureFrom(cause)
     const text = t(status && [401, 403, 404, 409, 429].includes(status) ? `errors.${status}` : status && status >= 500 ? 'errors.server' : 'actionFailed')
     return message ? `${text} ${message}` : text

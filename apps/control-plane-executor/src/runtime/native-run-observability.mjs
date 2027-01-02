@@ -65,6 +65,6 @@ export function nativeNodes(nodes, events, runError) {
     if (attempts.length) attempts.at(-1).status = status;
     // The comment is left out here: only the decision, who decided and when.
     const decision = node.decision ? { approved: node.decision.approved, decidedBy: node.decision.decidedBy, decidedAt: node.decision.decidedAt } : null;
-    return { nodeId: node.nodeId, status, attempts, ...(decision ? { decision } : {}), input: input ?? null, output: output ?? null, ...(error ? { error } : {}), ...(operationId ? { operationId } : {}) };
+    return { nodeId: node.nodeId, status, attempts, ...(node.reused === true ? { reused: true } : {}), ...(decision ? { decision } : {}), input: input ?? null, output: output ?? null, ...(error ? { error } : {}), ...(operationId ? { operationId } : {}) };
   });
 }

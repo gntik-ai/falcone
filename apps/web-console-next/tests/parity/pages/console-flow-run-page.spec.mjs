@@ -158,6 +158,43 @@ for (const locale of ['es', 'en']) for (const width of [375, 768, 1280]) {
       await parity.page.getByTestId('run-function-call').click();
       await expect(parity.page).toHaveURL(/\/console\/functions\?function=synthetic-function-1&activation=synthetic-activation-1$/);
     });
+    test('continuation confirmations by keyboard and screen reader', async ({ parity }, info) => {
+      let attempts = 0;
+      const keys = [];
+      await parity.page.route((url) => url.pathname === retryPath, async route => {
+        const body = route.request().postDataJSON();
+        keys.push(route.request().headers()['idempotency-key']);
+        parity.network.requests.push({ method: 'POST', path: retryPath, body });
+        await route.fulfill(++attempts === 1
+          ? { status: 409, json: { code: 'RUN_OUTCOME_UNKNOWN', message: 'Unknown outcome', stepIds: ['synthetic-pay', '["map","synthetic-loop",1]'] } }
+          : { status: 201, json: { executionId: 'e2', status: 'Running' } });
+      });
+      await open(parity, 'failed');
+      const trigger = parity.page.getByTestId('run-continue-button');
+      await trigger.focus(); await parity.page.keyboard.press('Enter');
+      await expect(parity.page.getByRole('alertdialog')).toHaveAccessibleName(copy(parity).dialog.continue.title);
+      await check.assertAccessibility(parity);
+      await screenshot(parity, info, 'continuation-preview');
+      await parity.page.keyboard.press('Escape');
+      await expect(trigger).toBeFocused();
+      expect(attempts).toBe(0);
+      await parity.page.keyboard.press('Enter');
+      await parity.page.getByTestId('confirm-action-confirm').focus(); await parity.page.keyboard.press('Enter');
+      await expect(parity.page.getByRole('alertdialog')).toHaveAccessibleName(copy(parity).dialog.unknown.title);
+      await expect(parity.page.getByRole('alertdialog')).toContainText(locale === 'en' ? 'synthetic-pay, synthetic-loop, item 1' : 'synthetic-pay, synthetic-loop, elemento 1');
+      await check.assertAccessibility(parity);
+      await screenshot(parity, info, 'continuation-unknown');
+      await parity.page.keyboard.press('Escape');
+      await expect(trigger).toBeFocused();
+      expect(attempts).toBe(1);
+      await parity.page.keyboard.press('Enter');
+      await parity.page.getByTestId('confirm-action-confirm').focus(); await parity.page.keyboard.press('Enter');
+      await expect(parity.page).toHaveURL(/\/runs\/e2$/);
+      expect(runCalls(parity).filter(call => call.method === 'POST').map(call => call.body)).toEqual([
+        { from: 'failed', repeatUnknown: false }, { from: 'failed', repeatUnknown: true },
+      ]);
+      expect(keys[0]).toBeTruthy(); expect(keys[1]).not.toBe(keys[0]);
+    });
     test('action', async ({ parity }) => {
       await open(parity, 'running', { variants: { 'flows.run.cancellations': 'success' } });
       await expect(parity.page.getByTestId('run-streaming-indicator')).toBeVisible();

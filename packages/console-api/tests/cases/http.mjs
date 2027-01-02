@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict'
 
 export const httpCases = [
+  ['continuation refusal preserves unknown outcome step ids', async () => {
+    const { requestJson } = await import('@in-falcone/console-api/http')
+    const originalFetch = globalThis.fetch
+    try {
+      globalThis.fetch = async () => Response.json({ code: 'RUN_OUTCOME_UNKNOWN', stepIds: ['pay', 'email'] }, { status: 409 })
+      await assert.rejects(requestJson('/v1/example'), error => {
+        assert.equal(error.code, 'RUN_OUTCOME_UNKNOWN')
+        assert.deepEqual(error.stepIds, ['pay', 'email'])
+        return true
+      })
+    } finally { globalThis.fetch = originalFetch }
+  }],
   ['native execution refusal preserves its structured reason', async () => {
     const { requestJson } = await import('@in-falcone/console-api/http')
     const originalFetch = globalThis.fetch

@@ -3193,7 +3193,7 @@
       "requiredPlanFlags": [],
       "resourceType": "flow_execution",
       "scope": "workspace",
-      "summary": "Retry flow execution",
+      "summary": "Retry or continue a flow execution",
       "supportsIdempotencyKey": true,
       "tags": [
         "Flows"

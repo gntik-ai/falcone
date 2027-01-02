@@ -283,7 +283,11 @@ test('native public lifecycle and events routes enforce stored ownership despite
     const base = `/v1/flows/workspaces/${scope.workspaceId}/flows/${requestedFlow}/executions/${encodeURIComponent(started.body.executionId)}`;
     for (const [method, suffix] of [['GET', ''], ['POST', '/cancellations'], ['POST', '/retries']]) {
       const response = await h.request(method, '', { workspaceId: identity.workspaceId }, { authorization: `Bearer ${token}` }, base + suffix);
-      assert.equal(response.status, 404);
+      assert.equal(response.status, suffix === '/retries' ? 400 : 404);
+      if (suffix === '/retries') {
+        const valid = await h.request(method, '', { from: 'failed' }, { authorization: `Bearer ${token}` }, base + suffix);
+        assert.equal(valid.status, 404);
+      }
     }
     if (token !== 'verified') {
       const response = await fetch(`${h.publicUrl}/v1/flows/workspaces/${scope.workspaceId}/executions/${encodeURIComponent(started.body.executionId)}/events`, { headers: { authorization: `Bearer ${token}` } });
