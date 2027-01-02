@@ -63814,7 +63814,8 @@
             "in": "query",
             "schema": {
               "type": "string"
-            }
+            },
+            "description": "Legacy visibility query; refused by the native backend with 400 NATIVE_QUERY_UNSUPPORTED."
           },
           {
             "in": "query",
@@ -63842,6 +63843,61 @@
               ]
             },
             "description": "Filter by the recorded start source."
+          },
+          {
+            "in": "query",
+            "name": "startedAfter",
+            "description": "Inclusive RFC 3339 start-time bound, including a time-zone offset.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "in": "query",
+            "name": "startedBefore",
+            "description": "Inclusive RFC 3339 start-time bound, including a time-zone offset.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "description": "Filter using the recorded run metadata.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          {
+            "in": "query",
+            "name": "startedBy",
+            "description": "Filter using the recorded run metadata.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "manual",
+                "schedule",
+                "webhook",
+                "event"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "page[size]",
+            "description": "Maximum native history results per page. A bounded scan may return fewer results with a continuation.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "$ref": "#/components/parameters/PageAfter"
           }
         ],
         "security": [
@@ -63866,6 +63922,10 @@
                       "items": {
                         "$ref": "#/components/schemas/ConsoleFlowExecutionSummary"
                       }
+                    },
+                    "nextPageToken": {
+                      "type": "string",
+                      "description": "Opaque continuation. May be present on an empty or partial page after the engine read limit; keep the same filters when continuing."
                     }
                   }
                 }
@@ -63873,7 +63933,7 @@
             }
           },
           "400": {
-            "description": "Invalid request (INVALID_JSON, FLOW_DEFINITION_INVALID, INVALID_KEY_TYPE, SCOPE_EXCEEDS_KEY_TYPE or PLAN_REJECTED).",
+            "description": "Invalid history filters or pagination (INVALID_WORKFLOW_REQUEST, INVALID_PAGE_SIZE, NATIVE_QUERY_UNSUPPORTED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -64001,7 +64061,8 @@
           "temporal",
           "postgresql"
         ],
-        "x-required-action": "flow.read"
+        "x-required-action": "flow.read",
+        "description": "Lists scoped executions. Native history reads at most ten engine pages per request and returns a continuation even when the filtered page is empty. Continue until nextPageToken is absent. Engine cursors preserve traversal when new runs arrive."
       }
     },
     "/v1/flows/workspaces/{workspaceId}/flows/{flowId}/executions/{executionId}": {
@@ -108251,6 +108312,10 @@
               "number",
               "null"
             ]
+          },
+          "startedActor": {
+            "type": "string",
+            "description": "Initiating person, schedule, webhook or event identifier, when recorded. Older runs omit this field."
           }
         }
       },

@@ -36,6 +36,7 @@ test('transient and quota failures checkpoint the current offset and back off fo
   try {
     await h.deliver();
     assert.deepEqual(h.starts.map(args => args.flowId), ['allowed']);
+    assert.equal(typeof h.starts[0].startedActor, 'string');
     assert.deepEqual(h.events, [['commit', '7'], ['seek', '7'], ['pause']]);
     const delays = [];
     while (h.timers.size) { delays.push(h.fireTimer()); await h.deliver(); }

@@ -8,6 +8,7 @@ export interface ExecutionSummary {
   startedAt?: string | null
   closedAt?: string | null
   version?: string | number | null
+  startedActor?: string | null
   triggerType?: string | null
   flowId?: string | null
 }
@@ -17,17 +18,24 @@ export interface ExecutionFilters {
 }
 export const emptyFilters: ExecutionFilters = { flowVersion: '', status: '', triggerType: '', startedAfter: '', startedBefore: '' }
 
-// Keep the legacy visibility terms, order, quoting and unconverted datetime-local values.
+// Addresses carry instants so sharing a link across time zones keeps the same range.
+export function historyDateInput(value: string) {
+  if (!value) return ''
+  const date = new Date(value)
+  if (!Number.isFinite(date.getTime())) return ''
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+}
+
+// Send typed filters and normalize local or shared dates to RFC 3339.
 export function executionsPath(workspaceId: string, flowId: string, filters: ExecutionFilters, pageToken?: string, backend?: 'native' | 'temporal') {
   const search = new URLSearchParams()
   if (filters.status) search.set('status', filters.status)
-  const terms: string[] = []
-  if (filters.flowVersion) terms.push(`flowVersion = '${filters.flowVersion}'`)
-  if (filters.triggerType) search.set('triggerType', filters.triggerType)
+  if (filters.flowVersion) search.set('version', filters.flowVersion)
+  if (filters.triggerType) search.set('startedBy', ({ cron: 'schedule', platform_event: 'event' } as Record<string, string>)[filters.triggerType] ?? filters.triggerType)
   if (backend) search.set('backend', backend)
-  if (filters.startedAfter) terms.push(`StartTime >= '${filters.startedAfter}'`)
-  if (filters.startedBefore) terms.push(`StartTime <= '${filters.startedBefore}'`)
-  if (terms.length) search.set('query', terms.join(' AND '))
+  for (const name of ['startedAfter', 'startedBefore'] as const) {
+    if (filters[name] && Number.isFinite(Date.parse(filters[name]))) search.set(name, new Date(filters[name]).toISOString())
+  }
   if (pageToken) search.set('page[after]', pageToken)
   const qs = search.toString()
   return `/v1/flows/workspaces/${encodeURIComponent(workspaceId)}/flows/${encodeURIComponent(flowId)}/executions${qs ? `?${qs}` : ''}`

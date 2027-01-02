@@ -43,7 +43,7 @@ for (const locale of ['es', 'en']) for (const width of [360, 768, 1280]) {
       await parity.page.route((url) => url.pathname === historyPath, async (route) => {
         const request = route.request(), url = new URL(request.url());
         parity.network.requests.push({ method: request.method(), path: url.pathname + url.search, body: undefined });
-        if (request.method() !== 'GET' || request.postData() || [...url.searchParams.keys()].some((key) => !['status', 'query', 'page[after]', 'triggerType', 'backend'].includes(key))) {
+        if (request.method() !== 'GET' || request.postData() || [...url.searchParams.keys()].some((key) => !['status', 'version', 'startedAfter', 'startedBefore', 'page[after]', 'startedBy', 'backend'].includes(key))) {
           parity.faults.push(`Unmatched history request ${request.method()} ${url.pathname}${url.search}`);
           await route.abort(); return;
         }
@@ -54,9 +54,9 @@ for (const locale of ['es', 'en']) for (const width of [360, 768, 1280]) {
         if (variant.startsWith('401-')) variant = variant === '401-repeat' || variant === '401-rejected' || attempt === 0 ? '401' : 'page1-with-token';
         if (variant === 'page1-with-token' && url.searchParams.has('page[after]')) variant = 'page2-last';
         const response = historyResponse(variant);
-        if (response.body?.items && url.searchParams.has('triggerType')) {
+        if (response.body?.items && url.searchParams.has('startedBy')) {
           const candidates = response.body.items.length ? [...response.body.items, ...historyResponse('page2-last').body.items] : [];
-          const matching = new Map(candidates.filter(item => item.triggerType === url.searchParams.get('triggerType')).map(item => [item.executionId, item]));
+          const matching = new Map(candidates.filter(item => item.triggerType === ({ schedule: 'cron', event: 'platform_event' }[url.searchParams.get('startedBy')] ?? url.searchParams.get('startedBy'))).map(item => [item.executionId, item]));
           response.body = { ...response.body, items: [...matching.values()], nextPageToken: null };
         }
         if (response.delayMs) await new Promise((resolve) => setTimeout(resolve, response.delayMs));
@@ -87,7 +87,7 @@ for (const locale of ['es', 'en']) for (const width of [360, 768, 1280]) {
       await ready(parity, 'synthetic-run-page2');
       await expect(table.getByTitle(executionId)).toHaveCount(0);
       await expect(table.getByText(copy(parity).trigger.cron, { exact: true })).toBeVisible();
-      expect(calls(parity).at(-1).path).toBe(historyPath + '?triggerType=cron');
+      expect(calls(parity).at(-1).path).toBe(historyPath + '?startedBy=schedule');
       await check.assertLocale(parity);
     });
     test('action', async ({ parity }) => {
@@ -111,18 +111,29 @@ for (const locale of ['es', 'en']) for (const width of [360, 768, 1280]) {
       await ready(parity);
       const fields = { flowVersion: '2', status: 'Failed', triggerType: 'webhook', startedAfter: '2026-01-01T08:15', startedBefore: '2026-01-02T09:20' };
       await surface(parity).getByLabel(copy(parity).version, { exact: true }).fill(fields.flowVersion);
+      await surface(parity).getByLabel(copy(parity).version, { exact: true }).blur();
       await expect.poll(() => calls(parity).length).toBe(5);
       await select(parity, 'statusLabel', copy(parity).status.Failed);
       await expect.poll(() => calls(parity).length).toBe(6);
       await select(parity, 'triggerLabel', copy(parity).trigger.webhook);
       await expect.poll(() => calls(parity).length).toBe(7);
       await expect(heading(parity, 'noResults')).toBeVisible();
-      await surface(parity).getByLabel(copy(parity).startedAfter, { exact: true }).fill(fields.startedAfter);
+      await surface(parity).getByLabel(copy(parity).startedAfter, { exact: false }).fill(fields.startedAfter);
+      await surface(parity).getByLabel(copy(parity).startedAfter, { exact: false }).blur();
       await expect.poll(() => calls(parity).length).toBe(8);
-      await surface(parity).getByLabel(copy(parity).startedBefore, { exact: true }).fill(fields.startedBefore);
+      await surface(parity).getByLabel(copy(parity).startedBefore, { exact: false }).fill(fields.startedBefore);
+      await surface(parity).getByLabel(copy(parity).startedBefore, { exact: false }).blur();
       await expect.poll(() => calls(parity).length).toBe(9);
-      expect(calls(parity).at(-1).path).toBe(historyPath + '?status=Failed&triggerType=webhook&query=flowVersion+%3D+%272%27+AND+StartTime+%3E%3D+%272026-01-01T08%3A15%27+AND+StartTime+%3C%3D+%272026-01-02T09%3A20%27');
+      expect(calls(parity).at(-1).path).toBe(historyPath + '?' + new URLSearchParams({ status: 'Failed', version: '2', startedBy: 'webhook', startedAfter: new Date(fields.startedAfter).toISOString(), startedBefore: new Date(fields.startedBefore).toISOString() }));
       expect(calls(parity).slice(4).every(({ path }) => !path.includes('page%5Bafter%5D'))).toBe(true);
+      const address = new URL(parity.page.url()).searchParams;
+      for (const [name, value] of Object.entries(fields)) expect(address.get(name)).toBe(name.startsWith('started') ? new Date(value).toISOString() : value);
+      await parity.page.goBack();
+      await expect(surface(parity).getByLabel(copy(parity).startedBefore, { exact: false })).toHaveValue('');
+      expect(new URL(parity.page.url()).searchParams.has('startedBefore')).toBe(false);
+      await parity.page.goForward();
+      await expect(surface(parity).getByLabel(copy(parity).startedBefore, { exact: false })).toHaveValue(fields.startedBefore);
+
       await expect(button(parity, 'previous')).toHaveAttribute('aria-disabled', 'true');
       states.get(parity).variant = 'filtered-empty';
       await select(parity, 'statusLabel', copy(parity).status.Running);
@@ -151,7 +162,7 @@ for (const locale of ['es', 'en']) for (const width of [360, 768, 1280]) {
     test('accessibility', async ({ parity }) => {
       await open(parity, 'page1-with-token', { trigger: true }); await ready(parity);
       await expect(parity.page.getByTestId('flow-trigger-success')).toHaveAttribute('role', 'status');
-      for (const label of ['version', 'statusLabel', 'triggerLabel', 'startedAfter', 'startedBefore']) await expect(surface(parity).getByLabel(copy(parity)[label], { exact: true })).toBeVisible();
+      for (const label of ['version', 'statusLabel', 'triggerLabel', 'startedAfter', 'startedBefore']) await expect(surface(parity).getByLabel(copy(parity)[label], { exact: !label.startsWith('started') })).toBeVisible();
       await button(parity, 'next').focus(); await parity.page.keyboard.press('Enter'); await ready(parity, 'synthetic-run-page2');
       await expect(button(parity, 'next')).toBeFocused(); await expect(button(parity, 'next')).toHaveAttribute('aria-disabled', 'true');
       await parity.page.keyboard.press('ArrowLeft'); await expect(button(parity, 'previous')).toBeFocused();

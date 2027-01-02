@@ -76,5 +76,12 @@
   "copyRequestId": "Copiar identificador de solicitud",
   "copied": "Identificador copiado",
   "details": "Detalles",
-  "loadingDescription": "Consultando ejecuciones del flujo seleccionado."
+  "loadingDescription": "Consultando ejecuciones del flujo seleccionado.",
+  "dateTimeZone": "Las fechas usan tu zona horaria: {timeZone}.",
+  "startAttribution": "{source} · por {actor}",
+  "you": "tú",
+  "scanEmpty": "No hay coincidencias en las ejecuciones buscadas hasta ahora",
+  "scanEmptyDescription": "Selecciona Siguiente para seguir buscando ejecuciones anteriores.",
+  "pageEmpty": "No hay ejecuciones en esta página",
+  "pageEmptyDescription": "Selecciona Anterior para volver a los resultados anteriores."
 }

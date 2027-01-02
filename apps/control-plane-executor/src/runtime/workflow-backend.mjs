@@ -13,6 +13,7 @@ import { createFlowStore, buildWorkflowId } from './flow-executor.mjs';
 // Additive beta copy (run input, invalid_input) of the pinned alpha2 schema; see docs/contracts/workflow/upstream-additive/PROVENANCE.json.
 const schema = JSON.parse(readFileSync(new URL('../../../../docs/contracts/workflow/upstream-additive/packages/engine-api/contracts/engine-run-v1-alpha2/schema.json', import.meta.url)));
 const deadlineSchema = JSON.parse(readFileSync(new URL('../../../../docs/contracts/workflow/upstream-additive/packages/engine-api/contracts/engine-run-controls-v1/schema.json', import.meta.url)));
+const MAX_HISTORY_ENGINE_PAGES = 10;
 const MAX_INPUT_BYTES = 256 * 1024;
 const MAX_COMMENT_CHARACTERS = 1000;
 const ajv = new Ajv({ strict: false });
@@ -37,6 +38,24 @@ const unavailable = () => failure(503, 'WORKFLOW_BACKEND_UNAVAILABLE', 'Recorded
 const nativeChecked = new Set(['get_definition', 'create_definition', 'update_definition', 'validate', 'publish_version']);
 const lifecycle = new Set(['start_execution', 'get_execution', 'list_executions', 'cancel_execution', 'terminate_execution', 'retry_execution', 'send_signal']);
 
+const historyStartTypes = { manual: 'manual', schedule: 'cron', webhook: 'webhook', event: 'platform_event' };
+function validHistoryDate(value) {
+  if (typeof value !== 'string') return false;
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|([+-])(\d{2}):(\d{2}))$/i.exec(value);
+  if (!match || !Number.isFinite(Date.parse(value))) return false;
+  const [, year, month, day, hour, minute, second, , offsetHour = '0', offsetMinute = '0'] = match;
+  const calendar = new Date(`${year}-${month}-${day}T00:00:00Z`);
+  return calendar.getUTCDate() === Number(day) && Number(hour) < 24 && Number(minute) < 60 && Number(second) < 60 && Number(offsetHour) < 24 && Number(offsetMinute) < 60;
+}
+function validateHistoryFilters(params) {
+  if (params.version !== undefined && (!/^[1-9]\d*$/.test(String(params.version)) || !Number.isSafeInteger(Number(params.version)))) throw failure(400, 'INVALID_WORKFLOW_REQUEST', 'Invalid version');
+  if (params.startedBy !== undefined && !Object.hasOwn(historyStartTypes, params.startedBy)) throw failure(400, 'INVALID_WORKFLOW_REQUEST', 'Invalid start type');
+  for (const name of ['startedAfter', 'startedBefore']) {
+    if (params[name] !== undefined && !validHistoryDate(params[name])) throw failure(400, 'INVALID_WORKFLOW_REQUEST', 'Invalid RFC 3339 date');
+  }
+  if (params.startedAfter && params.startedBefore && Date.parse(params.startedAfter) > Date.parse(params.startedBefore)) throw failure(400, 'INVALID_WORKFLOW_REQUEST', 'Invalid time range');
+}
+
 /**
  * @typedef {Object} WorkflowBackend
  * @property {Function} start Start a run with verified params and executor-owned services.
@@ -48,7 +67,18 @@ const lifecycle = new Set(['start_execution', 'get_execution', 'list_executions'
  * admission and credential hooks; adapters never accept scope or plan hashes from request bodies.
  */
 export function createTemporalWorkflowBackend() {
-  const execute = (params, temporalDispatch) => temporalDispatch(params);
+  const execute = (params, temporalDispatch) => {
+    if (params.operation === 'list_executions' && ['version', 'startedBy', 'startedAfter', 'startedBefore'].some(name => params[name] !== undefined)) {
+      validateHistoryFilters(params);
+      const terms = [params.query];
+      if (params.version !== undefined) terms.push(`flowVersion = '${params.version}'`);
+      if (params.startedBy) terms.push(`triggerType = '${historyStartTypes[params.startedBy]}'`);
+      if (params.startedAfter) terms.push(`StartTime >= '${params.startedAfter}'`);
+      if (params.startedBefore) terms.push(`StartTime <= '${params.startedBefore}'`);
+      params = { ...params, query: terms.filter(Boolean).join(' AND ') || undefined };
+    }
+    return temporalDispatch(params);
+  };
   return { execute, start: execute, get: execute };
 }
 
@@ -261,13 +291,11 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
       const size = params.page?.size ?? 50;
       if (!Number.isInteger(size) || size < 1 || size > 200) throw failure(400, 'INVALID_PAGE_SIZE', 'Page size must be between 1 and 200');
       if (params.triggerType && !['manual', 'cron', 'webhook', 'platform_event', 'unknown'].includes(params.triggerType)) throw failure(400, 'INVALID_WORKFLOW_REQUEST', 'Unknown trigger type');
-      const filters = {};
-      if (params.query?.trim()) for (const term of params.query.split(/\s+AND\s+/)) {
-        const match = /^(flowVersion|StartTime) (>=|<=|=) '([^']*)'$/.exec(term);
-        if (!match || (match[1] === 'flowVersion' && (match[2] !== '=' || !/^\d+$/.test(match[3]))) || (match[1] === 'StartTime' && !Number.isFinite(Date.parse(match[3])))) throw failure(400, 'NATIVE_QUERY_UNSUPPORTED', 'Unsupported native history filter');
-        filters[`${match[1]}${match[2]}`] = match[3];
-      }
-      const statusFilter = { completed: 'succeeded', failed: 'failed', canceled: 'cancelled', cancelled: 'cancelled', running: 'running', terminated: 'terminated' }[params.status?.toLowerCase()];
+      if (params.query !== undefined) throw failure(400, 'NATIVE_QUERY_UNSUPPORTED', 'Unsupported native history filter');
+      validateHistoryFilters(params);
+      const statuses = { completed: 'succeeded', failed: 'failed', canceled: 'cancelled', cancelled: 'cancelled', running: 'running', terminated: 'terminated' };
+      const statusName = params.status?.toLowerCase();
+      const statusFilter = Object.hasOwn(statuses, statusName) ? statuses[statusName] : undefined;
       if (params.status && !statusFilter) throw failure(400, 'INVALID_WORKFLOW_REQUEST', 'Unsupported native run status');
       if (!owned.size) return { items: [] };
       const flowRefs = new Set([...owned.values()].map(row => row.flowRef ?? plans.find(plan => plan.flowId === params.flowId && plan.tenantId === params.identity.tenantId && plan.workspaceId === params.identity.workspaceId && String(plan.version) === String(row.version))?.flowRef ?? params.flowId));
@@ -275,23 +303,23 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
       // Public Running includes pending and waiting; the engine filters one exact state.
       const engineStatus = statusFilter === 'running' ? undefined : statusFilter;
       // Preserve engine page boundaries so filtering cannot skip rows or replay a changing page.
+      let reads = 0;
       do {
-        const query = new URLSearchParams({ limit: String(size), ...(flowRefs.size === 1 ? { flowRef: [...flowRefs][0] } : {}), ...(engineStatus ? { status: engineStatus } : {}), ...(cursor ? { cursor } : {}) });
+        const query = new URLSearchParams({ limit: String(size - items.length), ...(params.startedAfter ? { startedAfter: params.startedAfter } : {}), ...(params.startedBefore ? { startedBefore: params.startedBefore } : {}), ...(flowRefs.size === 1 ? { flowRef: [...flowRefs][0] } : {}), ...(engineStatus ? { status: engineStatus } : {}), ...(cursor ? { cursor } : {}) });
         const page = await request('GET', `/runs?${query}`, params.identity, undefined, false, 'list');
         for (const view of page.runs) {
           const row = owned.get(view.runId);
           if (!row || (params.triggerType && params.triggerType !== (row.triggerType ?? 'unknown'))) continue;
-          if (filters['flowVersion='] && String(row.version) !== filters['flowVersion=']) continue;
-          if (filters['StartTime>='] && (!view.startedAt || Date.parse(view.startedAt) < Date.parse(filters['StartTime>=']))) continue;
-          if (filters['StartTime<='] && (!view.startedAt || Date.parse(view.startedAt) > Date.parse(filters['StartTime<=']))) continue;
+          if (params.startedBy && row.triggerType !== historyStartTypes[params.startedBy]) continue;
+          if (params.version !== undefined && String(row.version) !== String(params.version)) continue;
           const status = nativeRunStatus(view);
           if (statusFilter && statusFilter !== ({ Completed: 'succeeded', Failed: 'failed', Cancelled: 'cancelled', Running: 'running', Terminated: 'terminated' }[status])) continue;
-          items.push({ executionId: row.executionId, workflowId: row.executionId, runId: row.runId, version: String(row.version), triggerType: row.triggerType ?? 'unknown', status,
+          items.push({ executionId: row.executionId, workflowId: row.executionId, runId: row.runId, version: String(row.version), triggerType: row.triggerType ?? 'unknown', ...(row.startedActor ? { startedActor: row.startedActor } : {}), status,
             startedAt: view.startedAt ?? null, closedAt: view.finishedAt ?? null });
         }
         if (cursor && page.nextCursor === cursor) throw failure(502, 'WORKFLOW_BACKEND_INVALID_RESPONSE', 'Non advancing workflow cursor');
         cursor = page.nextCursor;
-      } while (cursor && !items.length);
+      } while (cursor && items.length < size && ++reads < MAX_HISTORY_ENGINE_PAGES);
       return { items, ...(cursor ? { nextPageToken: cursor } : {}) };
     },
     async acceptDefinition(identity, body) { return request('POST', '/definitions', identity, translateNativeDefinition(body), true); },
@@ -323,7 +351,7 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
         validate('StartRunRequest', body);
         // Definition outages must not leave a new unbound credential on every preparation attempt.
         if (['cron', 'webhook', 'platform_event'].includes(params.triggerType) && !prepared.credential && services.prepareNativeCredential) prepared.credential = await services.prepareNativeCredential(prepared);
-        return { ...prepared, identity, flowId, definition: undefined, credential: prepared.credential ? { row: { ref_hash: prepared.credential.row.ref_hash } } : undefined, triggerType: params.triggerType ?? 'manual', body };
+        return { ...prepared, identity, flowId, startedActor: params.startedActor ?? identity.actorId, definition: undefined, credential: prepared.credential ? { row: { ref_hash: prepared.credential.row.ref_hash } } : undefined, triggerType: params.triggerType ?? 'manual', body };
     },
     async sendStart(prepared) {
       validate(Object.hasOwn(prepared.body, 'startBefore') ? 'DeadlineStartRequest' : 'StartRunRequest', prepared.body);
@@ -338,7 +366,7 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
     async recordStart(prepared, receipt) {
       const row = { tenantId: prepared.identity.tenantId, workspaceId: prepared.identity.workspaceId,
         flowId: prepared.flowId, version: prepared.version, runId: receipt.runId,
-        triggerType: prepared.triggerType, flowRef: prepared.body.flowRef, input: prepared.body.input ?? null };
+        startedActor: prepared.startedActor ?? prepared.identity.actorId, triggerType: prepared.triggerType, flowRef: prepared.body.flowRef, input: prepared.body.input ?? null };
       if (runs instanceof Map && runs.has(prepared.workflowId)) return;
       const inserted = await runs.set(prepared.workflowId, row, { replay: ['webhook', 'platform_event'].includes(prepared.triggerType) || Boolean(prepared.body.startBefore) });
       if (inserted !== false) recordFlowRunStarted(prepared.triggerType);
@@ -390,7 +418,7 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
           throw error;
         }
         await runs.copyEventChain?.(row, receipt.runId);
-        await runs.set(prepared.workflowId, { tenantId: row.tenantId, workspaceId: row.workspaceId, flowId: row.flowId, version: row.version, input: row.input, flowRef: row.flowRef, triggerType: 'manual', runId: receipt.runId });
+        await runs.set(prepared.workflowId, { tenantId: row.tenantId, workspaceId: row.workspaceId, flowId: row.flowId, version: row.version, input: row.input, flowRef: row.flowRef, triggerType: 'manual', startedActor: identity.actorId, runId: receipt.runId });
         recordFlowRunStarted('retry');
         await services.acceptNativeStart(prepared, receipt.runId);
         return { executionId: prepared.workflowId, workflowId: prepared.workflowId, runId: receipt.runId, version: row.version, status: 'Running', retriedFrom: params.executionId };
@@ -639,6 +667,7 @@ export function createNativeRunStore(pool) {
       await ensureFlowEventChainSchema(pool);
       await pool.query(readFileSync(new URL('../migrations/008-flow-native-run-parent.sql', import.meta.url), 'utf8'));
       await pool.query('ALTER TABLE flow_native_runs ADD COLUMN IF NOT EXISTS trigger_type text');
+      await pool.query('ALTER TABLE flow_native_runs ADD COLUMN IF NOT EXISTS started_actor text');
       await pool.query(readFileSync(new URL('../migrations/009-flow-run-metrics.sql', import.meta.url), 'utf8'));
       await pool.query('REVOKE ALL ON TABLE flow_native_runs FROM PUBLIC');
       await pool.query(`DO $$ DECLARE data_role text; BEGIN
@@ -653,7 +682,7 @@ export function createNativeRunStore(pool) {
       END $$`);
     },
     async list(identity, flowId) {
-      const { rows } = await pool.query('SELECT execution_id AS "executionId", tenant_id AS "tenantId", workspace_id AS "workspaceId", flow_id AS "flowId", version, run_id AS "runId", flow_ref AS "flowRef", trigger_type AS "triggerType" FROM flow_native_runs WHERE tenant_id=$1 AND workspace_id=$2 AND ($3::text IS NULL OR flow_id=$3)', [identity.tenantId, identity.workspaceId, flowId ?? null]);
+      const { rows } = await pool.query('SELECT execution_id AS "executionId", tenant_id AS "tenantId", workspace_id AS "workspaceId", flow_id AS "flowId", version, run_id AS "runId", flow_ref AS "flowRef", trigger_type AS "triggerType", started_actor AS "startedActor" FROM flow_native_runs WHERE tenant_id=$1 AND workspace_id=$2 AND ($3::text IS NULL OR flow_id=$3)', [identity.tenantId, identity.workspaceId, flowId ?? null]);
       return rows;
     },
     async functionCalls(identity, runId) {
@@ -682,7 +711,7 @@ export function createNativeRunStore(pool) {
     async get(executionId) {
       const { rows } = await pool.query('SELECT * FROM flow_native_runs WHERE execution_id = $1', [executionId]);
       const row = rows[0];
-      return row && { ...(row.trigger_type ? { triggerType: row.trigger_type } : {}), tenantId: row.tenant_id, workspaceId: row.workspace_id, flowId: row.flow_id, version: row.version, runId: row.run_id, ...(row.flow_ref ? { flowRef: row.flow_ref } : {}), ...(row.parent_execution_id ? { parentExecutionId: row.parent_execution_id } : {}), ...(row.input == null ? {} : { input: row.input }), ...(row.finished_at ? { finishedAt: row.finished_at } : {}) };
+      return row && { ...(row.started_actor ? { startedActor: row.started_actor } : {}), ...(row.trigger_type ? { triggerType: row.trigger_type } : {}), tenantId: row.tenant_id, workspaceId: row.workspace_id, flowId: row.flow_id, version: row.version, runId: row.run_id, ...(row.flow_ref ? { flowRef: row.flow_ref } : {}), ...(row.parent_execution_id ? { parentExecutionId: row.parent_execution_id } : {}), ...(row.input == null ? {} : { input: row.input }), ...(row.finished_at ? { finishedAt: row.finished_at } : {}) };
     },
     async copyEventChain(row, runId) {
       await pool.query(`INSERT INTO flow_event_run_chains (tenant_id, workspace_id, run_id, chain_length)
@@ -691,7 +720,7 @@ export function createNativeRunStore(pool) {
       [row.tenantId, row.workspaceId, row.runId, runId]);
     },
     async set(executionId, row, { replay = false } = {}) {
-      const result = await pool.query('INSERT INTO flow_native_runs (execution_id, tenant_id, workspace_id, flow_id, version, run_id, input, flow_ref, parent_execution_id, trigger_type) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)' + (replay ? ' ON CONFLICT (execution_id) DO NOTHING' : ''), [executionId, row.tenantId, row.workspaceId, row.flowId, row.version, row.runId, row.input === undefined ? null : JSON.stringify(row.input), row.flowRef ?? null, row.parentExecutionId ?? null, row.triggerType ?? null]);
+      const result = await pool.query('INSERT INTO flow_native_runs (execution_id, tenant_id, workspace_id, flow_id, version, run_id, input, flow_ref, parent_execution_id, trigger_type, started_actor) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)' + (replay ? ' ON CONFLICT (execution_id) DO NOTHING' : ''), [executionId, row.tenantId, row.workspaceId, row.flowId, row.version, row.runId, row.input === undefined ? null : JSON.stringify(row.input), row.flowRef ?? null, row.parentExecutionId ?? null, row.triggerType ?? null, row.startedActor ?? null]);
       return result.rowCount === 1;
     },
   };

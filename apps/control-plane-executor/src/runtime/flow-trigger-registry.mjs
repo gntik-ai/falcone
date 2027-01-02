@@ -1303,7 +1303,7 @@ export function createNativeScheduleRunner({ pool, prepare, send, accept, status
         // Share the preparation backoff across pods; expiry is still evaluated on every pass.
         await client.query('UPDATE flow_schedule_state SET preparation_retry_at=$4 WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3', [...scope(row), new Date(now() + 10000)]);
         return true;
-      })) prepared = await prepare({ identity: identity(row), flowId: row.flow_id, version: row.version, triggerType: 'cron' });
+      })) prepared = await prepare({ identity: identity(row), startedActor: row.trigger_id, flowId: row.flow_id, version: row.version, triggerType: 'cron' });
     } catch (error) { preparationError = error; }
     await transaction(row, async (client, flow, state) => {
       const current = (await client.query(`SELECT * FROM flow_schedules WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3 AND trigger_id=$4 FOR UPDATE SKIP LOCKED`, [...scope(row), row.trigger_id])).rows[0];

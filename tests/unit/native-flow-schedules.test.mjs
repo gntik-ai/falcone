@@ -173,6 +173,7 @@ test('Two PostgreSQL runners start six due flows once and bind credentials and c
   assert.equal(f.engineRuns.size, 6);
   assert.equal((await f.outcomes()).filter(row => row.result === 'started').length, 6);
   assert.equal((await f.pools[0].query('SELECT count(*) FROM flow_native_runs')).rows[0].count, '6');
+  assert.equal((await f.pools[0].query('SELECT count(*) FROM flow_native_runs WHERE started_actor IN (SELECT trigger_id FROM flow_schedules)')).rows[0].count, '6');
   assert.equal((await f.pools[0].query('SELECT count(*) FROM public.flow_execution_credentials WHERE tenant_id=$1 AND run_id IS NOT NULL', [f.identity.tenantId])).rows[0].count, '6');
   assert.equal(new Set(f.audits.map(event => event.eventId)).size, 6); assert.ok(f.audits.every(event => event.triggerType === 'cron'));
   f.at('2026-12-29T00:02:00Z'); await f.tick();

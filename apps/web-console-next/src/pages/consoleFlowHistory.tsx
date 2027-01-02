@@ -1,7 +1,9 @@
+import { readConsoleShellSession } from '@in-falcone/console-api/session'
+import { useUserNames } from './consoleFlowRun/useUserNames'
 import { WorkspaceFailureState } from '../shell/WorkspaceRoleGate'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useLocation, useParams } from 'react-router-dom'
+import { useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { EmptyState, Field, FieldError, FieldLabel, I18nProvider, Input, Link, LiveAnnouncer, Page, SimpleSelect, StatusTag, Text, Toolbar, ToolbarButton, useAnnounce } from '@gntik-ai/ui'
 import { DataTable, ErrorPanel, InlineCallout, NoAccessEmpty, NoResultsEmpty, NotFoundEmpty, PageHeader, PageToolbar, TableSkeleton, type DataTableColumn } from '@gntik-ai/blocks'
 import type { ApiError } from '@in-falcone/console-api/http'
@@ -11,7 +13,7 @@ import i18n from '../i18n'
 import { usePublishFlowName } from '../shell/useFlowName'
 import es from '../locales/es/pages.console-flow-history-page.json'
 import en from '../locales/en/pages.console-flow-history-page.json'
-import { emptyFilters, listExecutions, type ExecutionFilters, type ExecutionPage, type ExecutionSummary } from './consoleFlowHistory/api'
+import { emptyFilters, historyDateInput, listExecutions, type ExecutionFilters, type ExecutionPage, type ExecutionSummary } from './consoleFlowHistory/api'
 import { getFlow } from './consoleFlowDesigner/api'
 import { normalizeRunStatus } from './flowStarts/model'
 import './consoleFlowHistory/page.css'
@@ -21,7 +23,7 @@ i18n.addResourceBundle('en', 'pages.console-flow-history-page', en)
 const statusTones = { Running: 'info', Completed: 'success', Failed: 'destructive', Canceled: 'neutral', Terminated: 'neutral', TimedOut: 'warning' } as const
 const filterStatuses = ['Running', 'Completed', 'Failed', 'Canceled', 'Terminated'] as const
 const runStatusTones = { ...statusTones, Cancelled: 'neutral', unknown: 'neutral' } as const
-const triggers = ['manual', 'cron', 'webhook', 'platform_event', 'unknown'] as const
+const triggers = ['manual', 'cron', 'webhook', 'platform_event'] as const
 const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring'
 type Failure = Pick<Partial<ApiError>, 'status' | 'requestId' | 'message'>
 
@@ -41,19 +43,27 @@ function History({ workspaceId, flowId }: { workspaceId: string; flowId: string 
   const [flowName, setFlowName] = useState('')
   usePublishFlowName(workspaceId, flowId, flowName)
   const announce = useAnnounce()
-  const [query, setQuery] = useState({ filters: emptyFilters, tokens: [] as string[], attempt: 0 })
+  const [search, setSearch] = useSearchParams()
+  const filters = Object.fromEntries(Object.keys(emptyFilters).map(name => [name, search.get(name) ?? ''])) as unknown as ExecutionFilters
+  const [paging, setQuery] = useState({ tokens: [] as string[], attempt: 0, search: location.search })
+  const query = { tokens: paging.search === location.search ? paging.tokens : [], attempt: paging.attempt, filters }
   const key = JSON.stringify(query)
   const token = query.tokens.at(-1)
   const [result, setResult] = useState<{ key: string; data: ExecutionPage | null; error: Failure | null }>({ key: '', data: null, error: null })
   const request = useRef<{ key: string; promise: Promise<{ page: ExecutionPage; name: string }> } | null>(null)
   const flowRequest = useRef<ReturnType<typeof getFlow> | null>(null)
   const version = useRef<HTMLInputElement>(null)
-  const [versionInput, setVersionInput] = useState('')
-  const invalidVersion = versionInput !== '' && !/^\d+$/.test(versionInput)
+  const [versionInput, setVersionInput] = useState(filters.flowVersion)
+  useEffect(() => { setVersionInput(filters.flowVersion) }, [location.search])
+  const [dateInputs, setDateInputs] = useState({ startedAfter: historyDateInput(filters.startedAfter), startedBefore: historyDateInput(filters.startedBefore) })
+  useEffect(() => { setDateInputs({ startedAfter: historyDateInput(filters.startedAfter), startedBefore: historyDateInput(filters.startedBefore) }) }, [location.search])
+  const invalidVersion = versionInput !== '' && !/^[1-9][0-9]*$/.test(versionInput)
   const busy = result.key !== key
   const data = result.data
   const error = busy ? null : result.error
   const rows = data?.items ?? []
+  const self = readConsoleShellSession()?.principal?.userId
+  const names = useUserNames(rows.some(item => item.triggerType === 'manual' && !!item.startedActor && item.startedActor !== self))
   const count = Object.values(query.filters).filter(Boolean).length
   const trigger = (location.state as { flowTrigger?: { flowId: string; scheduleId: string } } | null)?.flowTrigger
   const retry = () => setQuery((current) => ({ ...current, attempt: current.attempt + 1 }))
@@ -73,8 +83,15 @@ function History({ workspaceId, flowId }: { workspaceId: string; flowId: string 
     return () => { active = false }
   }, [workspaceId, flowId, key])
   useEffect(() => { if (error) announce(t('errorTitle')) }, [error, announce, t])
-  const change = (name: keyof ExecutionFilters, value: string) => setQuery((current) => ({ filters: { ...current.filters, [name]: value }, tokens: [], attempt: 0 }))
-  const clear = () => { setVersionInput(''); setQuery({ filters: emptyFilters, tokens: [], attempt: 0 }); version.current?.focus() }
+  const change = (name: keyof ExecutionFilters, value: string) => {
+    const next = new URLSearchParams(search)
+    if (value) next.set(name, name === 'startedAfter' || name === 'startedBefore' ? new Date(value).toISOString() : value)
+    else next.delete(name)
+    if (next.toString() === search.toString()) return
+    setQuery({ tokens: [], attempt: 0, search: location.search })
+    setSearch(next)
+  }
+  const clear = () => { setVersionInput(''); setSearch({}); setQuery({ tokens: [], attempt: 0, search: location.search }); version.current?.focus() }
   const link = (href: string, label: string) => <Link href={href} tone="primary" underline="always" external={false} externalLabel="" className={focus}>{label}</Link>
   const hidden = 'hidden sm:table-cell'
   const columns: DataTableColumn<ExecutionSummary>[] = [
@@ -86,7 +103,11 @@ function History({ workspaceId, flowId }: { workspaceId: string; flowId: string 
       const label = known ? t(`status.${status}`) : status || t('missing')
       return <StatusTag status={status} label={label} statuses={{ [status]: { label, tone: known ? runStatusTones[status as keyof typeof runStatusTones] : 'neutral' } }} uppercase={false} />
     } },
-    { id: 'trigger', header: t('triggerLabel'), sortable: false, accessor: (item) => triggers.includes(item.triggerType as typeof triggers[number]) ? t(`trigger.${item.triggerType}`) : t('trigger.unknown') },
+    { id: 'trigger', header: t('triggerLabel'), sortable: false, accessor: (item) => {
+      const source = triggers.includes(item.triggerType as typeof triggers[number]) ? t(`trigger.${item.triggerType}`) : t('trigger.unknown')
+      const actor = item.triggerType === 'manual' && item.startedActor ? item.startedActor === self ? t('you') : names.get(item.startedActor) ?? item.startedActor : item.startedActor
+      return actor ? t('startAttribution', { source, actor }) : source
+    } },
     { id: 'version', header: t('version'), sortable: false, className: hidden, headClassName: hidden, accessor: (item) => item.version ?? t('missing') },
     { id: 'started', header: t('started'), sortable: false, className: hidden, headClassName: hidden, accessor: (item) => item.startedAt && Number.isFinite(Date.parse(item.startedAt)) ? new Date(item.startedAt).toLocaleString(language.language) : t('missing') },
     { id: 'actions', header: t('actions'), sortable: false, align: 'right', cell: (item) => <Link href={`/console/flows/${encodeURIComponent(flowId)}/runs/${encodeURIComponent(item.executionId)}`} tone="primary" underline="always" external={false} externalLabel="" aria-label={t('openExecution', { id: item.executionId })} className={focus}>{t('open')}</Link> },
@@ -105,13 +126,14 @@ function History({ workspaceId, flowId }: { workspaceId: string; flowId: string 
     </section>}
     <PageToolbar search="" defaultSearch="" onSearchChange={undefined} searchLabel={t('filters')} searchPlaceholder={t('filters')} views={[]} view="" defaultView="" onViewChange={undefined} primaryAction={null} aria-label={t('filters')} className="console-flow-history-toolbar min-w-0"
       filters={<div className="grid w-full min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        <Field invalid={invalidVersion}><FieldLabel htmlFor="flow-version">{t('version')}</FieldLabel><Input ref={version} id="flow-version" value={versionInput} onChange={(event) => { const value = event.target.value; setVersionInput(value); if (value === '' || /^\d+$/.test(value)) change('flowVersion', value) }} aria-invalid={invalidVersion} aria-describedby={invalidVersion ? 'flow-version-error' : undefined} inputMode="numeric" placeholder={t('anyVersion')} type="text" className="w-full min-w-0" />{invalidVersion && <FieldError id="flow-version-error" match={true}>{t('invalidVersion')}</FieldError>}</Field>
+        <Field invalid={invalidVersion}><FieldLabel htmlFor="flow-version">{t('version')}</FieldLabel><Input ref={version} id="flow-version" value={versionInput} onChange={(event) => setVersionInput(event.target.value)} onBlur={() => { if (!invalidVersion) change('flowVersion', versionInput) }} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }} aria-invalid={invalidVersion} aria-describedby={invalidVersion ? 'flow-version-error' : undefined} inputMode="numeric" placeholder={t('anyVersion')} type="text" className="w-full min-w-0" />{invalidVersion && <FieldError id="flow-version-error" match={true}>{t('invalidVersion')}</FieldError>}</Field>
         <Field invalid={false}><FieldLabel htmlFor="flow-status">{t('statusLabel')}</FieldLabel><SimpleSelect id="flow-status" value={query.filters.status} defaultValue="" onValueChange={(value) => change('status', value ?? '')} placeholder={t('anyStatus')} clearable={false} size="md" className="w-full min-w-0"
           items={[{ value: '', label: t('anyStatus') }, ...filterStatuses.map((value) => ({ value, label: t(`status.${value}`) }))]} /></Field>
         <Field invalid={false}><FieldLabel htmlFor="flow-trigger">{t('triggerLabel')}</FieldLabel><SimpleSelect id="flow-trigger" value={query.filters.triggerType} defaultValue="" onValueChange={(value) => change('triggerType', value ?? '')} placeholder={t('anyTrigger')} clearable={false} size="md" className="w-full min-w-0"
           items={[{ value: '', label: t('anyTrigger') }, ...triggers.map((value) => ({ value, label: t(`trigger.${value}`) }))]} /></Field>
-        {(['startedAfter', 'startedBefore'] as const).map((name) => <Field key={name} invalid={false} className="min-w-0"><FieldLabel htmlFor={`flow-${name}`}>{t(name)}</FieldLabel><Input id={`flow-${name}`} type="datetime-local" value={query.filters[name]} onChange={(event) => change(name, event.target.value)} className="w-full min-w-0" /></Field>)}
+        {(['startedAfter', 'startedBefore'] as const).map((name) => <Field key={name} invalid={false} className="min-w-0"><FieldLabel htmlFor={`flow-${name}`}>{t(name)} ({Intl.DateTimeFormat().resolvedOptions().timeZone})</FieldLabel><Input id={`flow-${name}`} type="datetime-local" value={dateInputs[name]} onChange={(event) => setDateInputs(current => ({ ...current, [name]: event.target.value }))} onBlur={() => change(name, dateInputs[name])} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }} className="w-full min-w-0" /></Field>)}
       </div>} />
+    <Text variant="supporting" tone="muted">{t('dateTimeZone', { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })}</Text>
     {error?.status === 403 ? <NoAccessEmpty resource={t('title')} owner="" showRequestAccess={false} onRequestAccess={undefined} action={undefined} defaultRequested={false} titleAs="h2" bordered={false} className="min-w-0"
       labels={{ title: () => t('noAccess'), description: () => error.message || t('noAccessDescription'), request: '', requested: '', sent: '' }} />
       : error?.status === 404 ? <NotFoundEmpty icon={undefined} title={t('notFound')} description={t('notFoundDescription')} action={link('/console/flows', t('back'))} titleAs="h2" bordered={false} className="min-w-0" />
@@ -124,15 +146,16 @@ function History({ workspaceId, flowId }: { workspaceId: string; flowId: string 
           resizable={false} virtualize={false} groupBy={undefined} showPinMenu={false}
           labels={{ scrollRegion: t('caption'), emptyTitle: t('empty'), emptyDescription: t('emptyDescription'), loading: () => t('loading') }} />
       </div>
+      : data?.nextPageToken || query.tokens.length > 0 ? <EmptyState icon={undefined} title={t(data?.nextPageToken ? 'scanEmpty' : 'pageEmpty')} description={t(data?.nextPageToken ? 'scanEmptyDescription' : 'pageEmptyDescription')} primaryAction={null} secondaryAction={null} titleAs="h2" bordered={false} className="min-w-0" />
       : count ? <NoResultsEmpty query="" filterCount={count} entity={t('title')} onClearFilters={clear} onClearSearch={undefined} titleAs="h2" bordered={false} className="min-w-0"
         labels={{ title: () => t('noResults'), queryTitle: () => t('noResults'), description: () => t('noResultsDescription'), clearFilters: t('clear'), clearSearch: t('clear') }} />
         : <EmptyState icon={undefined} title={t('empty')} description={t('emptyDescription')} primaryAction={link(`/console/flows/${encodeURIComponent(flowId)}`, t('designer'))} secondaryAction={null} titleAs="h2" bordered={false} className="min-w-0" />}
     <Toolbar variant="plain" aria-label={t('paging')} className="flex min-w-0 flex-wrap justify-between gap-2">
       <ToolbarButton variant="secondary" size="sm" icon={undefined} disabled={busy || query.tokens.length === 0} className={focus}
-        onClick={() => { if (!busy && query.tokens.length) setQuery((current) => ({ ...current, tokens: current.tokens.slice(0, -1) })) }}>{t('previous')}</ToolbarButton>
+        onClick={() => { if (!busy && query.tokens.length) setQuery((current) => ({ ...current, search: location.search, tokens: query.tokens.slice(0, -1) })) }}>{t('previous')}</ToolbarButton>
       <Text variant="supporting" tone="muted" aria-live="polite" aria-atomic={true}>{busy ? t('loadingCount') : t('count', { count: rows.length })}</Text>
       <ToolbarButton variant="secondary" size="sm" icon={undefined} disabled={busy || !data?.nextPageToken} className={focus}
-        onClick={() => { if (!busy && data?.nextPageToken) setQuery((current) => ({ ...current, tokens: [...current.tokens, data.nextPageToken!] })) }}>{t('next')}</ToolbarButton>
+        onClick={() => { if (!busy && data?.nextPageToken) setQuery((current) => ({ ...current, search: location.search, tokens: [...query.tokens, data.nextPageToken!] })) }}>{t('next')}</ToolbarButton>
     </Toolbar>
   </WorkspaceFailureState></Page>
 }

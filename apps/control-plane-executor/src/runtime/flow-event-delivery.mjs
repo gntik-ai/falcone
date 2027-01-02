@@ -173,7 +173,7 @@ export function createEventDeliveryHandler({ store, prepare, send, accept, start
       try {
         if (!state.prepared) {
           const args = { identity: { tenantId: reg.tenant_id, workspaceId: reg.workspace_id, actorId: 'flow-event-trigger', roleName: 'service' },
-            flowId: reg.flow_id, version: reg.version, triggerType: 'platform_event', workflowIdOverride: key,
+            startedActor: reg.trigger_id, flowId: reg.flow_id, version: reg.version, triggerType: 'platform_event', workflowIdOverride: key,
             input };
           state.prepared = prepare ? await prepare(args) : args;
           if (state.prepared.body) {

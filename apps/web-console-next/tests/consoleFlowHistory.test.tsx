@@ -1,15 +1,16 @@
 import frozenHistory from './frozen-legacy/flow-history.json'
 import { StrictMode, useState } from 'react'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import ConsoleFlowHistoryPage from '../src/pages/consoleFlowHistory'
-import { emptyFilters, executionsPath, listExecutions } from '../src/pages/consoleFlowHistory/api'
+import { emptyFilters, executionsPath, historyDateInput, listExecutions } from '../src/pages/consoleFlowHistory/api'
 import { firstPage, lastPage, executionId, historyPath, historyResponse } from './parity/pages/console-flow-history-page.manifest'
 import { login, strictFetch } from './shell-support'
 import i18n from '../src/i18n'
 import es from '../src/locales/es/pages.console-flow-history-page.json'
 import en from '../src/locales/en/pages.console-flow-history-page.json'
+import { readConsoleShellSession } from '@in-falcone/console-api/session'
 import { getConsolePermissions } from '@in-falcone/console-api/permissions'
 // @ts-expect-error Browser helpers intentionally use native JavaScript modules.
 import { installSession } from './browser-session.mjs'
@@ -75,7 +76,7 @@ test.each(['es', 'en'] as const)('renders the legacy fields, links and localized
   expect(row).toHaveTextContent(copy.trigger.manual)
   expect(row).toHaveTextContent(new Date('2026-01-01T00:00:00Z').toLocaleString(locale))
   expect(within(row).getByRole('link', { name: i18n.t('openExecution', { ns: 'pages.console-flow-history-page', id: executionId }) })).toHaveAttribute('href', `/console/flows/f1/runs/${encodeURIComponent(executionId)}`)
-  for (const name of [copy.version, copy.statusLabel, copy.triggerLabel, copy.startedAfter, copy.startedBefore]) expect(screen.getByLabelText(name)).toBeVisible()
+  for (const name of [copy.version, copy.statusLabel, copy.triggerLabel, copy.startedAfter, copy.startedBefore]) expect(screen.getByLabelText(name, { exact: false })).toBeVisible()
   expect(screen.getByText(locale === 'es' ? '1 ejecución' : '1 execution')).toBeVisible()
   expect(document.documentElement.lang).toBe(locale)
 })
@@ -87,12 +88,14 @@ test('keeps a single query per filter change, omits empties and resets the token
   for (const [key, value] of Object.entries(filters)) { current[key] = value; routes[`GET ${path(current)}`] = firstPage }
   setup(routes); open(); await ready()
   fireEvent.click(screen.getByRole('button', { name: es.next })); await ready('synthetic-run-page2')
-  fireEvent.change(screen.getByLabelText(es.version), { target: { value: '2' } }); await ready()
+  fireEvent.change(screen.getByLabelText(es.version), { target: { value: '2' } }); fireEvent.blur(screen.getByLabelText(es.version)); await ready()
   await select(es.statusLabel, es.status.Failed)
   await select(es.triggerLabel, es.trigger.webhook)
-  fireEvent.change(screen.getByLabelText(es.startedAfter), { target: { value: filters.startedAfter } })
+  fireEvent.change(screen.getByLabelText(es.startedAfter, { exact: false }), { target: { value: filters.startedAfter } })
+  fireEvent.blur(screen.getByLabelText(es.startedAfter, { exact: false }))
   await waitFor(() => expect(calls()).toHaveLength(6))
-  fireEvent.change(screen.getByLabelText(es.startedBefore), { target: { value: filters.startedBefore } })
+  fireEvent.change(screen.getByLabelText(es.startedBefore, { exact: false }), { target: { value: filters.startedBefore } })
+  fireEvent.blur(screen.getByLabelText(es.startedBefore, { exact: false }))
   await waitFor(() => expect(calls()).toHaveLength(7))
   expect(calls().slice(2).every(({ url }) => !url.includes('page%5Bafter%5D'))).toBe(true)
   expect(calls().at(-1)?.url).toBe(path(filters))
@@ -169,7 +172,7 @@ test('labels the initial skeleton and ignores an obsolete filter response', asyn
   setup({ [`GET ${historyPath}`]: () => new Promise<Response>((release) => { resolve = release }), [`GET ${path({ flowVersion: '2' })}`]: lastPage })
   open(); expect(screen.getByRole('status', { name: es.loading })).toBeVisible()
   await waitFor(() => expect(calls()).toHaveLength(1))
-  fireEvent.change(screen.getByLabelText(es.version), { target: { value: '2' } }); await ready('synthetic-run-page2')
+  fireEvent.change(screen.getByLabelText(es.version), { target: { value: '2' } }); fireEvent.blur(screen.getByLabelText(es.version)); await ready('synthetic-run-page2')
   await act(async () => resolve(Response.json(firstPage)))
   expect(screen.queryByTitle(executionId)).toBeNull()
 })
@@ -207,11 +210,16 @@ test('defensively blocks a missing flow id before fetching', () => {
   expect(screen.getByText(es.missingFlow)).toBeVisible(); expect(calls()).toHaveLength(0)
 })
 
-test('encodes identifiers and legacy quotes exactly without converting datetimes', async () => {
+test('encodes identifiers and converts local datetimes to RFC 3339', async () => {
   const url = executionsPath('synthetic/ws', 'f/1', { flowVersion: "x'", status: '', triggerType: '', startedAfter: '2026-01-01T01:23', startedBefore: '' }, 'a+/=')
   setup({ [`GET ${url}`]: firstPage })
   await listExecutions('synthetic/ws', 'f/1', { ...emptyFilters, flowVersion: "x'", startedAfter: '2026-01-01T01:23' }, 'a+/=')
-  expect(calls()).toEqual([{ url: "/v1/flows/workspaces/synthetic%2Fws/flows/f%2F1/executions?query=flowVersion+%3D+%27x%27%27+AND+StartTime+%3E%3D+%272026-01-01T01%3A23%27&page%5Bafter%5D=a%2B%2F%3D", method: 'GET', body: undefined }])
+  const query = new URL(url, 'http://console').searchParams
+  expect(query.get('version')).toBe("x'")
+  expect(query.get('startedAfter')).toBe(new Date('2026-01-01T01:23').toISOString())
+  expect(query.has('query')).toBe(false)
+  expect(query.get('page[after]')).toBe('a+/=')
+  expect(calls()).toEqual([{ url, method: 'GET', body: undefined }])
 })
 
 test('CSP bootstrap fixtures accept only the on-load executions GET and reject all other requests', async () => {
@@ -289,23 +297,172 @@ test('History retries a failed backend lookup before requesting runs', async () 
  expect(screen.getByText('Readable flow')).toBeVisible()
 })
 
-
 test.each(['en', 'es'] as const)('rejects invalid version input without requesting or replacing rows in %s', async locale => {
   await i18n.changeLanguage(locale)
   const copy = locale === 'en' ? en : es
   setup({ [`GET ${path({ flowVersion: '2' })}`]: lastPage })
   open(); await ready()
   const input = screen.getByLabelText(copy.version)
-  for (const value of ['abc', '1.5', '-2', '2e3', ' ']) {
-    fireEvent.change(input, { target: { value } })
+  for (const value of ['0', '01', 'abc', '1.5', '-2', '2e3', ' ']) {
+    fireEvent.change(input, { target: { value } }); fireEvent.blur(input)
     expect(screen.getByText(copy.invalidVersion)).toBeVisible()
     expect(input).toHaveAttribute('aria-invalid', 'true')
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
     expect(calls()).toHaveLength(1)
     expect(screen.getByTitle(executionId)).toBeVisible()
   }
-  fireEvent.change(input, { target: { value: '2' } })
+  fireEvent.change(input, { target: { value: '2' } }); fireEvent.blur(input)
   await ready('synthetic-run-page2')
   expect(screen.queryByText(copy.invalidVersion)).toBeNull()
   expect(calls().map(({ url }) => url)).toEqual([historyPath, path({ flowVersion: '2' })])
+})
+
+function HistoryNavigation() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  return <><output data-testid="history-address">{location.search}</output><button onClick={() => navigate(-1)}>Browser back</button></>
+}
+
+test.each(['en', 'es'] as const)('history links, back, attribution and distinct empty states work in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'en' ? en : es
+  const filtered = { ...emptyFilters, flowVersion: '2', triggerType: 'cron' }
+  setup({
+    [`GET ${path(filtered)}`]: { items: [{ ...firstPage.items[0], startedActor: 'schedule-invoices', triggerType: 'cron' }] },
+    [`GET ${path({ ...filtered, flowVersion: '3' })}`]: { items: [] },
+    [`GET ${historyPath}`]: { items: [] },
+  })
+  render(<MemoryRouter initialEntries={['/console/flows/f1/runs?flowVersion=2&triggerType=cron']}><HistoryNavigation /><Routes><Route path="/console/flows/:flowId/runs" element={<ConsoleFlowHistoryPage />} /></Routes></MemoryRouter>)
+  await ready()
+  expect(screen.getByLabelText(copy.version)).toHaveValue('2')
+  expect(screen.getByText(locale === 'en' ? 'Scheduled · by schedule-invoices' : `${es.trigger.cron} · por schedule-invoices`)).toBeVisible()
+  expect(screen.getByText(i18n.t('dateTimeZone', { ns: 'pages.console-flow-history-page', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }))).toBeVisible()
+  fireEvent.change(screen.getByLabelText(copy.version), { target: { value: '3' } })
+  fireEvent.blur(screen.getByLabelText(copy.version))
+  await screen.findByRole('heading', { name: copy.noResults })
+  expect(screen.queryByRole('heading', { name: copy.empty })).toBeNull()
+  expect(screen.getByTestId('history-address')).toHaveTextContent('flowVersion=3')
+  fireEvent.click(screen.getByRole('button', { name: 'Browser back' }))
+  await ready()
+  expect(screen.getByLabelText(copy.version)).toHaveValue('2')
+  expect(screen.getByTestId('history-address')).toHaveTextContent('flowVersion=2')
+  fireEvent.change(screen.getByLabelText(copy.version), { target: { value: '3' } })
+  fireEvent.blur(screen.getByLabelText(copy.version))
+  await screen.findByRole('heading', { name: copy.noResults })
+  fireEvent.click(screen.getByRole('button', { name: copy.clear }))
+  await screen.findByRole('heading', { name: copy.empty })
+  expect(screen.getByTestId('history-address')).toBeEmptyDOMElement()
+})
+
+test('local date inputs honor the viewer time zone across daylight saving time', () => {
+  const previous = process.env.TZ
+  process.env.TZ = 'America/New_York'
+  try {
+    for (const [local, utc] of [['2026-01-01T10:00', '2026-01-01T15:00:00.000Z'], ['2026-07-01T10:00', '2026-07-01T14:00:00.000Z']]) {
+      const url = executionsPath('ws', 'flow', { ...emptyFilters, startedAfter: local })
+      expect(new URL(url, 'http://console').searchParams.get('startedAfter')).toBe(utc)
+      expect(historyDateInput(utc)).toBe(local)
+    }
+    process.env.TZ = 'Europe/Madrid'
+    const shared = '2026-01-01T15:00:00.000Z'
+    expect(historyDateInput(shared)).toBe('2026-01-01T16:00')
+    expect(new URL(executionsPath('ws', 'flow', { ...emptyFilters, startedAfter: shared }), 'http://console').searchParams.get('startedAfter')).toBe(shared)
+  } finally {
+    if (previous === undefined) delete process.env.TZ
+    else process.env.TZ = previous
+  }
+})
+
+test.each([['en', false], ['es', false], ['en', true], ['es', true]] as const)('empty bounded scans continue to a match in %s with filters %s', async (locale, filtered) => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'en' ? en : es
+  const filters = filtered ? { flowVersion: '1' } : {}
+  setup({ [`GET ${path(filters)}`]: { items: [], nextPageToken: 'continue' }, [`GET ${path(filters, 'continue')}`]: lastPage })
+  render(<MemoryRouter initialEntries={['/console/flows/f1/runs' + (filtered ? '?flowVersion=1' : '')]}><Routes><Route path="/console/flows/:flowId/runs" element={<ConsoleFlowHistoryPage />} /></Routes></MemoryRouter>)
+  await screen.findByRole('heading', { name: copy.scanEmpty })
+  expect(screen.queryByRole('heading', { name: copy.empty })).toBeNull()
+  expect(screen.queryByRole('heading', { name: copy.noResults })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: copy.next }))
+  await ready('synthetic-run-page2')
+})
+
+test.each(['en', 'es'] as const)('later empty pages never claim the flow has not run in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'en' ? en : es
+  setup({ [`GET ${path({}, 'tok-2')}`]: { items: [] } })
+  open(); await ready()
+  fireEvent.click(screen.getByRole('button', { name: copy.next }))
+  await screen.findByRole('heading', { name: copy.pageEmpty })
+  expect(screen.queryByRole('heading', { name: copy.empty })).toBeNull()
+})
+
+test.each(['en', 'es'] as const)('manual attribution resolves self, names and unreadable ids in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'en' ? en : es
+  const self = readConsoleShellSession()!.principal!.userId!
+  context.value.activeTenantId = 'tenant'
+  context.value.tenants = [{ tenantId: 'tenant', identityContext: { consoleUserRealm: 'people' } }]
+  setup({
+    'GET /v1/iam/realms/people/users?page%5Bsize%5D=100': { items: [{ userId: 'named', username: 'Alice', enabled: true }] },
+    [`GET ${historyPath}`]: { items: [self, 'named', 'unknown'].map((startedActor, index) => ({ executionId: 'person-' + index, triggerType: 'manual', startedActor })) },
+  })
+  open(); await ready('person-0')
+  for (const actor of [copy.you, 'Alice', 'unknown']) {
+    expect(await screen.findByText(i18n.t('startAttribution', { ns: 'pages.console-flow-history-page', source: copy.trigger.manual, actor }))).toBeVisible()
+  }
+})
+
+test('invalid address dates are ignored without a failing retry loop', async () => {
+  expect(executionsPath('synthetic-workspace', 'f1', { ...emptyFilters, startedAfter: 'foo' })).toBe(historyPath)
+  setup()
+  render(<MemoryRouter initialEntries={['/console/flows/f1/runs?startedAfter=foo']}><Routes><Route path="/console/flows/:flowId/runs" element={<ConsoleFlowHistoryPage />} /></Routes></MemoryRouter>)
+  await ready()
+  expect(screen.getByLabelText(es.startedAfter, { exact: false })).toHaveValue('')
+  expect(screen.queryByRole('heading', { name: es.errorTitle })).toBeNull()
+})
+
+test('typing a version commits one completed filter change to browser history', async () => {
+  setup({ [`GET ${path({ flowVersion: '12' })}`]: lastPage })
+  render(<MemoryRouter initialEntries={['/console/flows/f1/runs']}><HistoryNavigation /><Routes><Route path="/console/flows/:flowId/runs" element={<ConsoleFlowHistoryPage />} /></Routes></MemoryRouter>)
+  await ready()
+  const input = screen.getByLabelText(es.version)
+  fireEvent.change(input, { target: { value: '1' } })
+  fireEvent.change(input, { target: { value: '12' } })
+  expect(calls()).toHaveLength(1)
+  fireEvent.blur(input)
+  await ready('synthetic-run-page2')
+  fireEvent.click(screen.getByRole('button', { name: 'Browser back' }))
+  await ready()
+  expect(screen.getByTestId('history-address')).toBeEmptyDOMElement()
+})
+
+
+test('manual attribution keeps the account id when user names cannot be read', async () => {
+  context.value.activeTenantId = 'tenant'
+  context.value.tenants = [{ tenantId: 'tenant', identityContext: { consoleUserRealm: 'private' } }]
+  setup({
+    'GET /v1/iam/realms/private/users?page%5Bsize%5D=100': () => Response.json({}, { status: 403 }),
+    [`GET ${historyPath}`]: { items: [{ ...firstPage.items[0], startedActor: 'unreadable-person', triggerType: 'manual' }] },
+  })
+  open(); await ready()
+  await waitFor(() => expect(requests.mock.mock.calls.some(([url]) => String(url).includes('/realms/private/users'))).toBe(true))
+  expect(screen.getByText(i18n.t('startAttribution', { ns: 'pages.console-flow-history-page', source: es.trigger.manual, actor: 'unreadable-person' }))).toBeVisible()
+})
+
+test('typing a local date commits on Enter and Back restores the previous range', async () => {
+  const value = '2026-07-01T10:00'
+  setup({ [`GET ${path({ startedAfter: value })}`]: lastPage })
+  render(<MemoryRouter initialEntries={['/console/flows/f1/runs']}><HistoryNavigation /><Routes><Route path="/console/flows/:flowId/runs" element={<ConsoleFlowHistoryPage />} /></Routes></MemoryRouter>)
+  await ready()
+  const input = screen.getByLabelText(es.startedAfter, { exact: false })
+  input.focus()
+  fireEvent.change(input, { target: { value: '2026-07-01T01:00' } })
+  fireEvent.change(input, { target: { value } })
+  expect(calls()).toHaveLength(1)
+  fireEvent.keyDown(input, { key: 'Enter' })
+  await ready('synthetic-run-page2')
+  fireEvent.click(screen.getByRole('button', { name: 'Browser back' }))
+  await ready()
+  expect(input).toHaveValue('')
+  expect(screen.getByTestId('history-address')).toBeEmptyDOMElement()
 })

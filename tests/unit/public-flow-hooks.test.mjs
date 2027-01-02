@@ -139,6 +139,7 @@ pgTest('Two pods accept one delivery once, ignore forged scope headers, and audi
   assert.deepEqual(prepared, {}, 'Accepted inputs are erased');
   const audit = f.audits.filter(event => event.triggerType === 'webhook');
   assert.equal(audit.length, 1);
+  assert.equal((await f.pools[0].query('SELECT started_actor FROM flow_native_runs')).rows[0].started_actor, hook.triggerId);
   assert.ok(!JSON.stringify(audit).includes('private input')); assert.ok(!JSON.stringify(audit).includes(hook.secret));
   assert.ok(!JSON.stringify(f.logs).includes('private input')); assert.ok(!JSON.stringify(f.logs).includes(hook.secret));
 });

@@ -76,5 +76,12 @@
   "copyRequestId": "Copy request identifier",
   "copied": "Identifier copied",
   "details": "Details",
-  "loadingDescription": "Loading executions for the selected flow."
+  "loadingDescription": "Loading executions for the selected flow.",
+  "dateTimeZone": "Dates use your time zone: {timeZone}.",
+  "startAttribution": "{source} · by {actor}",
+  "you": "you",
+  "scanEmpty": "No matches in the runs searched so far",
+  "scanEmptyDescription": "Select Next to continue searching older runs.",
+  "pageEmpty": "No executions on this page",
+  "pageEmptyDescription": "Select Previous to return to earlier results."
 }

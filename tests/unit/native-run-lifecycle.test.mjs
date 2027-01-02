@@ -48,6 +48,7 @@ for (const [outcome, status] of [['none', 'Running'], ['succeeded', 'Completed']
     const listed = await h.request('GET', '?backend=native');
     assert.equal(listed.status, 200);
     assert.equal(listed.body.items[0].status, status);
+    assert.equal(listed.body.items[0].startedActor, identity.actorId);
     const cancel = await h.request('POST', suffix + '/cancellations');
     assert.equal(cancel.status, outcome === 'none' ? 202 : 404);
     const retried = await h.request('POST', suffix + '/retries');
@@ -79,9 +80,8 @@ test('native list joins recorded runs, preserves newest order and follows pages 
   });
   const listed = await h.request('GET', '?backend=native');
   assert.equal(listed.status, 200);
-  assert.equal(listed.body.nextPageToken, 'page-two');
-  const second = await h.request('GET', '?backend=native&page[after]=page-two');
-  const items = [...listed.body.items, ...second.body.items];
+  assert.equal(listed.body.nextPageToken, undefined);
+  const items = listed.body.items;
   assert.deepEqual(items.map(row => row.executionId), ids);
   assert.deepEqual(items.map(row => row.status), ['Completed', 'Failed']);
   assert.equal(listed.body.items[0].version, '1');
@@ -385,7 +385,7 @@ test('native cancelled filter uses engine spelling and rejects unsupported histo
   assert.equal(h.calls.length, before);
 });
 
-test('native lists keep fixed batch sizes and a filtered plan flow reference without losing cursor rows', async t => {
+test('native lists fill pages using remaining batch sizes and a filtered plan flow reference without losing cursor rows', async t => {
   const h = await harness(t, { cohort: () => ({ version: 1, flowRef: 'accepted-order', compiledPlanHash: `sha256:${'a'.repeat(64)}` }) });
   const recorded = [];
   for (let index = 0; index < 39; index++) {
@@ -396,7 +396,7 @@ test('native lists keep fixed batch sizes and a filtered plan flow reference wit
   h.respond(call => {
     const query = new URL(call.path, 'http://engine').searchParams;
     assert.equal(query.get('flowRef'), 'accepted-order');
-    assert.equal(query.get('limit'), '20');
+    const limit = Number(query.get('limit'));
     const offset = Number(query.get('cursor') ?? 0);
     const workspaceRuns = [
       { runId: 'unrecorded', flowRef: 'accepted-order' },
@@ -404,14 +404,14 @@ test('native lists keep fixed batch sizes and a filtered plan flow reference wit
       ...Array.from({ length: 300 }, (_, index) => ({ runId: `other-${index}`, flowRef: 'another-flow' })),
     ];
     const all = workspaceRuns.filter(row => row.flowRef === query.get('flowRef'));
-    return { status: 200, body: { runs: all.slice(offset, offset + 20).map(row => ({ ...row, outcome: 'succeeded' })), ...(offset + 20 < all.length ? { nextCursor: String(offset + 20) } : {}) } };
+    return { status: 200, body: { runs: all.slice(offset, offset + limit).map(row => ({ ...row, outcome: 'succeeded' })), ...(offset + limit < all.length ? { nextCursor: String(offset + limit) } : {}) } };
   });
   const first = await h.request('GET', '?backend=native&page[size]=20');
   assert.equal(first.status, 200);
-  assert.equal(first.body.items.length, 19);
+  assert.equal(first.body.items.length, 20);
   const second = await h.request('GET', `?backend=native&page[size]=20&page[after]=${encodeURIComponent(first.body.nextPageToken)}`);
   assert.deepEqual([...first.body.items, ...second.body.items].map(row => row.executionId), recorded);
-  assert.equal(h.calls.length - before, 2);
+  assert.equal(h.calls.length - before, 3);
 });
 
 test('native Function call lookup failures leave execution detail available', async t => {
