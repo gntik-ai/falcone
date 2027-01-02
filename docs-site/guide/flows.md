@@ -594,6 +594,69 @@ exists (also a disabled one, a service account or an active API key), keeps the 
 identity service is asked at decision time; without an answer nothing is decided (`503`). The audit
 records `matchedApprover: workspace-admin:no-named-user-exists`.
 
+### Forms and email reminders
+
+An approval step can ask for values (`form`) and remind people by email (`reminders`). Both need the
+native engine, with approval forms and reminders. This flow asks for an amount and a reason for a
+purchase, and sends one reminder after a day:
+
+```yaml
+apiVersion: v1.0
+name: Purchase
+nodes:
+  - id: review
+    type: approval
+    name: Approve the purchase
+    approvers: ["role:workspace_admin"]
+    timeout: P3D
+    form:
+      - { name: amount, label: Amount, type: number, required: true }
+      - { name: reason, label: Reason, type: text, required: true, maxLength: 500 }
+    reminders:
+      to: ["purchasing@example.org"]
+      subject: A purchase waits for approval
+      after: P1D
+    next: record
+  - id: record
+    type: task
+    taskType: events.publish
+    input:
+      topic: purchases
+      messages:
+        - value:
+            approved: ${nodes.review.output.approved}
+            values: ${nodes.review.output.values}
+```
+
+A `form` has 1 to 20 fields. Each has a `name` (unique in the step), a `label` and a `type`: `text`,
+`number`, `boolean`, `date` (`YYYY-MM-DD`) or `choice` (1 to 50 `options`). `required` applies to
+approving; rejecting needs no values. `maxLength` applies to text fields.
+
+A later step reads an answer as `nodes.<id>.output.values.<name>`, for example
+`nodes.review.output.values.amount > 1000`. Where a step ID or a field name cannot be read that way
+(a hyphen, a space, or a word such as `in`), use brackets: `nodes["approval-1"].output.values["in"]`.
+A field left empty, and every field after a rejection by the time limit, is not in `values`: reading it
+fails the expression.
+
+The values are sent with the decision (`"values": {"amount": 1200.5, "reason": "Laptops"}`, at most
+64 KiB, numbers as JSON numbers). Falcone checks who may decide first. A wrong value answers
+`422 APPROVAL_VALUES_INVALID` with `field` and `reason`, and the step keeps waiting. While it waits,
+only those who may decide get the form in the run view. After the decision, whoever may read the run's
+data sees the values. The audit records only that values were given.
+
+`reminders` takes `to` (1 to 10 fixed addresses), `subject` and `text` (fixed texts, no expressions),
+`onStart` (`true` sends a mail when the step starts to wait), `after`, `every` and `max` (1 to 10).
+`after` and `every` are ISO 8601 durations of at least five minutes; `after` must be shorter than
+`timeout`, and `every` needs a `max` of 2 to 10. No reminder is sent after the decision, the time limit
+or a cancellation.
+
+Each mail holds the flow name, the step name, the run, the time limit and, from the second mail on,
+`Reminder n`. It never holds run data, input or values. It links to the run when the administrator set
+`NATIVE_WORKER_CONSOLE_URL` on the flow worker; otherwise it names the run's ID. Receiving a mail gives
+no right to decide. The mails need the platform mail server of the [email step](#email-send-send-email);
+publication does not check that one is configured, and without it every reminder fails. A failed
+reminder shows on the run page and never changes the run.
+
 ### Deleting a user
 
 On the Members page a platform administrator, or an administrator of the same organization, can

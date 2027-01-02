@@ -7,6 +7,7 @@ import { useCopy } from '../copy'
 import { useId, useState } from 'react'
 
 import { MapPanel } from './MapPanel'
+import { ApprovalExtensions } from './ApprovalExtensions'
 import { ExpressionField, StepIdsContext, ExpressionNamesContext } from './ExpressionField'
 import { TaskPropertyPanel } from './TaskPropertyPanel'
 import type { FlowCanvasNode } from '../flowGraphModel'
@@ -29,6 +30,8 @@ interface NodePropertyPanelProps {
   node: FlowCanvasNode
   taskTypes: TaskTypeDescriptor[]
   errorStepIds?: string[]
+  // Further expressions offered in the expression fields.
+  suggestions?: string[]
   stepIds: string[]
   onChangeDsl: (nodeId: string, next: FlowNode) => void
   workspaceId?: string
@@ -156,6 +159,7 @@ function ApprovalPanel({ node, onChange }: { node: ApprovalNode; onChange: (next
             onChange(next)
           }} />
       </Field>
+      <ApprovalExtensions node={node} onChange={onChange} />
     </div>
   )
 }
@@ -199,7 +203,7 @@ export function SubFlowPanel({ node, onChange }: { node: SubFlowNode; onChange: 
   )
 }
 
-export function NodePropertyPanel({ node, taskTypes, stepIds, errorStepIds = [], onChangeDsl, workspaceId }: NodePropertyPanelProps) {
+export function NodePropertyPanel({ node, taskTypes, stepIds, errorStepIds = [], suggestions = [], onChangeDsl, workspaceId }: NodePropertyPanelProps) {
   const { t, i18n } = useCopy()
   const nameId = useId()
   const dsl = node.data.dsl
@@ -207,7 +211,7 @@ export function NodePropertyPanel({ node, taskTypes, stepIds, errorStepIds = [],
 
   return (
     <StepIdsContext.Provider value={stepIds}>
-    <ExpressionNamesContext.Provider value={errorStepIds.map(id => `nodes.${id}.error.code`)}>
+    <ExpressionNamesContext.Provider value={[...errorStepIds.map(id => `nodes.${id}.error.code`), ...suggestions]}>
     <div data-testid="node-property-panel" className="space-y-4 overflow-y-auto p-3">
       <div>
         <h2 id="flow-inspector-heading" tabIndex={-1} className="text-sm font-semibold focus-visible:outline-2 focus-visible:outline-focus-ring">

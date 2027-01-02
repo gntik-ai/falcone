@@ -179,23 +179,38 @@ export function assertNativeStartable(definition) {
   if (errors.length) throw rejection(errors.map(error => error.message).join('; '), errors);
 }
 const SHARED = ['id', 'type', 'name', 'description'];
-const FIELDS = { approval: [...SHARED, 'approvers', 'timeout', 'onTimeout', 'next'], wait: [...SHARED, 'duration', 'next'], task: [...SHARED, 'taskType', 'input', 'retryPolicy', 'next'], sequence: [...SHARED, 'steps', 'next'], parallel: [...SHARED, 'branches', 'next'], branch: [...SHARED, 'arms', 'default'] };
+const FIELDS = { approval: [...SHARED, 'approvers', 'timeout', 'onTimeout', 'next', 'form', 'reminders'], wait: [...SHARED, 'duration', 'next'], task: [...SHARED, 'taskType', 'input', 'retryPolicy', 'next'], sequence: [...SHARED, 'steps', 'next'], parallel: [...SHARED, 'branches', 'next'], branch: [...SHARED, 'arms', 'default'] };
 FIELDS.map = [...SHARED, 'collection', 'maxItems', 'maxConcurrency', 'failurePolicy', 'body', 'next'];
 FIELDS['sub-flow'] = [...SHARED, 'flowId', 'flowVersion', 'compiledPlanHash', 'input', 'next'];
 for (const type of ['task', 'sub-flow', 'map', 'approval']) FIELDS[type].push('onError');
 const text = v => typeof v === 'string' && v.length > 0;
 
 
+// The engine evaluates every "${" in a task input, so names travel encoded.
+const encoded = value => Buffer.from(String(value).slice(0, 200), 'utf8').toString('base64url');
+// `reminders` become the engine's notices: the email task with a fixed input. The worker writes the mail.
+function approvalNotices({ to, subject, text, onStart, after, every, max }, node, flowName) {
+  const limit = node.timeout === undefined ? NaN : nativeDurationMs(node.timeout);
+  const approvalReminder = { flow: encoded(flowName ?? ''), step: encoded(node.name || node.id),
+    // The first mail of a step carries no "Reminder n".
+    labelFrom: onStart ? 1 : 2, ...(Number.isFinite(limit) ? { timeoutMs: limit } : {}) };
+  return {
+    task: { taskType: 'email.send', input: { to, ...(subject === undefined ? {} : { subject }), ...(text === undefined ? {} : { text }), approvalReminder } },
+    ...(onStart === undefined ? {} : { onStart }), ...(after === undefined ? {} : { remindAfter: after }),
+    ...(every === undefined ? {} : { repeatEvery: every }), ...(max === undefined ? {} : { maxReminders: max }),
+  };
+}
+
 // Approval policy stays with the executor; pinned child references use the engine's field names.
-const engineNode = node => {
-  if (node.type === 'map') return { ...node, body: engineNode(node.body) };
+const engineNode = (node, flowName) => {
+  if (node.type === 'map') return { ...node, body: engineNode(node.body, flowName) };
   if (node.type === 'sub-flow') {
     const { flowId, flowVersion, ...rest } = node;
     return { ...rest, flowRef: flowId, definitionVersion: flowVersion };
   }
   if (node.type !== 'approval') return node;
-  const { approvers, ...rest } = node;
-  return rest;
+  const { approvers, reminders, ...rest } = node;
+  return reminders === undefined ? rest : { ...rest, notices: approvalNotices(reminders, node, flowName) };
 };
 
 // Graph form preserves node payloads except executor-owned approval policy and child reference names.
@@ -247,8 +262,8 @@ function translateGraph(d) {
     if (!d.onFailure || d.onFailure.type !== 'task' || d.onFailure.next !== undefined || d.onFailure.onError !== undefined || ids.has(d.onFailure.id)) refuse(d.onFailure?.id ?? 'onFailure', 'failure_step');
     translateGraph({ apiVersion: d.apiVersion, nodes: [d.onFailure] });
   }
-  const graph = { ...(d.inputs === undefined ? {} : { inputs: d.inputs }), nodes: d.nodes.map(engineNode),
-    ...(d.timeout === undefined ? {} : { timeout: d.timeout }), ...(d.onFailure === undefined ? {} : { onFailure: engineNode(d.onFailure) }) };
+  const graph = { ...(d.inputs === undefined ? {} : { inputs: d.inputs }), nodes: d.nodes.map(node => engineNode(node, d.name)),
+    ...(d.timeout === undefined ? {} : { timeout: d.timeout }), ...(d.onFailure === undefined ? {} : { onFailure: engineNode(d.onFailure, d.name) }) };
   // The limit counts the graph as sent, with the pinned sub-flow plan hashes.
   if (tooLarge({ apiVersion: 'v1.0', graph })) refuse('definition', 'definition_too_large');
   return { apiVersion: 'v1.0', graph };

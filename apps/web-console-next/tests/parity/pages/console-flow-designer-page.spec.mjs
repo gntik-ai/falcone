@@ -120,6 +120,25 @@ for (const locale of ['es', 'en']) for (const width of [360, 768, 1280]) {
       await check.assertAccessibility(parity);
       await screenshot(parity, info, 'named-approver-guidance');
     });
+    test('an approval form and its reminders are edited and previewed in the inspector', async ({ parity }, info) => {
+      await open(parity); await ready(parity);
+      await parity.page.locator('.react-flow__node[data-id="approval"]').focus();
+      await parity.page.keyboard.press('Enter');
+      const add = parity.page.getByRole('button', { name: copy(parity).form.add, exact: true });
+      await add.focus(); await parity.page.keyboard.press('Enter');
+      await expect(parity.page.getByTestId('approval-form-preview')).toBeVisible();
+      await parity.page.getByTestId('approval-form-editor-0').getByRole('combobox').selectOption('choice');
+      const addOption = parity.page.getByRole('button', { name: copy(parity).form.addOption, exact: true });
+      await addOption.focus(); await parity.page.keyboard.press('Enter');
+      await expect(parity.page.getByTestId('approval-form-editor-0').getByRole('button', { name: copy(parity).form.removeOption.replace('{index}', '1'), exact: true })).toBeVisible();
+      const reminders = parity.page.getByRole('checkbox', { name: copy(parity).reminderSettings.enable, exact: true });
+      await reminders.focus(); await parity.page.keyboard.press('Space');
+      await expect(parity.page.getByRole('textbox', { name: copy(parity).reminderSettings.to })).toBeVisible();
+      await check.assertAccessibility(parity);
+      await check.assertResponsive(parity, width);
+      await parity.page.getByTestId('approval-form-settings').scrollIntoViewIfNeeded();
+      await screenshot(parity, info, 'approval-form-settings');
+    });
     test('accessibility', async ({ parity }) => {
       await open(parity, 'published'); await ready(parity);
       await expect(parity.page.getByTestId('rf__controls')).toHaveAttribute('aria-label', copy(parity).controls.ariaLabel);

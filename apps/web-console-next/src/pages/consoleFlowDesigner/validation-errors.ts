@@ -8,6 +8,7 @@ const required: Record<string, string[]> = {
   NATIVE_MONGO_UNAVAILABLE: ['nodeId'],
   UNSUPPORTED_OPERATION: ['nodeId'],
   INVALID_APPROVERS: ['stepName'],
+  APPROVAL_SETTINGS_INVALID: ['stepName', 'field', 'reason'],
   WEBHOOK_PATH_DUPLICATE: [],
 }
 
@@ -28,6 +29,10 @@ export function describeFlowValidationError(error: Pick<ValidationError, 'code' 
   if (!Object.hasOwn(required, error.code)) return formatMessage('validationUnknown', {}, locale)
   const params = error.params
   const complete = params && required[error.code].every((name) => typeof params[name] === 'string')
+  if (complete && error.code === 'APPROVAL_SETTINGS_INVALID') {
+    const values = params as Record<string, string>
+    return formatMessage('validationApproval', { ...values, reason: formatMessage(`approvalReason.${values.reason}`, {}, locale) }, locale)
+  }
   if (complete && error.code === 'FLW-E005' && params.reason === 'unclosedTemplate') {
     return formatMessage('validationUnclosedTemplate', params as Record<string, string>, locale)
   }

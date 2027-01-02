@@ -70,6 +70,18 @@ export interface ApprovalNode extends FlowNodeBase {
   approvers?: string[]
   timeout?: string
   onTimeout?: 'fail' | 'reject'
+  form?: import('../flowApprovalForm/values').ApprovalField[]
+  reminders?: ApprovalReminders
+}
+
+export interface ApprovalReminders {
+  to: string[]
+  subject?: string
+  text?: string
+  onStart?: boolean
+  after?: string
+  every?: string
+  max?: number
 }
 
 export interface SubFlowNode extends FlowNodeBase {

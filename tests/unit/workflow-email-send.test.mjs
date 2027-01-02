@@ -9,7 +9,8 @@ import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { emailSend } from '../../apps/workflow-worker/src/activities/email-send.mjs';
 import { loadSmtpSettings } from '../../apps/workflow-worker/src/activities/smtp-settings.mjs';
 import { mintExecutionToken } from '../../apps/workflow-worker/src/activities/execution-token.mjs';
-import { createAssertionSigner, createNativeWorker, executeNativeTask, loadConfig, startNativeHost } from '../../apps/workflow-worker/src/native-worker-runtime.mjs';
+import { createAssertionSigner, createNativeStore, createNativeWorker, executeNativeTask, loadConfig, startNativeHost } from '../../apps/workflow-worker/src/native-worker-runtime.mjs';
+import { translateNativeDefinition } from '../../apps/control-plane-executor/src/runtime/native-flow-definition.mjs';
 
 process.env.FLOW_EXECUTION_TOKEN_SECRET ??= randomBytes(32).toString('hex');
 const password = randomBytes(12).toString('hex');
@@ -351,4 +352,104 @@ test('the worker process stops at start on a half-set mail configuration and nam
   const line = child.stderr.split('\n').find(l => l.startsWith('{"event":"native_worker_config_invalid"'));
   assert.match(JSON.parse(line).message, /FLOW_SMTP_FROM/);
   assert.ok(!line.includes('hunter2-marker'));
+});
+
+// ---- approval reminders (#2540) ----
+const NAMES = { flow: 'Purchase\r\nBcc: injected@evil.example', step: 'Check it\nX-Header: 1' };
+// The input the engine holds after publication, plus the `notice` data it adds to each mail.
+const reminderTask = (reminders, number, extra = {}) => {
+  const definition = { apiVersion: 'v1.0', name: NAMES.flow, nodes: [{ id: 'review', name: NAMES.step, type: 'approval', timeout: 'P2D',
+    form: [{ name: 'amount', label: 'Secret amount label', type: 'number' }], reminders }] };
+  const { input } = translateNativeDefinition({ flowId: 'purchase', version: 1, definition }).definition.graph.nodes[0].notices.task;
+  const kind = number ? 'reminder' : 'requested';
+  return { ...task(), nodeId: 'review', operationId: JSON.stringify(['approval-notice', 'review', kind, number, 1]),
+    input: { ...input, notice: { kind, number, nodeId: 'review', startedAt: '2027-01-02T10:00:00.000Z', dueAt: '2027-01-03T10:00:00.000Z' } }, ...extra };
+};
+// An approval may wait longer than a run's credential lasts: a reminder must not ask for one.
+const expired = { ...store, credential: async () => { throw new Error('EXECUTION_CREDENTIAL_EXPIRED'); },
+  runLink: async () => ({ executionId: 'tenant-a:workspace-a:purchase:native-1', flowId: 'purchase' }) };
+const mailOf = message => {
+  const [headers, ...body] = message.data.split('\r\n\r\n');
+  // Long subjects travel as encoded words.
+  const raw = /^Subject: (.*(?:\r\n .*)*)/m.exec(headers)[1];
+  const words = [...raw.matchAll(/=\?UTF-8\?B\?([^?]*)\?=/g)].map(match => Buffer.from(match[1], 'base64'));
+  return { headers, subject: words.length ? Buffer.concat(words).toString('utf8') : raw, body: Buffer.from(body.join(''), 'base64').toString('utf8') };
+};
+async function remind(t, claimed, { consoleUrl, runStore = expired, answer } = {}) {
+  const server = await smtpServer(t, { answer });
+  const reports = [], written = [];
+  await executeNativeTask({ scope: tenant, task: claimed, store: runStore, config: { ...config, consoleUrl }, assertion,
+    deps: { smtp: server.settings }, log: line => written.push(line),
+    engine: async (s, op, body) => { if (op === 'complete' || op === 'fail') reports.push({ op, body }); return { accepted: true }; } });
+  return { server, reports, written };
+}
+
+test('a reminder mail holds names, link and due time, and numbers itself from the second mail on', async t => {
+  const reminders = { to: ['alice@rcpt.example'], onStart: true, after: 'P1D', text: 'Please decide.' };
+  const consoleUrl = 'https://console.example.org';
+  const first = await remind(t, reminderTask(reminders, 0), { consoleUrl });
+  assert.equal(first.reports[0].op, 'complete');
+  const mail = mailOf(first.server.messages[0]);
+  assert.deepEqual(first.server.messages[0].to.length, 1);
+  assert.equal(mail.body.replaceAll('\r\n', '\n'), [
+    'Please decide.', '', 'Flow: Purchase Bcc: injected@evil.example', 'Step: Check it X-Header: 1', 'Due: 2027-01-04 10:00 UTC',
+    'Open the run: https://console.example.org/console/flows/purchase/runs/tenant-a%3Aworkspace-a%3Apurchase%3Anative-1?workspaceId=workspace-a', '',
+  ].join('\n'));
+  assert.doesNotMatch(mail.headers, /^(Bcc|X-Header):/m);
+  assert.ok(!mail.body.includes('Secret amount label') && !mail.body.includes('Reminder'));
+  const second = await remind(t, reminderTask(reminders, 1), { consoleUrl });
+  assert.match(mailOf(second.server.messages[0]).body, /^Reminder 1\r\n/);
+  assert.match(mailOf(second.server.messages[0]).subject, /^Reminder 1: /);
+});
+
+test('without a console address the mail names the run, and without onStart the first mail has no number', async t => {
+  const reminders = { to: ['alice@rcpt.example'], subject: 'Waiting', after: 'PT5M', every: 'PT5M', max: 2 };
+  const first = mailOf((await remind(t, reminderTask(reminders, 1))).server.messages[0]);
+  assert.equal(first.subject, 'Waiting');
+  assert.match(first.body, /Run: tenant-a:workspace-a:purchase:native-1/);
+  assert.doesNotMatch(first.body, /Reminder|http/);
+  const unknown = mailOf((await remind(t, reminderTask(reminders, 2), { runStore: { ...expired, runLink: async () => { throw new Error('down'); } } })).server.messages[0]);
+  assert.match(unknown.body, /^Reminder 2\r\n/);
+  assert.match(unknown.body, /Run: run-a\r\n/);
+});
+
+test('a reminder inside a sub-flow names the child run, not its parent', async t => {
+  // The routing table holds the parent and, once someone has opened it, the child run.
+  const rows = new Map([['parent-run', { executionId: 'exec-parent', flowId: 'parent-flow' }], ['child-run', { executionId: 'exec-child', flowId: 'child-flow' }]]);
+  const routed = () => ({ ...createNativeStore({ query: async (sql, [runId, tenantId, workspaceId]) => ({
+    rows: tenantId === 'tenant-a' && workspaceId === 'workspace-a' && rows.has(runId) ? [rows.get(runId)] : [] }) }), owns: expired.owns });
+  const claimed = reminderTask({ to: ['alice@rcpt.example'], onStart: true }, 0, { runId: 'child-run', rootRunId: 'parent-run' });
+  const consoleUrl = 'https://console.example.org';
+  const linked = mailOf((await remind(t, claimed, { consoleUrl, runStore: routed() })).server.messages[0]);
+  assert.match(linked.body, /\/console\/flows\/child-flow\/runs\/exec-child\?workspaceId=workspace-a\r\n/);
+  rows.delete('child-run');
+  const unmapped = mailOf((await remind(t, claimed, { consoleUrl, runStore: routed() })).server.messages[0]);
+  assert.match(unmapped.body, /Run: child-run\r\n/);
+  assert.doesNotMatch(unmapped.body, /parent|http/);
+});
+
+test('a failed reminder reports only itself and no address', async t => {
+  const { reports, written } = await remind(t, reminderTask({ to: ['alice@rcpt.example'], onStart: true }, 0),
+    { answer: verb => verb === 'RCPT' ? '550 alice@rcpt.example unknown' : undefined });
+  assert.deepEqual(reports.map(report => [report.op, report.body.error.code, report.body.operationId.includes('approval-notice')]), [['fail', 'EMAIL_REJECTED', true]]);
+  assert.ok(!`${written.join('\n')}${JSON.stringify(reports)}`.includes('alice@rcpt.example'));
+});
+
+test('a reminder is not sent for a run of another workspace, and an ordinary step cannot pose as one', async t => {
+  const foreign = await remind(t, reminderTask({ to: ['alice@rcpt.example'], onStart: true }, 0), { runStore: { ...expired, owns: async () => false } });
+  assert.equal(foreign.server.messages.length, 0);
+  const forged = reminderTask({ to: ['alice@rcpt.example'], onStart: true }, 0);
+  const posing = await remind(t, { ...forged, nodeId: forged.operationId }, { runStore: store });
+  assert.equal(posing.server.messages.length, 0);
+  assert.equal(posing.reports[0].body.error.code, 'VALIDATION_ERROR');
+});
+
+test('the console address is optional and must be a plain http(s) address', async () => {
+  const env = Object.fromEntries(Object.entries({ ENGINE_URL: 'http://127.0.0.1:1234', ISSUER: 'worker', AUDIENCE: 'engine',
+    CALLER: 'hosted', KEY_ID: 'kid', ACTOR_SUBJECT: 'worker', SIGNING_KEY_FILE: '/mounted/key' }).map(([k, v]) => [`NATIVE_WORKER_${k}`, v]));
+  assert.equal((await loadConfig(env)).consoleUrl, undefined);
+  assert.equal((await loadConfig({ ...env, NATIVE_WORKER_CONSOLE_URL: 'https://console.example.org/' })).consoleUrl, 'https://console.example.org');
+  for (const bad of ['console.example.org', 'ftp://x', 'https://u:p@x', 'https://x/?a=1']) {
+    await assert.rejects(loadConfig({ ...env, NATIVE_WORKER_CONSOLE_URL: bad }), { code: 'NATIVE_CONFIG_INVALID' }, bad);
+  }
 });

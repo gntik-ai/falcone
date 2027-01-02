@@ -389,6 +389,14 @@
           "description": "ISO 8601 duration before the approval signal times out.",
           "type": "string"
         },
+        "form": {
+          "description": "Values the decider gives with an approval (native engine only). Field names are unique within the step.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": { "$ref": "#/definitions/approvalField" }
+        },
+        "reminders": { "$ref": "#/definitions/approvalReminders" },
         "onTimeout": {
           "description": "What the native engine does when the time limit passes without a decision: fail the run (default) or reject the step and go on. The previous (Temporal) engine refuses a definition that sets it.",
           "type": "string",
@@ -396,6 +404,38 @@
         },
         "onError": { "$ref": "#/definitions/errorExit" },
         "next": { "$ref": "#/definitions/nodeId" }
+      }
+    },
+    "approvalField": {
+      "type": "object",
+      "required": ["name", "label", "type"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "label": { "type": "string", "minLength": 1 },
+        "type": { "enum": ["text", "number", "boolean", "date", "choice"] },
+        "required": { "type": "boolean" },
+        "options": { "type": "array", "minItems": 1, "maxItems": 50, "uniqueItems": true, "items": { "type": "string" } },
+        "maxLength": { "type": "integer", "minimum": 1 }
+      },
+      "if": { "properties": { "type": { "const": "choice" } }, "required": ["type"] },
+      "then": { "required": ["options"] },
+      "else": { "properties": { "options": false } },
+      "dependencies": { "maxLength": { "properties": { "type": { "const": "text" } } } }
+    },
+    "approvalReminders": {
+      "description": "Mails to fixed addresses while an approval waits (native engine only). after and every are ISO 8601 durations of at least 5 minutes. Subject and text are fixed texts without expressions. Receiving a mail gives no right to decide.",
+      "type": "object",
+      "required": ["to"],
+      "additionalProperties": false,
+      "properties": {
+        "to": { "type": "array", "minItems": 1, "maxItems": 10, "items": { "type": "string", "maxLength": 254 } },
+        "subject": { "type": "string", "maxLength": 250 },
+        "text": { "type": "string", "maxLength": 16000 },
+        "onStart": { "type": "boolean" },
+        "after": { "type": "string" },
+        "every": { "type": "string" },
+        "max": { "type": "integer", "minimum": 1, "maximum": 10 }
       }
     },
     "subFlowNode": {

@@ -33,6 +33,7 @@ import { createExecutionCredentialStore, newExecutionCredential, originalCredent
 import { parse as parseYaml } from 'yaml';
 import {
   validateFlowDefinition,
+  validateApprovalExtensions,
   FLOW_VALIDATION_ERROR_CODES,
 } from '../../../../packages/internal-contracts/src/flow-definition-validator.mjs';
 import {
@@ -649,8 +650,11 @@ function resolveParsedDefinition(record) {
 // `{ ok, kind, errors }` where kind is 'schema' (→ 400) or 'semantic' (→ 422) on failure.
 async function runValidation(definition, { taskTypeCatalog, resolveSubFlow, store, identity, nativeFlow, flowId }) {
   if (!nativeFlow && (definition?.timeout !== undefined || definition?.onFailure !== undefined)) throw clientError('Run time limits and failure steps require the native workflow engine', 422, 'NATIVE_DEFINITION_REJECTED');
-  if (!nativeFlow) assertNoStepErrorExits(definition);
+  if (!nativeFlow) { assertNoStepErrorExits(definition); assertNoApprovalExtensions(definition); }
   validateDefinitionApprovers(definition);
+  // Before the schema, whose refusal of a step names neither the step nor the field.
+  const approvalErrors = validateApprovalExtensions(definition);
+  if (approvalErrors.length) return { ok: false, kind: 'semantic', errors: approvalErrors };
   const schema = validateFlowDefinitionSchema(definition);
   if (!schema.ok) return { ok: false, kind: 'schema', errors: schema.errors };
   if (!resolveSubFlow) {
@@ -708,6 +712,8 @@ function validationError({ kind, errors }) {
 function assertWriteDefinitionSchema(definition) {
   if (!definition || typeof definition !== 'object' || Object.keys(definition).length === 0) return;
   validateDefinitionApprovers(definition);
+  const approvalErrors = validateApprovalExtensions(definition);
+  if (approvalErrors.length) throw validationError({ kind: 'semantic', errors: approvalErrors });
   const schema = validateFlowDefinitionSchema(definition);
   if (!schema.ok) throw validationError({ kind: 'schema', errors: schema.errors });
 }
@@ -717,9 +723,16 @@ function assertNoStepErrorExits(definition) {
   if (step) throw clientError(`Step "${step.id}" sets onError, which requires the native workflow engine.`, 422, 'NATIVE_DEFINITION_REJECTED');
 }
 
+// The Temporal interpreter would decide without values and send nothing.
+function assertNoApprovalExtensions(definition) {
+  const node = Array.isArray(definition?.nodes) && definition.nodes.find(node => node?.type === 'approval' && (node.form !== undefined || node.reminders !== undefined));
+  if (node) throw clientError(`Approval step "${node.name || node.id}" sets ${node.form !== undefined ? 'form' : 'reminders'}, which requires the native workflow engine.`, 422, 'NATIVE_DEFINITION_REJECTED');
+}
+
 // The Temporal interpreter has no time limit rule: it would ignore `onTimeout` and go on to `next`.
 function assertTemporalSupports(definition) {
   assertNoStepErrorExits(definition);
+  assertNoApprovalExtensions(definition);
   if (definition?.timeout !== undefined || definition?.onFailure !== undefined) throw clientError('Run time limits and failure steps require the native workflow engine', 422, 'NATIVE_DEFINITION_REJECTED');
   const node = definition?.nodes?.find((entry) => entry?.type === 'approval' && entry.onTimeout !== undefined);
   if (node) {
@@ -882,7 +895,7 @@ export function createFlowExecutor({
   }
 
   // Execution-plane events remain best-effort; definition events use the transactional outbox.
-  async function emitAudit(eventType, { identity, flowId, flowVersion, executionId, triggerType, correlationId, nodeId, decision, eventId, matchedApprover } = {}) {
+  async function emitAudit(eventType, { identity, flowId, flowVersion, executionId, triggerType, correlationId, nodeId, decision, eventId, matchedApprover, valuesGiven } = {}) {
     if (!auditSink) return;
     try {
       const event = buildFlowAuditEvent({
@@ -900,6 +913,7 @@ export function createFlowExecutor({
         nodeId,
         decision,
         matchedApprover,
+        valuesGiven,
       });
       await auditSink(event);
     } catch (err) {
@@ -1339,6 +1353,7 @@ export function createFlowExecutor({
       // nodeId so the interpreter routes it to the right approval node.
       const nodeId = signalName === HUMAN_APPROVAL_ALIAS ? (payload?.nodeId ?? undefined) : signalName;
       const policy = await approvalPolicy({ identity, flowId, flowVersion: version, nodeId, authorization });
+      if (payload?.values !== undefined) throw clientError('This workflow engine does not take values with an approval', 422, 'APPROVAL_VALUES_UNSUPPORTED');
       try {
         await source.signal(APPROVAL_SIGNAL, {
           approved: payload?.approved ?? true,
@@ -1678,7 +1693,8 @@ export function createFlowExecutor({
         if (!node) return { canDecide: false };
         try {
           await matchApprover(node, params.identity, readApprovalRoles, params.authorization, readApprovalOverride);
-          return { approvers: node.approvers, canDecide: true };
+          // The form is shown to those who may decide, and to nobody else.
+          return { approvers: node.approvers, canDecide: true, ...(node.form ? { form: node.form } : {}) };
         }
         catch (error) {
           if (![403, 503].includes(error.statusCode)) throw error;
@@ -1690,9 +1706,9 @@ export function createFlowExecutor({
         try { await slot.enforce(); } catch (error) { slot.release(); throw error; }
         return slot.release;
       },
-      // The comment is deliberately not passed to the audit.
-      async acceptNativeDecision({ identity, flowId, executionId, flowVersion, nodeId, approved, eventId, matchedApprover }) {
-        await emitAudit(FLOW_AUDIT_EVENT_TYPES.SIGNAL_SENT, { identity, flowId, flowVersion, executionId, nodeId, decision: approved ? 'approved' : 'rejected', eventId, matchedApprover });
+      // The comment and the form values are deliberately not passed to the audit.
+      async acceptNativeDecision({ identity, flowId, executionId, flowVersion, nodeId, approved, eventId, matchedApprover, valuesGiven }) {
+        await emitAudit(FLOW_AUDIT_EVENT_TYPES.SIGNAL_SENT, { identity, flowId, flowVersion, executionId, nodeId, decision: approved ? 'approved' : 'rejected', eventId, matchedApprover, valuesGiven });
       },
       async acceptNativeStart(prepared, runId) {
         // Expired credentials may have been swept during an outage; retain the accepted run

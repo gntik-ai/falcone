@@ -1,0 +1,20 @@
+{
+  "required": "(required)",
+  "choose": "Choose…",
+  "yes": "Yes",
+  "no": "No",
+  "numberHint": "Use a point for decimals, for example 1,234.50.",
+  "maxLengthHint": "At most {count} characters.",
+  "error": {
+    "required": "This field is required.",
+    "invalid_type": "Enter a value of the right kind for this field.",
+    "invalid_date": "Enter a real date.",
+    "invalid_choice": "Choose one of the options.",
+    "too_long": "This text is too long.",
+    "invalid_text": "This text has characters that cannot be stored.",
+    "too_large": "The values are too large.",
+    "unknown_field": "A value does not belong to this form. Reload the page.",
+    "expected_object": "The values could not be read. Reload the page.",
+    "no_form": "This step no longer asks for values. Reload the page."
+  }
+}

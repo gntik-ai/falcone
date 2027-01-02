@@ -1,6 +1,7 @@
 import { requestConsoleSessionJson } from '@in-falcone/console-api/session'
 import type { JsonValue } from '@in-falcone/console-api/http'
 import type { FlowDefinition } from './flows'
+import type { ApprovalField, ApprovalFieldType } from '../flowApprovalForm/values'
 
 const enc = encodeURIComponent
 const flowsBase = (workspaceId: string) => `/v1/flows/workspaces/${enc(workspaceId)}/flows`
@@ -24,7 +25,9 @@ export interface ExecutionNodeDetail {
   nodeId: string
   childRun?: { flowId: string; executionId: string }
   loop?: { ended?: boolean; done: number; failed: number; total?: number; failingIndex?: number; items: Array<{ reused?: boolean; startedAt?: string | null; endedAt?: string | null; index: number; status: string; childRun?: { flowId: string; executionId: string }; result: JsonValue | null; error: JsonValue | null }> }
-  approvalPolicy?: { approvers?: string[]; canDecide: boolean }
+  // `form` is present only for someone who may decide the waiting step.
+  approvalPolicy?: { approvers?: string[]; canDecide: boolean; form?: ApprovalField[] }
+  reminders?: { sent: number; failed: boolean; nextAt?: string }
   operationId?: string
   functionCall?: { resourceId: string; activationId: string }
   status?: NodeStatus | null
@@ -33,7 +36,7 @@ export interface ExecutionNodeDetail {
   error?: { message: string; code?: string; stack?: string } | null
   attempts?: ExecutionAttempt[]
   // An approval step's outcome; `decidedBy` is null when the time limit decided it.
-  decision?: { approved: boolean; decidedBy: string | null; decidedAt: string }
+  decision?: { approved: boolean; decidedBy: string | null; decidedAt: string; values?: Record<string, JsonValue>; fields?: Array<{ name: string; label: string; type: ApprovalFieldType }> }
 }
 export interface ExecutionDetail {
   continuationPreview?: { kept: string[]; restarted: string[] }
@@ -76,9 +79,9 @@ export function retryExecution(workspaceId: string, flowId: string, executionId:
   return requestConsoleSessionJson(`${flowsBase(workspaceId)}/${enc(flowId)}/executions/${enc(executionId)}/retries`, { method: 'POST', ...(options ? { body: { from: 'failed', repeatUnknown: options.repeatUnknown }, headers: { 'Idempotency-Key': options.key } } : {}) })
 }
 // The signal name is the approval node id; the payload carries the decision and that node.
-export function sendApprovalSignal(workspaceId: string, flowId: string, executionId: string, signalName: string, decision: { approved: boolean; nodeId?: string; comment?: string }): Promise<{ executionId: string; signal: string; delivered: boolean }> {
+export function sendApprovalSignal(workspaceId: string, flowId: string, executionId: string, signalName: string, decision: { approved: boolean; nodeId?: string; comment?: string; values?: Record<string, string | number | boolean> }): Promise<{ executionId: string; signal: string; delivered: boolean }> {
   return requestConsoleSessionJson(`${flowsBase(workspaceId)}/${enc(flowId)}/executions/${enc(executionId)}/signals/${enc(signalName)}`,
-    { method: 'POST', body: { approved: decision.approved, nodeId: decision.nodeId, comment: decision.comment } as unknown as JsonValue })
+    { method: 'POST', body: { approved: decision.approved, nodeId: decision.nodeId, comment: decision.comment, values: decision.values } as unknown as JsonValue })
 }
 
 export function getVersionInputs(workspaceId: string, flowId: string, version: string | number): Promise<{ definition?: { inputs?: Record<string, unknown> } }> {
