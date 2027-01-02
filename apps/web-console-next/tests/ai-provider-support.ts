@@ -6,8 +6,9 @@ export function usageRoutes(workspaceId: string) {
   const { from, to } = monthBounds()
   return {
     [`GET /v1/workspaces/${workspaceId}/llm-providers`]: { items: [] },
+    [`GET ${usage}/ledger?${new URLSearchParams({ from: from.toISOString(), to: to.toISOString(), limit: '500' })}`]: { items: [], nextCursor: null },
     [`GET ${usage}/budget`]: () => Response.json(null),
     [`GET ${usage}/prices`]: { currency: null, catalogCurrency: 'USD', entries: [] },
-    [`GET ${usage}/summary?${new URLSearchParams({ from: from.toISOString(), to: to.toISOString() })}`]: { items: [] },
+    [`GET ${usage}/summary?${new URLSearchParams({ groupBy: 'model', from: from.toISOString(), to: to.toISOString() })}`]: { items: [] },
   }
 }

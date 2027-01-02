@@ -263,6 +263,27 @@ a retry. Starting a new run can send another message.
 Use `model`, `connectionId`, and either `prompt` or `messages`. Create an AI
 connection first. The result includes `content`, `usage`, `model` and `finishReason`.
 
+#### AI model prices and spending
+
+Administrators can set prices per million input and output tokens on the console’s
+AI provider page. Empty cache prices use the input price. An own price overrides
+Falcone’s price; removing it uses Falcone’s price again, if one is available.
+The API does not expose a catalog price beneath an override; resetting warns that
+the model may have no price. Batch prices stay unchanged. A new price applies from now on; earlier calls keep
+their recorded cost. Without a price, AI steps stop while a limit is set.
+
+The currency is fixed permanently by the first price list, limit, or priced call
+using Falcone’s USD list. Falcone’s prices apply only in their currency. Choose
+one of the last six UTC months for costs and tokens by model; the table and total
+use the same summary. The table also reads the monthly ledger to flag models where some calls had no price.
+If call details cannot be read, a notice explains that costs exclude unpriced calls.
+The ledger route `GET /v1/workspaces/{workspaceId}/llm-usage/ledger` shows each call,
+with `costMicros: null` where there was no price.
+
+Saving checks the latest list and preserves entries outside the edited models.
+The API has no conditional update, so a save between the final read and write can
+still be overwritten. The console reads again after saving to detect a newer list.
+
 ### Loops, child flows and failure steps
 
 A `map` needs `v1.1`. Set a collection, item limit and parallel item limit.

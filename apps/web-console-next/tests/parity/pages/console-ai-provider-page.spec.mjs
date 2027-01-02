@@ -92,3 +92,27 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
     });
   });
 }
+
+for (const locale of ['es', 'en']) {
+  test.describe(`price currency confirmation | ${locale}`, () => {
+    test.use({ role: 'tenant_admin', locale, viewport: { width: 375, height: 900 }, pageEndpoints: manifest.endpoints });
+    test('keyboard cancellation preserves the currency and restores focus', async ({ parity }) => {
+      await parity.open(manifest.route, { 'ai-provider.prices': 'unfixed' });
+      const form = surface(parity).getByTestId('ai-price-form');
+      await form.getByRole('textbox', { name: copy(parity).prices.input, exact: true }).fill('0');
+      const save = form.getByRole('button', { name: copy(parity).prices.save, exact: true });
+      await save.focus(); await parity.page.keyboard.press('Enter');
+      const dialog = parity.page.getByRole('alertdialog');
+      await expect(dialog).toBeVisible();
+      await expect(dialog).toContainText(copy(parity).prices.confirmCurrency.replace('{currency}', 'USD'));
+      await expect(dialog).toContainText(copy(parity).prices.confirmFree);
+      await check.assertAccessibility(parity);
+      await dialog.getByRole('button', { name: copy(parity).connections.cancel, exact: true }).focus();
+      await parity.page.keyboard.press('Enter');
+      await expect(dialog).toHaveCount(0); await expect(save).toBeFocused();
+      expect(parity.network.requests.filter(({ method, path }) => method === 'PUT' && path.endsWith('/llm-usage/prices'))).toEqual([]);
+      await expect(form.getByRole('textbox', { name: copy(parity).prices.input, exact: true })).toHaveValue('0');
+      await check.assertResponsive(parity, 375);
+    });
+  });
+}
