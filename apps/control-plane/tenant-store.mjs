@@ -311,6 +311,9 @@ export async function ensureSchema(pool) {
   await pool.query(readFileSync(new URL('./migrations/002-activation-acceptance.sql', import.meta.url), 'utf8'));
   await pool.query(readFileSync(new URL('./migrations/006-function-flow-run-index.sql', import.meta.url), 'utf8'));
   await pool.query(readFileSync(new URL('./migrations/011-function-background-calls.sql', import.meta.url), 'utf8'));
+  await pool.query(readFileSync(new URL('./migrations/013-record-retention-calls.sql', import.meta.url), 'utf8'));
+  await pool.query(readFileSync(new URL('./migrations/014-record-retention-builds.sql', import.meta.url), 'utf8'));
+  await pool.query(readFileSync(new URL('./migrations/015-record-retention-audit.sql', import.meta.url), 'utf8'));
   // Durable runtime cleanup obligations are shared by Knative-backed capabilities. Function
   // outage deletion uses them now; hosted MCP can use the same tenant-scoped/idempotent repository
   // without inventing a second lifecycle queue.
@@ -1555,6 +1558,7 @@ export async function purgeWorkspace(pool, workspaceId) {
 
 // Static identifiers only. Children precede parents; the tenant root is deleted last.
 export const TENANT_PURGE_TABLES = Object.freeze([
+  'record_retention_counts',
   'function_background_calls', 'activation_dedup', 'activation_outbox', 'fn_activations',
   'public.flow_mongo_operations', 'flow_trigger_pause_state', 'flow_event_deliveries', 'flow_event_run_chains', 'flow_trigger_last_runs', 'flow_public_hooks', 'flow_backend_locators', 'flow_start_receipts', 'flow_native_runs', 'flow_versions', 'flow_schedule_occurrences', 'flow_schedule_state', 'flow_schedules', 'flow_trigger_secrets', 'flow_trigger_registrations', 'flow_definitions',
   'tenant_plan_quota_impacts', 'tenant_plan_capability_impacts', 'tenant_plan_change_history',

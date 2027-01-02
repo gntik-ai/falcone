@@ -62,6 +62,8 @@ import { flowFunctionInvocationSettings } from './flow-function-invoke.mjs';
 import { startSecretGrantServer } from './function-secret-grant.mjs';
 import { getSharedVaultStore } from './vault-secrets.mjs';
 import { respondHealth } from './health-response.mjs';
+import { readRecordRetentionSettings } from '../../packages/internal-contracts/src/record-retention.mjs';
+import { createRecordRetentionWorker } from './record-retention-worker.mjs';
 
 const { Pool } = pg;
 
@@ -84,6 +86,7 @@ const knativeRuntime = createKnativeRuntimeSource({ env: process.env });
 // the executor's MCP cleanup timer). Declared at module scope because it is assigned inside
 // bootstrapControlPlane() and cleared in the SIGINT/SIGTERM handler below.
 let functionCleanupTimer = null;
+let recordRetentionWorker = null;
 let buildRunner = null; // source builds (non-production beta): created at startup only when the switch is fully on
 let preparer = null; // takes successful builds into service; same switch
 let backgroundRunner = null; // runs the calls accepted with responseMode "accepted"
@@ -561,6 +564,7 @@ function isBackgroundInvocation(route, rawBody) {
 }
 
 export async function bootstrapControlPlane() {
+  readRecordRetentionSettings(process.env);
   sourceBuildTesters(process.env);
   // A wrong Functions pools file stops the start before anything is touched or bound.
   try { readNativeWorkerPools(process.env); }
@@ -713,6 +717,8 @@ export async function bootstrapControlPlane() {
   backgroundRunner.start();
   functionCleanupTimer = setInterval(recoverCleanup, 30_000);
   functionCleanupTimer.unref();
+  recordRetentionWorker = createRecordRetentionWorker({ pool });
+  recordRetentionWorker.start();
 }
 
 export { server, loadRoutes };
@@ -735,12 +741,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       if (shutdownStarted) return;
       shutdownStarted = true;
       if (functionCleanupTimer) clearInterval(functionCleanupTimer);
+      const stopRetention = recordRetentionWorker?.stop();
       buildRunner?.stop();
       preparer?.stop();
       secretGrantServer?.close();
       const closeServer = closeControlPlaneServer();
       // Calls in flight get a moment to be recorded; what is cut off ends as "result unknown".
-      Promise.all([closeServer, backgroundRunner?.stop(20_000)])
+      Promise.all([closeServer, backgroundRunner?.stop(20_000), stopRetention])
         .then(() => closePools(
           webhookSchemaPool,
           webhookRuntimePool,

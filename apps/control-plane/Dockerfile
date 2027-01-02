@@ -82,6 +82,8 @@ COPY apps/control-plane/server.mjs apps/control-plane/routes.mjs \
      apps/control-plane/mongo-handlers.mjs apps/control-plane/pg-handlers.mjs \
      apps/control-plane/kafka-handlers.mjs \
      apps/control-plane/fn-handlers.mjs apps/control-plane/function-executor.mjs \
+     apps/control-plane/record-retention-worker.mjs apps/control-plane/record-retention-audit.mjs \
+     apps/control-plane/record-retention-builds.mjs apps/control-plane/record-retention-calls.mjs \
      apps/control-plane/function-background.mjs apps/control-plane/function-background-store.mjs \
      apps/control-plane/function-secret-lock.mjs apps/control-plane/function-secret-refs.mjs apps/control-plane/function-egress.mjs \
      apps/control-plane/function-secret-attempts.mjs apps/control-plane/function-secret-grant.mjs \

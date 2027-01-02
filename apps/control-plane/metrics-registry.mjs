@@ -10,6 +10,16 @@ const durationByRoute = new Map(); // "method|route" -> { buckets:number[], sum,
 const knativeDependencyTotal = new Map(); // bounded capability|operation|mode|state|reason|result
 const LE = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10];
 const startedAtMs = Date.now();
+const retainedTables = new Set(['activation_dedup', 'activation_outbox',
+  'function_background_calls', 'fn_activations', 'function_builds']);
+const recordsRemoved = new Map();
+
+export function recordRetentionRemoval(counts) {
+  for (const [table, count] of Object.entries(counts)) {
+    if (!retainedTables.has(table) || !Number.isSafeInteger(count) || count <= 0) continue;
+    recordsRemoved.set(table, (recordsRemoved.get(table) ?? 0) + count);
+  }
+}
 
 const esc = (v) => String(v ?? '').replace(/[\\"\n]/g, '_');
 
@@ -70,6 +80,11 @@ export function recordKnativeDependencyEvent(event = {}) {
 // Render the full registry in Prometheus text exposition format.
 export function renderMetrics(secretBackend = { state: 'disabled', consecutiveFailures: 0 }) {
   const out = [];
+  out.push('# HELP falcone_records_removed_total Records removed by the retention worker.');
+  out.push('# TYPE falcone_records_removed_total counter');
+  for (const table of retainedTables) {
+    out.push(`falcone_records_removed_total{table="${table}"} ${recordsRemoved.get(table) ?? 0}`);
+  }
   out.push('# HELP falcone_http_requests_total Total HTTP requests handled.');
   out.push('# TYPE falcone_http_requests_total counter');
   for (const [k, v] of requestsTotal) {
