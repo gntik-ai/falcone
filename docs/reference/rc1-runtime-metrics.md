@@ -108,3 +108,61 @@ Calls closed by Function deletion in `closeCallsOfDeletedFunction` are excluded
 from these process counters. Acceptance failures `FUNCTION_QUEUE_FULL` and
 `INVOCATION_NOT_RECORDED` are excluded as no background call was accepted;
 native admission refusals are counted as `refused`.
+
+## RC 2 native flow worker
+
+The native entry point exposes unauthenticated `GET /metrics` on its own port.
+`NATIVE_WORKER_METRICS_PORT` defaults to **9465**; **0** disables it. Invalid,
+occupied or health-port-conflicting values log `native_worker_metrics_unavailable`
+once and leave execution and `/readyz` working. The Temporal entry point is unchanged.
+Metrics remain available during SIGTERM draining until the last step ends (or the
+shutdown grace aborts it). Recording failures cannot change step reports.
+
+| Name | Type and labels | Meaning and reason to investigate |
+| --- | --- | --- |
+| `falcone_flow_step_duration_seconds` | Histogram: `step_kind`, `result`, bucket `le` | Execution after begin and credentials, ending before reporting. Increasing tail latency suggests slow dependencies. |
+| `falcone_flow_steps_running` | Gauge: `step_kind` | Executing attempts; sustained saturation suggests slow steps or insufficient capacity. |
+| `falcone_flow_step_errors_total` | Counter: `step_kind`, `error_class` | Unsuccessful attempts; increases in platform, timeout or unknown outcome warrant investigation. User errors suggest invalid inputs or application failures. |
+| `falcone_flow_worker_claims_total` | Counter: `result` | Task, empty, refused or transport failure answers. Sustained refused/error growth suggests engine or connectivity problems. Empty is normal when idle. |
+| `falcone_flow_worker_report_retries_total` | Counter | Repeated completion/failure report requests after lost answers; increases suggest engine connectivity trouble. Heartbeat retries are excluded. |
+| `falcone_flow_worker_last_claim_age_seconds` | Gauge | Seconds since a task or empty claim answer, or a successful lookup with no unfinished workspace. Starts at worker startup. Read only while in_use is below capacity. Even then, age can grow normally when every workspace with unfinished runs has reached `NATIVE_WORKER_WORKSPACE_CONCURRENCY` (default 2). An idle healthy worker stays near the polling interval (up to two seconds). Before treating growing age as engine/database trouble, check `falcone_flow_worker_claims_total{result="error"}` or `{result="refused"}` and `/readyz`. |
+| `falcone_flow_worker_capacity` | Gauge | Configured concurrent places; compare with in_use. |
+| `falcone_flow_worker_in_use` | Gauge | Reserved places, including pending claims, credential waits and reports. Sustained capacity use suggests backlog. It can exceed the sum of steps_running. |
+
+`step_kind` comes from the native worker's own supported type list:
+`http.request`, `db.query`, `storage.put`, `storage.get`, `events.publish`,
+`email.send`, `llm.complete`, `functions.invoke`; unknown values become `other`.
+Step `result` is `success`, `error`, `timeout` or `cancelled`. Error classes are
+`user`, `platform`, `timeout`, `cancelled`, `unknown outcome`. Known author/input error codes (validation, forbidden resource access, missing resources,
+schema, size limits, tenant function failures and disallowed models) count as user errors.
+The single `STEP_ERROR_CLASSES` table in `native-worker-runtime.mjs` lists known codes
+for Postgres, Mongo, storage, events, email, AI, HTTP and Function steps. Producer
+coverage tests reject unlisted literal codes. `MONGO_CONFLICT` is a user error;
+`INSUFFICIENT_PRIVILEGE` is a platform error because Falcone supplies the database role.
+Transient DNS failures count as platform; a non-transient missing host counts as user.
+Unmapped codes default to platform, with recognized timeout/cancellation/unknown-outcome
+codes classified accordingly. Refused and failed claims do not reset claim age. No identity, name, input or error text becomes a label
+or help text. Every engine retry is a new attempt. Ambiguous reclaimed invocations
+count one unknown-outcome error and no duration, because they are never executed.
+At the step's end the worker freezes duration and lowers steps_running, then awaits
+any pending heartbeat and checks lease expiry/cancellation before recording one outcome.
+Lease loss and cancellation at that check cannot always be distinguished: both count
+as cancelled, overriding a successful or failing step. A lease lost later, while the
+completion/failure report is repeated, keeps the step's recorded result and duration.
+Running and reserved places return to zero on abort,
+even if a dependency ignores cancellation. Credential failures count errors without
+an execution duration; credential waiting is excluded from steps_running.
+
+Histogram buckets in seconds are **0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5,
+1, 2.5, 5, 10, 30, 60, 300, +Inf**. The 300-second bucket covers fixed worker-side step deadlines, including the
+90-second function invocation request deadline. `llm.complete` has no fixed
+worker-side time limit: it follows the renewable task lease and cancellation
+signal. Calls longer than 300 seconds fall into `+Inf`.
+
+Deployment is staging only, after administrator approval. The separate charts change
+must set the port setting, scrape each native worker pod at `:9465/metrics`, and allow
+Prometheus to reach that TCP port through an internal network rule. Never publish
+this port outside the cluster. There is no database migration. Verify one successful
+and one failed step, absence of flow identities, ten idle minutes with a small claim
+age, and unchanged readiness. Roll back the scrape target and any associated alerts
+before reverting this worker change.

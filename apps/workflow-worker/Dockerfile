@@ -100,6 +100,8 @@ COPY packages/internal-contracts/src/large-task-worker-profile.mjs \
      packages/internal-contracts/src/postgres-extension-availability.mjs \
      /app/packages/internal-contracts/src/
 
+COPY packages/observability/operational-metrics.mjs /app/packages/observability/operational-metrics.mjs
+
 # Build-time module-completeness guard (#660; mirrors the route-module check in
 # apps/control-plane/Dockerfile for fix-scheduling-handler-dockerfile). The COPY
 # allow-list above has drifted from worker-deps.mjs::wireActivityDeps three times (#640,
@@ -114,7 +116,7 @@ ENV NODE_ENV=production \
     TEMPORAL_TASK_QUEUE=flows-main \
     WORKER_HEALTH_PORT=8080
 
-EXPOSE 8080
+EXPOSE 8080 9465
 # Numeric UID, not `USER node` (#965) — see apps/control-plane-executor/Dockerfile. 1000 IS
 # `node` in node:22-slim, so this is the same identity with no permission change.
 USER 1000
