@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "acceptedNames": [
+    "ask",
+    "format",
+    "index",
+    "asValue",
+    "breakValue",
+    "constValue",
+    "continueValue",
+    "elseValue",
+    "forValue",
+    "functionValue",
+    "ifValue",
+    "importValue",
+    "letValue",
+    "loopValue",
+    "packageValue",
+    "namespaceValue",
+    "returnValue",
+    "varValue",
+    "voidValue",
+    "whileValue",
+    "trueValue",
+    "falseValue",
+    "nullValue",
+    "inValue",
+    "as2",
+    "true_",
+    "_ask",
+    "node1"
+  ],
+  "refusedNames": [
+    "as",
+    "break",
+    "const",
+    "continue",
+    "else",
+    "for",
+    "function",
+    "if",
+    "import",
+    "let",
+    "loop",
+    "package",
+    "namespace",
+    "return",
+    "var",
+    "void",
+    "while",
+    "true",
+    "false",
+    "null",
+    "in"
+  ],
+  "acceptedExpressions": [
+    {
+      "source": "x in [1, 2]",
+      "value": true
+    },
+    {
+      "source": "x in[1,2]",
+      "value": true
+    },
+    {
+      "source": "x in [ 1, 2 ]",
+      "value": true
+    },
+    {
+      "source": "x in[1,2]?true:false",
+      "value": true
+    },
+    {
+      "source": "null == null",
+      "value": true
+    },
+    {
+      "source": "has(input.x)",
+      "value": true
+    },
+    {
+      "source": "size([1,2])",
+      "value": 2
+    },
+    {
+      "source": "\"ask trueValue format\"",
+      "value": "ask trueValue format"
+    },
+    {
+      "source": "true // ask format nullValue",
+      "value": true
+    }
+  ],
+  "refusedExpressions": [
+    "input.as1.5",
+    "input.true1.5",
+    "input.as1.25 + 1",
+    "input.node1.5",
+    "x in",
+    "nodes.as.output.text"
+  ]
+}

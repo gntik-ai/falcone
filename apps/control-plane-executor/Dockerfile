@@ -46,6 +46,9 @@ COPY scripts/backfill-tenant-realm-audience.mjs /app/scripts/backfill-tenant-rea
 COPY packages/observability /app/packages/observability
 COPY packages/adapters/src /app/packages/adapters/src
 COPY packages/internal-contracts/src /app/packages/internal-contracts/src
+# The browser-compatible CEL parser imports pinned internals through this package-local path.
+RUN ln -sfn /app/node_modules /app/packages/internal-contracts/node_modules
+RUN node --input-type=module -e "await import('/app/packages/internal-contracts/src/flow-definition-validator.mjs'); await import('/app/packages/internal-contracts/src/index.mjs')"
 # Realtime executor (add-ferretdb-realtime-cdc-remediation #460) imports the shared logical-
 # replication modules (WalReplicationClient/CollectionCatalog/provisionLogicalReplication) from the
 # CDC bridge. Node resolves their deps (pg-logical-replication, bson — declared in this image's

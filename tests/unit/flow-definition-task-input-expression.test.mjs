@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { validateFlowDefinition } from '../../packages/internal-contracts/src/flow-definition-validator.mjs';
 
-test('FLW-E005 rejects the ask reference in save task input before publication', () => {
+test('FLW-E005 rejects the as reference in save task input before publication', () => {
   function definition(stepId) {
     return {
       apiVersion: 'v1.0',
@@ -33,15 +33,15 @@ test('FLW-E005 rejects the ask reference in save task input before publication',
   const renamed = validateFlowDefinition(definition('summary'), { nativeFlow: true });
   assert.equal(renamed.ok, true, JSON.stringify(renamed.errors));
 
-  const result = validateFlowDefinition(definition('ask'), { nativeFlow: true });
+  const result = validateFlowDefinition(definition('as'), { nativeFlow: true });
   const diagnostic = result.errors.find((error) => error.code === 'FLW-E005' && error.nodeId === 'save');
   assert.ok(
     diagnostic,
-    `Expected FLW-E005 on save for task input expression "nodes.ask.output.content"; received ${JSON.stringify(result)}`
+    `Expected FLW-E005 on save for task input expression "nodes.as.output.content"; received ${JSON.stringify(result)}`
   );
   assert.equal(result.ok, false);
-  assert.equal(diagnostic.params.expression, 'nodes.ask.output.content');
-  assert.match(diagnostic.message, /nodes\.ask\.output\.content/);
-  assert.match(diagnostic.message, /\bask\b/);
+  assert.equal(diagnostic.params.expression, 'nodes.as.output.content');
+  assert.match(diagnostic.message, /nodes\.as\.output\.content/);
+  assert.match(diagnostic.message, /\bas\b/);
   assert.match(diagnostic.message, /rename the step/i);
 });

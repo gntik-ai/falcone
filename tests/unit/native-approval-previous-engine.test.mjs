@@ -31,7 +31,7 @@ const branch = (stepId, when) => ({ apiVersion: 'v1.0', name: 'gate', nodes: [
 ] });
 const expressionError = (stepId, when) => validateFlowDefinition(branch(stepId, when)).errors.find(error => error.code === 'FLW-E005');
 
-for (const stepId of ['ask', 'asset', 'trueValue', 'falseStart', 'nullable', 'format', 'in']) test(`a failing expression that names the step "${stepId}" says to rename it`, () => {
+for (const stepId of ['as', 'true', 'false', 'null', 'for', 'in']) test(`a failing expression that names the step "${stepId}" says to rename it`, () => {
   for (const when of [`nodes.${stepId}.output.approved`, `${stepId}.approved == true`]) {
     const error = expressionError(stepId, when);
     assert.equal(error.params.stepName, stepId, when);
@@ -41,11 +41,19 @@ for (const stepId of ['ask', 'asset', 'trueValue', 'falseStart', 'nullable', 'fo
 
 test('other expression failures do not blame a step name', () => {
   assert.equal(expressionError('review', 'nodes.review.output.approved &&').params.stepName, undefined);
-  assert.equal(expressionError('ask', 'x == "nodes.ask" &&').params.stepName, undefined);
-  assert.equal(expressionError('ask', 'nodes.asking.output &&').params.stepName, undefined);
-  assert.equal(expressionError('ask', 'nodes["ask"].output.approved'), undefined);
+  assert.equal(expressionError('as', 'x == "nodes.as" &&').params.stepName, undefined);
+  assert.equal(expressionError('as', 'nodes.asset.output &&').params.stepName, undefined);
+  assert.equal(expressionError('as', 'nodes["as"].output.approved'), undefined);
 });
 
 test('a half-typed node list is validated without throwing', () => {
   assert.doesNotThrow(() => validateFlowDefinition({ apiVersion: 'v1.0', name: 'gate', nodes: [null] }));
 });
+
+for (const stepId of ['ask', 'asset', 'trueValue', 'falseStart', 'nullable', 'format', 'index']) {
+  test(`keyword-prefixed step "${stepId}" is usable in expressions`, () => {
+    for (const when of [`nodes.${stepId}.output.approved`, `${stepId}.approved == true`]) {
+      assert.equal(expressionError(stepId, when), undefined, when);
+    }
+  });
+}

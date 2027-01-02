@@ -366,7 +366,7 @@ test('an unterminated string literal full of escaped quotes is scanned once', { 
     assert.ok(performance.now() - started < 1000);
   }
   assert.equal(findUnusableStepName('x == "nodes.ask"', ['ask']), undefined);
-  assert.equal(findUnusableStepName("x == 'a\\'' && nodes.ask.output", ['ask']), 'ask');
+  assert.equal(findUnusableStepName("x == 'a\\'' && nodes.as.output", ['as']), 'as');
 });
 
 test('task templates scan nested values with native escapes, strings and map braces', () => {
@@ -374,7 +374,7 @@ test('task templates scan nested values with native escapes, strings and map bra
   for (const literal of ['$${nodes.ask.output}', '\\${nodes.ask.output}', 'plain { text', '${{"key": "}"}["key"]}', '${input["format"]}', '${nodes.summary.output["format"]}']) {
     assert.equal(validate({ nested: [literal] }).ok, true, literal);
   }
-  for (const expression of ['nodes.ask.output', 'input.format', 'nodes.summary.output.format']) {
+  for (const expression of ['nodes.as.output', 'input.as', 'nodes.summary.output.as']) {
     const result = validate({ nested: [{ value: '${' + expression + '}' }] });
     const diagnostic = result.errors.find((error) => error.code === 'FLW-E005');
     assert.equal(diagnostic.nodeId, 'save');
@@ -388,7 +388,7 @@ test('wait duration templates are parsed while literal durations retain their va
   const validate = (duration) => validateFlowDefinition({ nodes: [{ id: 'pause', type: 'wait', duration }] }, { nativeFlow: true });
   assert.equal(validate('${input.delay}').ok, true);
   assert.equal(validate('PT1S').ok, true);
-  assert.equal(validate('${input.format}').errors[0].code, 'FLW-E005');
+  assert.equal(validate('${input.as}').errors[0].code, 'FLW-E005');
   assert.ok(validate('${input.delay').errors.some((error) => error.code === 'FLW-E005'));
   assert.ok(validate('invalid').errors.some((error) => error.code === 'FLW-E008'));
 });
