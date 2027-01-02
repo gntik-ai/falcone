@@ -18,18 +18,26 @@ export function createOperationalMetrics() {
     if (initialize && !entries.length) sample({}, 0);
     return { add: sample, set: (input, value) => sample(input, value, true) };
   }
-  function histogram(name, help) {
+  function histogram(name, help, dimensions = {}) {
     const bounds = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 300];
-    const buckets = bounds.map(le => ({ le, count: 0 }));
-    let count = 0, sum = 0;
-    families.set(name, { type: 'histogram', help, render: () => [
-      ...buckets.map(b => `${name}_bucket{le="${b.le}"} ${b.count}`),
-      `${name}_bucket{le="+Inf"} ${count}`, `${name}_sum ${sum}`, `${name}_count ${count}`,
-    ] });
-    return value => {
+    const entries = Object.entries(dimensions), values = new Map();
+    const keyFor = input => entries.map(([key, allowed]) => `${key}="${allowed.includes(input[key]) ? input[key] : allowed.at(-1)}"`).join(',');
+    const get = key => {
+      if (!values.has(key)) values.set(key, { buckets: bounds.map(le => ({ le, count: 0 })), count: 0, sum: 0 });
+      return values.get(key);
+    };
+    if (!entries.length) get('');
+    families.set(name, { type: 'histogram', help, render: () => [...values].flatMap(([key, value]) => [
+      ...value.buckets.map(b => `${name}_bucket{${key ? key + ',' : ''}le="${b.le}"} ${b.count}`),
+      `${name}_bucket{${key ? key + ',' : ''}le="+Inf"} ${value.count}`,
+      `${name}_sum${key ? '{' + key + '}' : ''} ${value.sum}`,
+      `${name}_count${key ? '{' + key + '}' : ''} ${value.count}`,
+    ]) });
+    return (value, input = {}) => {
       value = finite(value);
-      count++; sum += value;
-      for (const bucket of buckets) if (value <= bucket.le) bucket.count++;
+      const sample = get(keyFor(input));
+      sample.count++; sample.sum += value;
+      for (const bucket of sample.buckets) if (value <= bucket.le) bucket.count++;
     };
   }
   return { define, histogram, render() {

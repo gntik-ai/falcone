@@ -241,6 +241,7 @@ activity/database settings retain their environment configuration.
 | `NATIVE_WORKER_GRACE_MS` | Shutdown drain deadline, default 30000 ms |
 | `NATIVE_WORKER_REQUEST_TIMEOUT_MS` | Engine request deadline, default 10000 ms |
 | `WORKER_HEALTH_PORT` | Probe port, default 8080 |
+| `NATIVE_WORKER_METRICS_PORT` | Metrics port, default 9465; 0 disables it. Inside the cluster only; see [runtime metrics](../../docs/reference/rc1-runtime-metrics.md#rc-2-native-flow-worker) |
 | `WORKER_DATA_DSN` | Platform metadata database; existing DSN/component fallbacks apply |
 | `FLOW_EXECUTION_TOKEN_SECRET` | Existing platform execution-token verification secret |
 | `FLOW_SMTP_HOST` | Mail server for `email.send`; enables the step together with `FLOW_SMTP_FROM` |

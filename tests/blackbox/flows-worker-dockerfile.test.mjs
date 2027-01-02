@@ -81,7 +81,7 @@ const copiedModules = modulesCopiedBy(dockerfile);
 
 // Follow static relative imports/re-exports from every dynamically imported entry point.
 function transitiveModules() {
-  const pending = importedSpecs.map(specToRepoPath);
+  const pending = [...importedSpecs.map(specToRepoPath), 'apps/workflow-worker/src/native-worker-runtime.mjs'];
   const visited = new Set();
   while (pending.length) {
     const path = pending.pop();
@@ -92,7 +92,7 @@ function transitiveModules() {
       pending.push(posix.normalize(posix.join(posix.dirname(path), match[1])));
     }
   }
-  return [...visited];
+  return [...visited].filter(path => !path.startsWith('apps/workflow-worker/src/'));
 }
 
 test('bbx-flows-worker-dockerfile-01: every module worker-deps.mjs dynamic-imports is COPYed into the image (no drift)', () => {
@@ -170,6 +170,13 @@ test('bbx-flows-worker-dockerfile-06: actual image guard rejects a missing trans
     const run = () => spawnSync(process.execPath, ['--input-type=module', '-e', program], { encoding: 'utf8' });
     const complete = run();
     assert.equal(complete.status, 0, complete.stderr);
+    const metricsModule = resolve(root, 'packages/observability/operational-metrics.mjs');
+    const metricsSource = readFileSync(metricsModule);
+    rmSync(metricsModule);
+    const missingMetrics = run();
+    assert.equal(missingMetrics.status, 1, missingMetrics.stderr);
+    assert.match(missingMetrics.stderr, /operational-metrics\.mjs/);
+    writeFileSync(metricsModule, metricsSource);
     const nativeModule = resolve(distDir, 'activities/run-task.mjs');
     const nativeSource = readFileSync(nativeModule);
     rmSync(nativeModule);
