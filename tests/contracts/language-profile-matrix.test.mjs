@@ -25,6 +25,7 @@ test('revision 18 owner matrix is byte-identical and pinned to the Go, Java and 
 test('the flat control-plane image ships every matrix file required at startup', () => {
   const dockerfile = readFileSync('apps/control-plane/Dockerfile', 'utf8').replace(/\\\n/g, ' ');
   const copies = [...dockerfile.matchAll(/^COPY\s+(.+)$/gm)].map(match => match[1].trim().split(/\s+/));
+  assert.ok(copies.some(parts => parts.at(-1) === './' && parts.includes('apps/control-plane/function-allowance-date.mjs')), 'the shared date check must ship in /app');
   for (const path of ['docs/contracts/language-profile-provenance.json', 'docs/contracts/language-profile-matrix.previous.json', 'docs/contracts/language-profile-provenance.previous.json', ...languageProvenance.files.map(file => file.path)]) {
     assert.ok(copies.some(parts => parts.at(-1) === '/docs/contracts/' && parts.slice(0, -1).includes(path)), `${path} must be readable from /app/function-builds/languages.mjs`);
   }

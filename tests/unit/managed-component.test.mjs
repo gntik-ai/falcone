@@ -89,10 +89,10 @@ for (const name of ['java', 'dotnet']) {
       await refused(managed(), { ...options(), env: { ...buildEnv, ...change } }, language.componentPolicy.refusalCode);
     });
   }
-  for (const date of ['2026-12-22', '2027-02-01']) test(`${name} is refused outside its allowance on ${date}`, async () => {
+  for (const date of ['2026-12-22']) test(`${name} is refused outside its allowance on ${date}`, async () => {
     await refused(managed(), { ...options(), clock: () => new Date(date) }, language.componentPolicy.refusalCode);
   });
-  for (const date of ['2026-12-23', '2027-01-31']) test(`${name} is admitted inside its allowance on ${date}`, async () => {
+  for (const date of ['2026-12-23', '2027-01-31', '2027-02-01T00:00:00Z', '2030-01-01']) test(`${name} is admitted inside its allowance on ${date}`, async () => {
     await admitted(managed(), { ...options(), clock: () => new Date(date) });
   });
 

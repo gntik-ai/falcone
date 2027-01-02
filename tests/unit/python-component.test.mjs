@@ -13,7 +13,7 @@ for (const [name, mutate, code] of [
   ['unknown scope', (p, o) => { delete o.env.FUNCTIONS_INSTALLATION_SCOPE; }, 'PYTHON_ALPHA_REFUSED'],
   ['switch off', (p, o) => { o.env.FUNCTIONS_NATIVE_ALPHA = 'false'; }, 'PYTHON_ALPHA_REFUSED'],
   ['not allowlisted', (p, o) => { o.env.FUNCTIONS_NATIVE_ALPHA_ALLOWLIST = ''; }, 'FUNCTION_NOT_ALLOWLISTED'],
-  ['outside allowance window', (p, o) => { o.clock = () => new Date('2027-02-01'); }, 'PYTHON_ALPHA_REFUSED'],
+  ['before allowance start', (p, o) => { o.clock = () => new Date('2026-12-22'); }, 'PYTHON_ALPHA_REFUSED'],
   ['invalid component header', p => { const bytes = Buffer.from('not a component'); p.componentBase64 = bytes.toString('base64'); p.artifactDigest = hash(bytes); }, 'INVALID_COMPONENT'],
   ['wrong profile', p => { p.profile = 'javascript'; }, 'WRONG_PROFILE'],
   ['wrong component profile', p => { p.manifest.languageProfile.name = 'javascript'; }, 'WRONG_PROFILE'],
@@ -196,4 +196,9 @@ test('component deploy admission rereads the ids allow-list without a restart', 
     await writeFile(settings.FUNCTIONS_NATIVE_ALPHA_IDS_FILE, '{}');
     await assert.rejects(deploy(), { code: 'FUNCTION_NOT_ALLOWLISTED' });
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+for (const date of ['2027-02-01T00:00:00Z', '2030-01-01']) test(`Python admits components on ${date}`, async () => {
+  await assert.rejects(deployPythonComponent({}, scope, fixture(), { env: { ...env, FUNCTIONS_NATIVE_SIGNING_KEY_PATH: '' },
+    clock: () => new Date(date) }), { code: 'SIGNING_KEY_INVALID' });
 });

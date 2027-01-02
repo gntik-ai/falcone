@@ -72,7 +72,7 @@ async function uploadServer(pool, options = {}) {
     for await (const chunk of req) chunks.push(chunk);
     const buildId = /\/function-builds\/([^/]+)\/result$/.exec(req.url)?.[1];
     await fnBuildUpload({ pool, env: options.env ?? env, clock: options.clock, req, rawBody: Buffer.concat(chunks), contentType: String(req.headers['content-type'] ?? ''),
-      params: { buildId }, pythonAlphaClock: clock, pythonComponentObjects: objects, pythonSigningKeyReader: readSigningKey }, res);
+      params: { buildId }, pythonAlphaClock: options.pythonAlphaClock ?? clock, pythonComponentObjects: objects, pythonSigningKeyReader: readSigningKey }, res);
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   return { url: `http://127.0.0.1:${server.address().port}`, objects, close: () => new Promise(resolve => server.close(resolve)) };
@@ -1691,3 +1691,27 @@ postgres('wildcard opens no source builds when a switch is off or the scope is n
   }
   assert.equal(await count(pool), 0);
 });
+
+for (const date of ['2027-02-01T00:00:00Z', '2030-01-01T00:00:00Z']) {
+  for (const language of FUNCTION_LANGUAGES) postgres(`${language.builderLanguage} builds, uploads, lists and fetches without an end date on ${date}`, async pool => {
+    const alphaClock = () => new Date(date);
+    const kube = fakeKube();
+    const upload = await uploadServer(pool, { pythonAlphaClock: alphaClock });
+    try {
+      const created = await FN_HANDLERS.fnDeploy(context(pool, { params: {}, pythonAlphaClock: alphaClock,
+        body: { workspaceId: 'w1', actionName: `no-end-${language.builderLanguage}`,
+          source: { inlineCode: language.builderLanguage === 'python' ? source : language.starterExample },
+          execution: { runtime: language.runtimeIds[0], entrypoint: language.builderLanguage === 'python' ? 'handle' : language.entryPoint } } }));
+      assert.equal(created.statusCode, 202, JSON.stringify(created.body));
+      await newRunner(pool, kube).tick();
+      const published = await runBuilder(kube, upload, kube.jobs()[0].metadata.name);
+      assert.equal(published.status, 200, JSON.stringify(published.body));
+      const worker = { sub: 'worker', isServiceAccount: true, tenantId: TENANT, workspaceId: 'w1' };
+      const options = { env, clock: alphaClock, objects: upload.objects };
+      const available = await listPythonComponents(pool, worker, options);
+      assert.equal(available.components.length, 1);
+      assert.deepEqual(await fetchPythonComponent(pool, worker, { tenant_id: TENANT, workspace_id: 'w1',
+        function_id: created.body.resourceId }, available.components[0].digest, options), componentFor(1));
+    } finally { await upload.close(); }
+  });
+}

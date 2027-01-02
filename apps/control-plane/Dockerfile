@@ -38,7 +38,7 @@ COPY docs/contracts/worker-execution-api.manifest.json /docs/contracts/worker-ex
 COPY docs/contracts/worker-execution-api/ /docs/contracts/worker-execution-api/
 COPY docs/contracts/worker-execution-api-dependencies/ /docs/contracts/worker-execution-api-dependencies/
 
-COPY apps/control-plane/python-wasm-preflight.mjs ./
+COPY apps/control-plane/python-wasm-preflight.mjs apps/control-plane/function-allowance-date.mjs ./
 COPY docs/contracts/python-wasm/ /docs/contracts/python-wasm/
 COPY docs/contracts/language-profile-matrix.json docs/contracts/language-profile-matrix.schema.json \
      docs/contracts/language-profile-matrix.md docs/contracts/language-profile-provenance.json /docs/contracts/
