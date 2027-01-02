@@ -1,3 +1,4 @@
+import authorizationModel from '../../internal-contracts/src/authorization-model.json' with { type: 'json' }
 import { assembleWorkspaceDocs } from '../src/doc-assembler.mjs'
 import { recordAccess } from '../src/doc-audit.mjs'
 import { sanitise } from '../src/note-sanitiser.mjs'
@@ -7,12 +8,9 @@ import { INTERNAL_API_BASE_URL } from '../src/config.mjs'
 const SUPPORTED_API_VERSIONS = new Set(['2026-03-01', '2026-03-26'])
 const ADMIN_ROLES = new Set(['workspace_admin', 'workspace_owner'])
 const VIEWER_ROLES = new Set([
-  'tenant_owner',
-  'tenant_admin',
-  'workspace_viewer',
-  'workspace_admin',
-  'workspace_owner',
-  'developer_external'
+  ...[...authorizationModel.permission_matrix.workspace, ...authorizationModel.permission_matrix.tenant]
+    .filter((entry) => entry.allowed_actions.includes('workspace.read')).map((entry) => entry.role),
+  'tenant_owner', 'tenant_admin', 'developer_external'
 ])
 
 function response(statusCode, body, headers = {}) {
@@ -45,7 +43,8 @@ function normalizeAuth(auth = {}, params = {}) {
     ...auth,
     tenantId: auth.tenantId ?? auth.tenant_id ?? null,
     workspaceId: pathWorkspaceId ?? authWorkspaceId ?? null,
-    workspaceMismatch: Boolean(pathWorkspaceId && authWorkspaceId && pathWorkspaceId !== authWorkspaceId),
+    workspaceMismatch: Boolean(pathWorkspaceId && (params.method === 'GET' && Array.isArray(auth.workspaceIds)
+      ? !auth.workspaceIds.includes(pathWorkspaceId) : authWorkspaceId && pathWorkspaceId !== authWorkspaceId)),
     actorId: auth.actorId ?? auth.actor_id ?? auth.subject ?? auth.sub ?? null,
     roles: parseRoles(auth)
   }
@@ -146,6 +145,14 @@ export async function main(params, overrides = {}) {
   const resolvedInternalClient = params.internalClient ?? overrides.internalClient ?? internalClient
 
   const authContext = normalizeAuth(auth, params)
+  const platformRead = auth.trustKind === 'platform' && method === 'GET' && /\/docs$/.test(path)
+    && ['superadmin', 'internal'].includes(authContext.actorType)
+  if (platformRead) {
+    const workspace = await db.query('SELECT id, tenant_id FROM workspaces WHERE id = $1', [authContext.workspaceId])
+    if (!workspace.rows[0]) return response(404, { code: 'WORKSPACE_NOT_FOUND', message: 'Workspace not found or inaccessible' })
+    authContext.tenantId = workspace.rows[0].tenant_id
+    authContext.workspaceMismatch = false
+  }
   const tenantRead = method === 'GET' && /\/docs$/.test(path)
     && !authContext.isServiceAccount && authContext.actorType !== 'service_account'
     && [undefined, 'user', 'tenant_owner', 'tenant_admin'].includes(authContext.actorType)
@@ -181,7 +188,7 @@ export async function main(params, overrides = {}) {
       }
     }
     if (method === 'GET' && /\/docs$/.test(path)) {
-      if (!hasRole(ctx.roles, VIEWER_ROLES)) {
+      if (!platformRead && !hasRole(ctx.roles, VIEWER_ROLES)) {
         return scopedResponse(403, { code: 'FORBIDDEN', message: 'Insufficient workspace access' }, { 'X-Correlation-Id': correlationId })
       }
 

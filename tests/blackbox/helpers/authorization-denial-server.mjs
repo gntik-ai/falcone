@@ -19,6 +19,7 @@ import { resolveWorkspaceForManage } from '../../../apps/control-plane/workspace
 import { createRuntimeCleanupRepository } from '../../../apps/control-plane/runtime-cleanup-repository.mjs';
 import { createMultiRealmVerifier } from '../../../apps/control-plane/jwt-verify.mjs';
 import { can } from '../../../apps/control-plane/model-authz.mjs';
+import { consoleRights } from '../../../apps/control-plane/console-rights.mjs';
 import { reserveHttpRequest } from '../../../packages/internal-contracts/src/http-idempotency.mjs';
 import { normalizeWorkspaceBinding } from '../../../packages/internal-contracts/src/workspace-binding.mjs';
 import { requestErrorForLog } from '../../../packages/internal-contracts/src/request-log.mjs';
@@ -82,12 +83,12 @@ export async function startDenialServer({ insert = null, extraRoutes = [], seed 
   // Handlers that b-handlers.mjs imports from sibling modules are passed in as
   // the real module exports; only declarations local to b-handlers.mjs are extracted.
   const localNames = ['getTenant', 'getWorkspace', 'listServiceAccountsHandler'];
-  const locals = new Function('store', 'listTenantUsers', 'resolveWorkspaceForManage', 'can', [
+  const locals = new Function('store', 'listTenantUsers', 'resolveWorkspaceForManage', 'can', 'consoleRights', [
     localSource.match(/^const ok = .*$/m)[0], localSource.match(/^const err = .*$/m)[0],
     ...['tenantOut', 'workspaceOut', 'canManageTenant', 'canManageTenantId',
       ...localNames].map((name) => declaration(localSource, name)),
     `return { getTenant, listTenantUsers, getWorkspace, listServiceAccounts: listServiceAccountsHandler };`
-  ].join('\n'))(store, listTenantUsers, resolveWorkspaceForManage, can);
+  ].join('\n'))(store, listTenantUsers, resolveWorkspaceForManage, can, consoleRights);
   const remap = (route) => ({ ...route,
     ...(route.module?.startsWith('/repo/') ? { module: fileURLToPath(new URL(`../../../${route.module.replace('/repo/', '')}`, import.meta.url)) } : {})
   });

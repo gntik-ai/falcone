@@ -82,7 +82,7 @@ test.each(['tenant_developer', 'tenant_viewer'])('shows a neutral empty descript
   vi.mocked(useConsoleContext).mockReturnValue({ ...context, workspaces: [] })
   vi.mocked(usePermissions).mockReturnValue(getConsolePermissions([role]))
   open()
-  expect(screen.getByText('This organization has no workspaces yet.')).toBeVisible()
+  expect(screen.getByText('You have no accessible workspaces.')).toBeVisible()
   expect(screen.queryByText('Create a workspace to get started.')).toBeNull()
 })
 test('translates known workspace states and preserves unknown states in Spanish', async () => {

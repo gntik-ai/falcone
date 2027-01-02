@@ -29,5 +29,15 @@ export async function listAccessibleTenants(options: {
 }
 
 export async function listAccessibleWorkspaces(tenantId: string): Promise<WorkspaceCollectionResponse> {
-  return listWorkspaces(tenantId)
+  const items: WorkspaceCollectionResponse['items'] = []
+  const cursors = new Set<string>()
+  let after: string | undefined
+  do {
+    const result = await listWorkspaces(tenantId, undefined, after)
+    items.push(...result.items)
+    after = result.page?.after ?? undefined
+    if (after && cursors.has(after)) throw new Error('Workspace pagination did not advance')
+    if (after) cursors.add(after)
+  } while (after)
+  return { items, page: { after: null } }
 }

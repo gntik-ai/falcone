@@ -197,7 +197,15 @@ for (const role of manifest.roles) for (const locale of ['es', 'en']) for (const
         await expect(overview(parity).getByRole('heading', { name: variant === '403' ? copy(parity).noAccess.title : copy(parity).error.title, exact: true })).toBeVisible();
         await expect(overview(parity).getByTestId('console-tenant-quota-summary')).toHaveCount(0);
         await expect(overview(parity).getByTestId('console-tenant-inventory-summary')).toHaveCount(0);
-        await expect(overview(parity).getByRole('button')).toHaveCount(0);
+        if (variant === '403') {
+          await expect(overview(parity).getByText(copy(parity).noAccess.description, { exact: true })).toBeVisible();
+          await expect(overview(parity).getByRole('button')).toHaveCount(0);
+        }
+        else {
+          const before = parity.network.requests.length;
+          await overview(parity).getByRole('button', { name: copy(parity).error.retry, exact: true }).click();
+          await expect.poll(() => parity.network.requests.length).toBeGreaterThan(before);
+        }
         await assertQuickLinks(parity);
         await check.assertAccessibility(parity);
         await check.assertResponsive(parity, width);

@@ -109,3 +109,51 @@ test('GET docs returns stale 200 body when assembler degrades upstream', async (
   assert.equal(result.statusCode, 200)
   assert.equal(result.body.stale, true)
 })
+
+for (const role of ['workspace_owner', 'workspace_admin', 'workspace_developer', 'workspace_operator', 'workspace_auditor', 'workspace_viewer', 'workspace_service_account', 'tenant_developer', 'tenant_viewer']) {
+  test(`${role} reads documentation only in its workspace memberships`, async () => {
+    const params = {
+      method: 'GET', path: '/v1/workspaces/wrk-1/docs',
+      auth: { tenantId: 'ten-1', workspaceIds: ['wrk-1'], actorId: 'member', roles: [role] }
+    }
+    const result = await main(params, { db: { query: async () => ({ rows: [], rowCount: 1 }) } });
+    assert.equal(result.statusCode, 200);
+    assert.equal(result.body.workspaceId, 'wrk-1');
+    const denied = await main({ ...params, path: '/v1/workspaces/wrk-other/docs' }, {
+      db: { query() { assert.fail('Denied reads must not query documentation'); } }
+    });
+    assert.equal(denied.statusCode, 403);
+    assert.equal(denied.body.workspaceId, undefined);
+    if (!['workspace_owner', 'workspace_admin'].includes(role)) {
+      const mutation = await main({ ...params, method: 'POST', path: '/v1/workspaces/wrk-1/docs/notes', body: { content: 'Note' } }, {
+        db: { query() { assert.fail('Read access must not permit writing notes'); } }
+      });
+      assert.equal(mutation.statusCode, 403);
+    }
+  });
+}
+
+test('a token belonging to another tenant cannot read documentation through the requested path', async () => {
+  const result = await main({
+    method: 'GET', path: '/v1/workspaces/wrk-1/docs',
+    auth: { tenantId: 'other-tenant', workspaceIds: ['other-workspace'], actorId: 'foreign-member', roles: ['workspace_developer'] }
+  }, { db: { query() { assert.fail('A foreign token must be refused before reading documentation'); } } });
+  assert.equal(result.statusCode, 403);
+  assert.deepEqual(Object.keys(result.body).sort(), ['code', 'message']);
+});
+
+test('a platform administrator resolves the documentation tenant from the persisted workspace', async () => {
+  const result = await main({
+    method: 'GET', path: '/v1/workspaces/wrk-1/docs',
+    auth: { trustKind: 'platform', actorId: 'platform-admin', actorType: 'superadmin', roles: ['platform_admin'] }
+  }, { db: { async query(sql, values) {
+    if (sql.includes('FROM workspaces')) {
+      assert.deepEqual(values, ['wrk-1']);
+      return { rows: [{ id: 'wrk-1', tenant_id: 'ten-1' }] };
+    }
+    return { rows: [], rowCount: 1 };
+  } } });
+  assert.equal(result.statusCode, 200);
+  assert.equal(result.body.tenantId, 'ten-1');
+  assert.equal(result.body.workspaceId, 'wrk-1');
+});

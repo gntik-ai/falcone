@@ -18,16 +18,16 @@ function Probe() {
 function mount() { return renderWithSession(<ConsoleContextProvider><Probe /></ConsoleContextProvider>) }
 let requests: ReturnType<typeof strictFetch>
 afterEach(() => { requests?.verify(); vi.unstubAllGlobals() })
-function routes() {
+function routes(role = 'tenant_developer') {
   requests = strictFetch({
     'GET /v1/tenants/t1': { tenantId: 't1', displayName: 'Tenant One' },
-    [`GET ${workspaceUrl('t1')}`]: { items: ['w1', 'w2', 'unassigned'].map(workspaceId => ({ workspaceId, tenantId: 't1', displayName: workspaceId })) },
+    [`GET ${workspaceUrl('t1')}`]: { items: ['w1', 'w2', 'unassigned'].map(workspaceId => ({ canOpen: workspaceId !== 'unassigned' || ['tenant_owner', 'tenant_admin'].includes(role), workspaceId, tenantId: 't1', displayName: workspaceId })) },
   })
 }
 
 test.each(roles)('%s loads its own organization without the platform collection', async (role) => {
   login([role], ['t1'], ['w1', 'w2'])
-  routes(); mount()
+  routes(role); mount()
   await screen.findByText('t1:null')
   expect(screen.getByLabelText('Available workspaces')).toHaveTextContent('w1,w2')
   if (['tenant_owner', 'tenant_admin'].includes(role)) expect(screen.getByLabelText('Available workspaces')).toHaveTextContent('unassigned')
@@ -80,7 +80,7 @@ test('the latest workspace survives reload and session replacement and is droppe
   await waitFor(() => expect(requests.mock.mock.calls.filter(([url]) => url === workspaceUrl('t1'))).toHaveLength(3))
   await screen.findByText('t1:w2')
   requests.verify()
-  requests = strictFetch({ [`GET ${workspaceUrl('t1')}`]: { items: ['w1', 'w3'].map(workspaceId => ({ workspaceId, tenantId: 't1', displayName: workspaceId })) } })
+  requests = strictFetch({ [`GET ${workspaceUrl('t1')}`]: { items: ['w1', 'w3'].map(workspaceId => ({ canOpen: true, workspaceId, tenantId: 't1', displayName: workspaceId })) } })
   fireEvent.click(screen.getByText('Reload workspaces'))
   await screen.findByText('t1:null')
 })
@@ -91,8 +91,8 @@ test.each([true, false])('route precedence and stored fallback with deliberate t
   sessionStorage.setItem(contextKey, JSON.stringify(snapshot))
   requests = strictFetch({
     [`GET ${tenantUrl}`]: { items: ['t1', 't2'].map(tenantId => ({ tenantId, displayName: tenantId })) },
-    [`GET ${workspaceUrl('t1')}`]: { items: ['a1', 'w2'].map(workspaceId => ({ workspaceId, tenantId: 't1', displayName: workspaceId })) },
-    [`GET ${workspaceUrl('t2')}`]: { items: ['b1', 'b2'].map(workspaceId => ({ workspaceId, tenantId: 't2', displayName: workspaceId })) },
+    [`GET ${workspaceUrl('t1')}`]: { items: ['a1', 'w2'].map(workspaceId => ({ canOpen: true, workspaceId, tenantId: 't1', displayName: workspaceId })) },
+    [`GET ${workspaceUrl('t2')}`]: { items: ['b1', 'b2'].map(workspaceId => ({ canOpen: true, workspaceId, tenantId: 't2', displayName: workspaceId })) },
   })
   const content = (route?: string) => <MemoryRouter><SessionProvider value={session}><ConsoleContextProvider routeWorkspaceId={route}><Probe /></ConsoleContextProvider></SessionProvider></MemoryRouter>
   const view = renderWithSession(<ConsoleContextProvider routeWorkspaceId="a1"><Probe /></ConsoleContextProvider>)
@@ -112,9 +112,50 @@ test.each([true, false])('route precedence and stored fallback with deliberate t
 
 test.each(['tenant_owner', 'tenant_admin'])('%s keeps every workspace with a workspace developer grant', async role => {
   login([role, 'workspace_developer'], ['t1'], ['w1'])
-  routes(); mount()
+  routes(role); mount()
   await screen.findByText('t1:null')
   expect(screen.getByLabelText('Available workspaces')).toHaveTextContent('w1,w2,unassigned')
   fireEvent.click(screen.getByText('Switch workspace'))
+  await screen.findByText('t1:w2')
+})
+
+
+test.each([
+  ['superadmin', true], ['tenant_admin', true], ['workspace_developer', true],
+  ['workspace_viewer', true], ['tenant_developer', false],
+] as const)('%s uses server access decisions and drops an inaccessible remembered workspace', async (role, canOpen) => {
+  login([role], ['t1'], [])
+  sessionStorage.setItem(contextKey, JSON.stringify({ userId: 'synthetic-user', tenantId: 't1', workspaceId: 'revoked', updatedAt: '2027-01-02' }))
+  requests = strictFetch({
+    [`GET ${tenantUrl}`]: { items: [{ tenantId: 't1', displayName: 'Tenant' }] },
+    'GET /v1/tenants/t1': { tenantId: 't1', displayName: 'Tenant' },
+    [`GET ${workspaceUrl('t1')}`]: { items: [
+      { workspaceId: 'revoked', displayName: 'Revoked', tenantId: 't1', canOpen: false },
+      { workspaceId: 'allowed', displayName: 'Allowed', tenantId: 't1', canOpen },
+    ] },
+  })
+  mount()
+  await screen.findByText(canOpen ? 't1:allowed' : 't1:null')
+  expect(screen.getByLabelText('Available workspaces').textContent).toBe(canOpen ? 'allowed' : '')
+  expect(JSON.parse(sessionStorage.getItem(contextKey)!).workspaceId).toBe(canOpen ? 'allowed' : null)
+})
+
+test('an inaccessible direct link preserves the remembered workspace for the next page without selecting it on the refused page', async () => {
+  const session = login(['workspace_developer'], ['t1'], ['w1', 'w2'])
+  sessionStorage.setItem(contextKey, JSON.stringify({ userId: 'synthetic-user', tenantId: 't1', workspaceId: 'w2', updatedAt: '2027-01-02' }))
+  requests = strictFetch({
+    'GET /v1/tenants/t1': { tenantId: 't1', displayName: 'Tenant' },
+    [`GET ${workspaceUrl('t1')}`]: { items: [
+      { workspaceId: 'w1', tenantId: 't1', displayName: 'Allowed', canOpen: true },
+      { workspaceId: 'w2', tenantId: 't1', displayName: 'Remembered', canOpen: true },
+      { workspaceId: 'denied', tenantId: 't1', displayName: 'Denied', canOpen: false },
+    ] },
+  })
+  const view = renderWithSession(<ConsoleContextProvider routeWorkspaceId="denied"><Probe /></ConsoleContextProvider>)
+  await screen.findByText('t1:null')
+  expect(screen.getByLabelText('Available workspaces').textContent).toBe('w1,w2')
+  expect(JSON.parse(sessionStorage.getItem(contextKey)!).workspaceId).toBe('w2')
+  expect(JSON.parse(localStorage.getItem(contextKey)!).workspaceId).toBe('w2')
+  view.rerender(<MemoryRouter><SessionProvider value={session}><ConsoleContextProvider><Probe /></ConsoleContextProvider></SessionProvider></MemoryRouter>)
   await screen.findByText('t1:w2')
 })

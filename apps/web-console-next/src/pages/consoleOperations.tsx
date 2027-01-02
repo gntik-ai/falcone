@@ -1,3 +1,4 @@
+import { PermissionRefusalState } from '../shell/WorkspaceRoleGate'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link as RouterLink } from 'react-router-dom'
@@ -64,7 +65,8 @@ function Operations() {
     paginationNav: () => t('pagination'), previous: t('previous'), next: t('next'), page: (page: number) => t('page', { page }),
   }
   const { workspaces } = useConsoleContext()
-  const userNames = useUserNames(true)
+  const { tenants } = useConsoleContext()
+  const userNames = useUserNames(tenants.find((tenant) => tenant.tenantId === activeTenantId)?.consoleRights?.users !== false)
   const columns: DataTableColumn<OperationSummary>[] = [
     { id: 'type', header: t('type'), sortable: false, accessor: (row) => row.operationType, cell: (row) => <Link render={<RouterLink to={`/console/operations/${encodeURIComponent(row.operationId)}`} />} tone="primary" underline="always" external={false} externalLabel="">{row.operationType}</Link> },
     { id: 'status', header: t('statusLabel'), sortable: false, cell: (row) => <OperationStatusBadge status={row.status} /> },
@@ -117,5 +119,7 @@ function Operations() {
 }
 export default function ConsoleOperationsPage() {
   const { i18n: language } = useTranslation('pages.console-operations-page')
-  return <I18nProvider locale={language.language}><LiveAnnouncer><Operations /></LiveAnnouncer></I18nProvider>
+  const context = useConsoleContext()
+  const allowed = context.tenants.find((tenant) => tenant.tenantId === context.activeTenantId)?.consoleRights?.operations !== false
+  return <I18nProvider locale={language.language}><LiveAnnouncer>{allowed ? <Operations /> : <PermissionRefusalState />}</LiveAnnouncer></I18nProvider>
 }

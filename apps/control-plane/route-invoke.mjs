@@ -24,7 +24,7 @@ export function authFrom(identity) {
     subject: identity.sub, sub: identity.sub, actorId: identity.sub,
     tenantId: identity.tenantId, workspaceId: identity.workspaceId, workspaceIds: identity.workspaceIds,
     privilegeDomains: identity.privilegeDomains,
-    actorType: identity.actorType, isServiceAccount: identity.isServiceAccount, roles, scopes: identity.scopes
+    trustKind: identity.trustKind, actorType: identity.actorType, isServiceAccount: identity.isServiceAccount, roles, scopes: identity.scopes
   };
 }
 export async function invokeRoute(route, handler, params, callerContext, identity, db, ensureSetClient = async () => {}) {

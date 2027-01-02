@@ -1,4 +1,5 @@
 {
+  "invalidDateRange": "La fecha desde debe ser anterior a la fecha hasta.",
   "title": "Historial de ejecuciones",
   "flows": "Flujos",
   "actions": "Acciones",

@@ -99,6 +99,13 @@ test.each([403, 500, 'network'] as const)('a tenant switch clears populated summ
     { method: 'GET', path: workspaceUrl('synthetic-tenant'), body: undefined },
     { method: 'GET', path: workspaceUrl('synthetic-other'), body: undefined },
   ])
+  if (status === 403) {
+    expect(screen.getByText('No tienes permiso para ver esto')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Reintentar' })).not.toBeInTheDocument()
+  } else {
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }))
+    await waitFor(() => expect(requests.mock.mock.calls.filter(([url]) => url === workspaceUrl('synthetic-other'))).toHaveLength(2))
+  }
 })
 
 test.each(['rejected', 'after-refresh', 'refresh-ok'])('delegates 401 refresh and login redirect to the shell: %s', async (variant) => {

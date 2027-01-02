@@ -1246,6 +1246,7 @@
         "role": "workspace_service_account",
         "allowed_actions": [
           "workspace.read",
+          "workspace.usage.read",
           "database.read",
           "database.write",
           "bucket.read",

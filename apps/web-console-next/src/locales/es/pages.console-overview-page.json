@@ -80,9 +80,10 @@
   },
   "noAccess": {
     "title": "Sin acceso a los resúmenes",
-    "description": "No tienes permiso para ver los resúmenes de la organización activa."
+    "description": "No tienes permiso para ver esto"
   },
   "error": {
+    "retry": "Reintentar",
     "title": "No se pudieron cargar los resúmenes",
     "message": "Comprueba tu conexión y vuelve a abrir la página."
   }

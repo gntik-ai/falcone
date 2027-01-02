@@ -152,3 +152,15 @@ test('unknown invoke modes keep throwing a server error', async () => {
   await assert.rejects(invokeRoute({ path: '/unknown', invoke: 'facade' }, () => {}, {}, null, identity, {}),
     error => error.statusCode === 500 && error.message.includes('unknown invoke facade'));
 });
+
+for (const claims of [
+  { roles: ['platform_admin'], actorType: 'superadmin' },
+  { roles: [], actorType: 'internal' }
+]) test(`tenant issuer cannot grant docs platform reads through ${claims.actorType}`, async () => {
+  const { main } = await import('../../packages/workspace-docs-service/actions/workspace-docs.mjs');
+  const result = await invokeRoute({ invoke: 'params-auth-overrides', deps: ['db'] }, main,
+    { method: 'GET', path: '/v1/workspaces/victim/docs', workspaceId: 'victim', tenantId: 'victim' }, null,
+    { sub: 'attacker', tenantId: 'attacker', trustKind: 'tenant', ...claims },
+    { query() { assert.fail('Tenant issuer must not read another tenant'); } });
+  assert.equal(result.statusCode, 403);
+});

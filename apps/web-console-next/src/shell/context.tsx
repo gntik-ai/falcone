@@ -140,12 +140,9 @@ export function ConsoleContextProvider({ children, routeWorkspaceId }: { childre
     if (selection !== latestSelection.current) return
     const token = ++workspaceToken.current
     const selectableTenants = tenants.filter((tenant) => tenant.state !== 'deleted')
-    const tenantManager = session.principal?.platformRoles?.some(role => ['tenant_owner', 'tenant_admin'].includes(role))
-    const membership = tenantManager ? [] : session.principal?.workspaceIds?.filter(Boolean) ?? []
     const load = async (tenantId: string) => {
       const result = await listAccessibleWorkspaces(tenantId)
-      // With no bindings, retain discovery so users can reach the workspace access explanation.
-      return result.items.filter((workspace) => !membership.length || membership.includes(workspace.workspaceId))
+      return result.items.filter((workspace) => workspace.canOpen !== false)
     }
     async function resolve() {
       setLoading(true)
@@ -155,13 +152,15 @@ export function ConsoleContextProvider({ children, routeWorkspaceId }: { childre
         let options: Workspace[] = []
         // A route change overrides storage; a deliberate tenant switch clears that override.
         if (routeId && selection?.route !== routeId) {
-          if (!membership.length || membership.includes(routeId)) {
-            for (const tenant of selectableTenants) {
-              const candidates = await load(tenant.tenantId)
-              if (token !== workspaceToken.current) return
-              if (candidates.some((workspace) => workspace.workspaceId === routeId)) {
-                tenantId = tenant.tenantId; workspaceId = routeId; options = candidates; break
-              }
+          for (const tenant of selectableTenants) {
+            const candidates = await load(tenant.tenantId)
+            if (token !== workspaceToken.current) return
+            if (candidates.some((workspace) => workspace.workspaceId === routeId)) {
+              tenantId = tenant.tenantId; workspaceId = routeId; options = candidates; break
+            }
+            // A denied direct link keeps the accessible menu in the current tenant.
+            if (tenant.tenantId === stored?.tenantId || selectableTenants.length === 1) {
+              tenantId = tenant.tenantId; options = candidates
             }
           }
         } else {
@@ -176,9 +175,14 @@ export function ConsoleContextProvider({ children, routeWorkspaceId }: { childre
           }
         }
         if (token !== workspaceToken.current) return
-        pickedWorkspace.current = { tenantId, workspaceId }
+        // A refused route has no active workspace, but must not erase a still-accessible selection.
+        const preferredWorkspace = pickedWorkspace.current?.tenantId === tenantId ? pickedWorkspace.current.workspaceId
+          : stored?.tenantId === tenantId ? stored.workspaceId : null
+        const rememberedWorkspaceId = routeId && !workspaceId && selection?.route !== routeId
+          && options.some((workspace) => workspace.workspaceId === preferredWorkspace) ? preferredWorkspace : workspaceId
+        pickedWorkspace.current = { tenantId, workspaceId: rememberedWorkspaceId }
         setTenant(tenantId); setWorkspace(workspaceId); setWorkspaces(options)
-        persist(userId, tenantId, workspaceId)
+        persist(userId, tenantId, rememberedWorkspaceId)
       } catch (cause) {
         if (token === workspaceToken.current) { setWorkspace(null); setWorkspaces([]); setError(contextError(cause)); tenantFailure.current = null }
       } finally { if (token === workspaceToken.current) setLoading(false) }

@@ -1,4 +1,5 @@
 {
   "title": "Sin acceso",
-  "description": "No tienes ningún rol en esta área de trabajo; un propietario o administrador de la organización puede asignarte uno."
+  "description": "No tienes ningún rol en esta área de trabajo; un propietario o administrador de la organización puede asignarte uno.",
+  "permissionRefused": "No tienes permiso para ver esto"
 }

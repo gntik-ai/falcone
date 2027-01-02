@@ -85,6 +85,7 @@ function fakePool({ rows = ALL_WORKSPACES } = {}) {
       }
       // listWorkspaces — ORDER BY created_at DESC LIMIT … with optional WHERE tenant_id = $3
       if (sql.includes('workspaces') && sql.includes('ORDER BY created_at')) {
+        assert.match(sql, /ORDER BY created_at DESC, id DESC LIMIT/);
         let out;
         if (sql.includes('WHERE tenant_id')) {
           // tenantId is param[2] (params[0]=limit, params[1]=offset, params[2]=tenantId)
@@ -93,7 +94,7 @@ function fakePool({ rows = ALL_WORKSPACES } = {}) {
           // Unscoped — returns all rows (represents the pre-fix footgun)
           out = rows;
         }
-        const withTotal = out.map((r) => ({ ...r, total: out.length }));
+        const withTotal = out.slice(params[1], params[1] + params[0]).map((r) => ({ ...r, total: out.length }));
         return { rows: withTotal };
       }
       return { rows: [] };
@@ -300,3 +301,48 @@ test('STORE-03: listWorkspaces({tenantId:"tenant-a"}) → only Tenant A rows, sc
   assert.equal(q.params[2], 'tenant-a',
     `expected params[2]==='tenant-a', got ${JSON.stringify(q.params[2])}`);
 });
+
+// List discovery is broader than membership; the server supplies the opening decision.
+const { canAccessWorkspace } = await import('../../apps/control-plane/workspace-authz.mjs');
+const { default: authorizationModel } = await import('../../packages/internal-contracts/src/authorization-model.json', { with: { type: 'json' } });
+for (const { role } of Object.values(authorizationModel.permission_matrix).flat()) {
+  for (const workspaceIds of [[], [WS_A.id]]) {
+    test(`workspace opening field agrees with authorization for ${role}, bindings ${workspaceIds.length}`, async () => {
+      const identity = { actorType: 'tenant_member', tenantId: WS_A.tenant_id, roles: [role], workspaceIds };
+      const response = await LOCAL_HANDLERS.listWorkspaces({ identity, query: {}, pool: fakePool() });
+      assert.equal(response.statusCode, 200);
+      assert.equal(response.body.items.length, 1);
+      assert.equal(Object.hasOwn(response.body.items[0], 'consoleRights'), false);
+      assert.equal(response.body.items[0].canOpen, canAccessWorkspace(identity,
+        { tenant_id: WS_A.tenant_id, workspace_id: WS_A.id }, ['workspace.read']));
+    });
+  }
+}
+for (const actorType of ['superadmin', 'internal']) {
+  test(`workspace opening field permits ${actorType} across tenants`, async () => {
+    const response = await LOCAL_HANDLERS.listWorkspaces({ identity: { actorType }, query: {}, pool: fakePool() });
+    assert.equal(response.body.items.length, 2);
+    assert.ok(response.body.items.every(item => item.canOpen === true));
+  });
+}
+
+
+test('workspace list advertises and follows pages without losing the access decision', async () => {
+  const pool = fakePool();
+  const first = await LOCAL_HANDLERS.listWorkspaces({ pool, identity: IDENTITY_SA, query: { 'page[size]': '1' } });
+  assert.equal(first.body.items[0].workspaceId, WS_A.id);
+  assert.equal(first.body.page.after, '1');
+  const second = await LOCAL_HANDLERS.listWorkspaces({ pool, identity: IDENTITY_SA,
+    query: { 'page[size]': '1', 'page[after]': first.body.page.after } });
+  assert.equal(second.body.items[0].workspaceId, WS_B.id);
+  assert.equal(second.body.page.after, null);
+  assert.equal(second.body.items[0].canOpen, true);
+});
+for (const query of [{ 'page[size]': '0' }, { 'page[size]': '1.5' }, { 'page[after]': '-1' }, { 'page[after]': 'invalid' }]) {
+  test(`workspace list rejects invalid pagination ${JSON.stringify(query)} before querying`, async () => {
+    const pool = fakePool();
+    const result = await LOCAL_HANDLERS.listWorkspaces({ pool, identity: IDENTITY_SA, query });
+    assert.equal(result.statusCode, 400);
+    assert.equal(pool._queries.length, 0);
+  });
+}

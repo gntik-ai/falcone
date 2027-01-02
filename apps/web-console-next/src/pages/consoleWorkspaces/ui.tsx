@@ -14,13 +14,13 @@ export function Empty({ title, description }: { title: ComponentProps<typeof Emp
   return <EmptyState icon={undefined} title={title} description={description} primaryAction={null} secondaryAction={null} titleAs="h2" bordered={false} className="min-w-0" />
 }
 export const createTitleKey = (status?: number) => status === 403 ? 'deniedTitle' : status === 404 ? 'notFoundTitle' : 'failureTitle'
-export const createMessageKey = (status?: number) => ({ 403: 'deniedDescription', 404: 'notFoundDescription', 409: 'conflict', 422: 'invalidData' } as Record<number, string>)[status ?? 0] ?? 'failureDescription'
+export const createMessageKey = (status?: number) => ({ 403: 'permissionRefused', 404: 'notFoundDescription', 409: 'conflict', 422: 'invalidData' } as Record<number, string>)[status ?? 0] ?? 'failureDescription'
 export const quotaTitleKey = (status?: number) => status === 403 ? 'quotaDenied' : status === 404 ? 'quotaNotFound' : 'quotaFailure'
 
 export function FailureView({ failure, quota, titleRef }: { failure: Failure; quota: boolean; titleRef?: (node: HTMLElement | null) => void }) {
   const { t } = useCopy()
   const titleText = t(quota ? quotaTitleKey(failure.status) : createTitleKey(failure.status))
-  const description = t(quota ? 'quotaFailureDescription' : createMessageKey(failure.status))
+  const description = t(failure.status === 403 ? 'permissionRefused' : quota ? 'quotaFailureDescription' : createMessageKey(failure.status))
   const title = <span ref={titleRef}>{titleText}</span>
   const technical = [failure.message, failure.code, failure.requestId].filter(Boolean).join('\n')
   return <div ref={(node) => titleRef?.(node?.querySelector('h2') ?? null)} className="min-w-0 space-y-4 wrap-anywhere">

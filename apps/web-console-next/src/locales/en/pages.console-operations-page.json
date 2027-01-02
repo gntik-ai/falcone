@@ -35,7 +35,7 @@
   "noResultsDescription": "Try different filters or clear them to see all operations.",
   "clearFilters": "Clear filters",
   "noAccess": "You do not have permission to view this page.",
-  "noAccessDescription": "You do not have permission to view operations for this organization.",
+  "noAccessDescription": "You don't have the right to see this",
   "notFound": "Operations unavailable.",
   "notFoundDescription": "The operations service could not be found.",
   "back": "Back to overview",

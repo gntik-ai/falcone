@@ -28,9 +28,10 @@ export function getTenant(tenantId: string, signal?: AbortSignal): Promise<{ ten
   return requestConsoleSessionJson<{ tenant?: Tenant } & Tenant>(`/v1/tenants/${tenantId}`, { signal })
 }
 
-export function listWorkspaces(tenantId: string, signal?: AbortSignal): Promise<WorkspaceCollectionResponse> {
+export function listWorkspaces(tenantId: string, signal?: AbortSignal, after?: string): Promise<WorkspaceCollectionResponse> {
   const searchParams = new URLSearchParams({ 'page[size]': '100', sort: 'displayName' })
   searchParams.set('filter[tenantId]', tenantId)
+  if (after) searchParams.set('page[after]', after)
   return requestConsoleSessionJson<WorkspaceCollectionResponse>(`/v1/workspaces?${searchParams.toString()}`, { signal })
 }
 

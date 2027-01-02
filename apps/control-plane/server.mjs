@@ -287,8 +287,8 @@ async function authenticate(headers) {
 }
 function callerContextFrom(identity, correlationId) {
   return {
-    actor: { id: identity.sub, type: identity.actorType, tenantId: identity.tenantId,
-      roles: identity.roles, scopes: identity.scopes },
+    actor: { id: identity.sub, trustKind: identity.trustKind, type: identity.actorType, tenantId: identity.tenantId,
+      roles: identity.roles, scopes: identity.scopes, workspaceIds: identity.workspaceIds },
     tenantId: identity.tenantId, workspaceId: identity.workspaceId, correlationId: correlationId ?? null
   };
 }

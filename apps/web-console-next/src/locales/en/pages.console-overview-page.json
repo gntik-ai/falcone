@@ -80,9 +80,10 @@
   },
   "noAccess": {
     "title": "No access to summaries",
-    "description": "You do not have permission to view the active organization summaries."
+    "description": "You don't have the right to see this"
   },
   "error": {
+    "retry": "Retry",
     "title": "Summaries could not be loaded",
     "message": "Check your connection and open the page again."
   }

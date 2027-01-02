@@ -38,5 +38,28 @@ export const loaderCases = [
     assert.equal(workspaces.searchParams.get('page[size]'), '100')
     assert.equal(workspaces.searchParams.get('sort'), 'displayName')
     assert.equal(workspaces.searchParams.get('filter[tenantId]'), 'synthetic-tenant')
+  })],
+  ['workspace loader follows every page and preserves server access decisions', () => withSession(async () => {
+    const { persistConsoleShellSession } = await import('@in-falcone/console-api/session')
+    const { listAccessibleWorkspaces } = await import('@in-falcone/console-api/loaders')
+    persistConsoleShellSession(loginSession())
+    const first = { workspaceId: 'denied', canOpen: false }
+    const second = { workspaceId: 'allowed', canOpen: true }
+    const requests = recordFetch(({ url }) => {
+      const cursor = new URL(url, 'https://synthetic.example.test').searchParams.get('page[after]')
+      return Response.json(cursor ? { items: [second], page: { after: null } }
+        : { items: [first], page: { after: 'next page' } })
+    })
+    assert.deepEqual(await listAccessibleWorkspaces('synthetic-tenant'), { items: [first, second], page: { after: null } })
+    assert.equal(requests.length, 2)
+    assert.equal(new URL(requests[1].url, 'https://synthetic.example.test').searchParams.get('page[after]'), 'next page')
+  })],
+  ['workspace loader refuses a repeated cursor rather than looping forever', () => withSession(async () => {
+    const { persistConsoleShellSession } = await import('@in-falcone/console-api/session')
+    const { listAccessibleWorkspaces } = await import('@in-falcone/console-api/loaders')
+    persistConsoleShellSession(loginSession())
+    const requests = recordFetch(() => Response.json({ items: [], page: { after: 'same' } }))
+    await assert.rejects(() => listAccessibleWorkspaces('synthetic-tenant'), /pagination did not advance/)
+    assert.equal(requests.length, 2)
   })]
 ]

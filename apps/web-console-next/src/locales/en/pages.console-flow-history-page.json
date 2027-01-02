@@ -1,4 +1,5 @@
 {
+  "invalidDateRange": "From must be before To.",
   "title": "Execution history",
   "flows": "Flows",
   "actions": "Actions",

@@ -1122,7 +1122,7 @@ export async function listWorkspaces(pool, { tenantId = null, allTenants = false
   const params = tenantId ? [limit, offset, tenantId] : [limit, offset];
   const { rows } = await pool.query(
     `SELECT id, tenant_id, slug, display_name, status, environment, created_at, created_by, COUNT(*) OVER() AS total
-       FROM workspaces ${where} ORDER BY created_at DESC LIMIT $1 OFFSET $2`, params);
+       FROM workspaces ${where} ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2`, params);
   return { items: rows.map(({ total, ...r }) => r), total: Number(rows[0]?.total ?? 0) };
 }
 export async function getWorkspace(pool, idOrSlug) {

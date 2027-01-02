@@ -41,7 +41,7 @@ function QuerySection({ name, query, children, loading }: {
   useEffect(() => { if (recovered.current && !query.error && !query.retrying) { heading.current?.focus(); recovered.current = false } }, [query.error, query.retrying])
   return <section className="min-w-0 space-y-3" aria-label={name}>
     <h2 ref={heading} tabIndex={-1} className="text-lg font-semibold focus-visible:outline-2 focus-visible:outline-focus-ring">{name}</h2>
-    {query.error?.status === 403 ? <EmptyState title={t('noAccess')} description={t('notFoundDescription')} titleAs="h3" primaryAction={<BackLink />} secondaryAction={null} /> : query.error ? <ErrorPanel
+    {query.error?.status === 403 ? <EmptyState title={t('noAccess')} description={t('permissionRefused')} titleAs="h3" primaryAction={<BackLink />} secondaryAction={null} /> : query.error ? <ErrorPanel
       title={t('errorTitle', { section: name })} message={t('errorMessage')} code={query.error.status ?? null}
       requestId={query.error.requestId ?? ''} details="" secondaryAction={null} titleAs="h3" announce={true}
       labels={{ title: t('errorTitle', { section: name }), message: t('errorMessage'), support: t('support'), retry: t('retry'), retrying: t('retrying'), retryingStatus: t('retryingStatus'), requestId: t('requestId'), copyRequestId: t('copyRequestId'), copied: t('copied'), requestIdCopied: t('copied'), details: t('details') }}
@@ -53,8 +53,8 @@ function QuerySection({ name, query, children, loading }: {
 function OperationDetail({ operationId }: { operationId?: string }) {
   const { t, i18n: language } = useTranslation('operationDetail')
   const locale = language.language
-  const { workspaces, tenants } = useConsoleContext()
-  const userNames = useUserNames(true)
+  const { workspaces, tenants, activeTenantId } = useConsoleContext()
+  const userNames = useUserNames(tenants.find((tenant) => tenant.tenantId === activeTenantId)?.consoleRights?.users !== false)
   const navigate = useNavigate()
   const [tab, setTab] = useState('logs')
   const [offset, setOffset] = useState(0)
@@ -93,7 +93,7 @@ function OperationDetail({ operationId }: { operationId?: string }) {
     labels={{ title: t('title'), description: t('description'), moreActions: t('sections'), sections: t('sections') }} />
   if (notFound || detail.error?.status === 403) return <Page width="default" header={header} actions={null} actionBar={null} className="operation-detail min-w-0 wrap-anywhere">
     {detail.error?.status === 403
-      ? <EmptyState title={t('noAccess')} description={t('notFoundDescription')} primaryAction={<BackLink />} secondaryAction={null} titleAs="h2" bordered={false} />
+      ? <EmptyState title={t('noAccess')} description={t('permissionRefused')} primaryAction={<BackLink />} secondaryAction={null} titleAs="h2" bordered={false} />
       : <NotFoundEmpty title={t('notFound')} description={t('notFoundDescription')} action={<BackLink />} titleAs="h2" bordered={false} />}
   </Page>
   const finished = result.data?.completedAt

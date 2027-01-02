@@ -15,6 +15,7 @@
     "workspace": "Active workspace",
     "selectTenant": "Select an organization",
     "noTenants": "No organizations",
+    "noWorkspaces": "You have no accessible workspaces.",
     "selectWorkspace": "Select a workspace",
     "groups": {
       "main": "Main",
