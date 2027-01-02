@@ -11,6 +11,13 @@ export interface NodeStatusSnapshot {
   error?: { message: string; code?: string; stack?: string } | null
 }
 
+// Keep a worker's message when a later engine event only repeats its code.
+export function mergeStepError(previous: NodeStatusSnapshot['error'], incoming: { message?: string; code?: string; stack?: string } | null | undefined): NodeStatusSnapshot['error'] {
+  if (!incoming) return previous ?? null
+  const message = incoming.message ?? (incoming.code && incoming.code === previous?.code ? previous.message : undefined) ?? incoming.code ?? 'Step failed'
+  return { ...incoming, message }
+}
+
 // A step failure carries its code in `code`, or as the whole message.
 export function stepErrorCode(error: { message: string; code?: string } | null): string | null {
   return [error?.code, error?.message].find((value) => typeof value === 'string' && /^[A-Z][A-Z0-9_]*$/.test(value)) ?? null

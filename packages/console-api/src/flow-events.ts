@@ -9,7 +9,7 @@ export interface FlowNodeStatusEvent {
   attemptNumber?: number
   startedAt?: string | null
   completedAt?: string | null
-  error?: { message: string; stack?: string } | null
+  error?: { message?: string; code?: string; stack?: string } | null
 }
 export interface FlowLogLineEvent {
   type: 'log-line'

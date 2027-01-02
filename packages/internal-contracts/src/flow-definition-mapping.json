@@ -5,7 +5,7 @@
   "schemaId": "flow-definition",
   "errorCodes": [
     { "code": "FLW-E001", "rule": "Node IDs MUST be unique within the flow document", "kind": "graph", "seam": null },
-    { "code": "FLW-E002", "rule": "The node graph MUST be acyclic (no cycle reachable via next, branches, steps, or arm edges)", "kind": "graph", "seam": null },
+    { "code": "FLW-E002", "rule": "The node graph MUST be acyclic (no cycle reachable via next, onError, branches, steps, or arm edges)", "kind": "graph", "seam": null },
     { "code": "FLW-E003", "rule": "Every node ID referenced in an edge MUST exist in the nodes array", "kind": "graph", "seam": null },
     { "code": "FLW-E004", "rule": "Every sub-flow node's flowId + flowVersion reference MUST be resolvable at validation time when a resolver is provided", "kind": "reference", "seam": "resolveSubFlow" },
     { "code": "FLW-E005", "rule": "Expression strings MUST be parseable by the configured expression engine", "kind": "expression", "seam": "expressionEngine" },

@@ -22,10 +22,11 @@ export function nativeEventFrame(source, nodeStatus) {
     'task.scheduled': 'scheduled', 'task.failed': 'failed', 'task.retry_scheduled': 'retrying', 'task.completed': 'completed' }[event.kind];
   if (event.kind === 'log-line' || (event.kind === 'unknown' && typeof event.message === 'string')) return { type: 'log-line', id: String(event.sequence), nodeId: event.nodeId, level: event.level ?? 'info', message: event.message ?? '', timestamp: event.at ?? null };
   if (!event.nodeId || !status) return null;
+  // Preserve an absent message so live consumers can retain an earlier worker message.
   return { type: 'node-status', id: String(event.sequence), nodeId: event.nodeId, status, attemptNumber: event.attempt ?? 1,
     startedAt: event.kind === 'node.started' || event.kind === 'task.scheduled' ? event.at ?? null : null,
     completedAt: ['node.ended', 'task.failed', 'task.completed'].includes(event.kind) ? event.at ?? null : null,
-    ...(event.error ? { error: normaliseError(event.error) } : {}) };
+    ...(event.error ? { error: typeof event.error === 'object' ? { ...event.error } : normaliseError(event.error) } : {}) };
 }
 
 function normaliseError(error) {
@@ -41,7 +42,10 @@ export function nativeNodes(nodes, events, runError) {
       const frame = nativeEventFrame({ ...event, nodeId: node.nodeId });
       if (Object.hasOwn(event, 'input')) input = event.input;
       if (Object.hasOwn(event, 'output') || Object.hasOwn(event, 'result')) output = event.output ?? event.result;
-      if (event.error) error = normaliseError(event.error);
+      if (event.error) {
+        const message = event.error.code && event.error.code === error?.code && event.error.message == null ? error.message : undefined;
+        error = normaliseError(message == null ? event.error : { ...event.error, message });
+      }
       if (event.operationId) operationId = event.operationId;
       if (!frame) continue;
       const number = event.attempt ?? attempts.at(-1)?.attemptNumber ?? 1;

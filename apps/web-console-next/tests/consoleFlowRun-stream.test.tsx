@@ -1,9 +1,10 @@
 import { StrictMode } from 'react'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, renderHook, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { buildConsoleRefreshSessionFixture } from '@in-falcone/console-api/fixtures'
 import { readConsoleShellSession } from '@in-falcone/console-api/session'
+import { useFlowRunStream } from '../src/pages/consoleFlowRun/stream'
 import ConsoleFlowRunPage from '../src/pages/consoleFlowRun'
 import { eventsPath, executionPath, executionVariants, flowPath, flowRecord, frame, sse } from './parity/pages/console-flow-run-page.manifest'
 import { animations, openStream, sseResponse } from './consoleFlowRun-support'
@@ -186,4 +187,17 @@ test.each(['en', 'es'] as const)('item progress refreshes loop details without c
   expect(statusOf('loop')).toBe('started')
   expect(context.announce.mock.calls).toHaveLength(announcements)
   stream.end()
+})
+
+test.each(['PAYMENT_FAILED', 'OTHER_FAILURE'])('live errors retain a message only for the same code: %s', async code => {
+  const stream = openStream()
+  setup('running', { [`GET ${eventsPath}`]: () => stream.response })
+  const { result, unmount } = renderHook(() => useFlowRunStream({ workspaceId: 'synthetic-workspace', executionId: 'e1', enabled: true, onStatusChange: vi.fn() }))
+  await waitFor(() => expect(eventCalls()).toHaveLength(1))
+  await act(async () => { stream.push(frame('1', 'node-status', { nodeId: 'pay', status: 'failed', error: { code: 'PAYMENT_FAILED', message: 'Payment declined' } })) })
+  await waitFor(() => expect(result.current.nodeStatuses.get('pay')?.error?.message).toBe('Payment declined'))
+  await act(async () => { stream.push(frame('2', 'node-status', { nodeId: 'pay', status: 'failed', error: { code } })) })
+  await waitFor(() => expect(result.current.nodeStatuses.get('pay')?.error?.code).toBe(code))
+  expect(result.current.nodeStatuses.get('pay')?.error?.message).toBe(code === 'PAYMENT_FAILED' ? 'Payment declined' : code)
+  unmount()
 })
