@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom'
 import { afterEach, expect, test } from 'vitest'
-import { buildTenantCollectionFixture } from '@in-falcone/console-api/fixtures'
+import { buildTenantCollectionFixture, buildWorkspaceFixture } from '@in-falcone/console-api/fixtures'
 import { readConsoleShellSession } from '@in-falcone/console-api/session'
 import { ConsoleContextProvider, useConsoleContext } from '../src/shell/context'
 import { SessionProvider } from '../src/shell/session'
@@ -12,7 +12,7 @@ import copy from '../src/locales/es/workspace-access.json'
 import dashboardCopy from '../src/locales/es/pages.console-workspace-dashboard-page.json'
 import docsCopy from '../src/locales/es/pages.console-docs-page.json'
 import realtimeCopy from '../src/locales/es/pages.console-realtime-page.json'
-import { login, strictFetch } from './shell-support'
+import { login, strictFetch, workspaceUrl } from './shell-support'
 
 let requests: ReturnType<typeof strictFetch>
 afterEach(() => requests?.verify())
@@ -35,6 +35,11 @@ for (const [suffix, endpoint, Component, title] of [
     const url = `/v1/workspaces/unassigned-workspace/${endpoint}`
     requests = strictFetch({
       [`GET /v1/tenants/${tenant.tenantId}`]: tenant,
+      'GET /v1/tenant/effective-capabilities': { capabilities: { realtime: true } },
+      [`GET ${workspaceUrl(tenant.tenantId)}`]: {
+        items: [{ ...buildWorkspaceFixture(), workspaceId: 'other-workspace', canOpen: true }],
+        page: { after: null },
+      },
       [`GET ${url}`]: () => Response.json({}, { status }),
     })
     render(<MemoryRouter initialEntries={[`/console/workspaces/unassigned-workspace${suffix}`]}>
