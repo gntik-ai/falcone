@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { streamFlowExecutionEvents, type FlowExecutionEvent } from '@in-falcone/console-api'
-import type { NodeStatusSnapshot } from './status'
+import { mergeStepError, type NodeStatusSnapshot } from './status'
 
 // 'connecting': no response yet. 'live': the events request is open. 'reconnecting': the
 // connection dropped or failed and the client is retrying. 'unavailable': the client gave up.
@@ -96,7 +96,7 @@ export function useFlowRunStream({ workspaceId, executionId, enabled, onStatusCh
             attemptNumber: frame.attemptNumber ?? previous?.attemptNumber ?? 1,
             startedAt: frame.startedAt ?? previous?.startedAt ?? null,
             completedAt: frame.completedAt ?? previous?.completedAt ?? null,
-            error: frame.error ?? previous?.error ?? null,
+            error: mergeStepError(previous?.error, frame.error),
           }
           latest.current = new Map(latest.current).set(frame.nodeId, snapshot)
           setNodeStatuses(latest.current)

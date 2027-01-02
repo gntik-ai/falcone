@@ -34,7 +34,7 @@ import { parse as celParse } from './cel-parser.mjs';
  */
 export const FLOW_VALIDATION_ERROR_CODES = Object.freeze({
   'FLW-E001': 'Node IDs MUST be unique within the flow document',
-  'FLW-E002': 'The node graph MUST be acyclic (no cycle reachable via next, branches, steps, or arm edges)',
+  'FLW-E002': 'The node graph MUST be acyclic (no cycle reachable via next, onError, branches, steps, or arm edges)',
   'FLW-E003': 'Every node ID referenced in an edge MUST exist in the nodes array',
   'FLW-E004': "Every sub-flow node's flowId + flowVersion reference MUST be resolvable at validation time when a resolver is provided",
   'FLW-E005': 'Expression strings MUST be parseable by the configured expression engine',

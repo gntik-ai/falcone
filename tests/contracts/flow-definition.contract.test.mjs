@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import Ajv from 'ajv';
-import { validateFlowDefinition } from '../../packages/internal-contracts/src/flow-definition-validator.mjs';
+import { FLOW_VALIDATION_ERROR_CODES, validateFlowDefinition } from '../../packages/internal-contracts/src/flow-definition-validator.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const SRC = resolve(__dirname, '../../packages/internal-contracts/src');
@@ -175,10 +175,11 @@ test('flow-definition: canvasMetadata is optional and free-form', () => {
 
 test('flow-definition-mapping: carries all nine error codes bound to the schema', () => {
   assert.equal(mapping.schemaId, schema.$id);
+  assert.equal(mapping.errorCodes.find(({ code }) => code === 'FLW-E002').rule, FLOW_VALIDATION_ERROR_CODES['FLW-E002']);
   const bindings = mapping.errorCodes.map(({ code, rule, kind }) => [code, rule, kind]);
   assert.deepEqual(bindings.slice(0, 9), [
     ['FLW-E001', 'Node IDs MUST be unique within the flow document', 'graph'],
-    ['FLW-E002', 'The node graph MUST be acyclic (no cycle reachable via next, branches, steps, or arm edges)', 'graph'],
+    ['FLW-E002', 'The node graph MUST be acyclic (no cycle reachable via next, onError, branches, steps, or arm edges)', 'graph'],
     ['FLW-E003', 'Every node ID referenced in an edge MUST exist in the nodes array', 'graph'],
     ['FLW-E004', "Every sub-flow node's flowId + flowVersion reference MUST be resolvable at validation time when a resolver is provided", 'reference'],
     ['FLW-E005', 'Expression strings MUST be parseable by the configured expression engine', 'expression'],

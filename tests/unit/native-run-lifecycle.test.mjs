@@ -679,3 +679,24 @@ for (const [label, outcome, targetStatus, runError, expectedHandled] of [
   assert.deepEqual(read.body.definition, definition);
   assert.deepEqual(read.body.result, outcome === 'succeeded' ? { notified: true } : null);
 });
+
+for (const code of ['PAYMENT_FAILED', 'OTHER_FAILURE']) {
+  test(`native handled failure retains its message only for the same code: ${code}`, () => {
+    const history = [
+      { sequence: 1, kind: 'task.failed', nodeId: 'pay', error: { code: 'PAYMENT_FAILED', message: 'Payment declined' } },
+      { sequence: 2, kind: 'node.ended', nodeId: 'pay', error: { code, nodeId: 'pay' } },
+    ];
+    const [node] = nativeNodes([{ nodeId: 'pay', status: 'failed' }], history);
+    assert.deepEqual(nativeEventFrame(history[1]).error, { code, nodeId: 'pay' });
+    assert.equal(node.error.code, code);
+    assert.equal(node.error.message, code === 'PAYMENT_FAILED' ? 'Payment declined' : code);
+  });
+}
+
+test('native error merging honors an explicit later message', () => {
+  const [node] = nativeNodes([{ nodeId: 'pay', status: 'failed' }], [
+    { kind: 'task.failed', nodeId: 'pay', error: { code: 'PAYMENT_FAILED', message: 'Payment declined' } },
+    { kind: 'node.ended', nodeId: 'pay', error: { code: 'PAYMENT_FAILED', message: 'New explanation' } },
+  ]);
+  assert.equal(node.error.message, 'New explanation');
+});

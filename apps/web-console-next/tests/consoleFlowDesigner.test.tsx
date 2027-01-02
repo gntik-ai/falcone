@@ -1077,3 +1077,16 @@ test('consecutive typing in one field uses one document undo entry', async () =>
   fireEvent.click(screen.getByRole('button', { name: en.undo }))
   expect(screen.getByRole('combobox', { name: en.ifStepFails })).toHaveValue('')
 })
+
+test('expression help excludes the selected step and keeps other error exits', async () => {
+  await i18n.changeLanguage('es')
+  const definition = structuredClone(flowRecord.definition!)
+  definition.nodes.find(node => node.id === 'task')!.onError = { next: 'subflow' }
+  definition.nodes.find(node => node.id === 'subflow')!.onError = { next: 'wait' }
+  setup({ [`GET ${flowPath}`]: { ...flowRecord, definition } })
+  open(); await ready()
+  fireEvent.click(screen.getByRole('button', { name: `${es.nodeTypes.task}: synthetic-task` }))
+  const options = [...document.querySelectorAll('datalist option')].map(option => option.getAttribute('value'))
+  expect(options).not.toContain('${nodes.task.error.code}')
+  expect(options).toContain('${nodes.subflow.error.code}')
+})
