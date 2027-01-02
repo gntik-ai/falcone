@@ -77,6 +77,7 @@
   "copied": "Identificador copiado",
   "details": "Detalles",
   "loadingDescription": "Consultando ejecuciones del flujo seleccionado.",
+  "dateFilterLabel": "{label} ({timeZone})",
   "dateTimeZone": "Las fechas usan tu zona horaria: {timeZone}.",
   "startAttribution": "{source} · por {actor}",
   "you": "tú",
