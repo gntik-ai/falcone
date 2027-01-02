@@ -19,6 +19,7 @@ export interface ApiError {
   // FLOW_VALIDATION_FAILED carries `errors: [{ code, nodeId, message }]`). Preserved
   // verbatim so callers can map them back onto UI elements (e.g. canvas nodes).
   errors?: JsonValue
+  stepIds?: string[]
 }
 
 export interface JsonRequestOptions {
@@ -115,6 +116,7 @@ function normalizeApiError(payload: unknown, fallbackError: ApiError): ApiError 
     resource: maybeError.resource,
     errors: Array.isArray((maybeError as { errors?: unknown }).errors)
       ? ((maybeError as { errors?: JsonValue }).errors)
-      : undefined
+      : undefined,
+    stepIds: Array.isArray(maybeError.stepIds) && maybeError.stepIds.every(id => typeof id === 'string') ? maybeError.stepIds : undefined
   }
 }

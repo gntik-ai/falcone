@@ -116,7 +116,7 @@ Workspace-scoped workflow definition, schedule, execution, event, and trigger ma
 | GET | `/v1/flows/workspaces/{workspaceId}/flows/{flowId}/executions` | workspace | flow_execution | List flow executions |
 | GET | `/v1/flows/workspaces/{workspaceId}/flows/{flowId}/executions/{executionId}` | workspace | flow_execution | Get flow execution |
 | POST | `/v1/flows/workspaces/{workspaceId}/flows/{flowId}/executions/{executionId}/cancellations` | workspace | flow_execution | Cancel flow execution |
-| POST | `/v1/flows/workspaces/{workspaceId}/flows/{flowId}/executions/{executionId}/retries` | workspace | flow_execution | Retry flow execution |
+| POST | `/v1/flows/workspaces/{workspaceId}/flows/{flowId}/executions/{executionId}/retries` | workspace | flow_execution | Retry or continue a flow execution |
 | POST | `/v1/flows/workspaces/{workspaceId}/flows/{flowId}/executions/{executionId}/signals/{signalName}` | workspace | flow_execution | Signal flow execution |
 | GET | `/v1/flows/workspaces/{workspaceId}/flows/{flowId}/schedule` | workspace | flow_schedule | Get flow schedule |
 | POST | `/v1/flows/workspaces/{workspaceId}/flows/{flowId}/schedule/pause` | workspace | flow_schedule | Pause flow schedule |

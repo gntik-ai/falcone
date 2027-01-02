@@ -1,0 +1,91 @@
+{
+  "source": "falcone-workflow@0d48a35 packages/engine-api/openapi/run-controls.yaml",
+  "schemas": {
+    "RerunRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "idempotencyKey"
+      ],
+      "properties": {
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "from": {
+          "type": "string",
+          "enum": [
+            "failed"
+          ],
+          "description": "Continue a failed root run; omitting this starts from the beginning."
+        },
+        "repeatUnknown": {
+          "type": "boolean",
+          "description": "Explicit consent to repeat begun steps whose outcomes are unknown. Meaningful only with from=failed; ignored when from is omitted, including for idempotency comparisons."
+        }
+      }
+    },
+    "RerunReceipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "runId",
+        "acceptance",
+        "rerunOf"
+      ],
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "acceptance": {
+          "type": "string",
+          "enum": [
+            "accepted"
+          ]
+        },
+        "rerunOf": {
+          "type": "string",
+          "minLength": 1
+        },
+        "resumedFrom": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "RerunUnavailable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "enum": [
+            "rerun_unavailable",
+            "run_not_failed",
+            "child_run",
+            "state_unavailable",
+            "start_request_unavailable",
+            "unsupported_plan",
+            "outcome_unknown",
+            "idempotency_conflict"
+          ]
+        },
+        "stepIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  }
+}

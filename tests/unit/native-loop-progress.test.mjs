@@ -117,3 +117,24 @@ test('loop children normalize every engine node status', () => {
     assert.equal(progress.items[0].status, expected, status);
   }
 });
+
+test('continued loop items retain their reused output and original times', () => {
+  const progress = nativeLoopProgress({ nodeId: 'loop', status: 'started' }, [], [
+    { parentNodeId: 'loop', itemIndex: 0, status: 'done', reused: true, output: { token: '***' }, startedAt: '2027-01-01T10:00:00Z', endedAt: '2027-01-01T10:01:00Z' },
+    { parentNodeId: 'loop', itemIndex: 1, status: 'ready' },
+  ]);
+  assert.equal(progress.done, 1);
+  assert.deepEqual(progress.items[0], { index: 0, status: 'completed', result: { token: '***' }, error: null, reused: true, startedAt: '2027-01-01T10:00:00Z', endedAt: '2027-01-01T10:01:00Z' });
+  assert.equal(progress.items[1].reused, undefined);
+});
+
+test('engine item closures distinguish aborted and unfinished items from completed items', () => {
+  const progress = nativeLoopProgress({ nodeId: 'm', status: 'failed' }, [
+    { parentNodeId: 'm', itemIndex: 0, engineItem: true, kind: 'node.started' },
+    { parentNodeId: 'm', itemIndex: 0, engineItem: true, kind: 'node.ended', output: null },
+    { parentNodeId: 'm', itemIndex: 1, engineItem: true, kind: 'node.started' },
+    { parentNodeId: 'm', itemIndex: 1, engineItem: true, kind: 'node.ended' },
+    { parentNodeId: 'm', itemIndex: 2, engineItem: true, kind: 'node.started' },
+  ]);
+  assert.deepEqual(progress.items.map(item => item.status), ['completed', 'skipped', 'started']);
+});

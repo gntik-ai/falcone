@@ -64219,6 +64219,10 @@
                                 "description": "False when the caller does not match, or current roles cannot be checked. The decision route always checks again."
                               }
                             }
+                          },
+                          "reused": {
+                            "type": "boolean",
+                            "description": "Taken over from the source run, including its output, decision and original times."
                           }
                         }
                       }
@@ -64226,6 +64230,49 @@
                     "triggerType": {
                       "type": "string",
                       "description": "Recorded start source, or unknown for an older run."
+                    },
+                    "continuedFrom": {
+                      "type": "string"
+                    },
+                    "continuations": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "resumedFrom": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Steps restarted by the engine; kept steps have reused=true."
+                    },
+                    "continuationPreview": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "kept",
+                        "restarted"
+                      ],
+                      "properties": {
+                        "kept": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "restarted": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "description": "Estimate derived from the saved nodes. The accepted engine receipt remains authoritative."
+                    },
+                    "definition": {
+                      "type": "object",
+                      "description": "Pinned flow definition for native control-flow and continued runs, including when a newer version is published."
                     }
                   }
                 }
@@ -64582,7 +64629,7 @@
     "/v1/flows/workspaces/{workspaceId}/flows/{flowId}/executions/{executionId}/retries": {
       "post": {
         "operationId": "retryFlowExecution",
-        "summary": "Retry flow execution",
+        "summary": "Retry or continue a flow execution",
         "tags": [
           "Flows"
         ],
@@ -64667,6 +64714,16 @@
                     },
                     "status": {
                       "const": "Running"
+                    },
+                    "continued": {
+                      "const": true
+                    },
+                    "resumedFrom": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
                     }
                   }
                 }
@@ -64674,11 +64731,42 @@
             }
           },
           "400": {
-            "description": "Invalid request (INVALID_JSON, FLOW_DEFINITION_INVALID, INVALID_KEY_TYPE, SCOPE_EXCEEDS_KEY_TYPE or PLAN_REJECTED).",
+            "description": "Invalid continuation options or RUN_CONTINUATION_UNSUPPORTED: the engine refused continuation; no run was started.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "INVALID_WORKFLOW_REQUEST",
+                            "RUN_CONTINUATION_UNSUPPORTED"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "stepIds": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        }
+                      }
+                    }
+                  ]
                 }
               }
             }
@@ -64714,11 +64802,46 @@
             }
           },
           "409": {
-            "description": "Request conflicts with current resource state (EXECUTION_NOT_RUNNING or UNIQUE_VIOLATION).",
+            "description": "Continuation refused: RUN_NOT_FAILED, RUN_IS_CHILD, RUN_NOT_RESUMABLE or RUN_OUTCOME_UNKNOWN (stepIds identifies effects that may have happened). Idempotency conflicts retain their existing codes.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "RUN_NOT_FAILED",
+                            "RUN_IS_CHILD",
+                            "RUN_NOT_RESUMABLE",
+                            "RUN_OUTCOME_UNKNOWN",
+                            "WORKFLOW_START_CONFLICT",
+                            "WORKFLOW_RERUN_UNAVAILABLE"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "stepIds": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        }
+                      }
+                    }
+                  ]
                 }
               }
             }
@@ -64806,7 +64929,44 @@
           "temporal",
           "postgresql"
         ],
-        "x-required-action": "flow.run"
+        "x-required-action": "flow.run",
+        "requestBody": {
+          "required": false,
+          "description": "Omit the body to run every step again. Continue a failed root run using its pinned version with from=failed; repeatUnknown defaults to false and requires from. Refusals start nothing.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "enum": [
+                      "failed"
+                    ]
+                  },
+                  "repeatUnknown": {
+                    "type": "boolean"
+                  }
+                },
+                "anyOf": [
+                  {
+                    "required": [
+                      "from"
+                    ]
+                  },
+                  {
+                    "not": {
+                      "required": [
+                        "repeatUnknown"
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
       }
     },
     "/v1/flows/workspaces/{workspaceId}/flows/{flowId}/executions/{executionId}/signals/{signalName}": {

@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { formatStepId } from '../src/pages/consoleFlowRun/formatStepId'
 import ConsoleFlowRunPage from '../src/pages/consoleFlowRun'
 import { PAYLOAD_DISPLAY_CAP, renderCappedPayload } from '../src/pages/consoleFlowRun/status'
 import { cancelPath, executionPath, executionVariants, eventsPath, flowPath, flowRecord, retryPath, signalPath, sse } from './parity/pages/console-flow-run-page.manifest'
@@ -570,4 +571,142 @@ test.each(['en', 'es'] as const)('announces the handled path when a live reload 
   const message = copy.handledStatusChanged.replace('{node}', 'start').replace('{next}', 'done')
   expect(await screen.findByText(message)).toBeInTheDocument()
   expect(screen.getAllByText(message)).toHaveLength(1)
+})
+
+test.each(['en', 'es'] as const)('continuation has two named confirmations and sends explicit consent only after the second in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'en' ? en : es
+  let attempt = 0
+  setup('failed', { [`POST ${retryPath}`]: () => ++attempt === 1
+    ? Response.json({ code: 'RUN_OUTCOME_UNKNOWN', message: 'Unknown', stepIds: ['pay', '["map","loop",1]'] }, { status: 409 })
+    : Response.json({ executionId: 'continued', status: 'Running' }),
+    'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/executions/continued': executionVariants.completed })
+  open(); await ready()
+  const buttons = within(screen.getByTestId('run-action-toolbar')).getAllByRole('button')
+  expect(buttons[0]).toHaveTextContent(copy.actions.continue)
+  expect(buttons[1]).toHaveTextContent(copy.actions.retry)
+  fireEvent.click(buttons[0])
+  let dialog = await screen.findByRole('alertdialog')
+  expect(dialog).toHaveAccessibleName(copy.dialog.continue.title)
+  expect(dialog).toHaveTextContent(copy.keptSteps.split('{')[0])
+  expect(dialog).toHaveTextContent(copy.restartSteps.split('{')[0])
+  fireEvent.click(screen.getByTestId('confirm-action-confirm'))
+  await waitFor(() => expect(screen.getByRole('alertdialog')).toHaveAccessibleName(copy.dialog.unknown.title))
+  dialog = screen.getByRole('alertdialog')
+  expect(dialog).toHaveTextContent(locale === 'en' ? 'pay, loop, item 1' : 'pay, loop, elemento 1')
+  expect(calls().filter(call => call.method === 'POST').map(call => call.body)).toEqual([{ from: 'failed', repeatUnknown: false }])
+  fireEvent.click(within(dialog).getByTestId('confirm-action-confirm'))
+  await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/runs/continued'))
+  expect(calls().filter(call => call.method === 'POST').map(call => call.body)).toEqual([{ from: 'failed', repeatUnknown: false }, { from: 'failed', repeatUnknown: true }])
+  const keys = requests.mock.mock.calls.filter(([url, init]) => String(url) === retryPath && init?.method === 'POST').map(([, init]) => new Headers(init?.headers).get('Idempotency-Key'))
+  expect(keys[0]).toBeTruthy(); expect(keys[1]).toBeTruthy(); expect(keys[0]).not.toBe(keys[1])
+})
+
+test('continued runs show source, continuation links and kept output with original attempt times', async () => {
+  await i18n.changeLanguage('en')
+  setup('completed', { [`GET ${executionPath}`]: { ...executionVariants.completed, continuedFrom: 'source', continuations: ['next'], resumedFrom: ['done'], nodes: [{ nodeId: 'start', status: 'completed', reused: true, output: { token: '***' }, attempts: [{ status: 'completed', startedAt: '2027-01-01T10:00:00Z', completedAt: '2027-01-01T10:01:00Z' }] }] } })
+  open(); await ready()
+  expect(screen.getByRole('link', { name: 'source' })).toHaveAttribute('href', '/console/flows/f1/runs/source')
+  expect(screen.getByRole('link', { name: 'next' })).toHaveAttribute('href', '/console/flows/f1/runs/next')
+  fireEvent.click(node('start'))
+  expect(await screen.findByRole('link', { name: en.sourceRun })).toHaveAttribute('href', '/console/flows/f1/runs/source')
+  expect(screen.getByTestId('run-node-payload-salida')).toHaveTextContent('***')
+})
+
+for (const locale of ['en', 'es'] as const) test.each([
+  ['2027-01-01T10:00:00Z', '2027-01-01T10:01:00Z'],
+  [null, null],
+  ['2027-01-01T10:00:00Z', null],
+  [null, '2027-01-01T10:01:00Z'],
+])(`kept loop items show localized original times only when both exist in ${locale}: %s, %s`, async (startedAt, endedAt) => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'en' ? en : es
+  setup('completed', { [`GET ${executionPath}`]: {
+    ...executionVariants.completed, continuedFrom: 'source',
+    nodes: [{ nodeId: 'start', status: 'completed', loop: { done: 1, failed: 0, total: 1,
+      items: [{ index: 0, status: 'completed', reused: true, startedAt, endedAt, result: { token: '***' }, error: null }],
+    } }],
+  } })
+  open(); await ready(); fireEvent.click(node('start'))
+  const loop = await screen.findByTestId('run-loop-progress')
+  fireEvent.click(within(loop).getByText(copy.loopItems))
+  const source = within(loop).getByRole('link', { name: copy.sourceRun })
+  expect(source).toHaveAttribute('href', '/console/flows/f1/runs/source')
+  expect(loop).toHaveTextContent('***')
+  const provenance = source.parentElement!
+  if (startedAt && endedAt) {
+    const formatter = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'medium' })
+    expect(provenance).toHaveTextContent(i18n.getFixedT(locale, 'pages.console-flow-run-page')('originalTimeRange', {
+      start: formatter.format(new Date(startedAt)), end: formatter.format(new Date(endedAt)),
+    }))
+    expect(provenance).not.toHaveTextContent(startedAt)
+    expect(provenance).not.toHaveTextContent(endedAt)
+  } else {
+    expect(provenance.textContent?.trim()).toBe(`${copy.takenOver} ${copy.sourceRun}`)
+  }
+})
+
+test.each(['en', 'es'] as const)('saved continuation step names are shown without guessing from current statuses in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  setup('failed', { [`GET ${executionPath}`]: { ...executionVariants.failed, continuationPreview: { kept: ['review', '["map","loop",0]'], restarted: ['pay', '["map","loop",1]'] }, continuations: ['existing-run'] } })
+  open(); await ready()
+  fireEvent.click(screen.getByTestId('run-continue-button'))
+  const dialog = await screen.findByRole('alertdialog')
+  expect(dialog).toHaveTextContent(locale === 'en' ? 'review, loop, item 0' : 'review, loop, elemento 0')
+  expect(dialog).toHaveTextContent(locale === 'en' ? 'pay, loop, item 1' : 'pay, loop, elemento 1')
+  expect(dialog).toHaveTextContent('existing-run')
+  fireEvent.keyDown(dialog, { key: 'Escape' })
+  await waitFor(() => expect(screen.getByTestId('run-continue-button')).toHaveFocus())
+  expect(count(retryPath, 'POST')).toBe(0)
+})
+
+for (const locale of ['en', 'es'] as const) test.each(['RUN_NOT_FAILED', 'RUN_IS_CHILD', 'RUN_NOT_RESUMABLE', 'RUN_CONTINUATION_UNSUPPORTED'] as const)(`continuation refusal %s has a clear message in ${locale}`, async code => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'en' ? en : es
+  setup('failed', { [`POST ${retryPath}`]: () => Response.json({ code, message: 'Backend message' }, { status: code === 'RUN_CONTINUATION_UNSUPPORTED' ? 400 : 409 }) })
+  open(); await ready()
+  fireEvent.click(screen.getByTestId('run-continue-button')); await screen.findByRole('alertdialog')
+  fireEvent.click(screen.getByTestId('confirm-action-confirm'))
+  expect(await screen.findByTestId('run-action-error')).toHaveTextContent(copy.continuationErrors[code])
+  expect(calls().filter(call => call.method === 'POST').map(call => call.body)).toEqual([{ from: 'failed', repeatUnknown: false }])
+  expect(screen.getByTestId('location')).toHaveTextContent('/runs/e1')
+})
+
+test.each([401, 403, 429])('lost continuation answers followed by %s keep the same key and rapid confirmation clicks send one request', async status => {
+  await i18n.changeLanguage('en')
+  let attempts = 0
+  const session = login()
+  setup('failed', { [`POST ${retryPath}`]: () => {
+    if (++attempts === 1) throw new TypeError('Connection lost')
+    if (attempts === 2 || (status === 401 && attempts === 3)) return Response.json({ code: 'REFUSED', message: 'Try again' }, { status })
+    return Response.json({ executionId: 'continued', status: 'Running' })
+  }, 'POST /v1/auth/login-sessions/synthetic-session/refresh': session, 'GET /v1/flows/workspaces/synthetic-workspace/flows/f1/executions/continued': executionVariants.completed })
+  open(); await ready()
+  fireEvent.click(screen.getByTestId('run-continue-button')); await screen.findByRole('alertdialog')
+  const confirm = screen.getByTestId('confirm-action-confirm')
+  fireEvent.click(confirm); fireEvent.click(confirm)
+  await screen.findByTestId('run-action-error')
+  await waitFor(() => expect(confirm).toBeEnabled())
+  expect(attempts).toBe(1)
+  expect(screen.getByRole('alertdialog')).toHaveAccessibleName(en.dialog.continue.title)
+  fireEvent.click(confirm)
+  await waitFor(() => expect(attempts).toBe(status === 401 ? 3 : 2))
+  await waitFor(() => expect(confirm).toBeEnabled())
+  expect(screen.getByRole('alertdialog')).toHaveAccessibleName(en.dialog.continue.title)
+  fireEvent.click(confirm)
+  await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/runs/continued'))
+  const keys = requests.mock.mock.calls.filter(([url, init]) => String(url) === retryPath && init?.method === 'POST').map(([, init]) => new Headers(init?.headers).get('Idempotency-Key'))
+  expect(keys).toHaveLength(status === 401 ? 4 : 3); expect(keys[0]).toBeTruthy(); expect(new Set(keys).size).toBe(1)
+})
+
+test.each(['en', 'es'] as const)('loop item labels unwrap engine collision ids and keep inspector numbering in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  const t = i18n.getFixedT(locale, 'pages.console-flow-run-page')
+  let id = JSON.stringify(['map', 'loop', 0])
+  for (let wraps = 0; wraps < 3; wraps++) {
+    expect(formatStepId(id, t)).toBe(locale === 'en' ? 'loop, item 0' : 'loop, elemento 0')
+    id = JSON.stringify([id])
+  }
+  expect(formatStepId('pay', t)).toBe('pay')
+  expect(formatStepId('["map","loop","invalid"]', t)).toBe('["map","loop","invalid"]')
 })

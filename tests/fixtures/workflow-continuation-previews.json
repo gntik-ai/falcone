@@ -1,0 +1,567 @@
+{
+  "engine": "0d48a35",
+  "source": "interpret() event log, getRunNodes graph projection (controls.ts), and continuation().resumedFrom",
+  "fixtures": [
+    {
+      "name": "fail-fast loop",
+      "steps": [
+        {
+          "id": "m",
+          "type": "map",
+          "collection": "[1,2,3]",
+          "maxItems": 3,
+          "maxConcurrency": 2,
+          "failurePolicy": {
+            "mode": "fail-fast"
+          },
+          "body": {
+            "id": "body",
+            "type": "task",
+            "taskType": "functions.invoke",
+            "input": {
+              "actionId": "echo",
+              "params": {}
+            }
+          }
+        }
+      ],
+      "nodes": [
+        {
+          "nodeId": "m",
+          "status": "failed",
+          "error": {
+            "code": "FAILED",
+            "retryable": false,
+            "nodeId": "m",
+            "index": 1
+          }
+        }
+      ],
+      "events": [
+        {
+          "kind": "node.started",
+          "nodeId": "m"
+        },
+        {
+          "kind": "node.started",
+          "nodeId": "[\"map\",\"m\",0]",
+          "input": {}
+        },
+        {
+          "kind": "node.started",
+          "nodeId": "[\"map\",\"m\",1]",
+          "input": {}
+        },
+        {
+          "kind": "node.ended",
+          "nodeId": "[\"map\",\"m\",0]",
+          "output": "zero"
+        },
+        {
+          "kind": "node.started",
+          "nodeId": "[\"map\",\"m\",2]",
+          "input": {}
+        },
+        {
+          "kind": "task.failed",
+          "nodeId": "[\"map\",\"m\",1]",
+          "attempt": 1,
+          "error": {
+            "code": "FAILED",
+            "retryable": false
+          }
+        },
+        {
+          "kind": "node.ended",
+          "nodeId": "m"
+        },
+        {
+          "kind": "node.ended",
+          "nodeId": "[\"map\",\"m\",1]"
+        },
+        {
+          "kind": "node.ended",
+          "nodeId": "[\"map\",\"m\",2]"
+        }
+      ],
+      "error": {
+        "code": "FAILED",
+        "retryable": false,
+        "nodeId": "m",
+        "index": 1
+      },
+      "resumedFrom": [
+        "[\"map\",\"m\",1]",
+        "[\"map\",\"m\",2]"
+      ],
+      "kept": [
+        "[\"map\",\"m\",0]"
+      ]
+    },
+    {
+      "name": "loop inside parallel",
+      "steps": [
+        {
+          "id": "p",
+          "type": "parallel",
+          "branches": [
+            "m",
+            "sibling"
+          ]
+        },
+        {
+          "id": "m",
+          "type": "map",
+          "collection": "[1,2,3]",
+          "maxItems": 3,
+          "maxConcurrency": 2,
+          "failurePolicy": {
+            "mode": "fail-fast"
+          },
+          "body": {
+            "id": "body",
+            "type": "task",
+            "taskType": "functions.invoke",
+            "input": {
+              "actionId": "echo",
+              "params": {}
+            }
+          }
+        },
+        {
+          "id": "sibling",
+          "type": "task",
+          "taskType": "functions.invoke",
+          "input": {
+            "actionId": "echo",
+            "params": {}
+          }
+        }
+      ],
+      "nodes": [
+        {
+          "nodeId": "p",
+          "status": "failed"
+        },
+        {
+          "nodeId": "m",
+          "status": "failed",
+          "error": {
+            "code": "FAILED",
+            "retryable": false,
+            "nodeId": "m",
+            "index": 1
+          }
+        },
+        {
+          "nodeId": "sibling",
+          "status": "cancelled"
+        }
+      ],
+      "events": [
+        {
+          "kind": "node.started",
+          "nodeId": "p"
+        },
+        {
+          "kind": "node.started",
+          "nodeId": "m"
+        },
+        {
+          "kind": "node.started",
+          "nodeId": "[\"map\",\"m\",0]",
+          "input": {}
+        },
+        {
+          "kind": "node.started",
+          "nodeId": "[\"map\",\"m\",1]",
+          "input": {}
+        },
+        {
+          "kind": "node.started",
+          "nodeId": "sibling",
+          "input": {}
+        },
+        {
+          "kind": "node.ended",
+          "nodeId": "[\"map\",\"m\",0]",
+          "output": "zero"
+        },
+        {
+          "kind": "node.started",
+          "nodeId": "[\"map\",\"m\",2]",
+          "input": {}
+        },
+        {
+          "kind": "task.failed",
+          "nodeId": "[\"map\",\"m\",1]",
+          "attempt": 1,
+          "error": {
+            "code": "FAILED",
+            "retryable": false
+          }
+        },
+        {
+          "kind": "node.ended",
+          "nodeId": "p"
+        },
+        {
+          "kind": "node.ended",
+          "nodeId": "m"
+        },
+        {
+          "kind": "node.ended",
+          "nodeId": "[\"map\",\"m\",1]"
+        },
+        {
+          "kind": "node.ended",
+          "nodeId": "sibling"
+        },
+        {
+          "kind": "node.ended",
+          "nodeId": "[\"map\",\"m\",2]"
+        }
+      ],
+      "error": {
+        "code": "FAILED",
+        "retryable": false,
+        "nodeId": "m",
+        "index": 1
+      },
+      "resumedFrom": [
+        "[\"map\",\"m\",1]",
+        "[\"map\",\"m\",2]",
+        "sibling"
+      ],
+      "kept": [
+        "[\"map\",\"m\",0]"
+      ]
+    },
+    {
+      "name": "parallel aborted sibling",
+      "steps": [
+        {
+          "id": "p",
+          "type": "parallel",
+          "branches": [
+            "a",
+            "b",
+            "c"
+          ]
+        },
+        {
+          "id": "a",
+          "type": "task",
+          "taskType": "functions.invoke",
+          "input": {
+            "actionId": "echo",
+            "params": {}
+          }
+        },
+        {
+          "id": "b",
+          "type": "task",
+          "taskType": "functions.invoke",
+          "input": {
+            "actionId": "echo",
+            "params": {}
+          }
+        },
+        {
+          "id": "c",
+          "type": "task",
+          "taskType": "functions.invoke",
+          "input": {
+            "actionId": "echo",
+            "params": {}
+          }
+        }
+      ],
+      "nodes": [
+        {
+          "nodeId": "p",
+          "status": "failed"
+        },
+        {
+          "nodeId": "a",
+          "status": "done",
+          "output": "A"
+        },
+        {
+          "nodeId": "b",
+          "status": "failed",
+          "error": {
+            "code": "FAILED",
+            "retryable": false,
+            "nodeId": "b"
+          }
+        },
+        {
+          "nodeId": "c",
+          "status": "cancelled"
+        }
+      ],
+      "events": [
+        {
+          "kind": "node.started",
+          "nodeId": "p"
+        },
+        {
+          "kind": "node.started",
+          "nodeId": "a",
+          "input": {}
+        },
+        {
+          "kind": "node.started",
+          "nodeId": "b",
+          "input": {}
+        },
+        {
+          "kind": "node.started",
+          "nodeId": "c",
+          "input": {}
+        },
+        {
+          "kind": "node.ended",
+          "nodeId": "a",
+          "output": "A"
+        },
+        {
+          "kind": "task.failed",
+          "nodeId": "b",
+          "attempt": 1,
+          "error": {
+            "code": "FAILED",
+            "retryable": false
+          }
+        },
+        {
+          "kind": "node.ended",
+          "nodeId": "p"
+        },
+        {
+          "kind": "node.ended",
+          "nodeId": "b"
+        },
+        {
+          "kind": "node.ended",
+          "nodeId": "c"
+        }
+      ],
+      "error": {
+        "code": "FAILED",
+        "retryable": false,
+        "nodeId": "b"
+      },
+      "resumedFrom": [
+        "b",
+        "c"
+      ],
+      "kept": [
+        "a"
+      ]
+    },
+    {
+      "name": "continue loop",
+      "steps": [
+        {
+          "id": "m",
+          "type": "map",
+          "collection": "[1,2,3]",
+          "maxItems": 3,
+          "maxConcurrency": 2,
+          "failurePolicy": {
+            "mode": "continue"
+          },
+          "body": {
+            "id": "body",
+            "type": "task",
+            "taskType": "functions.invoke",
+            "input": {
+              "actionId": "echo",
+              "params": {}
+            }
+          }
+        }
+      ],
+      "nodes": [
+        {
+          "nodeId": "m",
+          "status": "cancelled"
+        }
+      ],
+      "events": [
+        {
+          "kind": "node.started",
+          "nodeId": "m"
+        },
+        {
+          "kind": "node.started",
+          "nodeId": "[\"map\",\"m\",0]",
+          "input": {}
+        },
+        {
+          "kind": "node.started",
+          "nodeId": "[\"map\",\"m\",1]",
+          "input": {}
+        },
+        {
+          "kind": "node.ended",
+          "nodeId": "[\"map\",\"m\",0]",
+          "output": "zero"
+        },
+        {
+          "kind": "node.started",
+          "nodeId": "[\"map\",\"m\",2]",
+          "input": {}
+        },
+        {
+          "kind": "task.failed",
+          "nodeId": "[\"map\",\"m\",1]",
+          "attempt": 1,
+          "error": {
+            "code": "FAILED",
+            "retryable": false
+          }
+        },
+        {
+          "kind": "node.ended",
+          "nodeId": "[\"map\",\"m\",1]",
+          "output": {
+            "error": {
+              "code": "FAILED"
+            }
+          }
+        },
+        {
+          "kind": "node.ended",
+          "nodeId": "m"
+        },
+        {
+          "kind": "node.ended",
+          "nodeId": "[\"map\",\"m\",2]"
+        }
+      ],
+      "error": {
+        "code": "RUN_TIMEOUT",
+        "nodeId": ""
+      },
+      "resumedFrom": [
+        "[\"map\",\"m\",2]"
+      ],
+      "kept": [
+        "[\"map\",\"m\",0]",
+        "[\"map\",\"m\",1]"
+      ]
+    },
+    {
+      "name": "collision wrapped item",
+      "steps": [
+        {
+          "id": "m",
+          "type": "map",
+          "collection": "[1,2,3]",
+          "maxItems": 3,
+          "maxConcurrency": 2,
+          "failurePolicy": {
+            "mode": "fail-fast"
+          },
+          "body": {
+            "id": "body",
+            "type": "task",
+            "taskType": "functions.invoke",
+            "input": {
+              "actionId": "echo",
+              "params": {}
+            }
+          }
+        },
+        {
+          "id": "[\"map\",\"m\",0]",
+          "type": "task",
+          "taskType": "functions.invoke",
+          "input": {
+            "actionId": "echo",
+            "params": {}
+          }
+        }
+      ],
+      "nodes": [
+        {
+          "nodeId": "m",
+          "status": "failed",
+          "error": {
+            "code": "FAILED",
+            "retryable": false,
+            "nodeId": "m",
+            "index": 1
+          }
+        },
+        {
+          "nodeId": "[\"map\",\"m\",0]",
+          "status": "skipped"
+        }
+      ],
+      "events": [
+        {
+          "kind": "node.started",
+          "nodeId": "m"
+        },
+        {
+          "kind": "node.started",
+          "nodeId": "[\"[\\\"map\\\",\\\"m\\\",0]\"]",
+          "input": {}
+        },
+        {
+          "kind": "node.started",
+          "nodeId": "[\"map\",\"m\",1]",
+          "input": {}
+        },
+        {
+          "kind": "node.ended",
+          "nodeId": "[\"[\\\"map\\\",\\\"m\\\",0]\"]",
+          "output": "zero"
+        },
+        {
+          "kind": "node.started",
+          "nodeId": "[\"map\",\"m\",2]",
+          "input": {}
+        },
+        {
+          "kind": "task.failed",
+          "nodeId": "[\"map\",\"m\",1]",
+          "attempt": 1,
+          "error": {
+            "code": "FAILED",
+            "retryable": false
+          }
+        },
+        {
+          "kind": "node.ended",
+          "nodeId": "m"
+        },
+        {
+          "kind": "node.ended",
+          "nodeId": "[\"map\",\"m\",1]"
+        },
+        {
+          "kind": "node.ended",
+          "nodeId": "[\"map\",\"m\",2]"
+        }
+      ],
+      "error": {
+        "code": "FAILED",
+        "retryable": false,
+        "nodeId": "m",
+        "index": 1
+      },
+      "resumedFrom": [
+        "[\"map\",\"m\",1]",
+        "[\"map\",\"m\",2]"
+      ],
+      "kept": [
+        "[\"[\\\"map\\\",\\\"m\\\",0]\"]"
+      ]
+    }
+  ]
+}

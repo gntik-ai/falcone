@@ -1,4 +1,5 @@
 {
+  "loopItemName": "{step}, item {index}",
   "handledStatusChanged": "{node}: Failed, handled. Error path taken: {next}",
   "loopItemStatus": "Item {index}: {status}",
   "title": "Flow run",
@@ -237,9 +238,10 @@
   "payloadEmpty": "{name}: no data",
   "actions": {
     "cancel": "Cancel",
-    "retry": "Run again",
+    "retry": "Run again from the beginning",
     "approve": "Approve",
-    "reject": "Reject"
+    "reject": "Reject",
+    "continue": "Continue from the failed step"
   },
   "dialog": {
     "cancel": {
@@ -265,6 +267,18 @@
       "title": "Reject node",
       "description": "Sends a rejection signal to node {node}. The workflow follows its rejection path.",
       "confirm": "Reject",
+      "dismiss": "Cancel"
+    },
+    "continue": {
+      "title": "Continue from the failed step",
+      "description": "Continue the saved version of this run. Completed steps keep their results and decisions.",
+      "confirm": "Continue",
+      "dismiss": "Cancel"
+    },
+    "unknown": {
+      "title": "Repeat steps with unknown outcomes?",
+      "description": "These steps may already have taken effect: an email may have been sent or a payment made. Confirm only if you want to repeat them.",
+      "confirm": "Repeat these steps",
       "dismiss": "Cancel"
     }
   },
@@ -315,5 +329,23 @@
   "errorPathTaken": "Error path taken",
   "handledNext": "Error path taken: {next}",
   "errorEdgeNamed": "If step {source} fails, continue to {target}",
-  "errorEdgeTakenNamed": "Handled failure at {source}: error path taken to {target}"
+  "errorEdgeTakenNamed": "Handled failure at {source}: error path taken to {target}",
+  "continuationPreview": "Estimated from the saved run. The new run shows what the engine actually restarted.",
+  "keptSteps": "Kept steps: {steps}",
+  "restartSteps": "Steps that start again: {steps}",
+  "unknownSteps": "Unknown outcomes: {steps}",
+  "existingContinuations": "This run already has continuations: {runs}. Create another?",
+  "none": "None",
+  "continuesRun": "Continues run",
+  "continuationRun": "Continuation:",
+  "originalTimeRange": "{start} – {end}",
+  "takenOver": "Taken over from run",
+  "sourceRun": "Original run",
+  "continuationErrors": {
+    "RUN_NOT_FAILED": "Only a failed run can continue.",
+    "RUN_IS_CHILD": "Continue the parent run instead of this child run.",
+    "RUN_NOT_RESUMABLE": "The saved state or plan needed to continue this run is no longer available or supported.",
+    "RUN_OUTCOME_UNKNOWN": "Some steps may already have taken effect. Confirm whether to repeat them.",
+    "RUN_CONTINUATION_UNSUPPORTED": "The workflow engine refused continuation. Ask an administrator to update it, or explicitly run again from the beginning."
+  }
 }

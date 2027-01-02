@@ -19,10 +19,11 @@ export interface FlowDefinitionRecord {
 export type NodeStatus = 'scheduled' | 'started' | 'retrying' | 'completed' | 'failed' | 'skipped' | 'waiting-approval'
 export interface ExecutionAttempt { status: NodeStatus; attemptNumber?: number; startedAt?: string | null; completedAt?: string | null }
 export interface ExecutionNodeDetail {
+  reused?: boolean
   handledNext?: string
   nodeId: string
   childRun?: { flowId: string; executionId: string }
-  loop?: { ended?: boolean; done: number; failed: number; total?: number; failingIndex?: number; items: Array<{ index: number; status: string; childRun?: { flowId: string; executionId: string }; result: JsonValue | null; error: JsonValue | null }> }
+  loop?: { ended?: boolean; done: number; failed: number; total?: number; failingIndex?: number; items: Array<{ reused?: boolean; startedAt?: string | null; endedAt?: string | null; index: number; status: string; childRun?: { flowId: string; executionId: string }; result: JsonValue | null; error: JsonValue | null }> }
   approvalPolicy?: { approvers?: string[]; canDecide: boolean }
   operationId?: string
   functionCall?: { resourceId: string; activationId: string }
@@ -35,6 +36,10 @@ export interface ExecutionNodeDetail {
   decision?: { approved: boolean; decidedBy: string | null; decidedAt: string }
 }
 export interface ExecutionDetail {
+  continuationPreview?: { kept: string[]; restarted: string[] }
+  continuedFrom?: string
+  continuations?: string[]
+  resumedFrom?: string[]
   definition?: FlowDefinition
   parentRun?: { flowId: string; executionId: string }
   error?: { code: string; message?: string; index?: number }
@@ -67,8 +72,8 @@ export function getExecution(workspaceId: string, flowId: string, executionId: s
 export function cancelExecution(workspaceId: string, flowId: string, executionId: string): Promise<{ executionId: string; status: string }> {
   return requestConsoleSessionJson(`${flowsBase(workspaceId)}/${enc(flowId)}/executions/${enc(executionId)}/cancellations`, { method: 'POST' })
 }
-export function retryExecution(workspaceId: string, flowId: string, executionId: string): Promise<{ executionId: string; status: string; version?: number }> {
-  return requestConsoleSessionJson(`${flowsBase(workspaceId)}/${enc(flowId)}/executions/${enc(executionId)}/retries`, { method: 'POST' })
+export function retryExecution(workspaceId: string, flowId: string, executionId: string, options?: { repeatUnknown: boolean; key: string }): Promise<{ executionId: string; status: string; version?: number }> {
+  return requestConsoleSessionJson(`${flowsBase(workspaceId)}/${enc(flowId)}/executions/${enc(executionId)}/retries`, { method: 'POST', ...(options ? { body: { from: 'failed', repeatUnknown: options.repeatUnknown }, headers: { 'Idempotency-Key': options.key } } : {}) })
 }
 // The signal name is the approval node id; the payload carries the decision and that node.
 export function sendApprovalSignal(workspaceId: string, flowId: string, executionId: string, signalName: string, decision: { approved: boolean; nodeId?: string; comment?: string }): Promise<{ executionId: string; signal: string; delivered: boolean }> {

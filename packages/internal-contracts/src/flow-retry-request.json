@@ -1,0 +1,29 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "from": {
+      "type": "string",
+      "enum": [
+        "failed"
+      ]
+    },
+    "repeatUnknown": {
+      "type": "boolean"
+    }
+  },
+  "anyOf": [
+    {
+      "required": [
+        "from"
+      ]
+    },
+    {
+      "not": {
+        "required": [
+          "repeatUnknown"
+        ]
+      }
+    }
+  ]
+}

@@ -31,8 +31,13 @@ function PayloadBlock({ name, id, value }: { name: string; id: 'entrada' | 'sali
   </section>
 }
 
-export function Inspector({ nodeId, detail, liveStatus, onClose }: { nodeId: string; detail: ExecutionNodeDetail | null; liveStatus: NodeStatusSnapshot | null; onClose: () => void }) {
-  const { t } = useTranslation('pages.console-flow-run-page')
+export function Inspector({ nodeId, detail, liveStatus, sourceHref, onClose }: { sourceHref?: string; nodeId: string; detail: ExecutionNodeDetail | null; liveStatus: NodeStatusSnapshot | null; onClose: () => void }) {
+  const { t, i18n } = useTranslation('pages.console-flow-run-page')
+  const timeRange = (start: string | null | undefined, end: string | null | undefined) => {
+    if (!start || !end || Number.isNaN(Date.parse(start)) || Number.isNaN(Date.parse(end))) return null
+    const formatter = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'medium' })
+    return t('originalTimeRange', { start: formatter.format(new Date(start)), end: formatter.format(new Date(end)) })
+  }
   const status = liveStatus?.status ?? detail?.status ?? null
   const error = liveStatus?.error ?? detail?.error ?? null
   const errorCode = stepErrorCode(error)
@@ -65,12 +70,13 @@ export function Inspector({ nodeId, detail, liveStatus, onClose }: { nodeId: str
         </div>
         <Button variant="secondary" disabled={false} onClick={onClose} data-testid="run-node-detail-close">{t('close')}</Button>
       </header>
+      {detail?.reused && sourceHref && <p>{t('takenOver')} <RouterLink to={sourceHref}>{t('sourceRun')}</RouterLink></p>}
       {detail?.childRun && <RouterLink to={`/console/flows/${encodeURIComponent(detail.childRun.flowId)}/runs/${encodeURIComponent(detail.childRun.executionId)}`}>{t('childRun')}</RouterLink>}
       {detail?.functionCall && <Link render={<RouterLink to={`/console/functions?function=${encodeURIComponent(detail.functionCall.resourceId)}&activation=${encodeURIComponent(detail.functionCall.activationId)}`} />} tone="primary" underline="always" external={false} externalLabel="" data-testid="run-function-call">{t('functionCall')}</Link>}
       {detail?.loop && <section data-testid="run-loop-progress">
         <p>{detail.loop.total !== undefined ? t('loopEnded', detail.loop) : detail.loop.ended || ['completed', 'failed', 'skipped'].includes(status ?? '') ? t('loopFinished', detail.loop) : detail.loop.done + detail.loop.failed > 0 ? t('loopRunning', detail.loop) : t('loopStarted')}</p>
         {detail.loop.failingIndex !== undefined && <p>{t('loopFailingIndex', { index: detail.loop.failingIndex })}</p>}
-        {detail.loop.items.length > 0 && <details><summary>{t('loopItems')}</summary><ol>{detail.loop.items.slice(0, 200).map(item => <li key={item.index}><p>{t('loopItemStatus', { index: item.index, status: t(`nodeStatus.${item.status}`, { defaultValue: item.status }) })}</p>{item.childRun && <RouterLink to={`/console/flows/${encodeURIComponent(item.childRun.flowId)}/runs/${encodeURIComponent(item.childRun.executionId)}`}>{t('childRun')}</RouterLink>}<pre className="max-h-64 overflow-auto">{renderCappedPayload({ result: item.result, error: item.error }).text}</pre></li>)}</ol></details>}
+        {detail.loop.items.length > 0 && <details><summary>{t('loopItems')}</summary><ol>{detail.loop.items.slice(0, 200).map(item => <li key={item.index}><p>{t('loopItemStatus', { index: item.index, status: t(`nodeStatus.${item.status}`, { defaultValue: item.status }) })}</p>{item.reused && sourceHref && <p>{t('takenOver')} <RouterLink to={sourceHref}>{t('sourceRun')}</RouterLink> {timeRange(item.startedAt, item.endedAt)}</p>}{item.childRun && <RouterLink to={`/console/flows/${encodeURIComponent(item.childRun.flowId)}/runs/${encodeURIComponent(item.childRun.executionId)}`}>{t('childRun')}</RouterLink>}<pre className="max-h-64 overflow-auto">{renderCappedPayload({ result: item.result, error: item.error }).text}</pre></li>)}</ol></details>}
       </section>}
       <PayloadBlock name={t('input')} id="entrada" value={detail?.input ?? null} />
       <PayloadBlock name={t('output')} id="salida" value={detail?.output ?? null} />

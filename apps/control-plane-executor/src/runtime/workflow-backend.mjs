@@ -1,6 +1,7 @@
 import { configureFlowRunMetrics, recordFlowRunStarted, recordFlowRunEnded, recordFlowStartRejected, recordFlowEngineResponse, flowStartRejectionReason } from './metrics-registry.mjs';
 import { ensureFlowEventChainSchema } from './flow-event-delivery.mjs';
 import { nativeLoopProgress } from './native-loop-progress.mjs';
+import { nativeContinuationPreview } from './native-continuation-preview.mjs';
 import { nativeNodes, nativeRunStatus, nativeOperationNodeId } from './native-run-observability.mjs';
 import { translateNativeDefinition } from './native-flow-definition.mjs';
 import { httpIdempotencyContext } from '../../../../packages/internal-contracts/src/http-idempotency.mjs';
@@ -19,20 +20,25 @@ const MAX_COMMENT_CHARACTERS = 1000;
 // Every reason or code a refusal of the engine may carry; see tests/support/workflow-engine-errors.mjs.
 const ENGINE_REFUSALS = new Set(['invalid_request', 'identity_required', 'not_found', 'unknown_plan', 'unsupported_version', 'invalid_input', 'start_expired',
   'attributes_limit_exceeded', 'idempotency_conflict', 'commit_not_performed', 'read_unavailable', 'unsupported_node', 'invalid_sequence', 'invalid_value',
-  'immutable_version_conflict', 'already_terminal', 'rerun_unavailable', 'already_decided', 'not_waiting', 'internal_error']);
+  'immutable_version_conflict', 'already_terminal', 'rerun_unavailable', 'run_not_failed', 'child_run', 'state_unavailable', 'start_request_unavailable', 'unsupported_plan', 'outcome_unknown', 'already_decided', 'not_waiting', 'internal_error']);
 const ajv = new Ajv({ strict: false });
 ajv.addFormat('date-time', value => !Number.isNaN(Date.parse(value)));
 ajv.addSchema(schema);
 ajv.addSchema(deadlineSchema);
-const validate = (name, value) => {
-  if (name === 'RunView' && value && typeof value === 'object') {
-    // RC 1 adds run ancestry and timing without changing the alpha receipt contract.
-    const { parentRunId, rootRunId, parentNodeId, flowRef, definitionVersion, startedAt, finishedAt, closedAt, onFailure, ...base } = value;
-    if ([parentRunId, rootRunId, parentNodeId, flowRef, definitionVersion, startedAt, finishedAt, closedAt].some(field => field != null && typeof field !== 'string')) {
-      throw failure(502, 'WORKFLOW_BACKEND_INVALID_RESPONSE', 'Invalid workflow backend RunView');
-    }
-    value = base;
+// Keep this reader when rolling back continuation writes: stored continued runs remain valid.
+function readCompatibleRunView(value) {
+  // Additive run ancestry, timing and continuation fields leave the alpha base unchanged.
+  const { parentRunId, rootRunId, parentNodeId, flowRef, definitionVersion, startedAt, finishedAt, closedAt, onFailure, rerunOf, resumedFrom, ...base } = value;
+  if ([parentRunId, rootRunId, parentNodeId, flowRef, definitionVersion, startedAt, finishedAt, closedAt, rerunOf].some(field => field != null && typeof field !== 'string')) {
+    throw failure(502, 'WORKFLOW_BACKEND_INVALID_RESPONSE', 'Invalid workflow backend RunView');
   }
+  if (resumedFrom !== undefined && (!Array.isArray(resumedFrom) || resumedFrom.some(id => typeof id !== 'string' || !id))) {
+    throw failure(502, 'WORKFLOW_BACKEND_INVALID_RESPONSE', 'Invalid workflow backend RunView');
+  }
+  return base;
+}
+const validate = (name, value) => {
+  if (name === 'RunView' && value && typeof value === 'object') value = readCompatibleRunView(value);
   if (!ajv.getSchema(`${name.startsWith('Deadline') ? deadlineSchema.$id : schema.$id}#/definitions/${name}`)(value)) {
     throw failure(502, 'WORKFLOW_BACKEND_INVALID_RESPONSE', `Invalid workflow backend ${name}`);
   }
@@ -72,6 +78,7 @@ function validateHistoryFilters(params) {
  */
 export function createTemporalWorkflowBackend() {
   const execute = (params, temporalDispatch) => {
+    if (params.operation === 'retry_execution' && params.from !== undefined) throw failure(400, 'RUN_CONTINUATION_UNSUPPORTED', 'This workflow engine does not support continuation. Run again from the beginning explicitly.');
     if (params.operation === 'list_executions' && ['version', 'startedBy', 'startedAfter', 'startedBefore'].some(name => params[name] !== undefined)) {
       validateHistoryFilters(params);
       const terms = [params.query];
@@ -152,6 +159,22 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
     }
     if (response.status >= 500) throw unavailable();
     if (resource === 'decision') return decisionReceipt(response.status, data);
+    if (resource === 'rerun' && response.status === 400 && body?.from === 'failed') throw failure(400, 'RUN_CONTINUATION_UNSUPPORTED', 'The workflow engine refused continuation. Run again from the beginning explicitly or ask an administrator to update the engine.');
+    if (resource === 'rerun' && response.status === 409) {
+      const refusals = {
+        run_not_failed: ['RUN_NOT_FAILED', 'Only a failed run can continue from the failed step.'],
+        child_run: ['RUN_IS_CHILD', 'Continue the parent run instead of this child run.'],
+        state_unavailable: ['RUN_NOT_RESUMABLE', 'The saved state needed to continue this run is no longer available.'],
+        start_request_unavailable: ['RUN_NOT_RESUMABLE', 'The saved start request needed to continue this run is no longer available.'],
+        unsupported_plan: ['RUN_NOT_RESUMABLE', 'The saved plan for this run no longer supports continuation.'],
+        outcome_unknown: ['RUN_OUTCOME_UNKNOWN', 'Some steps may already have taken effect. Confirm whether to repeat them.'],
+        idempotency_conflict: ['WORKFLOW_START_CONFLICT', 'Workflow start conflict'],
+      };
+      if (refusals[refusal]) {
+        if (refusal === 'outcome_unknown' && (!Array.isArray(data.stepIds) || data.stepIds.some(id => typeof id !== 'string' || !id))) throw failure(502, 'WORKFLOW_BACKEND_INVALID_RESPONSE', 'Invalid workflow backend response');
+        throw Object.assign(failure(409, ...refusals[refusal]), refusal === 'outcome_unknown' ? { stepIds: data.stepIds } : {});
+      }
+    }
     if (resource && response.status === 400) throw failure(400, 'INVALID_WORKFLOW_REQUEST', 'Invalid workflow request');
     if (resource && response.status === 404) throw failure(404, 'EXECUTION_NOT_FOUND', 'Execution not found');
     if (resource === 'cancel' && response.status === 409) throw failure(404, 'EXECUTION_NOT_FOUND', 'Execution not found');
@@ -163,6 +186,7 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
         : resource === 'nodes' ? Array.isArray(data?.nodes) && data.nodes.every(node => node && typeof node.nodeId === 'string' && typeof node.status === 'string')
           : resource === 'list' ? Array.isArray(data?.runs) && data.runs.every(run => run && typeof run.runId === 'string') && (data.nextCursor === undefined || typeof data.nextCursor === 'string')
             : typeof data?.runId === 'string';
+      if (resource === 'rerun' && data?.resumedFrom !== undefined && (!Array.isArray(data.resumedFrom) || data.resumedFrom.some(id => typeof id !== 'string' || !id))) throw failure(502, 'WORKFLOW_BACKEND_INVALID_RESPONSE', 'Invalid workflow backend response');
       if (!valid) throw failure(502, 'WORKFLOW_BACKEND_INVALID_RESPONSE', 'Invalid workflow backend response');
       return data;
     }
@@ -423,19 +447,25 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
       }
       if (operation === 'send_signal') return decide(params, row, services);
       if (operation === 'retry_execution') {
+        if ((params.from !== undefined && params.from !== 'failed') || (params.repeatUnknown !== undefined && (params.from !== 'failed' || typeof params.repeatUnknown !== 'boolean'))) throw failure(400, 'INVALID_WORKFLOW_REQUEST', 'Invalid continuation options');
+        const requestKey = httpIdempotencyContext.getStore()?.requestKey;
+        const body = { idempotencyKey: requestKey ? `falcone-http:${requestKey}` : randomUUID(), ...(params.from === 'failed' ? { from: 'failed', repeatUnknown: params.repeatUnknown ?? false } : {}) };
         let prepared, receipt;
         try {
           prepared = await services.prepareNativeStart({ ...params, version: row.version, nativeUsage: () => backend.usage(identity) });
-          receipt = await request('POST', `/runs/${encodeURIComponent(row.runId)}/rerun`, identity, { idempotencyKey: randomUUID() }, false, 'rerun');
+          const reservation = httpIdempotencyContext.getStore();
+          if (reservation) reservation.retryEngineContacted = true;
+          receipt = await request('POST', `/runs/${encodeURIComponent(row.runId)}/rerun`, identity, body, false, 'rerun');
+          if (params.from === 'failed' && (receipt.rerunOf !== row.runId || receipt.acceptance !== 'accepted' || !Array.isArray(receipt.resumedFrom))) throw failure(502, 'WORKFLOW_BACKEND_INVALID_RESPONSE', 'Invalid workflow backend continuation receipt');
         } catch (error) {
           recordFlowStartRejected('retry', flowStartRejectionReason(error));
           throw error;
         }
         await runs.copyEventChain?.(row, receipt.runId);
-        await runs.set(prepared.workflowId, { tenantId: row.tenantId, workspaceId: row.workspaceId, flowId: row.flowId, version: row.version, input: row.input, flowRef: row.flowRef, triggerType: 'manual', startedActor: identity.actorId, runId: receipt.runId });
+        await runs.set(prepared.workflowId, { tenantId: row.tenantId, workspaceId: row.workspaceId, flowId: row.flowId, version: row.version, input: row.input, flowRef: row.flowRef, triggerType: 'manual', startedActor: identity.actorId, runId: receipt.runId, ...(params.from === 'failed' ? { continuedFrom: params.executionId } : {}) });
         recordFlowRunStarted('retry');
         await services.acceptNativeStart(prepared, receipt.runId);
-        return { executionId: prepared.workflowId, workflowId: prepared.workflowId, runId: receipt.runId, version: row.version, status: 'Running', retriedFrom: params.executionId };
+        return { executionId: prepared.workflowId, workflowId: prepared.workflowId, runId: receipt.runId, version: row.version, status: 'Running', retriedFrom: params.executionId, ...(params.from === 'failed' ? { continued: true, resumedFrom: receipt.resumedFrom } : {}) };
       }
       if (operation !== 'get_execution') throw failure(400, 'UNSUPPORTED_OPERATION', 'Native workflow operation is not supported');
       const view = await request('GET', `/runs/${encodeURIComponent(row.runId)}`, identity);
@@ -457,35 +487,54 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
       }
       const nodes = nativeNodes(nodePage.nodes, events, view.error);
       const definition = await services?.nativeDefinition?.({ identity, flowId, version: row.version });
+      // Item events use engine-owned occurrence ids even before a continuation exposes item nodes.
+      const definitions = [...(definition?.nodes ?? []), ...(definition?.onFailure ? [definition.onFailure] : [])];
+      const loopChildren = [...nodePage.nodes];
+      const loopOccurrences = new Map();
+      for (const step of definitions.filter(step => step.type === 'map')) {
+        for (let index = 0; index < Math.min(step.maxItems ?? 200, 200); index++) {
+          let id = JSON.stringify(['map', step.id, index]);
+          while (definitions.some(step => step.id === id)) id = JSON.stringify([id]);
+          loopOccurrences.set(id, { parentNodeId: step.id, itemIndex: index, engineItem: true });
+          const item = nodePage.nodes.find(node => node.nodeId === id);
+          if (item) loopChildren.push({ ...item, parentNodeId: step.id, itemIndex: index });
+        }
+      }
+      const loopEvents = events.map(event => loopOccurrences.has(event.nodeId) ? { ...event, ...loopOccurrences.get(event.nodeId) } : event);
       for (const node of nodes) {
         const step = definition?.nodes?.find(step => step.id === node.nodeId);
         // #487 marks a caught failure with an explicit failed node.ended event.
         // Run timeout, cancellation and uncaught failures do not carry that marker.
         const ended = events.findLast(event => event.kind === 'node.ended' && event.nodeId === node.nodeId && !Number.isInteger(event.itemIndex));
         if (node.status === 'failed' && step?.onError && ended?.outcome === 'failed' && ended.error) node.handledNext = step.onError.next;
-        if (step?.type === 'map') node.loop = nativeLoopProgress(node, events, nodePage.nodes);
+        if (step?.type === 'map') node.loop = nativeLoopProgress(node, loopEvents, loopChildren);
         const reference = step?.type === 'sub-flow' ? step : step?.body?.type === 'sub-flow' ? step.body : null;
-        if (!reference) continue;
-        const candidates = [...nodePage.nodes, ...events].filter(item => typeof item.childRunId === 'string'
+        if (!reference || node.reused) continue;
+        const engineChildren = nodePage.nodes.flatMap(item => (Array.isArray(item.children) ? item.children : []).filter(child => typeof child.runId === 'string').map(child => ({ nodeId: item.nodeId, parentNodeId: item.nodeId, itemIndex: child.index, childRunId: child.runId, reused: item.reused })));
+        const candidates = [...loopChildren, ...events, ...engineChildren].filter(item => typeof item.childRunId === 'string'
           && (step.type === 'map' ? (item.parentNodeId ?? item.nodeId) === node.nodeId && Number.isInteger(item.itemIndex) && item.itemIndex >= 0 && item.itemIndex < 200 : item.nodeId === node.nodeId));
         const children = new Map(candidates.map(item => [step.type === 'map' ? item.itemIndex : null, item]));
         const pending = [...children];
         const loadChild = async ([itemIndex, candidate]) => {
+          // Reused children retain their original parent; no inherited link is inferred.
+          if (candidate.reused || node.loop?.items.some(item => item.index === itemIndex && item.reused)) return;
           const childRunId = candidate.childRunId;
           const executionId = buildWorkflowId(identity.tenantId, identity.workspaceId, reference.flowId, `native-child-${childRunId}`);
           const mapped = await runs.get(executionId);
-          const belongsToParent = mapped?.parentExecutionId === params.executionId && mapped.tenantId === row.tenantId && mapped.workspaceId === row.workspaceId && mapped.runId === childRunId && mapped.flowId === reference.flowId && Number(mapped.version) === Number(reference.flowVersion);
+          const parentExecutionId = params.executionId;
+          const parentRunId = row.runId;
+          const belongsToParent = mapped?.parentExecutionId === parentExecutionId && mapped.tenantId === row.tenantId && mapped.workspaceId === row.workspaceId && mapped.runId === childRunId && mapped.flowId === reference.flowId && Number(mapped.version) === Number(reference.flowVersion);
           let child = candidate;
           // Child visibility and availability must never prevent reading the parent.
           if (!belongsToParent) {
             try { child = await request('GET', `/runs/${encodeURIComponent(childRunId)}`, identity); }
             catch { return; }
           }
-          if (!belongsToParent && (child.runId !== childRunId || (child.parentRunId != null && child.parentRunId !== row.runId) || (child.flowRef != null && child.flowRef !== reference.flowId) || (child.definitionVersion != null && String(child.definitionVersion) !== String(reference.flowVersion)))) {
+          if (!belongsToParent && (child.runId !== childRunId || (child.parentRunId != null && child.parentRunId !== parentRunId) || (child.flowRef != null && child.flowRef !== reference.flowId) || (child.definitionVersion != null && String(child.definitionVersion) !== String(reference.flowVersion)))) {
             throw failure(502, 'WORKFLOW_BACKEND_INVALID_RESPONSE', 'Invalid child run relationship');
           }
           if (!mapped) await runs.set(executionId, { tenantId: row.tenantId, workspaceId: row.workspaceId,
-            flowId: reference.flowId, flowRef: reference.flowId, version: Number(reference.flowVersion), runId: childRunId, parentExecutionId: params.executionId }, { replay: true });
+            flowId: reference.flowId, flowRef: reference.flowId, version: Number(reference.flowVersion), runId: childRunId, parentExecutionId }, { replay: true });
           const link = { flowId: reference.flowId, executionId };
           if (itemIndex === null) node.childRun = link;
           else {
@@ -524,11 +573,17 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
       const handler = definition?.onFailure ? nodes.find(node => node.nodeId === definition.onFailure.id) : null;
       const onFailure = view.onFailure ?? (handler && ['completed', 'failed'].includes(handler.status)
         ? { status: handler.status, result: handler.output, error: handler.error ?? null } : undefined);
-      const hasControls = Boolean(row.parentExecutionId || (definition && (definition.timeout || definition.onFailure || definition.nodes?.some(step => (['map', 'sub-flow'].includes(step.type) || step.onError)))));
+      const hasControls = Boolean(Array.isArray(view.resumedFrom) || row.parentExecutionId || (definition && (definition.timeout || definition.onFailure || definition.nodes?.some(step => (['map', 'sub-flow'].includes(step.type) || step.onError)))));
       const error = view.error && typeof view.error === 'object' && typeof view.error.code === 'string'
         ? { ...(hasControls ? view.error : {}), code: view.error.code, nodeId: typeof view.error.nodeId === 'string' ? view.error.nodeId : null } : null;
       const time = value => typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? value : null;
+      const related = runs instanceof Map ? [...runs].map(([executionId, record]) => ({ ...record, executionId })) : await runs.related?.(identity, row.flowId, view.rerunOf, params.executionId) ?? [];
+      const scoped = related.filter(record => record.tenantId === row.tenantId && record.workspaceId === row.workspaceId && record.flowId === row.flowId);
+      const source = Array.isArray(view.resumedFrom) ? scoped.find(record => record.runId === view.rerunOf) : null;
+      const continuations = scoped.filter(record => record.continuedFrom === params.executionId).map(record => record.executionId);
       return { executionId: params.executionId, workflowId: params.executionId, status, triggerType: row.triggerType ?? 'unknown', version: String(row.version), startedAt: time(view.startedAt) ?? time(events.find(event => event.kind === 'run.started')?.at), closedAt: time(view.closedAt) ?? (view.executionStatus === 'terminal' ? time(events.at(-1)?.at) : null),
+        ...(status === 'Failed' && definition && nodePage.nodes.length ? { continuationPreview: nativeContinuationPreview(definition, nodePage.nodes, nodes) } : {}),
+        ...(source ? { continuedFrom: source.executionId } : {}), ...(Array.isArray(view.resumedFrom) ? { resumedFrom: view.resumedFrom } : {}), ...(continuations.length ? { continuations } : {}),
         input: row.input ?? null, result: view.terminalOutcome === 'succeeded' ? view.output ?? null : null, ...(error ? { error } : {}), ...(onFailure !== undefined ? { onFailure } : {}), ...(parentRun ? { parentRun } : {}), ...(hasControls ? { definition } : {}), events: [], nodes };
     }
   };
@@ -700,6 +755,8 @@ export function createNativeRunStore(pool) {
       await pool.query(readFileSync(new URL('../migrations/008-flow-native-run-parent.sql', import.meta.url), 'utf8'));
       await pool.query('ALTER TABLE flow_native_runs ADD COLUMN IF NOT EXISTS trigger_type text');
       await pool.query('ALTER TABLE flow_native_runs ADD COLUMN IF NOT EXISTS started_actor text');
+      await pool.query('ALTER TABLE flow_native_runs ADD COLUMN IF NOT EXISTS continued_from text');
+      await pool.query('CREATE INDEX IF NOT EXISTS flow_native_runs_continued_from ON flow_native_runs (tenant_id, workspace_id, flow_id, continued_from)');
       await pool.query(readFileSync(new URL('../migrations/009-flow-run-metrics.sql', import.meta.url), 'utf8'));
       await pool.query('REVOKE ALL ON TABLE flow_native_runs FROM PUBLIC');
       await pool.query(`DO $$ DECLARE data_role text; BEGIN
@@ -714,7 +771,13 @@ export function createNativeRunStore(pool) {
       END $$`);
     },
     async list(identity, flowId) {
-      const { rows } = await pool.query('SELECT execution_id AS "executionId", tenant_id AS "tenantId", workspace_id AS "workspaceId", flow_id AS "flowId", version, run_id AS "runId", flow_ref AS "flowRef", trigger_type AS "triggerType", started_actor AS "startedActor" FROM flow_native_runs WHERE tenant_id=$1 AND workspace_id=$2 AND ($3::text IS NULL OR flow_id=$3)', [identity.tenantId, identity.workspaceId, flowId ?? null]);
+      const { rows } = await pool.query('SELECT execution_id AS "executionId", tenant_id AS "tenantId", workspace_id AS "workspaceId", flow_id AS "flowId", version, run_id AS "runId", flow_ref AS "flowRef", trigger_type AS "triggerType", started_actor AS "startedActor", continued_from AS "continuedFrom" FROM flow_native_runs WHERE tenant_id=$1 AND workspace_id=$2 AND ($3::text IS NULL OR flow_id=$3)', [identity.tenantId, identity.workspaceId, flowId ?? null]);
+      return rows;
+    },
+    async related(identity, flowId, runId, executionId) {
+      const { rows } = await pool.query(`SELECT execution_id AS "executionId", tenant_id AS "tenantId", workspace_id AS "workspaceId", flow_id AS "flowId", run_id AS "runId", continued_from AS "continuedFrom"
+        FROM flow_native_runs WHERE tenant_id=$1 AND workspace_id=$2 AND flow_id=$3 AND (run_id=$4 OR continued_from=$5) ORDER BY (run_id=$4) DESC NULLS LAST, execution_id LIMIT 200`,
+      [identity.tenantId, identity.workspaceId, flowId, runId ?? null, executionId]);
       return rows;
     },
     async functionCalls(identity, runId) {
@@ -743,7 +806,7 @@ export function createNativeRunStore(pool) {
     async get(executionId) {
       const { rows } = await pool.query('SELECT * FROM flow_native_runs WHERE execution_id = $1', [executionId]);
       const row = rows[0];
-      return row && { ...(row.started_actor ? { startedActor: row.started_actor } : {}), ...(row.trigger_type ? { triggerType: row.trigger_type } : {}), tenantId: row.tenant_id, workspaceId: row.workspace_id, flowId: row.flow_id, version: row.version, runId: row.run_id, ...(row.flow_ref ? { flowRef: row.flow_ref } : {}), ...(row.parent_execution_id ? { parentExecutionId: row.parent_execution_id } : {}), ...(row.input == null ? {} : { input: row.input }), ...(row.finished_at ? { finishedAt: row.finished_at } : {}) };
+      return row && { ...(row.continued_from ? { continuedFrom: row.continued_from } : {}), ...(row.started_actor ? { startedActor: row.started_actor } : {}), ...(row.trigger_type ? { triggerType: row.trigger_type } : {}), tenantId: row.tenant_id, workspaceId: row.workspace_id, flowId: row.flow_id, version: row.version, runId: row.run_id, ...(row.flow_ref ? { flowRef: row.flow_ref } : {}), ...(row.parent_execution_id ? { parentExecutionId: row.parent_execution_id } : {}), ...(row.input == null ? {} : { input: row.input }), ...(row.finished_at ? { finishedAt: row.finished_at } : {}) };
     },
     async copyEventChain(row, runId) {
       await pool.query(`INSERT INTO flow_event_run_chains (tenant_id, workspace_id, run_id, chain_length)
@@ -752,7 +815,7 @@ export function createNativeRunStore(pool) {
       [row.tenantId, row.workspaceId, row.runId, runId]);
     },
     async set(executionId, row, { replay = false } = {}) {
-      const result = await pool.query('INSERT INTO flow_native_runs (execution_id, tenant_id, workspace_id, flow_id, version, run_id, input, flow_ref, parent_execution_id, trigger_type, started_actor) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)' + (replay ? ' ON CONFLICT (execution_id) DO NOTHING' : ''), [executionId, row.tenantId, row.workspaceId, row.flowId, row.version, row.runId, row.input === undefined ? null : JSON.stringify(row.input), row.flowRef ?? null, row.parentExecutionId ?? null, row.triggerType ?? null, row.startedActor ?? null]);
+      const result = await pool.query('INSERT INTO flow_native_runs (execution_id, tenant_id, workspace_id, flow_id, version, run_id, input, flow_ref, parent_execution_id, trigger_type, started_actor, continued_from) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)' + (replay ? ' ON CONFLICT (execution_id) DO NOTHING' : ''), [executionId, row.tenantId, row.workspaceId, row.flowId, row.version, row.runId, row.input === undefined ? null : JSON.stringify(row.input), row.flowRef ?? null, row.parentExecutionId ?? null, row.triggerType ?? null, row.startedActor ?? null, row.continuedFrom ?? null]);
       return result.rowCount === 1;
     },
   };

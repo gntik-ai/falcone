@@ -605,7 +605,7 @@ for an approval node named `review`, and a default arm for rejection. In the con
 
 ## Repeat and cancel
 
-In the run view, choose **Run again** on any finished run to start a new execution.
+In the run view, choose **Run again from the beginning** on any finished run to start a new execution.
 Cancel is available for a running execution. The API controls are:
 
 ```bash
@@ -615,6 +615,33 @@ curl -sS -X POST "$API/v1/flows/workspaces/$WS/flows/$FLOW/executions/$EXEC/canc
 
 Retry is a new execution; it does not edit the old history. A task's `retryPolicy`
 controls retries within a run. Keep side effects safe to repeat.
+
+## Continue a failed run
+
+On a failed run, **Continue from the failed step** keeps completed steps and their
+outputs, original times and approval decisions. The confirmation lists the steps
+kept and the steps that start again, estimated from the saved run. It also names
+existing continuations; you may create another. The engine uses the original
+pinned version even if a newer version has been published. The new run is listed
+separately as a manual run started by you. Its page links to the source run and
+shows which steps the engine actually restarted (`resumedFrom`) and kept
+(`reused`). The source run links to its continuations when that information is
+available. The same access rules and secret masking apply to kept outputs.
+
+**Run again from the beginning** repeats every step, as before. It can repeat an
+email, payment or approval that already completed.
+
+An **unknown outcome** means an action may already have taken effect even though
+its result was lost. After a continuation refusal, a second confirmation names
+those steps and asks whether to repeat them. Check the external system before
+confirming. Only this confirmation sends `repeatUnknown: true`, with a new
+idempotency key. Retrying a request whose answer was lost keeps its existing key.
+
+A continuation can be refused if the run is not failed, is a child run, or its
+saved state or plan is unavailable. Continue the parent of a child run. An older
+engine that does not support continuation returns a clear error; it never falls
+back to starting from the beginning. Continuation requires permission to run the
+flow. It is currently intended for falcone-staging with the approved engine.
 
 ## Quotas and limits
 

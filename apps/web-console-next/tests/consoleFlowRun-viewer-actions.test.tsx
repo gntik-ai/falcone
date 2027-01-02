@@ -36,5 +36,6 @@ test('a workspace viewer cannot cancel or retry a run but retains named-approver
   expect.soft(screen.queryByTestId('run-cancel-button'), 'Viewers without flow.run must not be offered Cancel on a running run').not.toBeInTheDocument()
 
   view.rerender(toolbar('Failed'))
+  expect(screen.queryByTestId('run-continue-button')).not.toBeInTheDocument()
   expect.soft(screen.queryByTestId('run-retry-button'), 'Viewers without flow.run must not be offered Retry on a failed run').not.toBeInTheDocument()
 })

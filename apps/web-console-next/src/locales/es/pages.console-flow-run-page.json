@@ -1,4 +1,5 @@
 {
+  "loopItemName": "{step}, elemento {index}",
   "handledStatusChanged": "{node}: Fallido, gestionado. Ruta de error seguida: {next}",
   "loopItemStatus": "Elemento {index}: {status}",
   "title": "Ejecución de flujo",
@@ -237,9 +238,10 @@
   "payloadEmpty": "{name}: sin datos",
   "actions": {
     "cancel": "Cancelar",
-    "retry": "Volver a ejecutar",
+    "retry": "Ejecutar de nuevo desde el principio",
     "approve": "Aprobar",
-    "reject": "Rechazar"
+    "reject": "Rechazar",
+    "continue": "Continuar desde el paso fallido"
   },
   "dialog": {
     "cancel": {
@@ -265,6 +267,18 @@
       "title": "Rechazar nodo",
       "description": "Envía una señal de rechazo al nodo {node}. El flujo de trabajo sigue su ruta de rechazo.",
       "confirm": "Rechazar",
+      "dismiss": "Cancelar"
+    },
+    "continue": {
+      "title": "Continuar desde el paso fallido",
+      "description": "Continuar la versión guardada de esta ejecución. Los pasos completados conservan sus resultados y decisiones.",
+      "confirm": "Continuar",
+      "dismiss": "Cancelar"
+    },
+    "unknown": {
+      "title": "¿Repetir los pasos con resultado desconocido?",
+      "description": "Estos pasos pueden haber tenido efecto: quizá se haya enviado un correo o realizado un pago. Confirma solo si quieres repetirlos.",
+      "confirm": "Repetir estos pasos",
       "dismiss": "Cancelar"
     }
   },
@@ -315,5 +329,23 @@
   "errorPathTaken": "Ruta de error seguida",
   "handledNext": "Ruta de error seguida: {next}",
   "errorEdgeNamed": "Si el paso {source} falla, continuar a {target}",
-  "errorEdgeTakenNamed": "Fallo gestionado en {source}: ruta de error seguida a {target}"
+  "errorEdgeTakenNamed": "Fallo gestionado en {source}: ruta de error seguida a {target}",
+  "continuationPreview": "Estimación a partir de la ejecución guardada. La nueva ejecución muestra lo que el motor reinició realmente.",
+  "keptSteps": "Pasos conservados: {steps}",
+  "restartSteps": "Pasos que vuelven a empezar: {steps}",
+  "unknownSteps": "Resultados desconocidos: {steps}",
+  "existingContinuations": "Esta ejecución ya tiene continuaciones: {runs}. ¿Crear otra?",
+  "none": "Ninguno",
+  "continuesRun": "Continúa la ejecución",
+  "continuationRun": "Continuación:",
+  "originalTimeRange": "{start} – {end}",
+  "takenOver": "Conservado de la ejecución",
+  "sourceRun": "Ejecución original",
+  "continuationErrors": {
+    "RUN_NOT_FAILED": "Solo se puede continuar una ejecución fallida.",
+    "RUN_IS_CHILD": "Continúa la ejecución principal en lugar de esta ejecución secundaria.",
+    "RUN_NOT_RESUMABLE": "El estado o plan guardado necesario para continuar ya no está disponible o no es compatible.",
+    "RUN_OUTCOME_UNKNOWN": "Algunos pasos pueden haber tenido efecto. Confirma si quieres repetirlos.",
+    "RUN_CONTINUATION_UNSUPPORTED": "El motor rechazó la continuación. Pide al administrador que lo actualice o elige ejecutar de nuevo desde el principio."
+  }
 }
