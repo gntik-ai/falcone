@@ -302,6 +302,7 @@
     "platformError": "Platform error",
     "refused": "Call refused",
     "timeout": "Time limit exceeded",
+    "overtime": "The Function computed for longer than allowed.",
     "line": "Line",
     "notStarted": "The call was not started",
     "resultUnknown": "The result of the call is unknown",

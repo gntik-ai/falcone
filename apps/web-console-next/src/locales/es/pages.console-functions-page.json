@@ -302,6 +302,7 @@
     "platformError": "Error de la plataforma",
     "refused": "Llamada rechazada",
     "timeout": "Tiempo límite superado",
+    "overtime": "La Function estuvo calculando más tiempo del permitido.",
     "line": "Línea",
     "notStarted": "La llamada no se inició",
     "resultUnknown": "El resultado de la llamada se desconoce",

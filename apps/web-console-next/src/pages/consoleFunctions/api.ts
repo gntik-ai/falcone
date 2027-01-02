@@ -22,7 +22,7 @@ export interface FunctionActivation {
   revisionId?: string
   outcome?: string
   caller?: { kind: string; id?: string | null; flowId?: string; runId?: string; operationId?: string; attemptId?: string }
-  error?: { kind: string; type?: string; message?: string; line?: number } | null
+  error?: { kind: string; type?: string; message?: string; line?: number; worker?: { detail?: { reason?: string } } } | null
   activationId: string
   resourceId: string
   status: string

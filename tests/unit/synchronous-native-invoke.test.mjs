@@ -805,3 +805,30 @@ for (const unavailable of ['busy', 'unreachable']) {
     assert.equal(f.calls.activations[0].status, 'refused');
   });
 }
+
+// Issue #2508: fuel follows the time limit of the call, not only the budget of the revision.
+for (const [name, timeoutMs, revisionFuel, expected] of [
+  ['one second', 1000, 1000, 2_000_000_000],
+  ['a started second', 1001, 1000, 4_000_000_000],
+  ['120 seconds', 120000, 1000, 240_000_000_000],
+  ['a revision with a higher budget', 1000, 3_000_000_000, 3_000_000_000],
+  ['a limit whose fuel is not a safe integer', Number.MAX_SAFE_INTEGER, 1000, Number.MAX_SAFE_INTEGER],
+]) {
+  test(`native invoke sets the fuel from the time limit: ${name}`, async t => {
+    const f = fixture(t);
+    Object.assign(f.manifest.budgets, { timeoutMs, fuel: revisionFuel });
+    const pinned = await pinSynchronousInvoke(f.ctx, f.row);
+    assert.equal(pinned.snapshot.projection.budgets.fuel, expected);
+    assert.equal(f.manifest.budgets.fuel, revisionFuel);
+  });
+}
+
+test('native invoke takes the fuel of a changed time limit without a new deployment', async t => {
+  const f = fixture(t);
+  f.row.plain_settings = {};
+  for (const seconds of [30, 5]) {
+    f.row.timeout_ms = seconds * 1000;
+    const pinned = await pinSynchronousInvoke(f.ctx, f.row);
+    assert.equal(pinned.snapshot.projection.budgets.fuel, seconds * 2_000_000_000);
+  }
+});

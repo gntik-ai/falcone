@@ -119,3 +119,14 @@ test.each([
   expect(ending).toHaveTextContent(copy.activations.reason[type])
   expect(within(section).getAllByText(copy.status[status]).length).toBeGreaterThan(0)
 })
+
+test.each([
+  ['en', 'user', 'fuel_exhausted'], ['es', 'user', 'fuel_exhausted'],
+  ['en', 'timeout', 'max_runtime_exceeded'], ['es', 'timeout', 'max_runtime_exceeded'],
+] as const)('in %s a %s failure with reason %s says the Function computed longer than allowed', async (locale, kind, reason) => {
+  const end = { status: 'failed', finishedAt: '2026-06-01T12:00:05Z', error: { kind, type: 'execution_failed', message: 'server text', worker: { detail: { reason } } } }
+  const settled = { logs: nothingYet.logs, result: { activationId: id, status: 'available', result: {} } }
+  const { copy, section } = await invoke(locale, [end], settled, settled)
+  const ending = await within(section).findByRole('status', { name: copy.activations.timeout })
+  expect(ending).toHaveTextContent(copy.activations.overtime)
+})
