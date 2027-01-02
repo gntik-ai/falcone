@@ -84,6 +84,10 @@ inputs:
 
 ## Node types
 
+Tasks, sub-flows, maps and approvals accept optional `onError: { next: "<step id>" }`.
+After retries are exhausted, a caught failure continues at that step. See
+[Step error exits](/guide/step-error-exits) for restrictions and safe error-code branching.
+
 Seven node types. Each example below is independently valid.
 
 ### `task`

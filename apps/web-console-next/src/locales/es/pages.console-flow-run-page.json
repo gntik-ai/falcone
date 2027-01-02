@@ -1,4 +1,5 @@
 {
+  "handledStatusChanged": "{node}: Fallido, gestionado. Ruta de error seguida: {next}",
   "loopItemStatus": "Elemento {index}: {status}",
   "title": "Ejecución de flujo",
   "flows": "Flujos",
@@ -308,5 +309,11 @@
   "runTimeLimitPassed": "Se superó el límite de tiempo de la ejecución.",
   "failureResult": "Resultado del paso de error",
   "childRun": "Abrir ejecución hija",
-  "parentRun": "Volver a la ejecución principal"
+  "parentRun": "Volver a la ejecución principal",
+  "failedHandled": "Fallido, gestionado",
+  "errorPath": "Si este paso falla",
+  "errorPathTaken": "Ruta de error seguida",
+  "handledNext": "Ruta de error seguida: {next}",
+  "errorEdgeNamed": "Si el paso {source} falla, continuar a {target}",
+  "errorEdgeTakenNamed": "Fallo gestionado en {source}: ruta de error seguida a {target}"
 }

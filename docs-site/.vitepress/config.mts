@@ -53,6 +53,7 @@ export default defineConfig({
             { text: 'Developer End-to-End', link: '/guide/developer-end-to-end' },
             { text: 'Flows (Workflows)', link: '/guide/flows' },
             { text: 'Flow examples', link: '/guide/flow-examples' },
+            { text: 'Step error exits', link: '/guide/step-error-exits' },
             { text: 'Functions', link: '/guide/functions' },
             { text: 'Function examples', link: '/guide/function-examples' },
             { text: 'Code Wiki Quotas', link: '/guide/code-wiki-quotas' },

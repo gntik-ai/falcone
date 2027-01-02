@@ -649,6 +649,7 @@ function resolveParsedDefinition(record) {
 // `{ ok, kind, errors }` where kind is 'schema' (→ 400) or 'semantic' (→ 422) on failure.
 async function runValidation(definition, { taskTypeCatalog, resolveSubFlow, store, identity, nativeFlow, flowId }) {
   if (!nativeFlow && (definition?.timeout !== undefined || definition?.onFailure !== undefined)) throw clientError('Run time limits and failure steps require the native workflow engine', 422, 'NATIVE_DEFINITION_REJECTED');
+  if (!nativeFlow) assertNoStepErrorExits(definition);
   validateDefinitionApprovers(definition);
   const schema = validateFlowDefinitionSchema(definition);
   if (!schema.ok) return { ok: false, kind: 'schema', errors: schema.errors };
@@ -711,8 +712,14 @@ function assertWriteDefinitionSchema(definition) {
   if (!schema.ok) throw validationError({ kind: 'schema', errors: schema.errors });
 }
 
+function assertNoStepErrorExits(definition) {
+  const step = Array.isArray(definition?.nodes) && definition.nodes.find(node => node?.onError !== undefined);
+  if (step) throw clientError(`Step "${step.id}" sets onError, which requires the native workflow engine.`, 422, 'NATIVE_DEFINITION_REJECTED');
+}
+
 // The Temporal interpreter has no time limit rule: it would ignore `onTimeout` and go on to `next`.
 function assertTemporalSupports(definition) {
+  assertNoStepErrorExits(definition);
   if (definition?.timeout !== undefined || definition?.onFailure !== undefined) throw clientError('Run time limits and failure steps require the native workflow engine', 422, 'NATIVE_DEFINITION_REJECTED');
   const node = definition?.nodes?.find((entry) => entry?.type === 'approval' && entry.onTimeout !== undefined);
   if (node) {

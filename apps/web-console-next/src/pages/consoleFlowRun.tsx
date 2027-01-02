@@ -74,7 +74,7 @@ function RunView({ workspaceId, flowId, executionId }: { workspaceId: string; fl
     onStatusChange: (nodeId, status) => announce(t('nodeStatusChanged', { node: nodeId, status: t(`nodeStatus.${status}`, { defaultValue: status }) }), 'polite'),
   })
   // Refresh aggregate loop data after live item changes; keep bursts to one read.
-  const hasLoop = record?.definition?.nodes?.some(node => node.type === 'map') === true
+  const hasLoop = record?.definition?.nodes?.some(node => node.type === 'map' || node.onError !== undefined) === true
   useEffect(() => {
     if (!hasLoop || terminal || (stream.nodeStatuses.size === 0 && stream.progressRevision === 0)) return
     const timer = setTimeout(() => { void load() }, 300)
@@ -83,6 +83,18 @@ function RunView({ workspaceId, flowId, executionId }: { workspaceId: string; fl
   // When the stream ends the run is terminal: reload the detail for the final static render.
   useEffect(() => { if (stream.ended) void load() }, [stream.ended, load])
   const nodeStatuses = useMemo(() => terminal && detail?.nodes !== undefined ? staticStatusesFromDetail(detail) : mergeStatuses(staticStatusesFromDetail(detail), stream.nodeStatuses), [detail, stream.nodeStatuses, terminal])
+  const followedLive = useRef(false)
+  const announcedHandled = useRef(new Map<string, string>())
+  useEffect(() => {
+    if (detail && !terminal) followedLive.current = true
+    for (const [nodeId, snapshot] of nodeStatuses) {
+      if (snapshot.status !== 'failed' || !snapshot.handledNext) continue
+      const key = `${snapshot.attemptNumber ?? ''}:${snapshot.handledNext}`
+      if (announcedHandled.current.get(nodeId) === key) continue
+      announcedHandled.current.set(nodeId, key)
+      if (followedLive.current) announce(t('handledStatusChanged', { node: nodeId, next: snapshot.handledNext }), 'polite')
+    }
+  }, [detail, terminal, nodeStatuses, announce, t])
   const waitingApprovals = useMemo<WaitingApprovalNode[]>(() => {
     // A recorded decision wins over a live frame that has not caught up yet.
     return [...nodeStatuses].filter(([nodeId, snapshot]) => snapshot.status === 'waiting-approval' && !detail?.nodes?.some(node => node.nodeId === nodeId && node.decision))

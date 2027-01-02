@@ -1,4 +1,5 @@
 {
+  "handledStatusChanged": "{node}: Failed, handled. Error path taken: {next}",
   "loopItemStatus": "Item {index}: {status}",
   "title": "Flow run",
   "flows": "Flows",
@@ -308,5 +309,11 @@
   "runTimeLimitPassed": "The run time limit passed.",
   "failureResult": "Failure step result",
   "childRun": "Open child run",
-  "parentRun": "Back to parent run"
+  "parentRun": "Back to parent run",
+  "failedHandled": "Failed, handled",
+  "errorPath": "If this step fails",
+  "errorPathTaken": "Error path taken",
+  "handledNext": "Error path taken: {next}",
+  "errorEdgeNamed": "If step {source} fails, continue to {target}",
+  "errorEdgeTakenNamed": "Handled failure at {source}: error path taken to {target}"
 }

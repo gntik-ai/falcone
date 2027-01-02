@@ -1,4 +1,5 @@
 {
+  "missingErrorTarget": "{target} (paso inexistente)",
   "deleteStep": "Eliminar paso",
   "deleteInUse": "Otros flujos publicados usan este flujo: {users}",
   "flows": "Flujos",
@@ -379,5 +380,11 @@
     "pathError": "Usa un nombre distinto para cada dirección firmada.",
     "retry": "Reintentar",
     "optionError": "Revisa la opción {option} en YAML."
-  }
+  },
+  "undo": "Deshacer",
+  "redo": "Rehacer",
+  "ifStepFails": "Si este paso falla",
+  "noErrorExit": "Fallar la ejecución",
+  "errorEdgeNamed": "Si el paso {source} falla, continuar a {target}",
+  "errorExitHelp": "Captura el fallo definitivo del paso tras los reintentos, incluidos los fallos de subflujo, mapa o aprobación. No captura el límite de tiempo de la ejecución ni su cancelación. AMBIGUOUS_INVOKE, LEASE_EXPIRED y TASK_TIMEOUT indican que la acción puede haberse realizado: primero bifurca por nodes.<id>.error.code. Los datos del error contienen code y nodeId (e index en un mapa), nunca el texto. Leer un campo de error ausente produce INVALID_EXPRESSION. Comprueba su existencia con has(nodes.<id>.error). TIMER_TRANSITION_FAILED y MAP_RESULT_TOO_LARGE tampoco se capturan."
 }

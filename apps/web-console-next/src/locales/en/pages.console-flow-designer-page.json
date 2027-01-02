@@ -1,4 +1,5 @@
 {
+  "missingErrorTarget": "{target} (missing step)",
   "deleteStep": "Delete step",
   "deleteInUse": "This flow is used by other published flows: {users}",
   "flows": "Flows",
@@ -379,5 +380,11 @@
     "pathError": "Use a different address name for each signed address.",
     "retry": "Retry",
     "optionError": "Check the {option} option in YAML."
-  }
+  },
+  "undo": "Undo",
+  "redo": "Redo",
+  "ifStepFails": "If this step fails",
+  "noErrorExit": "Fail the run",
+  "errorEdgeNamed": "If step {source} fails, continue to {target}",
+  "errorExitHelp": "Catches a terminal step failure after retries, including a failed sub-flow, map or approval. Run timeout and cancellation are not caught. AMBIGUOUS_INVOKE, LEASE_EXPIRED and TASK_TIMEOUT mean the action may have happened: branch on nodes.<id>.error.code first. Error data contains code and nodeId (and index for a map), never text. Reading an absent error field gives INVALID_EXPRESSION. Guard access with has(nodes.<id>.error). TIMER_TRANSITION_FAILED and MAP_RESULT_TOO_LARGE are not caught."
 }

@@ -44,7 +44,7 @@ export function ExpressionField({ label, value, onChange, placeholder, descripti
         className={invalid ? 'border-destructive font-mono' : 'font-mono'}
         aria-invalid={invalid}
       />
-      {names.length > 0 && <datalist id={`${id}-expressions`}>{names.map(name => <option key={name} value={'${' + name + '}'} />)}</datalist>}
+      {names.length > 0 && <datalist id={`${id}-expressions`}>{names.map(name => <option key={name} value={template ? '${' + name + '}' : name} />)}</datalist>}
       {description ? <p className="text-xs text-muted-foreground">{description}</p> : null}
       {invalid ? (
         <p data-testid="expression-field-error" className="text-xs text-destructive">

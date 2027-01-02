@@ -27,6 +27,7 @@ export function TaskNode({ data, selected }: NodeProps) {
         badges={badges}
       />
       <Handle type="source" position={Position.Bottom} id="next" />
+      <Handle type="source" position={Position.Right} id="onError" role="img" aria-label={t('ifStepFails')} title={t('ifStepFails')} style={{ borderRadius: 0 }} />
     </>
   )
 }

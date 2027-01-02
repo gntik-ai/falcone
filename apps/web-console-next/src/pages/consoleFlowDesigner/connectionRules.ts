@@ -98,8 +98,9 @@ export function evaluateConnection(
   }
 
   // Single-next arity: the DSL has a single `next` for these node types.
+  if (sourceHandle === 'onError' && !['task', 'sub-flow', 'map', 'approval'].includes(sourceNode?.type ?? '')) return { ok: false, code: 'INCOMPLETE' }
   if (sourceNode && SINGLE_NEXT_TYPES.has(sourceNode.type)) {
-    const occupied = edges.some((edge) => edge.source === source)
+    const occupied = edges.some((edge) => edge.source === source && (edge.data?.kind === 'onError') === (sourceHandle === 'onError'))
     if (occupied) {
       return {
         ok: false,

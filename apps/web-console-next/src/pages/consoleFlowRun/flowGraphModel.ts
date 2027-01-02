@@ -24,7 +24,7 @@ export interface FlowCanvasNode {
   data: FlowCanvasNodeData
 }
 
-export type FlowEdgeKind = 'next' | 'step' | 'branch' | 'arm' | 'default'
+export type FlowEdgeKind = 'next' | 'onError' | 'step' | 'branch' | 'arm' | 'default'
 
 export interface FlowCanvasEdge {
   id: string
@@ -120,6 +120,7 @@ export function definitionToEdges(definition: Partial<FlowDefinition> | undefine
 
   // Fresh drafts may arrive as `definition: {}`; project missing nodes as an empty canvas.
   for (const node of definition && Array.isArray(definition.nodes) ? definition.nodes : []) {
+    if (node.onError) push(node.id, node.onError.next, 'onError', { sourceHandle: 'onError' })
     switch (node.type) {
       case 'sequence':
         for (const step of node.steps ?? []) push(node.id, step, 'step')

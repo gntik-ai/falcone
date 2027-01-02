@@ -36,6 +36,8 @@ export function Inspector({ nodeId, detail, liveStatus, onClose }: { nodeId: str
   const status = liveStatus?.status ?? detail?.status ?? null
   const error = liveStatus?.error ?? detail?.error ?? null
   const errorCode = stepErrorCode(error)
+  const handledNext = status === 'failed' ? (liveStatus ? liveStatus.handledNext : detail?.handledNext) : undefined
+  const statusLabel = handledNext && status === 'failed' ? t('failedHandled') : t(`nodeStatus.${status}`, { defaultValue: status ?? '' })
   const attempts = detail?.attempts ?? []
   const duration = liveStatus ? formatDuration(liveStatus.startedAt, liveStatus.completedAt) : null
   const statusDetail = [liveStatus && liveStatus.attemptNumber > 1 ? t('attemptNumber', { number: liveStatus.attemptNumber }) : '', duration ?? ''].filter(Boolean).join(' · ')
@@ -57,7 +59,7 @@ export function Inspector({ nodeId, detail, liveStatus, onClose }: { nodeId: str
         <div className="min-w-0 space-y-1">
           <Heading level={2} size="sm" tone="default" id={inspectorHeadingId} tabIndex={-1} title={nodeId} className="wrap-anywhere outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring">{nodeId}</Heading>
           {status && <span className="inline-flex flex-wrap items-center gap-1" data-testid="node-status-badge" data-status={status}>
-            <StatusTag status={status} label={t(`nodeStatus.${status}`, { defaultValue: status })} statuses={{ [status]: { label: t(`nodeStatus.${status}`, { defaultValue: status }), tone: nodeStatusTones[status] ?? 'neutral' } }} uppercase={false} />
+            <StatusTag status={status} label={statusLabel} statuses={{ [status]: { label: statusLabel, tone: nodeStatusTones[status] ?? 'neutral' } }} uppercase={false} />
             {statusDetail && <Text variant="caption" tone="muted">{statusDetail}</Text>}
           </span>}
         </div>
@@ -72,6 +74,7 @@ export function Inspector({ nodeId, detail, liveStatus, onClose }: { nodeId: str
       </section>}
       <PayloadBlock name={t('input')} id="entrada" value={detail?.input ?? null} />
       <PayloadBlock name={t('output')} id="salida" value={detail?.output ?? null} />
+      {handledNext && <p data-testid="handled-error-path">{t('handledNext', { next: handledNext })}</p>}
       {error && <section className="space-y-2" data-testid="run-node-error" aria-label={t('error')}>
         <Heading level={3} size="2xs" tone="muted">{t('error')}</Heading>
         <Text variant="supporting" tone="destructive" className="wrap-anywhere">{error.message}</Text>

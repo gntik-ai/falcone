@@ -2,6 +2,7 @@ import type { JsonValue } from '@in-falcone/console-api/http'
 import type { ExecutionDetail, NodeStatus } from './api'
 
 export interface NodeStatusSnapshot {
+  handledNext?: string
   nodeId: string
   status: NodeStatus
   attemptNumber: number
@@ -23,6 +24,7 @@ export function staticStatusesFromDetail(detail: ExecutionDetail | null): Map<st
     map.set(node.nodeId, {
       nodeId: node.nodeId,
       status: node.status,
+      ...(node.handledNext ? { handledNext: node.handledNext } : {}),
       attemptNumber: node.attempts?.at(-1)?.attemptNumber ?? 1,
       startedAt: node.attempts?.[0]?.startedAt ?? null,
       completedAt: node.attempts?.at(-1)?.completedAt ?? null,
@@ -35,7 +37,15 @@ export function staticStatusesFromDetail(detail: ExecutionDetail | null): Map<st
 // A live frame wins over the persisted status, per node.
 export function mergeStatuses(persisted: Map<string, NodeStatusSnapshot>, live: Map<string, NodeStatusSnapshot>) {
   const merged = new Map(persisted)
-  for (const [nodeId, snapshot] of live) merged.set(nodeId, snapshot)
+  for (const [nodeId, snapshot] of live) {
+    const previous = persisted.get(nodeId)
+    // A persisted handled path records a terminal failure, after all retries.
+    // node.ended has no attempt, so its live frame may default to attempt 1.
+    const handledNext = snapshot.status === 'failed'
+      ? snapshot.handledNext ?? previous?.handledNext
+      : undefined
+    merged.set(nodeId, handledNext ? { ...snapshot, handledNext } : snapshot)
+  }
   return merged
 }
 

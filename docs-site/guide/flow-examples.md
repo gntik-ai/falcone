@@ -681,3 +681,5 @@ nodes:
 ```
 
 **Expected result:** Publishing `{"kind":"sample","paid":true}` starts one run. Changing `paid` to `false` starts none. The run input contains the event envelope shown above; the physical topic and timestamp depend on the installation.
+
+For a payment that fails and a safe notification, see [Step error exits](./step-error-exits).

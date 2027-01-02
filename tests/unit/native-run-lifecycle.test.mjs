@@ -646,3 +646,36 @@ test('Native history returns and filters the recorded trigger when Temporal is a
   const detail = await h.request('GET', pathFor(executionId));
   assert.equal(detail.body.triggerType, 'manual');
 });
+
+for (const [label, outcome, targetStatus, runError, expectedHandled] of [
+  ['caught failure', 'succeeded', 'done', null, true],
+  ['failure on the error path', 'failed', 'failed', { code: 'HTTP_FAILED', nodeId: 'notify' }, true],
+  ['uncaught failure', 'failed', 'skipped', { code: 'PAYMENT_FAILED', nodeId: 'pay' }, false],
+  ['run time limit', 'failed', 'skipped', { code: 'RUN_TIMEOUT' }, false],
+  ['cancelled run', 'cancelled', 'cancelled', null, false],
+]) test(`error exit run detail preserves the engine outcome for ${label}`, async t => {
+  const definition = { apiVersion: 'v1.0', name: 'Caught payment', nodes: [
+    { id: 'pay', type: 'task', taskType: 'functions.invoke', input: { actionId: 'pay', params: {} }, onError: { next: 'notify' } },
+    { id: 'notify', type: 'task', taskType: 'email.send', input: { to: ['person@example.invalid'], subject: 'Payment' } },
+  ] };
+  const h = await harness(t, { definition });
+  const started = await h.request();
+  assert.equal(started.status, 201);
+  h.respond(call => {
+    const path = new URL(call.path, 'http://engine').pathname;
+    if (path.endsWith('/nodes')) return { status: 200, body: { runId, nodes: [
+      { nodeId: 'pay', status: 'failed', error: { code: 'PAYMENT_FAILED', nodeId: 'pay' } },
+      { nodeId: 'notify', status: targetStatus },
+    ] } };
+    if (path.endsWith('/events')) return { status: 200, body: { events: [{ sequence: 1, kind: 'node.ended', nodeId: 'pay', ...(expectedHandled ? { outcome: 'failed', error: { code: 'PAYMENT_FAILED', nodeId: 'pay' } } : {}) }], nextAfter: 1, terminal: true } };
+    return { status: 200, body: { runId, acceptance: 'accepted', executionStatus: 'terminal', terminalOutcome: outcome,
+      ...(runError ? { error: runError } : {}), ...(outcome === 'succeeded' ? { output: { notified: true } } : {}) } };
+  });
+  const read = await h.request('GET', pathFor(started.body.executionId));
+  assert.equal(read.status, 200);
+  assert.equal(read.body.status, { succeeded: 'Completed', failed: 'Failed', cancelled: 'Cancelled' }[outcome]);
+  assert.equal(read.body.nodes[0].status, 'failed');
+  assert.equal(read.body.nodes[0].handledNext, expectedHandled ? 'notify' : undefined);
+  assert.deepEqual(read.body.definition, definition);
+  assert.deepEqual(read.body.result, outcome === 'succeeded' ? { notified: true } : null);
+});
