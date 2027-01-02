@@ -77,7 +77,8 @@ test('route catalog exposes gateway-facing auth and context metadata for every o
       assert.equal(route.authRequired, false);
       assert.deepEqual(route.gatewayContextHeaders, [], 'Public hook identity comes from its stored row');
       assert.ok(route.requiredHeaders.includes('x-falcone-timestamp'));
-      assert.ok(route.requiredHeaders.includes('x-falcone-signature'));
+      assert.equal(route.requiredHeaders.includes('x-falcone-signature'), false);
+      assert.equal(route.requiredHeaders.includes('x-falcone-signature-v2'), false);
     } else {
       assert.notEqual(route.gatewayAuthMode, 'query_api_key_sse', 'SSE auth must remain limited to the two change-stream operations');
       assert.equal(route.gatewayContextHeaders.includes('X-Auth-Subject'), true, route.operationId);

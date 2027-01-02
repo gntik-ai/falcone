@@ -126,9 +126,9 @@ for (const [locale, copy] of [['en', en.starts], ['es', es.starts]] as const) {
   fireEvent.click(buttons[1])
   expect(await screen.findByText(copy.copyFailed)).toBeVisible()
   const example = screen.getAllByText(/X-Falcone-Timestamp/)[0].textContent!
-  expect(example).toContain('X-Falcone-Signature')
-  expect(example).toContain('"$timestamp" "$body"')
-  expect(example).toContain("printf '%s.%s'")
+  expect(example).toContain('X-Falcone-Signature-V2')
+  expect(example).toContain('"$timestamp" "$delivery" "$body"')
+  expect(example).toContain("printf '%s.%s.%s'")
  })
 }
 

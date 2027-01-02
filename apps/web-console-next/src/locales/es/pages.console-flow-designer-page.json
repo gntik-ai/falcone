@@ -339,6 +339,7 @@
     "confirmSecret": "¿Reemplazar el secreto? El anterior seguirá funcionando diez minutos más.",
     "confirm": "Reemplazar secreto",
     "cancel": "Cancelar",
+    "signatureV2": "Firma la marca de tiempo, el ID de entrega y los bytes exactos del cuerpo con HMAC-SHA256. Conserva el ID de entrega al reintentar.",
     "example": "Ejemplo de firma",
     "active": "Activo",
     "paused": "En pausa",

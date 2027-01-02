@@ -339,6 +339,7 @@
     "confirmSecret": "Replace the secret? The previous secret works for ten more minutes.",
     "confirm": "Replace secret",
     "cancel": "Cancel",
+    "signatureV2": "Sign the timestamp, delivery ID and exact body bytes with HMAC-SHA256. Keep the delivery ID when retrying.",
     "example": "Signature example",
     "active": "Active",
     "paused": "Paused",

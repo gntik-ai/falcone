@@ -19,8 +19,8 @@ function LastRun({ workspaceId, flowId, executionId, known = true, compact = fal
 function SignatureExample({ address }: { address: string }) {
   const { t } = useStartCopy()
   // The example takes the secret from the operator's environment and never embeds a disclosed key.
-  const example = `body='{}'\ntimestamp=$(date +%s)\nsignature=$(printf '%s.%s' "$timestamp" "$body" | openssl dgst -sha256 -hmac "$FLOW_HOOK_SECRET" -hex | awk '{print $NF}')\ncurl '${address}' -H 'Content-Type: application/json' \\\n  -H "X-Falcone-Timestamp: $timestamp" \\\n  -H "X-Falcone-Signature: $signature" --data-raw "$body"`
-  return <details><summary>{t('example')}</summary><pre className="max-w-full whitespace-pre-wrap break-all text-xs">{example}</pre></details>
+  const example = `body='{}'\ndelivery=$(openssl rand -hex 16)\ntimestamp=$(date +%s)\nsignature=$(printf '%s.%s.%s' "$timestamp" "$delivery" "$body" | openssl dgst -sha256 -hmac "$FLOW_HOOK_SECRET" -hex | awk '{print $NF}')\ncurl '${address}' -H 'Content-Type: application/json' \\\n  -H "X-Falcone-Timestamp: $timestamp" \\\n  -H "X-Falcone-Delivery: $delivery" \\\n  -H "X-Falcone-Signature-V2: $signature" --data-raw "$body"`
+  return <details><summary>{t('example')}</summary><p>{t('signatureV2')}</p><pre className="max-w-full whitespace-pre-wrap break-all text-xs">{example}</pre></details>
 }
 function HookRow({ workspaceId, flowId, hook, disclosed, canRun, onChanged }: { workspaceId: string; flowId: string; hook: HookState; disclosed?: PublishedHook; canRun: boolean; onChanged: () => void }) {
   const { t } = useStartCopy()

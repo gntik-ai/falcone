@@ -70631,11 +70631,12 @@
           {
             "name": "x-falcone-signature",
             "in": "header",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "pattern": "^[a-fA-F0-9]{64}$"
-            }
+            },
+            "description": "Legacy HMAC-SHA256(secret, timestamp + \".\" + rawBody). The same timestamp and body return the first run even with another delivery id. Used only when x-falcone-signature-v2 is absent."
           },
           {
             "name": "x-falcone-delivery",
@@ -70645,6 +70646,17 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 128
+            },
+            "description": "Required with v2. Reusing an id on this address returns its first run for 30 days."
+          },
+          {
+            "in": "header",
+            "name": "x-falcone-signature-v2",
+            "required": false,
+            "description": "HMAC-SHA256(secret, timestamp + \".\" + deliveryId + \".\" + rawBody), as hexadecimal. Requires x-falcone-delivery. When present, only this signature is checked; invalid v2 never falls back to the legacy header. At least one signature form is required.",
+            "schema": {
+              "pattern": "^[a-fA-F0-9]{64}$",
+              "type": "string"
             }
           }
         ],
@@ -70784,7 +70796,7 @@
           "postgresql",
           "falcone-workflow"
         ],
-        "description": "No sign-in or tenant context. The stored hook row determines scope. HMAC-SHA256 covers the Unix timestamp in seconds, a dot, and the exact raw body bytes. Signatures are hexadecimal. Timestamps must be within five minutes. Same delivery id returns the same executionId. Without a delivery id, SHA-256(timestamp.body) is used. At most 60 starts per minute per hook and 30 refused attempts per minute per source IP address; 429 includes Retry-After.",
+        "description": "No sign-in or tenant context. The stored hook row determines scope. The v2 signature covers timestamp + \".\" + deliveryId + \".\" + exact raw body bytes and requires a delivery id. When v2 is present it alone decides authentication. The legacy signature covers timestamp + \".\" + raw body; the same timestamp and body return the first run even under another id or without one. Signatures are hexadecimal. Timestamps must be within five minutes. Same delivery id returns the same executionId for 30 days. Without a delivery id, the legacy form uses SHA-256(timestamp.body). At most 60 starts per minute per hook and 30 refused attempts per minute per source IP address; 429 includes Retry-After.",
         "requestBody": {
           "required": true,
           "description": "JSON object matching the published flow inputs. Maximum 262144 raw bytes.",

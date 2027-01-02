@@ -56,7 +56,14 @@ async function createPublicHookTables(pool) {
   await pool.query(`CREATE TABLE IF NOT EXISTS flow_hook_refusals (
     address_hash text PRIMARY KEY, window_start timestamptz NOT NULL, attempts integer NOT NULL
   )`);
-  for (const table of ['flow_public_hooks', 'flow_hook_deliveries', 'flow_hook_refusals']) {
+  await pool.query(`CREATE TABLE IF NOT EXISTS flow_hook_digests (
+    hook_id text NOT NULL, digest text NOT NULL, delivery_id text NOT NULL,
+    tenant_id text NOT NULL, workspace_id text NOT NULL, valid_until timestamptz NOT NULL,
+    PRIMARY KEY (hook_id,digest),
+    FOREIGN KEY (hook_id,delivery_id) REFERENCES flow_hook_deliveries ON DELETE CASCADE
+  )`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS flow_hook_digests_delivery ON flow_hook_digests(hook_id,delivery_id)`);
+  for (const table of ['flow_hook_digests', 'flow_public_hooks', 'flow_hook_deliveries', 'flow_hook_refusals']) {
     await pool.query(`REVOKE ALL ON ${table} FROM PUBLIC`);
     await pool.query(`DO $$ DECLARE data_role text; BEGIN
       FOREACH data_role IN ARRAY ARRAY['falcone_service','falcone_anon'] LOOP
@@ -147,7 +154,11 @@ export function createPublicFlowHooks({ pool, prepare, send, accept, now = Date.
     return Object.assign(clientError('Webhook rate limit exceeded', 429, 'RATE_LIMITED'), { retryAfter: Math.max(1, Math.ceil((until - now()) / 1000)) });
   }
   function signed(row, headers, raw) {
-    const timestamp = headers['x-falcone-timestamp'], signature = headers['x-falcone-signature'];
+    const timestamp = headers['x-falcone-timestamp'];
+    const v2 = Object.hasOwn(headers, 'x-falcone-signature-v2');
+    const deliveryId = headers['x-falcone-delivery'];
+    const signature = headers[v2 ? 'x-falcone-signature-v2' : 'x-falcone-signature'];
+    if (v2 && (typeof deliveryId !== 'string' || deliveryId.length < 1 || deliveryId.length > 128)) return false;
     if (typeof timestamp !== 'string' || !/^\d{1,13}$/.test(timestamp) || Math.abs(now() - Number(timestamp) * 1000) > 300000 || typeof signature !== 'string' || !/^[a-fA-F0-9]{64}$/.test(signature) || !getKey()) return false;
     const previous = Array.isArray(row.previous_secret) ? row.previous_secret.filter(value => Date.parse(value.expiresAt) > now()) : [];
     const secrets = [{ cipher: row.cipher, iv: row.iv }, ...previous];
@@ -155,7 +166,7 @@ export function createPublicFlowHooks({ pool, prepare, send, accept, now = Date.
     for (const value of secrets) {
       try {
         const secret = decryptFlowTriggerSecret(value.cipher, value.iv, getKey());
-        const expected = createHmac('sha256', secret).update(`${timestamp}.`).update(raw).digest();
+        const expected = createHmac('sha256', secret).update(v2 ? `${timestamp}.${deliveryId}.` : `${timestamp}.`).update(raw).digest();
         verified = timingSafeEqual(expected, Buffer.from(signature, 'hex')) || verified;
       } catch { /* Missing or changed encryption keys fail closed. */ }
     }
@@ -214,6 +225,8 @@ export function createPublicFlowHooks({ pool, prepare, send, accept, now = Date.
     if (!/^application\/json(?:\s*;|$)/i.test(headers['content-type'] ?? '') ||
       (suppliedId !== undefined && (typeof suppliedId !== 'string' || suppliedId.length < 1 || suppliedId.length > 128))) return refuseRequest(badInput());
     const deliveryId = suppliedId ?? createHash('sha256').update(headers['x-falcone-timestamp']).update('.').update(rawBody).digest('hex');
+    const digest = createHash('sha256').update(JSON.stringify([hookId, headers['x-falcone-timestamp']])).update(rawBody).digest('hex');
+    const v2 = Object.hasOwn(headers, 'x-falcone-signature-v2');
     validatedDeliveryId = deliveryId;
     let input;
     try { input = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(rawBody)); if (!input || typeof input !== 'object' || Array.isArray(input) || containsNul(input)) throw badInput(); }
@@ -225,14 +238,18 @@ export function createPublicFlowHooks({ pool, prepare, send, accept, now = Date.
     // its successor sends the durable request with the same engine idempotency key.
     const lock = `flow-hook:${hookId}`;
     try {
-      await client.query(`DELETE FROM flow_hook_deliveries WHERE hook_id=$1 AND ((accepted AND created_at<$2) OR (NOT accepted AND prepared_at<=$3))`, [hookId, new Date(now() - HOOK_REPLAY_RETENTION_MS), new Date(now() - HOOK_PENDING_RETENTION_MS)]);
+      await client.query(`DELETE FROM flow_hook_deliveries WHERE hook_id=$1 AND ((accepted AND created_at<$2 AND NOT EXISTS (SELECT 1 FROM flow_hook_digests g WHERE g.hook_id=flow_hook_deliveries.hook_id AND g.delivery_id=flow_hook_deliveries.delivery_id AND g.valid_until >= $4)) OR (NOT accepted AND prepared_at<=$3))`, [hookId, new Date(now() - HOOK_REPLAY_RETENTION_MS), new Date(now() - HOOK_PENDING_RETENTION_MS), new Date(now())]);
       const current = (await client.query(`SELECT h.*,v.definition_json,d.created_by FROM flow_public_hooks h
         JOIN flow_definitions d USING (tenant_id,workspace_id,flow_id)
         JOIN flow_versions v ON v.tenant_id=h.tenant_id AND v.workspace_id=h.workspace_id AND v.flow_id=h.flow_id AND v.version=h.version
         WHERE h.hook_id=$1 AND d.published_version=h.version`, [hookId])).rows[0];
       if (!current || !signed(current, headers, rawBody)) { authenticated = false; return await refuseRequest(); }
       if (current.paused) { record('paused'); return await refuseRequest(); }
-      let delivery = (await client.query('SELECT * FROM flow_hook_deliveries WHERE hook_id=$1 AND delivery_id=$2', [hookId, deliveryId])).rows[0];
+      // The hook lock covers the digest as well as the supplied id, across pods.
+      // Pending mappings recover the same durable engine request after an interrupted start.
+      const replay = !v2 && (await client.query('SELECT delivery_id FROM flow_hook_digests WHERE hook_id=$1 AND digest=$2', [hookId, digest])).rows[0];
+      const effectiveId = replay ? replay.delivery_id : deliveryId;
+      let delivery = (await client.query('SELECT * FROM flow_hook_deliveries WHERE hook_id=$1 AND delivery_id=$2', [hookId, effectiveId])).rows[0];
       if (!delivery) {
         try { validateInput(current.definition_json, input); } catch { return await refuseRequest(badInput()); }
         const window = (await client.query(`SELECT count(*)::int AS count,min(created_at) AS first FROM flow_hook_deliveries WHERE hook_id=$1 AND created_at>$2`, [hookId, new Date(now() - 60000)])).rows[0];
@@ -240,14 +257,23 @@ export function createPublicFlowHooks({ pool, prepare, send, accept, now = Date.
         const identity = { tenantId: current.tenant_id, workspaceId: current.workspace_id, actorId: current.created_by, roleName: 'service' };
         const prepared = await prepare({ identity, startedActor: current.trigger_id, flowId: row.flow_id, version: current.version, input, triggerType: 'webhook' });
         prepared.body.idempotencyKey = createHash('sha256').update(JSON.stringify([hookId, deliveryId])).digest('hex');
-        delivery = (await client.query(`INSERT INTO flow_hook_deliveries (hook_id,delivery_id,prepared,execution_id,created_at,prepared_at) VALUES ($1,$2,$3,$4,$5,$5) RETURNING *`,
-        [hookId, deliveryId, prepared, prepared.workflowId, new Date(now())])).rows[0];
+        // Persist the recovery request and its digest together, including on connection loss.
+        delivery = (await client.query(`WITH delivery AS (
+          INSERT INTO flow_hook_deliveries (hook_id,delivery_id,prepared,execution_id,created_at,prepared_at)
+          VALUES ($1,$2,$3,$4,$5,$5) RETURNING *
+        ), digest AS (
+          INSERT INTO flow_hook_digests (hook_id,digest,delivery_id,tenant_id,workspace_id,valid_until)
+          SELECT hook_id,$6,delivery_id,$7,$8,$9 FROM delivery ON CONFLICT DO NOTHING
+        ) SELECT * FROM delivery`,
+        [hookId, deliveryId, prepared, prepared.workflowId, new Date(now()), digest, current.tenant_id, current.workspace_id, new Date(Number(headers['x-falcone-timestamp']) * 1000 + 300000)])).rows[0];
+      } else {
+        await client.query(`INSERT INTO flow_hook_digests (hook_id,digest,delivery_id,tenant_id,workspace_id,valid_until) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`, [hookId, digest, delivery.delivery_id, current.tenant_id, current.workspace_id, new Date(Number(headers['x-falcone-timestamp']) * 1000 + 300000)]);
       }
       if (!delivery.accepted) {
         if (!delivery.receipt && +delivery.created_at <= now() - 60000) {
           const window = (await client.query(`SELECT count(*)::int AS count,min(created_at) AS first FROM flow_hook_deliveries WHERE hook_id=$1 AND created_at>$2`, [hookId, new Date(now() - 60000)])).rows[0];
           if (window.count >= 60) { record('quota'); throw limited(+window.first + 60000); }
-          await client.query('UPDATE flow_hook_deliveries SET created_at=$3 WHERE hook_id=$1 AND delivery_id=$2', [hookId, deliveryId, new Date(now())]);
+          await client.query('UPDATE flow_hook_deliveries SET created_at=$3 WHERE hook_id=$1 AND delivery_id=$2', [hookId, effectiveId, new Date(now())]);
         }
         let receipt = delivery.receipt;
         if (!receipt) {
@@ -255,17 +281,23 @@ export function createPublicFlowHooks({ pool, prepare, send, accept, now = Date.
           catch (error) {
             // Explicit engine refusals cannot have started a run; discard their input immediately.
             if (['INVALID_WORKFLOW_REQUEST', 'INVALID_INPUT', 'WORKFLOW_START_FORBIDDEN', 'WORKFLOW_START_REJECTED', 'START_EXPIRED'].includes(error.code)) {
-              await client.query('DELETE FROM flow_hook_deliveries WHERE hook_id=$1 AND delivery_id=$2', [hookId, deliveryId]);
+              await client.query('DELETE FROM flow_hook_deliveries WHERE hook_id=$1 AND delivery_id=$2', [hookId, effectiveId]);
             }
             throw error;
           }
         }
-        await client.query('UPDATE flow_hook_deliveries SET receipt=$3 WHERE hook_id=$1 AND delivery_id=$2', [hookId, deliveryId, receipt]);
+        await client.query('UPDATE flow_hook_deliveries SET receipt=$3 WHERE hook_id=$1 AND delivery_id=$2', [hookId, effectiveId, receipt]);
         try { await accept(delivery.prepared, receipt); }
-        finally { await client.query('UPDATE flow_hook_deliveries SET receipt=$3 WHERE hook_id=$1 AND delivery_id=$2', [hookId, deliveryId, receipt]); }
+        finally { await client.query('UPDATE flow_hook_deliveries SET receipt=$3 WHERE hook_id=$1 AND delivery_id=$2', [hookId, effectiveId, receipt]); }
         if (receipt.startedAt) await recordTriggerLastRun(client, { tenantId: row.tenant_id, workspaceId: row.workspace_id, flowId: row.flow_id, triggerId: row.trigger_id, executionId: delivery.execution_id, startedAt: receipt.startedAt });
-        await client.query(`UPDATE flow_hook_deliveries SET accepted=true,prepared='{}'::jsonb WHERE hook_id=$1 AND delivery_id=$2`, [hookId, deliveryId]);
       }
+      // An accepted v2 delivery supersedes a pending digest reservation, but never
+      // another accepted delivery. Publish acceptance and this mapping atomically.
+      await client.query(`WITH accepted_delivery AS (
+        UPDATE flow_hook_deliveries SET accepted=true,prepared='{}'::jsonb WHERE hook_id=$1 AND delivery_id=$2
+      ) UPDATE flow_hook_digests g SET delivery_id=$2 WHERE g.hook_id=$1 AND g.digest=$3
+        AND NOT EXISTS (SELECT 1 FROM flow_hook_deliveries d
+          WHERE d.hook_id=g.hook_id AND d.delivery_id=g.delivery_id AND d.accepted)`, [hookId, effectiveId, digest]);
       await client.query(`UPDATE flow_public_hooks SET last_delivery=$2,last_result='started',last_execution_id=$3,last_received_at=$4 WHERE hook_id=$1`, [hookId, deliveryId, delivery.execution_id, new Date(now())]);
       return { executionId: delivery.execution_id };
     } catch (error) {
@@ -308,8 +340,9 @@ export function createPublicFlowHooks({ pool, prepare, send, accept, now = Date.
     return { items: await Promise.all(rows.map(row => manage({ identity, flowId, hookId: row.hook_id }))) };
   }
   async function prune() {
+    // A fresh retry near the retention boundary must remain protected until its timestamp expires.
     // Recovery must not outlive the prepared execution credential; retries never extend this deadline.
-    await pool.query(`DELETE FROM flow_hook_deliveries WHERE (accepted AND created_at<$1) OR (NOT accepted AND prepared_at<=$2)`, [new Date(now() - HOOK_REPLAY_RETENTION_MS), new Date(now() - HOOK_PENDING_RETENTION_MS)]);
+    await pool.query(`DELETE FROM flow_hook_deliveries WHERE (accepted AND created_at<$1 AND NOT EXISTS (SELECT 1 FROM flow_hook_digests g WHERE g.hook_id=flow_hook_deliveries.hook_id AND g.delivery_id=flow_hook_deliveries.delivery_id AND g.valid_until >= $3)) OR (NOT accepted AND prepared_at<=$2)`, [new Date(now() - HOOK_REPLAY_RETENTION_MS), new Date(now() - HOOK_PENDING_RETENTION_MS), new Date(now())]);
   }
   return { deliver, manage, list, prune };
 }
