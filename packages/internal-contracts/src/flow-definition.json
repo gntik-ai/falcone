@@ -36,7 +36,7 @@
     },
     "onFailure": {
       "description": "One native task, run after a failure with error in its expression context.",
-      "allOf": [{ "$ref": "#/definitions/taskNode" }, { "not": { "required": ["next"] } }]
+      "allOf": [{ "$ref": "#/definitions/taskNode" }, { "not": { "anyOf": [{ "required": ["next"] }, { "required": ["onError"] }] } }]
     },
     "canvasMetadata": {
       "$ref": "#/definitions/canvasMetadata"
@@ -237,13 +237,22 @@
         "maxConcurrency": { "type": "integer", "minimum": 1 },
         "failurePolicy": { "$ref": "#/definitions/mapFailurePolicy" },
         "body": {
+          "not": { "required": ["onError"] },
           "oneOf": [
             { "$ref": "#/definitions/taskNode" },
             { "$ref": "#/definitions/subFlowNode" }
           ]
         },
+        "onError": { "$ref": "#/definitions/errorExit" },
         "next": { "$ref": "#/definitions/nodeId" }
       }
+    },
+    "errorExit": {
+      "description": "Continue here after a terminal step failure. Run timeout and cancellation are not caught. Error expression data contains code and nodeId (and index for a map), never text.",
+      "type": "object",
+      "required": ["next"],
+      "additionalProperties": false,
+      "properties": { "next": { "$ref": "#/definitions/nodeId" } }
     },
     "mapFailurePolicy": {
       "type": "object",
@@ -322,6 +331,7 @@
           "type": "object"
         },
         "retryPolicy": { "$ref": "#/definitions/retryPolicy" },
+        "onError": { "$ref": "#/definitions/errorExit" },
         "next": { "$ref": "#/definitions/nodeId" }
       }
     },
@@ -384,6 +394,7 @@
           "type": "string",
           "enum": ["fail", "reject"]
         },
+        "onError": { "$ref": "#/definitions/errorExit" },
         "next": { "$ref": "#/definitions/nodeId" }
       }
     },
@@ -411,6 +422,7 @@
         "input": {
           "type": "object"
         },
+        "onError": { "$ref": "#/definitions/errorExit" },
         "next": { "$ref": "#/definitions/nodeId" }
       }
     }

@@ -37,7 +37,7 @@ export interface FlowCanvasNode {
   data: FlowCanvasNodeData
 }
 
-export type FlowEdgeKind = 'next' | 'step' | 'branch' | 'arm' | 'default'
+export type FlowEdgeKind = 'next' | 'onError' | 'step' | 'branch' | 'arm' | 'default'
 
 export interface FlowCanvasEdge {
   id: string
@@ -46,6 +46,7 @@ export interface FlowCanvasEdge {
   sourceHandle?: string | null
   targetHandle?: string | null
   label?: string
+  style?: { strokeDasharray: string }
   data?: { kind: FlowEdgeKind; armIndex?: number }
 }
 
@@ -144,12 +145,14 @@ export function definitionToEdges(definition: Partial<FlowDefinition> | undefine
       target,
       sourceHandle: extra.sourceHandle ?? null,
       label: extra.label,
+      ...(kind === 'onError' ? { style: { strokeDasharray: '6 4' } } : {}),
       data: { kind, armIndex: extra.armIndex }
     })
   }
 
   // Fresh drafts may arrive as `definition: {}`; project missing nodes as an empty canvas.
   for (const node of definition && Array.isArray(definition.nodes) ? definition.nodes : []) {
+    if (node.onError) push(node.id, node.onError.next, 'onError', { sourceHandle: 'onError' })
     switch (node.type) {
       case 'sequence':
         for (const step of node.steps ?? []) push(node.id, step, 'step')
@@ -203,6 +206,9 @@ function rebuildNodeEdges(dsl: FlowNode, outgoing: FlowCanvasEdge[]): FlowNode {
   const nextEdge = outgoing.find((e) => e.data?.kind === 'next')
   dsl = { ...dsl }
   delete dsl.next
+  delete dsl.onError
+  const errorEdge = outgoing.find((e) => e.data?.kind === 'onError')
+  if (errorEdge) dsl.onError = { next: errorEdge.target }
   switch (dsl.type) {
     case 'branch': {
       const armEdges = outgoing

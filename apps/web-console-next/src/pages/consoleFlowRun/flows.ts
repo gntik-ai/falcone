@@ -34,6 +34,7 @@ export interface FlowNodeBase {
   type: FlowNodeType
   name?: string
   next?: string
+  onError?: { next: string }
 }
 
 export interface SequenceNode extends FlowNodeBase {

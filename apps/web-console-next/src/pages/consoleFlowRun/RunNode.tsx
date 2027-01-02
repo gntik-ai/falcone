@@ -31,6 +31,7 @@ export function RunNode({ data, selected }: NodeProps) {
         </div>
       </div>
       <Handle type="source" position={Position.Bottom} id="next" isConnectable={false} />
+      {node.dsl.onError && <Handle type="source" position={Position.Right} id="onError" isConnectable={false} style={{ borderRadius: 0 }} />}
     </>
   )
 }

@@ -158,6 +158,10 @@ A flow document has a fixed shape (schema: `packages/internal-contracts/src/flow
 | `onFailure` | no | One task to run after failure; it can read `${error}` |
 | `canvasMetadata` | no | Editor layout; ignored for execution |
 
+Tasks, sub-flows, maps and approvals accept optional `onError: { next: "<step id>" }`.
+After retries are exhausted, a caught failure continues at that step. See
+[Step error exits](/guide/step-error-exits) for restrictions and safe error-code branching.
+
 ### Step types
 
 | `type` | Required fields | Behaviour |

@@ -44,7 +44,7 @@ function RunCanvasSurface({ definition, nodeStatuses, selectedNodeId, onSelectNo
   const nodes = useMemo<Node<RunNodeData>[]>(() => definitionToNodes(definition.onFailure ? { ...definition, nodes: [...definition.nodes, definition.onFailure] } : definition).map((node) => {
     const snapshot = nodeStatuses.get(node.id) ?? null
     const typeLabel = t(`nodeTypes.${node.type}`, { defaultValue: node.type })
-    const statusLabel = snapshot ? t(`nodeStatus.${snapshot.status}`, { defaultValue: snapshot.status }) : t('nodePending')
+    const statusLabel = snapshot ? snapshot.handledNext ? t('failedHandled') : t(`nodeStatus.${snapshot.status}`, { defaultValue: snapshot.status }) : t('nodePending')
     const duration = snapshot ? formatDuration(snapshot.startedAt, snapshot.completedAt) : null
     const detail = snapshot ? [snapshot.attemptNumber > 1 ? t('attemptNumber', { number: snapshot.attemptNumber }) : '', duration ?? ''].filter(Boolean).join(' · ') : ''
     const name = node.data.label === node.type ? typeLabel : node.data.label
@@ -60,9 +60,10 @@ function RunCanvasSurface({ definition, nodeStatuses, selectedNodeId, onSelectNo
     }
   }), [definition, nodeStatuses, selectedNodeId, t, measurements])
   const edges = useMemo<Edge[]>(() => definitionToEdges(definition).map((edge) => ({
-    ...edge, selectable: false, ariaLabel: t('edgeNamed', { source: edge.source, target: edge.target }),
-    label: edge.data?.kind === 'default' ? t('defaultConnection') : edge.label,
-  })) as Edge[], [definition, t])
+    ...edge, selectable: false, ariaLabel: t(edge.data?.kind === 'onError' ? nodeStatuses.get(edge.source)?.handledNext === edge.target ? 'errorEdgeTakenNamed' : 'errorEdgeNamed' : 'edgeNamed', { source: edge.source, target: edge.target }),
+    style: edge.data?.kind === 'onError' ? { strokeDasharray: '6 4', strokeWidth: nodeStatuses.get(edge.source)?.handledNext === edge.target ? 3 : 1 } : undefined,
+    label: edge.data?.kind === 'onError' ? t(nodeStatuses.get(edge.source)?.handledNext === edge.target ? 'errorPathTaken' : 'errorPath') : edge.data?.kind === 'default' ? t('defaultConnection') : edge.label,
+  })) as Edge[], [definition, nodeStatuses, t])
   const ariaLabelConfig: Partial<AriaLabelConfig> = {
     'node.a11yDescription.default': t('nodeDescription'),
     'node.a11yDescription.keyboardDisabled': t('nodeDescription'),

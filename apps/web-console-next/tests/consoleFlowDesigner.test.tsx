@@ -20,7 +20,7 @@ import i18n from '../src/i18n'
 import es from '../src/locales/es/pages.console-flow-designer-page.json'
 import en from '../src/locales/en/pages.console-flow-designer-page.json'
 const context = vi.hoisted(() => ({ value: {} as Record<string, unknown>, canRun: true }))
-const canvas = vi.hoisted(() => ({ ariaLabelConfig: {} as Partial<import('@xyflow/react').AriaLabelConfig>, nodes: [] as import('@xyflow/react').Node[], nodeKeyDown: vi.fn(), connect: (_connection: import('@xyflow/react').Connection) => {} }))
+const canvas = vi.hoisted(() => ({ ariaLabelConfig: {} as Partial<import('@xyflow/react').AriaLabelConfig>, nodes: [] as import('@xyflow/react').Node[], nodeKeyDown: vi.fn(), changeNodes: (_changes: import('@xyflow/react').NodeChange[]) => {}, connect: (_connection: import('@xyflow/react').Connection) => {} }))
 vi.mock('../src/shell/context', () => ({ useConsoleContext: () => context.value }))
 vi.mock('../src/shell/permissions', () => ({ usePermissions: () => ({ can: (action: string) => action === 'flow.run' && context.canRun }) }))
 vi.mock('../src/pages/consoleFlowDesigner/MonacoYamlSurface', () => ({ default: ({ value, onChange }: { value: string; onChange: (text: string) => void }) => {
@@ -42,8 +42,8 @@ const flowStore = { getState: () => flowStoreState, setState: vi.fn() }
 vi.mock('@xyflow/react', async (original) => {
   const real = await original<typeof import('@xyflow/react')>()
   return { ...real, ReactFlowProvider: ({ children }: { children: ReactNode }) => children, Handle: () => null,
-    ReactFlow: ({ children, nodes, edges, nodeTypes, ariaLabelConfig, onConnect, onNodeClick }: { children: ReactNode; nodes: import('@xyflow/react').Node[]; edges: import('@xyflow/react').Edge[]; nodeTypes: Record<string, React.ComponentType<any>>; ariaLabelConfig: import('@xyflow/react').AriaLabelConfig; onConnect: (connection: import('@xyflow/react').Connection) => void; onNodeClick: (event: React.MouseEvent, node: import('@xyflow/react').Node) => void }) => {
-      canvas.connect = onConnect; canvas.ariaLabelConfig = ariaLabelConfig; canvas.nodes = nodes; flowStoreState.ariaLabelConfig = ariaLabelConfig
+    ReactFlow: ({ children, nodes, edges, nodeTypes, ariaLabelConfig, onConnect, onNodeClick, onNodesChange }: { children: ReactNode; nodes: import('@xyflow/react').Node[]; edges: import('@xyflow/react').Edge[]; nodeTypes: Record<string, React.ComponentType<any>>; ariaLabelConfig: import('@xyflow/react').AriaLabelConfig; onNodesChange: (changes: import('@xyflow/react').NodeChange[]) => void; onConnect: (connection: import('@xyflow/react').Connection) => void; onNodeClick: (event: React.MouseEvent, node: import('@xyflow/react').Node) => void }) => {
+      canvas.changeNodes = onNodesChange; canvas.connect = onConnect; canvas.ariaLabelConfig = ariaLabelConfig; canvas.nodes = nodes; flowStoreState.ariaLabelConfig = ariaLabelConfig
       return <div data-testid="react-flow-stub">{nodes.map((node) => { const Component = nodeTypes[node.type!]; return <div key={node.id} role="button" tabIndex={0} className="react-flow__node" data-id={node.id} aria-label={node.ariaLabel} onKeyDown={canvas.nodeKeyDown} onClick={(event) => onNodeClick(event, node)} {...node.domAttributes}><Component data={node.data} selected={node.selected} /></div> })}<output data-testid="edges">{edges.length}</output>{children}</div>
     },
     Background: () => null, Controls: () => null, useReactFlow: () => ({ screenToFlowPosition: (point: { x: number; y: number }) => point }), useStoreApi: () => flowStore }
@@ -983,4 +983,97 @@ test('viewer permissions hide Run now and start settings in the designer', async
   context.canRun = false; setup(); open(); await ready()
   expect(screen.queryByTestId('flow-run-now-button')).toBeNull()
   expect(screen.queryByRole('textbox', { name: /Cron|Schedule|Programación/ })).toBeNull()
+})
+
+test.each(['en', 'es'] as const)('preserves error exits through panel edits, naming, YAML import/export and serialized versions in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'en' ? en : es
+  const definition = structuredClone(flowRecord.definition!)
+  definition.nodes.find(node => node.id === 'task')!.onError = { next: 'subflow' }
+  const errorCode = '${has(nodes.task.error) ? nodes.task.error.code : "SUCCESS"}'
+  definition.nodes.find(node => node.type === 'sub-flow')!.input = { errorCode }
+  setup({ [`GET ${flowPath}`]: { ...flowRecord, definition } })
+  open(); await ready()
+  fireEvent.click(screen.getByRole('button', { name: `${copy.nodeTypes.task}: synthetic-task` }))
+  expect(screen.getByRole('combobox', { name: copy.ifStepFails })).toHaveValue('subflow')
+  fireEvent.change(screen.getByLabelText(copy.name), { target: { value: 'Payment' } })
+  fireEvent.click(screen.getByTestId('save-draft-button'))
+  await screen.findByTestId('saved-indicator')
+  const saved = calls().find(({ method }) => method === 'PATCH')?.body.definition
+  expect(saved.nodes.find((node: { id: string }) => node.id === 'task')).toMatchObject({ name: 'Payment', onError: { next: 'subflow' } })
+  fireEvent.click(screen.getByRole('tab', { name: copy.yaml }))
+  const editor = await screen.findByRole('textbox', { name: copy.yamlLabel })
+  const exported = parseYamlToFlow((editor as HTMLTextAreaElement).value)
+  expect(exported.nodes).toEqual(saved.nodes)
+  // Import a copied document with a changed display name; edge identity stays tied to IDs.
+  const imported = structuredClone(exported)
+  imported.nodes.find(node => node.id === 'subflow')!.name = 'Notify a person'
+  fireEvent.change(editor, { target: { value: serializeFlowToYaml(imported) } })
+  fireEvent.click(screen.getByRole('tab', { name: copy.canvas }))
+  fireEvent.click(screen.getByRole('button', { name: `${copy.nodeTypes.task}: Payment` }))
+  expect(screen.getByRole('combobox', { name: copy.ifStepFails })).toHaveValue('subflow')
+  expect(canvas.nodes.find(node => node.id === 'subflow')?.data.dsl).toMatchObject({ name: 'Notify a person', input: { errorCode } })
+  // Comparing independently serialized versions must expose the new exit without mutating either.
+  const before = serializeFlowToYaml(flowRecord.definition!)
+  const after = serializeFlowToYaml(imported)
+  expect(before).not.toContain('onError:')
+  expect(after).toContain('onError:')
+  expect(parseYamlToFlow(after).nodes.find(node => node.id === 'task')?.onError).toEqual({ next: 'subflow' })
+})
+
+test.each(['en', 'es'] as const)('undo and redo restore an error exit independently of next in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'en' ? en : es
+  setup(); open(); await ready()
+  const selectTask = () => fireEvent.click(screen.getByRole('button', { name: `${copy.nodeTypes.task}: synthetic-task` }))
+  selectTask()
+  fireEvent.change(screen.getByRole('combobox', { name: copy.ifStepFails }), { target: { value: 'subflow' } })
+  expect(screen.getByRole('combobox', { name: copy.ifStepFails })).toHaveValue('subflow')
+  fireEvent.click(screen.getByRole('button', { name: copy.undo }))
+  selectTask()
+  expect(screen.getByRole('combobox', { name: copy.ifStepFails })).toHaveValue('')
+  fireEvent.click(screen.getByRole('button', { name: copy.redo }))
+  selectTask()
+  expect(screen.getByRole('combobox', { name: copy.ifStepFails })).toHaveValue('subflow')
+  fireEvent.change(screen.getByRole('combobox', { name: copy.ifStepFails }), { target: { value: '' } })
+  const exit = screen.getByRole('combobox', { name: copy.ifStepFails })
+  exit.focus()
+  fireEvent.keyDown(exit, { key: 'z', ctrlKey: true })
+  expect(exit).toHaveFocus()
+  expect(screen.getByRole('combobox', { name: copy.ifStepFails })).toHaveValue('subflow')
+  fireEvent.click(screen.getByTestId('save-draft-button'))
+  await screen.findByTestId('saved-indicator')
+  expect(calls().find(({ method }) => method === 'PATCH')?.body.definition.nodes.find((node: { id: string }) => node.id === 'task')).toMatchObject({ next: 'wait', onError: { next: 'subflow' } })
+})
+
+test('one undo restores a completed drag and the next removes the error exit', async () => {
+  await i18n.changeLanguage('en'); setup(); open(); await ready()
+  fireEvent.click(screen.getByRole('button', { name: `${en.nodeTypes.task}: synthetic-task` }))
+  fireEvent.change(screen.getByRole('combobox', { name: en.ifStepFails }), { target: { value: 'subflow' } })
+  const original = { ...canvas.nodes.find(node => node.id === 'wait')!.position }
+  for (let index = 1; index <= 120; index++) {
+    act(() => canvas.changeNodes([{ id: 'wait', type: 'position', position: { x: index, y: index }, dragging: true }]))
+  }
+  act(() => canvas.changeNodes([{ id: 'wait', type: 'position', position: { x: 120, y: 120 }, dragging: false }]))
+  fireEvent.click(screen.getByRole('button', { name: en.undo }))
+  expect(canvas.nodes.find(node => node.id === 'wait')!.position).toEqual(original)
+  expect(screen.getByRole('combobox', { name: en.ifStepFails })).toHaveValue('subflow')
+  fireEvent.click(screen.getByRole('button', { name: en.undo }))
+  expect(screen.getByRole('combobox', { name: en.ifStepFails })).toHaveValue('')
+})
+
+test('consecutive typing in one field uses one document undo entry', async () => {
+  await i18n.changeLanguage('en'); setup(); open(); await ready()
+  fireEvent.click(screen.getByRole('button', { name: `${en.nodeTypes.task}: synthetic-task` }))
+  fireEvent.change(screen.getByRole('combobox', { name: en.ifStepFails }), { target: { value: 'subflow' } })
+  const name = screen.getByLabelText(en.name)
+  const original = (name as HTMLInputElement).value
+  name.focus()
+  for (const value of ['P', 'Pa', 'Pay', 'Payment']) fireEvent.change(name, { target: { value } })
+  fireEvent.blur(name)
+  fireEvent.click(screen.getByRole('button', { name: en.undo }))
+  expect(screen.getByLabelText(en.name)).toHaveValue(original)
+  expect(screen.getByRole('combobox', { name: en.ifStepFails })).toHaveValue('subflow')
+  fireEvent.click(screen.getByRole('button', { name: en.undo }))
+  expect(screen.getByRole('combobox', { name: en.ifStepFails })).toHaveValue('')
 })

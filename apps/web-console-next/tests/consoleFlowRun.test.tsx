@@ -524,3 +524,50 @@ test.each(['en', 'es'] as const)('terminal loop without observed items never say
     view.unmount()
   }
 })
+
+test.each(['Completed', 'Failed', 'TimedOut', 'Canceled'] as const)('keeps the engine run result %s when an earlier failure was handled', async status => {
+  await i18n.changeLanguage('en')
+  const definition = structuredClone(flowRecord.definition!)
+  definition.nodes.find(node => node.id === 'start')!.onError = { next: 'done' }
+  const execution = {
+    ...executionVariants.completed,
+    status,
+    nodes: [
+      { nodeId: 'start', status: 'failed', handledNext: 'done', error: { code: 'TASK_TIMEOUT', message: 'Payment outcome unknown' } },
+      { nodeId: 'done', status: status === 'Failed' ? 'failed' : 'completed', ...(status === 'Failed' ? { error: { code: 'TASK_FAILED', message: 'Notification failed' } } : {}) },
+    ],
+  }
+  setup('completed', { [`GET ${flowPath}`]: { ...flowRecord, definition }, [`GET ${executionPath}`]: execution })
+  open(); await ready()
+  expect(screen.getByTestId('run-status-badge')).toHaveTextContent(en.status[status])
+  expect(within(node('start')).getByTestId('node-status-badge')).toHaveTextContent(en.failedHandled)
+  const errorEdge = canvas.edges.find(edge => edge.data?.kind === 'onError')
+  expect(errorEdge).toMatchObject({ source: 'start', target: 'done', style: { strokeDasharray: '6 4', strokeWidth: 3 } })
+  fireEvent.click(node('start'))
+  expect(await screen.findByTestId('handled-error-path')).toHaveTextContent('done')
+  fireEvent.click(node('done'))
+  await waitFor(() => expect(screen.queryByTestId('handled-error-path')).toBeNull())
+  if (status === 'Failed') expect(within(node('done')).getByTestId('node-status-badge')).toHaveTextContent(en.nodeStatus.failed)
+  expect(screen.getByTestId('run-status-badge')).toHaveTextContent(en.status[status])
+})
+
+test.each(['en', 'es'] as const)('announces the handled path when a live reload learns it in %s', async locale => {
+  await i18n.changeLanguage(locale)
+  const copy = locale === 'en' ? en : es
+  const stream = openStream()
+  let reads = 0
+  const definition = structuredClone(flowRecord.definition!)
+  definition.nodes[0].onError = { next: 'done' }
+  setup('running', {
+    [`GET ${flowPath}`]: { ...flowRecord, definition },
+    [`GET ${eventsPath}`]: () => stream.response,
+    [`GET ${executionPath}`]: () => Response.json(reads++ === 0 ? executionVariants.running : { ...executionVariants.running, nodes: [{ nodeId: 'start', status: 'failed', handledNext: 'done' }] }),
+  })
+  open(); await ready()
+  expect(screen.queryByText(copy.handledStatusChanged.replace('{node}', 'start').replace('{next}', 'done'))).toBeNull()
+  await act(async () => { stream.push('id: 1\nevent: node-status\ndata: {"nodeId":"start","status":"failed","attemptNumber":1}\n\n') })
+  await waitFor(() => expect(reads).toBe(2))
+  const message = copy.handledStatusChanged.replace('{node}', 'start').replace('{next}', 'done')
+  expect(await screen.findByText(message)).toBeInTheDocument()
+  expect(screen.getAllByText(message)).toHaveLength(1)
+})

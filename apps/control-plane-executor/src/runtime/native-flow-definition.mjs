@@ -87,7 +87,7 @@ const REQUIRED_INPUT = {
 const MAY_BE_EMPTY = ['body', 'subject'];
 const isEmpty = (value, field) => value === undefined || value === null || (value === '' && !MAY_BE_EMPTY.includes(field))
   || (Array.isArray(value) && !value.length);
-const references = node => [...(node.steps ?? []), ...(node.branches ?? []), ...(node.arms ?? []).map(a => a.next), ...(node.default ? [node.default] : []), ...(node.next ? [node.next] : [])];
+const references = node => [...(node.steps ?? []), ...(node.branches ?? []), ...(node.arms ?? []).map(a => a.next), ...(node.default ? [node.default] : []), ...(node.next ? [node.next] : []), ...(node.onError ? [node.onError.next] : [])];
 
 // The engine compiler's rules that neither the flow schema, the semantic validation nor the translation
 // below enforce (packages/engine/src/graph in gntik-ai/falcone-workflow).
@@ -182,6 +182,7 @@ const SHARED = ['id', 'type', 'name', 'description'];
 const FIELDS = { approval: [...SHARED, 'approvers', 'timeout', 'onTimeout', 'next'], wait: [...SHARED, 'duration', 'next'], task: [...SHARED, 'taskType', 'input', 'retryPolicy', 'next'], sequence: [...SHARED, 'steps', 'next'], parallel: [...SHARED, 'branches', 'next'], branch: [...SHARED, 'arms', 'default'] };
 FIELDS.map = [...SHARED, 'collection', 'maxItems', 'maxConcurrency', 'failurePolicy', 'body', 'next'];
 FIELDS['sub-flow'] = [...SHARED, 'flowId', 'flowVersion', 'compiledPlanHash', 'input', 'next'];
+for (const type of ['task', 'sub-flow', 'map', 'approval']) FIELDS[type].push('onError');
 const text = v => typeof v === 'string' && v.length > 0;
 
 
@@ -218,9 +219,10 @@ function translateGraph(d) {
     if (node.type === 'task' && !NATIVE_TASK_TYPES.includes(node.taskType)) refuse(node.id, 'unsupported_type', { taskType: node.taskType });
     if (node.type === 'sub-flow' && (!text(node.flowId) || !text(node.flowVersion) || !/^sha256:[a-f0-9]{64}$/.test(node.compiledPlanHash ?? '') || (node.input !== undefined && (!node.input || typeof node.input !== 'object' || Array.isArray(node.input) || Buffer.byteLength(JSON.stringify(node.input)) > 256 * 1024)))) refuseStep(node, 'sub_flow_settings');
     if (node.type === 'map') {
-      if (d.apiVersion !== 'v1.1' || !text(node.collection) || !Number.isInteger(node.maxItems) || node.maxItems < 1 || node.maxItems > 200 || !Number.isInteger(node.maxConcurrency) || node.maxConcurrency < 1 || node.maxConcurrency > 10 || !node.failurePolicy || !only(node.failurePolicy, ['mode']) || !['continue', 'fail-fast'].includes(node.failurePolicy.mode) || !node.body || !['task', 'sub-flow'].includes(node.body.type) || node.body.next !== undefined) refuseStep(node, 'loop_settings');
+      if (d.apiVersion !== 'v1.1' || !text(node.collection) || !Number.isInteger(node.maxItems) || node.maxItems < 1 || node.maxItems > 200 || !Number.isInteger(node.maxConcurrency) || node.maxConcurrency < 1 || node.maxConcurrency > 10 || !node.failurePolicy || !only(node.failurePolicy, ['mode']) || !['continue', 'fail-fast'].includes(node.failurePolicy.mode) || !node.body || !['task', 'sub-flow'].includes(node.body.type) || node.body.next !== undefined || node.body.onError !== undefined) refuseStep(node, 'loop_settings');
       try { translateGraph({ apiVersion: d.apiVersion, nodes: [node.body] }); } catch { refuseStep(node, 'loop_settings'); }
     }
+    if (node.onError !== undefined && (!only(node.onError, ['next']) || !text(node.onError.next))) refuse(node.id, 'invalid_connections');
     const refs = node.type === 'sequence' ? node.steps : node.type === 'parallel' ? node.branches : null;
     if (refs && (!Array.isArray(refs) || !refs.length || !refs.every(text))) refuse(node.id, 'invalid_connections');
     if (node.next !== undefined && !text(node.next)) refuse(node.id, 'invalid_connections');
@@ -242,7 +244,7 @@ function translateGraph(d) {
   walk(d.nodes[0].id);
   for (const node of d.nodes) if (!reached.has(node.id)) refuse(node.id, 'unreachable');
   if (d.onFailure !== undefined) {
-    if (!d.onFailure || d.onFailure.type !== 'task' || d.onFailure.next !== undefined || ids.has(d.onFailure.id)) refuse(d.onFailure?.id ?? 'onFailure', 'failure_step');
+    if (!d.onFailure || d.onFailure.type !== 'task' || d.onFailure.next !== undefined || d.onFailure.onError !== undefined || ids.has(d.onFailure.id)) refuse(d.onFailure?.id ?? 'onFailure', 'failure_step');
     translateGraph({ apiVersion: d.apiVersion, nodes: [d.onFailure] });
   }
   const graph = { ...(d.inputs === undefined ? {} : { inputs: d.inputs }), nodes: d.nodes.map(engineNode),

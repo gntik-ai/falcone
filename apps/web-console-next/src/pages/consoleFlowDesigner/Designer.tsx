@@ -76,6 +76,7 @@ function connectionKind(
     }
     return { kind: 'default' }
   }
+  if (sourceHandle === 'onError') return { kind: 'onError' }
   if (sourceType === 'parallel' && sourceHandle === 'branches') return { kind: 'branch' }
   if (sourceType === 'sequence' && sourceHandle === 'steps') return { kind: 'step' }
   return { kind: 'next' }
@@ -96,6 +97,10 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
   const savedDefinition = useRef<string>('')
   const flowStore = useStoreApi()
   const canvasRef = useRef<HTMLDivElement | null>(null)
+
+  const history = useRef<{ entries: FlowDefinition[]; index: number }>({ entries: [], index: -1 })
+  const historyTextField = useRef<Element | null>(null)
+  const [, refreshHistory] = useState(0)
 
   const [record, setRecord] = useState<FlowDefinitionRecord | null>(null)
   usePublishFlowName(workspaceId, flowId, record?.name)
@@ -132,6 +137,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
 
   const resetFromRecord = useCallback((loaded: FlowDefinitionRecord) => {
     const definition = normalizeDefinition(loaded.definition, loaded.name || loaded.flowId)
+    history.current = { entries: [], index: -1 }
     savedDefinition.current = definitionSnapshot(definition)
     setStartDrafts({})
     setRecord(loaded)
@@ -180,6 +186,58 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
       ),
     [baseDefinition, nodes, edges]
   )
+
+  // Keep complete documents so undo restores both exits and expression references together.
+  useEffect(() => {
+    if (loading || !record || viewMode !== 'canvas' || nodes.some(node => node.dragging)) return
+    const state = history.current
+    if (state.index >= 0 && definitionSnapshot(state.entries[state.index]) === definitionSnapshot(currentDefinition)) return
+    const active = document.activeElement
+    const textField = active?.matches('input:not([type="checkbox"]):not([type="radio"]), textarea, [contenteditable="true"]') ? active : null
+    const replace = textField !== null && historyTextField.current === textField
+    historyTextField.current = textField
+    state.entries = [...state.entries.slice(0, state.index + (replace ? 0 : 1)), structuredClone(currentDefinition)].slice(-100)
+    state.index = state.entries.length - 1
+    refreshHistory(value => value + 1)
+  }, [currentDefinition, loading, record, viewMode, nodes])
+
+  useEffect(() => {
+    const endTextEdit = () => { historyTextField.current = null }
+    document.addEventListener('focusout', endTextEdit)
+    return () => document.removeEventListener('focusout', endTextEdit)
+  }, [])
+
+  const restoreHistory = useCallback((direction: -1 | 1) => {
+    if (viewMode !== 'canvas' || saving || publishing) return
+    const state = history.current
+    const index = state.index + direction
+    if (index < 0 || index >= state.entries.length) return
+    state.index = index
+    historyTextField.current = null
+    const definition = structuredClone(state.entries[index])
+    setRecord(current => current ? { ...current, definition } : current)
+    setNodes(current => {
+      const selectedIds = new Set(current.filter(node => node.selected).map(node => node.id))
+      return (definitionToNodes(definition) as DesignerNode[]).map(node => ({ ...node, selected: selectedIds.has(node.id) }))
+    })
+    setEdges(definitionToEdges(definition) as Edge[])
+    setServerErrors([])
+    setInteractionProblems([])
+    setDirty(definitionSnapshot(definition) !== savedDefinition.current)
+    refreshHistory(value => value + 1)
+  }, [viewMode, saving, publishing])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== 'z' || viewMode !== 'canvas') return
+      const target = event.target
+      if (!(target instanceof Element) || !target.closest('[data-testid="console-flow-designer-page"]') || target.closest('input, textarea, [contenteditable="true"]')) return
+      event.preventDefault()
+      restoreHistory(event.shiftKey ? 1 : -1)
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [restoreHistory, viewMode])
 
   // Seed / refresh the YAML buffer from the canvas whenever the editor is not the active
   // editing surface, so opening the YAML view always reflects the current canvas (canonical,
@@ -388,8 +446,14 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
   // Property-panel edits flow straight into the in-memory DSL model (no save).
   const onChangeDsl = useCallback((nodeId: string, nextDsl: FlowNode) => {
     // The canvas snapshot can lag behind YAML edits and keeps connections in edges.
-    const previousDsl = nodes.find(node => node.id === nodeId)?.data.dsl as FlowNode | undefined
+    const previousDsl = currentDefinition.nodes.find(node => node.id === nodeId)
     const changedKeys = (Array.from(new Set([...Object.keys(previousDsl ?? {}), ...Object.keys(nextDsl)])) as (keyof FlowNode)[]).filter(key => key !== 'next' && JSON.stringify(previousDsl?.[key]) !== JSON.stringify(nextDsl[key]))
+    if (changedKeys.includes('onError')) {
+      setEdges(current => {
+        const remaining = current.filter(edge => edge.source !== nodeId || edge.data?.kind !== 'onError')
+        return nextDsl.onError ? [...remaining, { id: `${nodeId}__onError__${nextDsl.onError.next}`, source: nodeId, target: nextDsl.onError.next, sourceHandle: 'onError', data: { kind: 'onError' } }] : remaining
+      })
+    }
     setNodes((current) =>
       current.map((node) =>
         node.id === nodeId
@@ -413,7 +477,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
     })
     setServerErrors([])
     setDirty(true)
-  }, [viewMode, nodes])
+  }, [viewMode, currentDefinition])
 
   const selectNode = useCallback((nodeId: string) => {
     setNodes((current) => current.map((node) => ({ ...node, selected: node.id === nodeId })))
@@ -422,8 +486,13 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
   }, [focusNode])
 
   const selectedNode = useMemo(
-    () => (nodes.find((node) => node.selected) as unknown as FlowCanvasNode | undefined) ?? null,
-    [nodes]
+    () => {
+      const selected = nodes.find(node => node.selected) as unknown as FlowCanvasNode | undefined
+      if (!selected) return null
+      const dsl = currentDefinition.nodes.find(node => node.id === selected.id)
+      return dsl ? { ...selected, data: { ...selected.data, dsl } } : selected
+    },
+    [nodes, currentDefinition]
   )
 
   const applyServerRejection = useCallback((error: unknown): string => {
@@ -575,7 +644,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
     }
   }
   const renderCanvasSurface = <section ref={canvasRef} className="designer-canvas relative min-w-0 flex-1" aria-label={t('canvas')} onDragOver={onDragOver} onDrop={onDrop} onKeyDownCapture={canvasKey}>
-    <ReactFlow colorMode={theme === 'light' ? 'light' : 'dark'} nodes={decoratedNodes} edges={edges.map((edge) => ({ ...edge, ariaLabel: t('edgeNamed', { source: edge.source, target: edge.target }), label: edge.data?.kind === 'default' ? t('defaultConnection') : edge.label }))} nodeTypes={flowNodeTypes}
+    <ReactFlow colorMode={theme === 'light' ? 'light' : 'dark'} nodes={decoratedNodes} edges={edges.map((edge) => ({ ...edge, ariaLabel: t(edge.data?.kind === 'onError' ? 'errorEdgeNamed' : 'edgeNamed', { source: edge.source, target: edge.target }), style: edge.data?.kind === 'onError' ? { strokeDasharray: '6 4' } : edge.style, label: edge.data?.kind === 'onError' ? t('ifStepFails') : edge.data?.kind === 'default' ? t('defaultConnection') : edge.label }))} nodeTypes={flowNodeTypes}
       onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect} onConnectEnd={onConnectEnd} isValidConnection={isValidConnection}
       onDelete={({ nodes: deletedNodes, edges: deletedEdges }) => {
         const deletedIds = new Set(deletedNodes.map(node => node.id))
@@ -622,7 +691,7 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
     paletteOpen={paletteOpen} defaultPaletteOpen={true} onPaletteOpenChange={setPaletteOpen} paletteLabel={t('palette')}
     palette={<FlowPalette workspaceId={workspaceId} onCatalogLoaded={setTaskTypes} onInsert={onInsert} />}
     inspectorOpen={inspectorOpen} defaultInspectorOpen={true} onInspectorOpenChange={setInspectorOpen} inspectorLabel={t('inspector')}
-    inspector={selectedNode && viewMode !== 'yaml' ? <div onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); const id = selectedNode.id; setNodes((current) => current.map((node) => ({ ...node, selected: false }))); requestAnimationFrame(() => focusNode(id)) } }}><NodePropertyPanel workspaceId={workspaceId} key={selectedNode.id} node={selectedNode} taskTypes={taskTypes} stepIds={nodes.map((node) => node.id)} onChangeDsl={onChangeDsl} /><div className="p-3"><Button variant="secondary" onClick={() => void deleteElements({ nodes: [{ id: selectedNode.id }] })}>{t('deleteStep')}</Button></div></div> : settingsDefinition ? <><FlowSettings workspaceId={workspaceId} definition={settingsDefinition} taskTypes={taskTypes} onChange={(definition) => { if (viewMode !== 'canvas') setYamlText(previous => serializeFlowToYaml(definition, previous)); else setRecord(current => current ? { ...current, definition } : current); setServerErrors([]); setDirty(true) }} /><div className="p-3"><TriggerPanel drafts={startDrafts} onDraftsChange={setStartDrafts} workspaceId={workspaceId} flowId={flowId} definition={settingsDefinition} nativeFlow={record?.nativeFlow ?? false} yaml={yamlText} errors={serverErrors} onChange={definition => { if (viewMode !== 'canvas') setYamlText(previous => serializeFlowToYaml(definition, previous)); else setRecord(current => current ? { ...current, definition } : current); setServerErrors([]); setDirty(true) }} /></div></> : <Text variant="body" tone="muted">{t('inspectorEmpty')}</Text>}
+    inspector={selectedNode && viewMode !== 'yaml' ? <div onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); const id = selectedNode.id; setNodes((current) => current.map((node) => ({ ...node, selected: false }))); requestAnimationFrame(() => focusNode(id)) } }}><NodePropertyPanel workspaceId={workspaceId} key={selectedNode.id} node={selectedNode} taskTypes={taskTypes} stepIds={nodes.map((node) => node.id)} errorStepIds={currentDefinition.nodes.filter(node => node.onError).map(node => node.id)} onChangeDsl={onChangeDsl} /><div className="p-3"><Button variant="secondary" onClick={() => void deleteElements({ nodes: [{ id: selectedNode.id }] })}>{t('deleteStep')}</Button></div></div> : settingsDefinition ? <><FlowSettings workspaceId={workspaceId} definition={settingsDefinition} taskTypes={taskTypes} onChange={(definition) => { if (viewMode !== 'canvas') setYamlText(previous => serializeFlowToYaml(definition, previous)); else setRecord(current => current ? { ...current, definition } : current); setServerErrors([]); setDirty(true) }} /><div className="p-3"><TriggerPanel drafts={startDrafts} onDraftsChange={setStartDrafts} workspaceId={workspaceId} flowId={flowId} definition={settingsDefinition} nativeFlow={record?.nativeFlow ?? false} yaml={yamlText} errors={serverErrors} onChange={definition => { if (viewMode !== 'canvas') setYamlText(previous => serializeFlowToYaml(definition, previous)); else setRecord(current => current ? { ...current, definition } : current); setServerErrors([]); setDirty(true) }} /></div></> : <Text variant="body" tone="muted">{t('inspectorEmpty')}</Text>}
     console={allProblems.length ? <FlowProblemsPanel problems={allProblems} onSelectNode={selectNode} /> : null} consoleLabel={t('problems', { count: allProblems.length })} consoleActions={null}
     consoleOpen={consoleOpen} defaultConsoleOpen={true} onConsoleOpenChange={setConsoleOpen}
     header={<div className="min-w-0 w-full space-y-3">
@@ -638,6 +707,8 @@ export function DesignerSurface({ workspaceId, flowId }: { workspaceId: string; 
         <FlowRunTriggerButton workspaceId={workspaceId} flowId={flowId} flowName={record?.name ?? flowId} publishedVersion={publishedVersion} />
         <Link href={`/console/flows/${encodeURIComponent(flowId)}/runs`} tone="primary" underline="always" external={false} externalLabel="" aria-label={t('historyNamed', { name: record?.name ?? flowId })} className={focus}>{t('history')}</Link>
         {invalidStarts && <p id="invalid-starts-reason" role="alert">{t('starts.invalidMatches')}</p>}
+        <Button variant="ghost" disabled={viewMode !== 'canvas' || saving || publishing || history.current.index <= 0} onClick={() => restoreHistory(-1)}>{t('undo')}</Button>
+        <Button variant="ghost" disabled={viewMode !== 'canvas' || saving || publishing || history.current.index >= history.current.entries.length - 1} onClick={() => restoreHistory(1)}>{t('redo')}</Button>
         <Button variant="ghost" disabled={saving || publishing} onClick={() => void revert()}>{t('revert')}</Button>
         <Button aria-describedby={invalidStarts ? "invalid-starts-reason" : undefined} variant="secondary" disabled={saving || publishing || invalidStarts} onClick={() => void saveDraft()} data-testid="save-draft-button">{t(saving ? 'saving' : 'save')}</Button>
         <Button aria-describedby={invalidStarts ? "invalid-starts-reason" : undefined} variant="primary" disabled={saving || publishing || invalidStarts || blockingErrors > 0} title={blockingErrors > 0 ? t('publishBlocked') : undefined} onClick={() => void publish()} data-testid="publish-button">{t(publishing ? 'publishing' : 'publish')}</Button>

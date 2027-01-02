@@ -126,6 +126,7 @@ function outgoingEdges(node) {
   };
 
   if (typeof node.next === 'string') push(node.next, 'next');
+  push(node.onError?.next, 'onError');
 
   switch (node.type) {
     case 'sequence':

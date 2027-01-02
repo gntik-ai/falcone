@@ -2073,7 +2073,7 @@
     },
     "/v1/flows/workspaces/{workspaceId}/flows/{flowId}/executions/{executionId}": {
       "get": {
-        "description": "Native loop nodes include loop progress: done and failed counts, a total only from terminal output.items, and at most 200 item results and errors. Running loops never infer the total from maxItems. Sub-flow nodes may include childRun {flowId, executionId}; child executions include parentRun with the same shape. Run errors retain the original failure beside the onFailure result and failure-task node output. Engine-created child runs count toward workspace run quotas.",
+        "description": "nodes[].handledNext identifies the step followed after a caught failure; the run status remains the engine result. Native loop nodes include loop progress: done and failed counts, a total only from terminal output.items, and at most 200 item results and errors. Running loops never infer the total from maxItems. Sub-flow nodes may include childRun {flowId, executionId}; child executions include parentRun with the same shape. Run errors retain the original failure beside the onFailure result and failure-task node output. Engine-created child runs count toward workspace run quotas.",
         "operationId": "getFlowExecution",
         "parameters": [
           {
@@ -4079,7 +4079,7 @@
     },
     "/v1/flows/workspaces/{workspaceId}/flows/{flowId}/versions": {
       "post": {
-        "description": "Native RC 1 supports map bodies containing one task or sub-flow (at most 200 items and 10 concurrent items; fail-fast or continue), root timeout (ISO 8601, at most 30 days), and one onFailure task. Sub-flow references resolve within the same workspace to the explicit or latest published version and its engine plan hash. Unpublished, foreign and self-containing references are rejected with the step name. Referenced published flows cannot be deleted (409 FLOW_IN_USE identifies users). Existing published versions are immutable.",
+        "description": "Task, sub-flow, map and approval steps accept optional onError: {next: <node id>} to continue after a final step failure. It is forbidden on map bodies and the run-level onFailure task, and does not catch the run time limit or cancellation. Later expressions expose nodes.<id>.error.code and nodeId (and index for a map), never error text. Native RC 1 supports map bodies containing one task or sub-flow (at most 200 items and 10 concurrent items; fail-fast or continue), root timeout (ISO 8601, at most 30 days), and one onFailure task. Sub-flow references resolve within the same workspace to the explicit or latest published version and its engine plan hash. Unpublished, foreign and self-containing references are rejected with the step name. Referenced published flows cannot be deleted (409 FLOW_IN_USE identifies users). Existing published versions are immutable.",
         "operationId": "publishFlowVersion",
         "parameters": [
           {

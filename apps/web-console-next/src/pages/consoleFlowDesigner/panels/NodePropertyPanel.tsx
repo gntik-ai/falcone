@@ -7,7 +7,7 @@ import { useCopy } from '../copy'
 import { useId, useState } from 'react'
 
 import { MapPanel } from './MapPanel'
-import { ExpressionField, StepIdsContext } from './ExpressionField'
+import { ExpressionField, StepIdsContext, ExpressionNamesContext } from './ExpressionField'
 import { TaskPropertyPanel } from './TaskPropertyPanel'
 import type { FlowCanvasNode } from '../flowGraphModel'
 import { DesignerButton as Button } from '../controls'
@@ -28,6 +28,7 @@ const ISO8601_DURATION = /^P(?!$)(\d+Y)?(\d+M)?(\d+W)?(\d+D)?(T(?=\d)(\d+H)?(\d+
 interface NodePropertyPanelProps {
   node: FlowCanvasNode
   taskTypes: TaskTypeDescriptor[]
+  errorStepIds?: string[]
   stepIds: string[]
   onChangeDsl: (nodeId: string, next: FlowNode) => void
   workspaceId?: string
@@ -198,7 +199,7 @@ export function SubFlowPanel({ node, onChange }: { node: SubFlowNode; onChange: 
   )
 }
 
-export function NodePropertyPanel({ node, taskTypes, stepIds, onChangeDsl, workspaceId }: NodePropertyPanelProps) {
+export function NodePropertyPanel({ node, taskTypes, stepIds, errorStepIds = [], onChangeDsl, workspaceId }: NodePropertyPanelProps) {
   const { t, i18n } = useCopy()
   const nameId = useId()
   const dsl = node.data.dsl
@@ -206,6 +207,7 @@ export function NodePropertyPanel({ node, taskTypes, stepIds, onChangeDsl, works
 
   return (
     <StepIdsContext.Provider value={stepIds}>
+    <ExpressionNamesContext.Provider value={errorStepIds.map(id => `nodes.${id}.error.code`)}>
     <div data-testid="node-property-panel" className="space-y-4 overflow-y-auto p-3">
       <div>
         <h2 id="flow-inspector-heading" tabIndex={-1} className="text-sm font-semibold focus-visible:outline-2 focus-visible:outline-focus-ring">
@@ -228,6 +230,20 @@ export function NodePropertyPanel({ node, taskTypes, stepIds, onChangeDsl, works
           }}
         />
       </Field>
+      {['task', 'sub-flow', 'map', 'approval'].includes(dsl.type) && <Field invalid={false} className="space-y-1">
+        <Label htmlFor={`${nameId}-on-error`}>{t('ifStepFails')}</Label>
+        <select className="w-full min-w-0 rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-focus-ring" id={`${nameId}-on-error`} value={dsl.onError?.next ?? ''} aria-describedby={`${nameId}-on-error-help`} onChange={event => {
+          const next = { ...dsl }
+          if (event.target.value) next.onError = { next: event.target.value }
+          else delete next.onError
+          apply(next)
+        }}>
+          <option value="">{t('noErrorExit')}</option>
+          {dsl.onError && !stepIds.filter(id => id !== dsl.id).includes(dsl.onError.next) && <option value={dsl.onError.next}>{t('missingErrorTarget', { target: dsl.onError.next })}</option>}
+          {stepIds.filter(id => id !== dsl.id).map(id => <option key={id} value={id}>{id}</option>)}
+        </select>
+        <p id={`${nameId}-on-error-help`} className="text-xs text-muted-foreground">{t('errorExitHelp')}</p>
+      </Field>}
       {dsl.type === 'task' ? (
         <TaskPropertyPanel
           node={dsl as TaskNode}
@@ -242,6 +258,7 @@ export function NodePropertyPanel({ node, taskTypes, stepIds, onChangeDsl, works
       {dsl.type === 'approval' ? <ApprovalPanel node={dsl as ApprovalNode} onChange={apply} /> : null}
       {dsl.type === 'sub-flow' ? <SubFlowPanel node={dsl as SubFlowNode} onChange={apply} /> : null}
     </div>
+    </ExpressionNamesContext.Provider>
     </StepIdsContext.Provider>
   )
 }

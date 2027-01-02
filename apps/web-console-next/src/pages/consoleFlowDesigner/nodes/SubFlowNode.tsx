@@ -23,6 +23,7 @@ export function SubFlowNode({ data, selected }: NodeProps) {
         badges={[dsl.flowVersion ? `${dsl.flowId}@${dsl.flowVersion}` : dsl.flowId]}
       />
       <Handle type="source" position={Position.Bottom} id="next" />
+      <Handle type="source" position={Position.Right} id="onError" role="img" aria-label={t('ifStepFails')} title={t('ifStepFails')} style={{ borderRadius: 0 }} />
     </>
   )
 }

@@ -445,6 +445,10 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
       const definition = await services?.nativeDefinition?.({ identity, flowId, version: row.version });
       for (const node of nodes) {
         const step = definition?.nodes?.find(step => step.id === node.nodeId);
+        // #487 marks a caught failure with an explicit failed node.ended event.
+        // Run timeout, cancellation and uncaught failures do not carry that marker.
+        const ended = events.findLast(event => event.kind === 'node.ended' && event.nodeId === node.nodeId && !Number.isInteger(event.itemIndex));
+        if (node.status === 'failed' && step?.onError && ended?.outcome === 'failed' && ended.error) node.handledNext = step.onError.next;
         if (step?.type === 'map') node.loop = nativeLoopProgress(node, events, nodePage.nodes);
         const reference = step?.type === 'sub-flow' ? step : step?.body?.type === 'sub-flow' ? step.body : null;
         if (!reference) continue;
@@ -506,7 +510,7 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
       const handler = definition?.onFailure ? nodes.find(node => node.nodeId === definition.onFailure.id) : null;
       const onFailure = view.onFailure ?? (handler && ['completed', 'failed'].includes(handler.status)
         ? { status: handler.status, result: handler.output, error: handler.error ?? null } : undefined);
-      const hasControls = Boolean(row.parentExecutionId || (definition && (definition.timeout || definition.onFailure || definition.nodes?.some(step => ['map', 'sub-flow'].includes(step.type)))));
+      const hasControls = Boolean(row.parentExecutionId || (definition && (definition.timeout || definition.onFailure || definition.nodes?.some(step => (['map', 'sub-flow'].includes(step.type) || step.onError)))));
       const error = view.error && typeof view.error === 'object' && typeof view.error.code === 'string'
         ? { ...(hasControls ? view.error : {}), code: view.error.code, nodeId: typeof view.error.nodeId === 'string' ? view.error.nodeId : null } : null;
       const time = value => typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? value : null;

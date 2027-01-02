@@ -19,6 +19,7 @@ export interface FlowDefinitionRecord {
 export type NodeStatus = 'scheduled' | 'started' | 'retrying' | 'completed' | 'failed' | 'skipped' | 'waiting-approval'
 export interface ExecutionAttempt { status: NodeStatus; attemptNumber?: number; startedAt?: string | null; completedAt?: string | null }
 export interface ExecutionNodeDetail {
+  handledNext?: string
   nodeId: string
   childRun?: { flowId: string; executionId: string }
   loop?: { ended?: boolean; done: number; failed: number; total?: number; failingIndex?: number; items: Array<{ index: number; status: string; childRun?: { flowId: string; executionId: string }; result: JsonValue | null; error: JsonValue | null }> }
