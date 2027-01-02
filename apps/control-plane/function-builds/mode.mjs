@@ -15,7 +15,11 @@ export function preparationEnabled(env = process.env) {
 }
 
 export function sourceBuildTesters(env = process.env) {
-  return String(env.FUNCTIONS_SOURCE_BUILD_TESTERS ?? '').split(',').map(name => name.trim()).filter(Boolean);
+  const value = String(env.FUNCTIONS_SOURCE_BUILD_TESTERS ?? '').trim();
+  if (value.includes('*') && value !== '*') {
+    throw new Error('FUNCTIONS_SOURCE_BUILD_TESTERS must be a comma-separated list of names or a single *');
+  }
+  return value.split(',').map(name => name.trim()).filter(Boolean);
 }
 
 export function identityUserNames(identity) {
@@ -24,7 +28,7 @@ export function identityUserNames(identity) {
 
 export function isSourceBuildTester(identity, env = process.env) {
   const testers = sourceBuildTesters(env);
-  return identityUserNames(identity).some(name => testers.includes(name));
+  return testers.includes('*') || identityUserNames(identity).some(name => testers.includes(name));
 }
 
 // The one rule for who may run on the native engine, as SQL: the operator listed the Function, or (in

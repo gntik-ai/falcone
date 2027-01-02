@@ -734,8 +734,8 @@ async function fnDeploy(ctx) {
     const denial = await quotaDenial(ctx, ws, decision, 'function.create');
     if (denial) return denial;
   }
-  // Source builds: workspace, write role and quota are already decided above. Only the named testers
-  // may build, and a refusal here saves nothing and creates no build.
+  // Source builds: workspace, write role and quota are already decided above. The installation
+  // policy is checked before saving anything or creating a build.
   if (!registerNative && b.execution?.environment && Object.keys(b.execution.environment).length > 0) {
     return err(400, 'SETTINGS_REQUIRE_NATIVE_ENGINE', 'Plain settings are supported only for native Functions.');
   }
@@ -852,10 +852,10 @@ async function fnDeploy(ctx) {
   }, rec, hostChanges(existing?.allowed_hosts, allowedHosts));
 }
 
-function sourceBuildPermissions(ctx) {
+function sourceBuildPermissions(ctx, workspace) {
   const env = ctx.env ?? process.env;
   return sourceBuildEnabled(env) ? {
-    canBuildFromSource: isSourceBuildTester(ctx.identity, env),
+    canBuildFromSource: canMutateFunctionWorkspace(ctx.identity, workspace) && isSourceBuildTester(ctx.identity, env),
     sourceLanguages: FUNCTION_LANGUAGES.map(({ runtimeIds, builderLanguage, entryPoint, fixedEntryPoint, plainSettings, starterExample }) => ({ runtimeIds, language: builderLanguage, entryPoint, fixedEntryPoint, plainSettings, starterExample })),
   } : {};
 }
@@ -878,7 +878,7 @@ async function fnInventory(ctx) {
       await functionRuntimeStatus(ctx, r)
     ));
   }
-  return ok(200, { workspaceId: ws.id, actions, ...sourceBuildPermissions(ctx), counts: { actions: actions.length, packages: 0, rules: 0, triggers: 0, httpExposures: 0 } });
+  return ok(200, { workspaceId: ws.id, actions, ...sourceBuildPermissions(ctx, ws), counts: { actions: actions.length, packages: 0, rules: 0, triggers: 0, httpExposures: 0 } });
 }
 // GET /v1/functions/workspaces/{workspaceId}/actions
 async function fnListActions(ctx) {
@@ -888,7 +888,7 @@ async function fnListActions(ctx) {
   const rows = await st.listFnActions(ctx.pool, ws.id, callerTenantId(ctx.identity));
   const items = [];
   for (const r of rows) items.push(await actionWithBuild(ctx, r, null, await st.getFnActionVersionSummary(ctx.pool, r), await functionRuntimeStatus(ctx, r)));
-  return ok(200, { items, ...sourceBuildPermissions(ctx), page: { total: rows.length } });
+  return ok(200, { items, ...sourceBuildPermissions(ctx, ws), page: { total: rows.length } });
 }
 // GET /v1/functions/actions/{actionId}
 async function fnActionDetail(ctx) {

@@ -144,3 +144,41 @@ test.each(['tenant_admin', 'superadmin', 'tenant_developer'])('manage explains i
   if (role !== 'tenant_developer') expect(within(notice).getByRole('link')).toHaveAttribute('href', '/console/members')
   else expect(within(notice).queryByRole('link')).toBeNull()
 })
+
+for (const language of ['en', 'es']) {
+  for (const role of ['workspace_developer', 'workspace_viewer', 'tenant_admin']) {
+    test(`${language} quick deploy shows workspace role guidance without tester guidance for ${role}`, async () => {
+      await i18n.changeLanguage(language)
+      const copy = (await import(`../src/locales/${language}/pages.console-functions-page.json`)).default
+      const data = (await import(`../src/locales/${language}/pages.console-functions-data-page.json`)).default
+      login([role], ['synthetic-tenant'], ['synthetic-workspace'])
+      const allowed = role === 'workspace_developer'
+      requests = strictFetch({ 'GET /v1/functions/workspaces/synthetic-workspace/actions': { items: [], ...sourcePermissions(allowed) } })
+      renderWithSession(<ConsoleFunctionsDataPage />, { route: '/console/functions/data' })
+      await screen.findByText(data.listEmpty)
+      const deploy = screen.getByRole('button', { name: data.deploy })
+      if (allowed) expect(deploy).toBeEnabled()
+      else {
+        expect(deploy).toBeDisabled()
+        expect(document.getElementById('functions-data-deploy-denied')).toHaveTextContent(role === 'tenant_admin' ? copy.write.adminRoleRequired : copy.write.roleRequired)
+      }
+      expect(screen.queryByText(copy.write.sourceBuildNotAllowed)).toBeNull()
+    })
+    test(`${language} manage shows workspace role guidance without tester guidance for ${role}`, async () => {
+      await i18n.changeLanguage(language)
+      const copy = (await import(`../src/locales/${language}/pages.console-functions-page.json`)).default
+      login([role], ['synthetic-tenant'], ['synthetic-workspace'])
+      const allowed = role === 'workspace_developer'
+      requests = strictFetch({ [`GET ${inventoryPath}`]: { ...inventory(), ...sourcePermissions(allowed) } })
+      renderWithSession(<ConsoleFunctionsPage />, { route: '/console/functions' })
+      await screen.findByRole('table', { name: copy.inventory.caption })
+      const deploy = screen.getByRole('button', { name: copy.deploy })
+      if (allowed) expect(deploy).toBeEnabled()
+      else {
+        expect(deploy).toBeDisabled()
+        expect(document.getElementById('functions-manage-deploy-denied')).toHaveTextContent(role === 'tenant_admin' ? copy.write.adminRoleRequired : copy.write.roleRequired)
+      }
+      expect(screen.queryByText(copy.write.sourceBuildNotAllowed)).toBeNull()
+    })
+  }
+}
