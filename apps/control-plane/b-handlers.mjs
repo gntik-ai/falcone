@@ -1,5 +1,5 @@
 import { consoleRights } from './console-rights.mjs';
-import { approvalRoles } from './approval-roles.mjs';
+import { approvalRoles, approvalOrphaned } from './approval-roles.mjs';
 import { createAlphaProofOperator } from './alpha-proof-operator.mjs';
 import { BACKEND_SELECTION_HANDLERS } from './functions-api/backend-selection/index.mjs';
 // Domain B handlers (local to the control-plane): tenant lifecycle + user
@@ -20,7 +20,7 @@ import { socialProviderView, validateSocialProvider, SocialProviderValidationErr
 import { keycloakPublicBase } from './keycloak-public-base.mjs';
 import { AUTH_HANDLERS } from './auth-handlers.mjs';
 import { INVITATION_HANDLERS } from './invitation-handlers.mjs';
-import { listTenantUsers, putWorkspaceAccess, deleteWorkspaceAccess } from './tenant-user-handlers.mjs';
+import { listTenantUsers, putWorkspaceAccess, deleteWorkspaceAccess, deleteRealmUser, userDeletionPreview } from './tenant-user-handlers.mjs';
 import { startSaga } from './saga.mjs';
 import { provisionWorkspaceDatabase, rotateWorkspaceDatabaseCredential, dropWorkspaceDatabase, isWorkspaceDatabaseEmpty, _ident as ident } from './dataplane.mjs';
 import { deleteBucket } from './storage-handlers.mjs';
@@ -1294,6 +1294,10 @@ async function iamListClients(ctx) {
 // GET /v1/iam/realms/{realmId}/users/{userId} — owner-of-realm OR superadmin (handler authorizes).
 async function iamGetUser(ctx) {
   const kc = ctx.kcAdmin ?? kcAdmin;
+  if (ctx.query?.view === 'deletion-preview') {
+    const preview = await authorizeUserDeletion(ctx, { read: true });
+    return preview.error ?? userDeletionPreview(ctx, preview);
+  }
   const az = await authorizeRealmManage(ctx);
   if (az.error) return az.error;
   let u;
@@ -1323,9 +1327,12 @@ async function iamGetRole(ctx) {
   });
 }
 // Use the same configured platform realm as JWT verification (#971).
+function configuredPlatformRealm() {
+  return deriveRealmTopology(process.env.KEYCLOAK_ISSUER,
+    process.env.KEYCLOAK_JWKS_URL ?? 'http://falcone-keycloak:8080/realms/in-falcone-platform/protocol/openid-connect/certs').platformRealm;
+}
 function realmAuditScope(realm) {
-  const { platformRealm } = deriveRealmTopology(process.env.KEYCLOAK_ISSUER,
-    process.env.KEYCLOAK_JWKS_URL ?? 'http://falcone-keycloak:8080/realms/in-falcone-platform/protocol/openid-connect/certs');
+  const platformRealm = configuredPlatformRealm();
   return realm === platformRealm ? { tenantId: null, global: true } : { tenantId: realm };
 }
 // DELETE /v1/iam/realms/{realmId}/roles/{roleName} — superadmin (route-gated). Idempotent (KC 404 → ok).
@@ -1386,24 +1393,46 @@ async function iamUpdateRealm(ctx) {
 // the public route catalog but unrouted (NO_ROUTE 404), so an owner could not disable
 // or delete a registered app end-user. Authorize superadmin OR the owner/admin of the
 // tenant that owns the realm (never cross-tenant), then drive Keycloak.
+// A token of a tenant's own realm is never a platform caller, whatever role names it carries, and it
+// reaches only that tenant (#2535). `identity.tenantId` is then the verified issuer's realm.
+function isPlatformCaller(identity) {
+  return identity?.trustKind !== 'tenant' && (identity?.actorType === 'superadmin' || identity?.actorType === 'internal');
+}
+function isRealmAdministrator(identity, tenant) {
+  if (!identity || identity.isServiceAccount) return false;
+  if (identity.trustKind !== 'tenant') return canManageTenant(identity, tenant);
+  return identity.tenantId === tenant.id && (['tenant_owner', 'tenant_admin'].includes(identity.actorType)
+    || Boolean(identity.roles?.some((role) => role === 'tenant_owner' || role === 'tenant_admin')));
+}
 async function authorizeRealmManage(ctx) {
   const realm = ctx.params.realmId;
-  if (ctx.identity?.actorType === 'superadmin' || ctx.identity?.actorType === 'internal') return { realm };
+  if (isPlatformCaller(ctx.identity)) return { realm };
   const tenant = await store.getTenantByRealm(ctx.pool, realm);
-  if (tenant && canManageTenant(ctx.identity, tenant)) return { realm, tenant };
+  if (tenant && isRealmAdministrator(ctx.identity, tenant)) return { realm, tenant };
   return { error: err(403, 'FORBIDDEN', 'requires superadmin or the owning tenant owner/admin') };
+}
+// Deleting and its preview: another tenant's user answers like one that does not exist.
+async function authorizeUserDeletion(ctx, { read = false } = {}) {
+  const realm = ctx.params.realmId;
+  const identity = ctx.identity;
+  const refused = { error: err(403, 'FORBIDDEN', 'requires a platform administrator or the owning tenant owner/admin') };
+  // A service account never deletes a user, whatever platform or tenant role it holds.
+  if (identity?.isServiceAccount || identity?.username?.startsWith('service-account-')) return refused;
+  const platform = isPlatformCaller(identity) && (read || identity.actorType === 'superadmin');
+  const tenant = await store.getTenantByRealm(ctx.pool, realm);
+  if (platform) return { realm, tenant: tenant ?? null };
+  if (!isPlatformCaller(identity) && (!tenant || identity?.tenantId !== tenant.id)) {
+    return { error: err(404, 'USER_NOT_FOUND', 'User not found') };
+  }
+  // A platform operator is a platform caller that reads but does not delete.
+  if (tenant && !isPlatformCaller(identity) && isRealmAdministrator(identity, tenant)) return { realm, tenant };
+  return refused;
 }
 // DELETE /v1/iam/realms/{realmId}/users/{userId}
 async function iamDeleteUser(ctx) {
-  const kc = ctx.kcAdmin ?? kcAdmin;
-  const az = await authorizeRealmManage(ctx);
+  const az = await authorizeUserDeletion(ctx);
   if (az.error) return az.error;
-  try {
-    await kc.deleteUser(az.realm, ctx.params.userId);
-    return ok(200, { userId: ctx.params.userId, realmId: az.realm, deleted: true });
-  } catch (e) {
-    return kcBackedErr(e, 'DELETE_USER_FAILED');
-  }
+  return deleteRealmUser(ctx, az);
 }
 // PATCH /v1/iam/realms/{realmId}/users/{userId}/status  body: {enabled:bool} | {state:'active'|'suspended'}
 async function iamSetUserStatus(ctx) {
@@ -1848,7 +1877,7 @@ function consoleSession(ctx) {
 }
 
 export const LOCAL_HANDLERS = {
-  approvalRoles,
+  approvalRoles, approvalOrphaned: (ctx) => approvalOrphaned(ctx, ctx.kcAdmin ?? kcAdmin, configuredPlatformRealm()),
   getEffectiveQuotaPolicy,
   getOciAuthorization, putOciAuthorization, getEffectiveOciAuthorization,
   consoleSession,

@@ -6,10 +6,10 @@ export interface IamRole { roleName: string; description?: string; composite: bo
 export interface Invitation { id: string; role: string; workspaceId: string | null; status: 'pending' | 'accepted' | 'revoked' | 'expired'; expiresAt: string }
 export interface Proof { id?: string; entityId?: string; invitationId?: string; token: string; expiresAt: string }
 export interface InviteData { workspaceId: string; email: string; role: string }
-export type Failure = Pick<Partial<ApiError>, 'status' | 'requestId'>
+export type Failure = Pick<Partial<ApiError>, 'status' | 'requestId' | 'code'>
 export function failureOf(cause: unknown): Failure {
   const error = (cause && typeof cause === 'object' ? cause : {}) as Partial<ApiError>
-  return { status: error.status, requestId: error.requestId ?? error.correlationId }
+  return { status: error.status, code: error.code, requestId: error.requestId ?? error.correlationId }
 }
 export async function listUsers(realmId: string, signal: AbortSignal, tenantId?: string): Promise<IamUser[]> {
   const users = new Map<string, IamUser>(), cursors = new Set<string>()
@@ -90,4 +90,19 @@ export function giveWorkspaceAccess(tenantId: string, userId: string, workspaceI
 }
 export function removeWorkspaceAccess(tenantId: string, userId: string) {
   return requestConsoleSessionJson(workspaceAccessPath(tenantId, userId), { method: 'DELETE' })
+}
+
+export interface DeletionPreview {
+  userId: string; deleted: boolean; username?: string; refusal?: string | null; tenantName?: string | null; roles?: string[]
+  workspace?: { workspaceId: string; name: string } | null
+  lastAdministratorOfWorkspace?: { workspaceId: string; name: string } | null
+  serviceAccounts: { serviceAccountId: string; name: string; workspaceId: string; workspaceName: string }[]
+  tokenValiditySeconds: number
+}
+const userPath = (realmId: string, userId: string) => `/v1/iam/realms/${encodeURIComponent(realmId)}/users/${encodeURIComponent(userId)}`
+export function previewUserDeletion(realmId: string, userId: string, signal?: AbortSignal) {
+  return requestConsoleSessionJson<DeletionPreview>(`${userPath(realmId, userId)}?view=deletion-preview`, { method: 'GET', signal })
+}
+export function deleteUser(realmId: string, userId: string) {
+  return requestConsoleSessionJson(userPath(realmId, userId), { method: 'DELETE' })
 }

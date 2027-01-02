@@ -179,7 +179,7 @@ export const routes = [ // Every mutation declares dispatch, self-recorded or ex
   { method: 'GET',  path: '/v1/iam/realms/{realmId}/users/{userId}', localHandler: 'iamGetUser', auth: 'authenticated' },
   { method: 'POST', path: '/v1/iam/realms/{realmId}/users', localHandler: 'iamCreateUser', auth: 'superadmin', audit: 'iam.user.create' },
   // app end-user lifecycle (#567): owner-of-realm OR superadmin (handler authorizes); were NO_ROUTE.
-  { method: 'DELETE', path: '/v1/iam/realms/{realmId}/users/{userId}', localHandler: 'iamDeleteUser', auth: 'authenticated', audit: 'iam.user.delete' },
+  { method: 'DELETE', path: '/v1/iam/realms/{realmId}/users/{userId}', localHandler: 'iamDeleteUser', auth: 'authenticated', audit: { self: 'one entry per deletion, written in tenant-user-handlers.mjs (#2535)' } },
   { method: 'PATCH',  path: '/v1/iam/realms/{realmId}/users/{userId}/status', localHandler: 'iamSetUserStatus', auth: 'authenticated', audit: 'iam.user.status' },
   { method: 'GET',  path: '/v1/iam/realms/{realmId}/roles', localHandler: 'iamListRoles', auth: 'authenticated' },
   // GET scopes: the owning tenant owner/admin or superadmin (handler authorizes).
@@ -416,5 +416,6 @@ export const routes = [ // Every mutation declares dispatch, self-recorded or ex
   { method: 'POST', path: '/v1/internal/flow-runs/{runId}/function-invocations', localHandler: 'fnFlowInvoke', auth: 'public', unparsedBody: true,
     audit: 'workspace.function.flow-invoke' },
   { method: 'GET', path: '/internal/approval-roles', localHandler: 'approvalRoles', auth: 'authenticated' },
+  { method: 'POST', path: '/internal/approval-orphaned', localHandler: 'approvalOrphaned', auth: 'authenticated', audit: { exempt: 'read-only check; the decision it permits is audited by the executor' } },
   { method: 'GET', path: '/v1/tenants/{tenantId}/inventory', localHandler: 'getTenantInventory', auth: 'authenticated' },
 ];

@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
 import { Badge, I18nProvider, LiveAnnouncer, Page, SimpleTooltip, ToastProvider, Toaster, useToast, useAnnounce } from '@gntik-ai/ui'
 import { PageHeader, PageToolbar, type DataTableColumn } from '@gntik-ai/blocks'
 import { useConsoleContext } from '../shell/context'
@@ -11,6 +11,7 @@ import { CreateUser } from './consoleMembers/CreateUser'
 import { Invitations } from './consoleMembers/Invitations'
 import { WorkspaceAccess } from './consoleMembers/WorkspaceAccess'
 import { InviteWizard } from './consoleMembers/InviteWizard'
+import { DeleteUserDialog, DeletedNotice, type Deleted } from './consoleMembers/DeleteUser'
 import './consoleMembers/page.css'
 
 function LocalizedToaster() {
@@ -37,6 +38,9 @@ function Directory({ tenantId, realmId, tenantLabel }: { tenantId: string; realm
   const { t, i18n: language } = useCopy(), permissions = usePermissions(), context = useConsoleContext()
   const manage = permissions.can('tenant.members.manage')
   const manageWorkspaceAccess = permissions.roles.some(role => ['superadmin', 'platform_admin', 'platform_operator', 'tenant_owner', 'tenant_admin'].includes(role))
+  const deleteUsers = permissions.roles.some(role => ['superadmin', 'platform_admin', 'tenant_owner', 'tenant_admin'].includes(role))
+  const [deleting, setDeleting] = useState<IamUser | null>(null), [deleted, setDeleted] = useState<Deleted | null>(null)
+  const deleteTrigger = useRef<HTMLButtonElement | null>(null), deletedHeading = useRef<HTMLHeadingElement>(null), removed = useRef(false)
   const [usersRevision, setUsersRevision] = useState(0), [rolesRevision, setRolesRevision] = useState(0), [invitationRevision, setInvitationRevision] = useState(0)
   const toast = useToast(), announce = useAnnounce()
   const [createOpen, setCreateOpen] = useState(false), [inviteOpen, setInviteOpen] = useState(false)
@@ -52,7 +56,8 @@ function Directory({ tenantId, realmId, tenantLabel }: { tenantId: string; realm
     { id: 'roles', header: t('roles'), sortable: false, cell: (user) => user.realmRoles?.length ? <div className="flex flex-wrap gap-2">{user.realmRoles.map((role) => <Chip key={role}>{role}</Chip>)}</div> : t('noRoles') },
     { id: 'workspace', header: t('workspace'), sortable: false, cell: user => context.workspaces.find(workspace => workspace.workspaceId === user.workspaceId)?.displayName ?? user.workspaceId ?? t('unavailable') },
     { id: 'workspaceRole', header: t('workspaceRole'), sortable: false, cell: user => user.workspaceRole ? t(`workspaceRoles.${user.workspaceRole}`) : t('unavailable') },
-    ...(manageWorkspaceAccess ? [{ id: 'workspaceAccess', header: t('actions'), sortable: false, cell: (user: IamUser) => <WorkspaceAccess user={user} tenantId={tenantId} onChanged={message => { toast.add({ title: message, tone: 'success' }); announce(message, 'polite'); setUsersRevision(value => value + 1) }} /> }] : []),
+    ...(manageWorkspaceAccess ? [{ id: 'workspaceAccess', header: t('actions'), sortable: false, cell: (user: IamUser) => <WorkspaceAccess user={user} tenantId={tenantId} realmId={realmId} onChanged={message => { toast.add({ title: message, tone: 'success' }); announce(message, 'polite'); setUsersRevision(value => value + 1) }} /> }] : []),
+    ...(deleteUsers ? [{ id: 'delete', header: t('deletion.column'), sortable: false, cell: (user: IamUser) => <Action aria-label={t('deletion.actionNamed', { user: user.username })} onClick={(event: MouseEvent<HTMLButtonElement>) => { deleteTrigger.current = event.currentTarget; removed.current = false; setDeleting(user) }}>{t('deletion.action')}</Action> }] : []),
     { id: 'required', header: t('requiredActions'), sortable: false, cell: (user) => user.requiredActions?.length ? <div className="flex flex-wrap gap-2">{user.requiredActions.map((action) => <Chip key={action}>{action}</Chip>)}</div> : t('noActions') },
   ]
   const roleColumns: DataTableColumn<IamRole>[] = [
@@ -76,6 +81,15 @@ function Directory({ tenantId, realmId, tenantLabel }: { tenantId: string; realm
     {manage && createOpen && <CreateUser tenantId={tenantId} roles={roles?.rows ?? []} onCreated={() => { setCreateOpen(false); setUsersRevision((value) => value + 1); requestAnimationFrame(() => createTrigger.current?.focus()) }} />}
     {manage && <Invitations tenantId={tenantId} reload={invitationRevision} />}
     <LocalizedToaster />
+    {deleted && <DeletedNotice key={deleted.user.userId} deleted={deleted} realmId={realmId} headingRef={deletedHeading} onDismiss={() => { setDeleted(null); requestAnimationFrame(() => (inviteTrigger.current ?? deletedHeading.current)?.focus()) }} />}
+    {deleting && <DeleteUserDialog user={deleting} realmId={realmId} onClose={stale => { setDeleting(null); if (stale) setUsersRevision(value => value + 1) }}
+      finalFocus={() => removed.current ? deletedHeading.current ?? true : deleteTrigger.current ?? true}
+      onDeleted={preview => {
+        removed.current = true
+        setDeleted({ user: deleting, preview, at: Date.now() }); setDeleting(null); setUsersRevision(value => value + 1)
+        announce(t('deletion.done', { user: deleting.username }), 'polite')
+        requestAnimationFrame(() => deletedHeading.current?.focus())
+      }} />}
     <section aria-label={t('users')} className="min-w-0 space-y-4"><Heading title={t('users')} description={t('usersDescription')} />
       {users?.failure ? <ListFailure kind="users" failure={users.failure} retry={() => setUsersRevision((value) => value + 1)} /> : !users?.rows ? <Loading label={t('usersLoading')} /> : users.rows.length ? <Table rows={users.rows} columns={userColumns} id={(user) => user.userId} label={t('usersTable')} /> : <Empty title={t('usersEmpty')} />}
     </section>

@@ -196,5 +196,37 @@
     "offline_access": "Acceso sin conexión",
     "workspace_service_account": "Cuenta de servicio del área de trabajo",
     "defaultRoles": "Roles predeterminados de la organización"
+  },
+  "deletion": {
+    "column": "Eliminación",
+    "action": "Eliminar usuario",
+    "actionNamed": "Eliminar el usuario {user}",
+    "title": "Eliminar el usuario {user}",
+    "goes": "Se eliminan la cuenta, sus roles y su acceso a áreas de trabajo. No se puede deshacer; se puede volver a invitar a la persona, que necesitará de nuevo roles y acceso.",
+    "stays": "Se conservan las ejecuciones, las entradas de auditoría, los archivos, los flujos y las Functions.",
+    "continues": "Las programaciones y los webhooks continúan, porque pertenecen al área de trabajo.",
+    "serviceAccounts": "Cuentas de servicio creadas por esta persona. Se conservan; revoque las que deban dejar de funcionar:",
+    "noServiceAccounts": "Ninguna cuenta de servicio registra a esta persona como creadora.",
+    "serviceAccount": "{name} (área de trabajo {workspace})",
+    "apiKeys": "Las claves de API que creó esta persona siguen funcionando; se muestran por tabla en los datos de PostgreSQL.",
+    "serviceAccountsLink": "Abrir cuentas de servicio",
+    "apiKeysLink": "Abrir datos de PostgreSQL",
+    "sessions": "Las sesiones terminan de inmediato y no se emiten tokens nuevos. Un token ya emitido sigue funcionando hasta {minutes} minutos. Una conexión en vivo ya abierta sigue abierta hasta que se cierre.",
+    "lastWorkspaceAdmin": "Es la única persona administradora del área de trabajo {workspace}. Quien administre la organización puede dar el rol a otra persona.",
+    "lastWorkspaceAdminUnknown": "No se pudo comprobar si es la única persona administradora del área de trabajo.",
+    "typedName": "Escriba {user} para confirmar",
+    "confirm": "Eliminar usuario",
+    "pending": "Eliminando…",
+    "previewFailure": "No se pudo cargar a qué afecta esta eliminación.",
+    "failure": "No se pudo eliminar el usuario.",
+    "repeat": "Puede volver a confirmar; una eliminación repetida termina igual.",
+    "refusals": {
+      "USER_DELETE_SELF": "No puede eliminar su propia cuenta.",
+      "LAST_TENANT_ADMIN": "Es la última persona administradora de {tenant}. Dé antes el rol a otra persona."
+    },
+    "done": "Se eliminó el usuario {user}",
+    "lookAgain": "Un token emitido antes de la eliminación todavía podría crear una clave. Revise las cuentas de servicio y las claves de API una vez más después de las {time}.",
+    "checkAgain": "Comprobar de nuevo",
+    "checked": "Lista actualizada."
   }
 }

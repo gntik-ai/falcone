@@ -196,5 +196,37 @@
     "offline_access": "Offline access",
     "workspace_service_account": "Workspace service account",
     "defaultRoles": "Default organization roles"
+  },
+  "deletion": {
+    "column": "Deletion",
+    "action": "Delete user",
+    "actionNamed": "Delete user {user}",
+    "title": "Delete user {user}",
+    "goes": "The account, its roles and its workspace access are deleted. This cannot be undone; the person can be invited again and then needs roles and workspace access again.",
+    "stays": "Runs, audit entries, files, flows and Functions stay.",
+    "continues": "Schedules and webhooks go on, because they belong to the workspace.",
+    "serviceAccounts": "Service accounts this person made. They stay; revoke the ones that should stop working:",
+    "noServiceAccounts": "No service account records this person as its creator.",
+    "serviceAccount": "{name} (workspace {workspace})",
+    "apiKeys": "API keys made by this person go on working; they are shown per table under PostgreSQL data.",
+    "serviceAccountsLink": "Open service accounts",
+    "apiKeysLink": "Open PostgreSQL data",
+    "sessions": "Sessions end at once and no new token is given. A token already issued keeps working for up to {minutes} minutes. A live connection that is already open stays open until it closes.",
+    "lastWorkspaceAdmin": "This is the only administrator of the workspace {workspace}. An organization administrator can give the role to somebody else.",
+    "lastWorkspaceAdminUnknown": "Could not check whether this is the only administrator of the workspace.",
+    "typedName": "Type {user} to confirm",
+    "confirm": "Delete user",
+    "pending": "Deleting…",
+    "previewFailure": "Could not load what this deletion affects.",
+    "failure": "The user could not be deleted.",
+    "repeat": "You can confirm again; a repeated deletion finishes the same way.",
+    "refusals": {
+      "USER_DELETE_SELF": "You cannot delete your own account.",
+      "LAST_TENANT_ADMIN": "This is the last administrator of {tenant}. Give somebody else the role first."
+    },
+    "done": "User {user} was deleted",
+    "lookAgain": "A token issued before the deletion could still create a key. Look at service accounts and API keys once more after {time}.",
+    "checkAgain": "Check again",
+    "checked": "List updated."
   }
 }

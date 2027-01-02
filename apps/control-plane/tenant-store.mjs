@@ -509,6 +509,18 @@ export async function ensureSchema(pool) {
       modification_justification TEXT CHECK (modification_justification IS NULL OR length(trim(modification_justification)) <= 1000)
     )`);
   await pool.query('CREATE INDEX IF NOT EXISTS idx_quota_overrides_tenant_active ON quota_overrides (tenant_id) WHERE status = \'active\'');
+  // Intent of a user deletion, written before the account is removed so a repeated request can
+  // finish a half-done one with a single audit entry (#2535). Ids only.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS user_deletions (
+      realm TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      tenant_id TEXT,
+      actor_id TEXT NOT NULL,
+      requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      completed_at TIMESTAMPTZ,
+      PRIMARY KEY (realm, user_id)
+    )`);
 }
 
 // ---- function actions (real executor) --------------------------------------
@@ -1558,6 +1570,7 @@ export async function purgeWorkspace(pool, workspaceId) {
 
 // Static identifiers only. Children precede parents; the tenant root is deleted last.
 export const TENANT_PURGE_TABLES = Object.freeze([
+  'user_deletions',
   'record_retention_counts',
   'function_background_calls', 'activation_dedup', 'activation_outbox', 'fn_activations',
   'public.flow_mongo_operations', 'flow_trigger_pause_state', 'flow_event_deliveries', 'flow_event_run_chains', 'flow_trigger_last_runs', 'flow_hook_digests', 'flow_public_hooks', 'flow_backend_locators', 'flow_start_receipts', 'flow_native_runs', 'flow_versions', 'flow_schedule_occurrences', 'flow_schedule_state', 'flow_schedules', 'flow_trigger_secrets', 'flow_trigger_registrations', 'flow_definitions',

@@ -22,7 +22,7 @@ import { createEmbeddingProviderStore, createEmbeddingExecutor, createEmbeddingM
 import { createLlmExecutor, createLlmProviderStore, createLlmUsageStore } from './llm-executor.mjs';
 import { parseAllowedSecretPrefixes } from './byok-provider-guard.mjs';
 import { vaultStoreFromEnv } from '../../../control-plane/vault-secrets.mjs';
-import { createApprovalRoleReader } from './approval-role-reader.mjs';
+import { createApprovalRoleReader, createApprovalOverrideReader } from './approval-role-reader.mjs';
 import { createFlowExecutor, createFlowStore } from './flow-executor.mjs';
 import { createFlowAuditRelay } from './flow-audit-relay.mjs';
 import { createFlowMonitoringExecutor, createTemporalHistoryProvider } from './flow-monitoring-executor.mjs';
@@ -293,6 +293,7 @@ const flowExecutor = (process.env.TEMPORAL_ADDRESS || process.env.FLOWS_NATIVE_A
       quotaGate: createFlowQuotaGate({ evaluate: createFlowQuotaEvaluator({ pool: keyPool }).evaluate }),
       auditSink: publishFlowAudit,
       readApprovalRoles: createApprovalRoleReader(),
+      readApprovalOverride: createApprovalOverrideReader({ apiKeyStore }),
     })
   : undefined;
 

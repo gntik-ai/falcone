@@ -579,7 +579,7 @@ An `approval` node pauses the run until a human approves (or it times out).
 An approver needs access to the workspace.
 
 `approvers` allows at most 20 `user:<name or id>` or `role:<role>` entries. Only a matching
-caller may approve or reject; workspace admins have no override. Omitting it keeps the existing
+caller may approve or reject; workspace admins have no override, with the one exception below. Omitting it keeps the existing
 workspace decision rule. An empty list allows nobody. The run uses its original published list.
 Roles are checked with the identity service at decision time, so removing a role also refuses
 old tokens (`403 APPROVER_NOT_ALLOWED`). Identity-service errors return
@@ -587,6 +587,24 @@ old tokens (`403 APPROVER_NOT_ALLOWED`). Identity-service errors return
 Service accounts match user entries only; API keys match `user:<key id>` only.
 The waiting run shows the allowed entries and decision buttons only to allowed callers.
 The decision audit records the matched entry as `matchedApprover`.
+
+The exception: when **every** entry is a `user:` entry and none of the named users exists any
+more, an administrator of the workspace may decide. A `role:` entry, or one named user who still
+exists (also a disabled one, a service account or an active API key), keeps the rule above. The
+identity service is asked at decision time; without an answer nothing is decided (`503`). The audit
+records `matchedApprover: workspace-admin:no-named-user-exists`.
+
+### Deleting a user
+
+On the Members page a platform administrator, or an administrator of the same organization, can
+delete a user (`DELETE /v1/iam/realms/{realmId}/users/{userId}`). Deleting oneself
+(`409 USER_DELETE_SELF`) and deleting the last administrator of an organization
+(`409 LAST_TENANT_ADMIN`) are refused. Deleting the only administrator of a workspace, or removing
+their workspace access, is allowed with a warning that names the workspace. Sessions end at once. An access token already issued keeps working for its lifetime
+plus 60 seconds of tolerance (6 minutes with the default 300 second lifetime), and a live
+connection that is already open stays open until it closes. Runs, audit entries, files, flows,
+Functions, schedules, webhooks, service accounts and API keys stay. A repeated request after a
+failure finishes the same deletion, with one audit entry.
 
 Approve (or reject) by sending the approval signal to the waiting run:
 
