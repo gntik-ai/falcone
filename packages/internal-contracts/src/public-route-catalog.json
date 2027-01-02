@@ -26812,10 +26812,7 @@
         "workspace_admin",
         "platform_admin",
         "superadmin",
-        "tenant_developer",
-        "tenant_viewer",
-        "workspace_developer",
-        "workspace_viewer"
+        "workspace_developer"
       ],
       "authRequired": true,
       "consoleDelegationMode": null,
