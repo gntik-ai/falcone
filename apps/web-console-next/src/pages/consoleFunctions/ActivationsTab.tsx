@@ -102,6 +102,18 @@ function ResultBody({ s, running }: { s: Fn; running: boolean }) {
   return <div data-testid="functions-activation-result" className="min-w-0"><CodeBlock code={code} language="text" filename="" showLineNumbers={false} highlightLines={[]} defaultWrap={true} wrapToggle={false} copyable={false} maxHeight={288} highlight={undefined} label={label} className="min-w-0" />{explanation}</div>
 }
 
+// Running out of fuel is the time limit too: the fuel of a call follows it.
+function CallError({ error }: { error: NonNullable<FunctionActivation['error']> }) {
+  const { t } = useCopy()
+  const overtime = error.kind === 'timeout' || error.worker?.detail?.reason === 'fuel_exhausted'
+  const title = t(overtime ? 'activations.timeout' : error.kind === 'user' ? 'activations.userError' : error.kind === 'refused' ? 'activations.refused' : 'activations.platformError')
+  return <section role="status" aria-label={title}>
+    <Text as="p" variant="body" tone="default">{title}</Text>
+    {overtime && <Text as="p" variant="body" tone="default">{t('activations.overtime')}</Text>}
+    <Text as="p" variant="body" tone="default" className="break-words">{t('activations.errorValue', { type: error.type ?? '', message: error.message ?? '' })}{error.line ? ` (${t('activations.line')}: ${error.line})` : ''}</Text>
+  </section>
+}
+
 export function ActivationsTab({ s }: { s: Fn }) {
   const { t } = useCopy()
   const { activations } = s
@@ -133,10 +145,7 @@ export function ActivationsTab({ s }: { s: Fn }) {
         {s.activation.data?.revisionId && <Text as="p" variant="body" tone="default" className="break-all">{t('activations.revisionValue', { revision: s.activation.data.revisionId })}</Text>}
         {s.activation.data?.caller && <Text as="p" variant="body" tone="default" className="break-all">{t('activations.callerValue', { kind: s.activation.data.caller.kind === 'flow_run' ? t('activations.flowRun') : s.activation.data.caller.kind, id: s.activation.data.caller.kind === 'flow_run' ? s.activation.data.caller.runId ?? '' : s.activation.data.caller.id ?? '' })}</Text>}
         {(s.activation.data?.status === 'not_started' || s.activation.data?.status === 'result_unknown') && <Ending activation={s.activation.data} />}
-        {s.activation.data?.error && s.activation.data.status !== 'not_started' && s.activation.data.status !== 'result_unknown' && <section role="status" aria-label={t(s.activation.data.error.kind === 'user' ? 'activations.userError' : s.activation.data.error.kind === 'refused' ? 'activations.refused' : s.activation.data.error.kind === 'timeout' ? 'activations.timeout' : 'activations.platformError')}>
-          <Text as="p" variant="body" tone="default">{t(s.activation.data.error.kind === 'user' ? 'activations.userError' : s.activation.data.error.kind === 'refused' ? 'activations.refused' : s.activation.data.error.kind === 'timeout' ? 'activations.timeout' : 'activations.platformError')}</Text>
-          <Text as="p" variant="body" tone="default" className="break-words">{t('activations.errorValue', { type: s.activation.data.error.type ?? '', message: s.activation.data.error.message ?? '' })}{s.activation.data.error.line ? ` (${t('activations.line')}: ${s.activation.data.error.line})` : ''}</Text>
-        </section>}
+        {s.activation.data?.error && s.activation.data.status !== 'not_started' && s.activation.data.status !== 'result_unknown' && <CallError error={s.activation.data.error} />}
         <HttpFailure code={s.activation.data?.error?.type} />
         <Logs s={s} running={running} />
         <section aria-label={t('activations.resultTitle')} className="min-w-0 space-y-2">

@@ -13,6 +13,8 @@ import { SECRET_CREDENTIAL_AUDIENCE, SECRET_UNAVAILABLE_MESSAGE, secretNamesOfGr
 
 export { readNativeWorkerPools };
 
+const FUEL_PER_SECOND = 2_000_000_000;
+
 // Which pool runs this workspace's Functions: a listed pool; {} for the NATIVE_WORKER_URL settings
 // (always, without a pools file); or null, when no pool serves it. Never another workspace's pool.
 export async function functionsPoolFor(env, { tenantId, workspaceId }) {
@@ -113,6 +115,11 @@ export async function pinSynchronousInvoke(ctx, row) {
         runtime.projection.budgets.timeout_ms = limits.timeoutMs;
         runtime.projection.budgets.memory_bytes = limits.memoryMb * 1048576;
       }
+      // The time limit decides how long a Function may compute: fuel for each started second of it, never
+      // less than the revision's own budget. Set per call, so signed manifests stay as they are.
+      const { budgets } = runtime.projection;
+      budgets.fuel = Math.min(Number.MAX_SAFE_INTEGER,
+        Math.max(budgets.fuel, Math.ceil(budgets.timeout_ms / 1000) * FUEL_PER_SECOND));
       // Owned copy survives operator changes and caller mutation across awaits.
       return structuredClone({ backend: 'native', alphaEnabled: true, scope,
         ...(target.workerUrl ? { pool: target } : {}),

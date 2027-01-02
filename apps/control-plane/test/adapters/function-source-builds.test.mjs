@@ -1146,7 +1146,7 @@ async function callBoth(pool, fn, language = languageForBuild('go')) {
         assert.deepEqual(projection.language_profile, { name: language.matrixProfile, version: language.profile.toolchainVersion });
         if (language.catalogVersion) assert.equal(projection.base.version, language.catalogVersion);
         assert.equal(projection.budgets.max_host_calls, language.componentPolicy.maxHostCalls);
-        assert.equal(projection.budgets.fuel, language.componentPolicy.fuel ?? 100000000);
+        assert.equal(projection.budgets.fuel, Math.ceil(projection.budgets.timeout_ms / 1000) * 2_000_000_000);
         assert.equal(projection.imports.includes('wasi:random/random@0.2.0'), language.builderLanguage !== 'java');
       }
       assert.deepEqual(activations.map(activation => activation.backend), ['native', 'native']);

@@ -206,7 +206,7 @@ refer to falcone-serverless at `7714a6b4165906851058119b96972d2eea117f0c`.
 
 | Limit | Value | Code source |
 | --- | --- | --- |
-| Computing budget (fuel) | Default 100,000,000 for Python, JavaScript, TypeScript and Go; Java 220,000,000, or 440,000,000 with helpers; .NET 500,000,000 | `function-builds/languages.mjs`: `fuelBudget`, `FUNCTION_LANGUAGES.componentPolicy.fuel`, `helperFuel` |
+| Computing time (fuel) | 2,000,000,000 fuel for each started second of the time limit, never less than the version's own build budget | `synchronous-native-invoke.mjs`: `FUEL_PER_SECOND` |
 | Memory | Default 256 MiB; API accepts 64–512 MiB, effective native ceiling 256 MiB | `nativeFunctionSettings`, `FUNCTIONS_NATIVE_MAX_MEMORY_MB`; worker `limits::GUEST_MEMORY_BYTES` |
 | Longest execution | Function default 60 seconds; API accepts 1–60 seconds; installation ceiling defaults to 60 seconds; worker ceiling defaults to 300 seconds | `nativeFunctionSettings`, `FUNCTIONS_NATIVE_MAX_TIMEOUT_MS`; worker `Config.max_wall_clock_ms` |
 | Input and result | 1 MiB per direction, also shared with host buffers | Worker `limits::BUFFER_BYTES`, `Field::HostToGuestBytes`, `Field::GuestToHostBytes` |
@@ -223,8 +223,11 @@ refer to falcone-serverless at `7714a6b4165906851058119b96972d2eea117f0c`.
 | Named secrets | 16 | `MAX_FUNCTION_SECRETS` |
 | Logs | 200 lines, 16 KiB per call | Builder wrappers in `worker/function-builder/README.md` |
 
-Fuel counts engine work, not elapsed milliseconds. Java and .NET use some of it
-just to start. An exhausted budget fails the call. The outside buffer ceilings
+The time limit decides how long a Function may compute. Fuel counts engine work,
+not elapsed milliseconds, so the platform sets it from the time limit at every
+call, also for versions deployed earlier. A Function that computes for
+longer than allowed fails, normally when the time limit passes, or with
+`fuel_exhausted` if its fuel runs out first. The outside buffer ceilings
 are aggregate budgets, not a fresh 1 MiB allowance for each of the 20 requests.
 Exceeding a buffer ceiling fails the attempt even if the Function catches the
 helper error.
