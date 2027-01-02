@@ -539,17 +539,32 @@ test('a refused save no longer blocks once the YAML text is edited', async () =>
   await waitFor(() => expect(screen.getByTestId('publish-button')).toBeEnabled())
 })
 
-test.each(['es', 'en'] as const)('a failing expression that names the step "ask" says to rename it in %s', async (locale) => {
+test('RC2 saves ask, format and index expressions unchanged', async () => {
+  const definition = { apiVersion: 'v1.0', name: flowRecord.name, nodes: [
+    { id: 'ask', type: 'task', taskType: 'synthetic-task', next: 'format' },
+    { id: 'format', type: 'task', taskType: 'synthetic-task', input: { value: '${nodes.ask.output.text}' }, next: 'index' },
+    { id: 'index', type: 'task', taskType: 'synthetic-task', input: { value: '${nodes.format.output.text}' }, next: 'route' },
+    { id: 'route', type: 'branch', arms: [{ when: 'nodes.index.output.text == "ask format index" // ask format index', next: 'done' }], default: 'done' },
+    { id: 'done', type: 'task', taskType: 'synthetic-task' },
+  ] } as import('../src/pages/consoleFlowDesigner/flows').FlowDefinition
+  expect(runFlowSemantics({ yaml: serializeFlowToYaml(definition), nativeFlow: true }).markers).toEqual([])
+  setup({ [`GET ${flowPath}`]: { ...flowRecord, nativeFlow: true, definition } }); open(); await ready()
+  fireEvent.click(screen.getByTestId('save-draft-button'))
+  await screen.findByTestId('saved-indicator')
+  expect(calls().find(({ method }) => method === 'PATCH')?.body.definition.nodes).toEqual(definition.nodes)
+})
+
+test.each(['es', 'en'] as const)('a failing expression that names the step "as" says to rename it in %s', async (locale) => {
   await i18n.changeLanguage(locale)
   const copy = locale === 'es' ? es : en
-  const definition = gateFlow('ask', 'nodes.ask.output.approved')
-  const expected = copy.validationStepName.replace('{expression}', 'nodes.ask.output.approved').replace('{stepName}', 'ask')
+  const definition = gateFlow('as', 'nodes.as.output.approved')
+  const expected = copy.validationStepName.replace('{expression}', 'nodes.as.output.approved').replace('{stepName}', 'as')
   expect(runFlowSemantics({ yaml: serializeFlowToYaml(definition), locale }).markers[0].message).toContain(expected)
   setup({ [`GET ${flowPath}`]: { ...flowRecord, definition } }); open(); await ready()
   expect(screen.getByText(expected, { exact: false })).toBeInTheDocument()
   const route = document.querySelector<HTMLElement>('.react-flow__node[data-id="route"]')!
   fireEvent.keyDown(route, { key: 'Enter' })
-  expect(await screen.findByTestId('expression-field-error')).toHaveTextContent(copy.expressionStepNameError.replace('{stepName}', 'ask'))
+  expect(await screen.findByTestId('expression-field-error')).toHaveTextContent(copy.expressionStepNameError.replace('{stepName}', 'as'))
 })
 
 test('the approval panel offers the time limit rule, fail by default, and saves reject', async () => {
@@ -610,7 +625,7 @@ test('editing after a refused publish save allows Publish again without a separa
 test.each(['es', 'en'] as const)('task input template problems identify their owning step in %s', (locale) => {
   const definition = { apiVersion: 'v1.0', name: 'Template flow', nodes: [
     { id: 'summary', type: 'task', taskType: 'llm.complete', input: { prompt: '${input.text}' }, next: 'save' },
-    { id: 'save', type: 'task', taskType: 'db.query', input: { values: [{ name: '${nodes.summary.output.format}' }] } },
+    { id: 'save', type: 'task', taskType: 'db.query', input: { values: [{ name: '${nodes.summary.output.as}' }] } },
   ] } as import('../src/pages/consoleFlowDesigner/flows').FlowDefinition
   const yaml = serializeFlowToYaml(definition)
   const markers = runFlowSemantics({ yaml, locale, nativeFlow: true }).markers
@@ -619,7 +634,7 @@ test.each(['es', 'en'] as const)('task input template problems identify their ow
   expect(yaml.split('\n')[markers[0].line - 1]).toContain('save')
   const copy = locale === 'es' ? es : en
   expect(markers[0].message).toContain(copy.validationPropertyName
-    .replace('{expression}', 'nodes.summary.output.format').replaceAll('{propertyName}', 'format'))
+    .replace('{expression}', 'nodes.summary.output.as').replaceAll('{propertyName}', 'as'))
 })
 
 test.each(['es', 'en'] as const)('unclosed native templates explain the missing brace in %s', (locale) => {
@@ -635,7 +650,7 @@ test.each(['es', 'en'] as const)('unclosed native templates explain the missing 
 
 test.each([true, false])('the designer uses the flow engine for task templates (native=%s)', async (nativeFlow) => {
   const definition = { apiVersion: 'v1.0', name: flowRecord.name, nodes: [
-    { id: 'save', type: 'task', taskType: 'synthetic-task', input: { value: '${input.format}' } },
+    { id: 'save', type: 'task', taskType: 'synthetic-task', input: { value: '${input.as}' } },
   ] }
   setup({ [`GET ${flowPath}`]: { ...flowRecord, nativeFlow, definition } })
   open(); await ready()

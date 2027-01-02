@@ -117,6 +117,9 @@ COPY apps/control-plane/server.mjs apps/control-plane/routes.mjs \
 COPY packages/observability /repo/packages/observability
 COPY packages/provisioning-orchestrator /repo/packages/provisioning-orchestrator
 COPY packages/internal-contracts        /repo/packages/internal-contracts
+# The browser-compatible CEL parser imports pinned internals through this package-local path.
+RUN ln -sfn /app/node_modules /repo/packages/internal-contracts/node_modules
+RUN node --input-type=module -e "await import('/repo/packages/internal-contracts/src/flow-definition-validator.mjs'); await import('/repo/packages/internal-contracts/src/index.mjs')"
 # The flow proof imports the definition store and its lifecycle event builder.
 COPY packages/audit                     /repo/packages/audit
 COPY packages/adapters                  /repo/packages/adapters

@@ -8,7 +8,8 @@ for (const nativeFlow of [true, false]) {
   test(`${nativeFlow ? 'Native' : 'Temporal'} validation and publication use their engine's template rules`, async t => {
     const h = await harness(t, { temporalAvailable: true, cohort: () => nativeFlow, verifiedIdentities: writer });
     const cases = [
-      ['ask', { type: 'task', taskType: 'db.query', input: { value: '${nodes.ask.output.content}' } }, nativeFlow ? 'FLW-E005' : null],
+      ['ask', { type: 'task', taskType: 'db.query', input: { value: '${nodes.ask.output.content}' } }, null],
+      ['as', { type: 'task', taskType: 'db.query', input: { value: '${nodes.as.output.content}' } }, nativeFlow ? 'FLW-E005' : null],
       ['summary', { type: 'task', taskType: 'db.query', input: { value: '${nodes.summary.output.content}' } }, null],
       ['shell', { type: 'task', taskType: 'db.query', input: { body: 'echo ${VAR:-x}' } }, nativeFlow ? 'FLW-E005' : null],
       ['unclosed', { type: 'task', taskType: 'db.query', input: { text: 'cost ${ 5' } }, nativeFlow ? 'FLW-E005' : null],

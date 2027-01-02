@@ -140,19 +140,17 @@ identifiers cannot contain hyphens; use function-call form (`size(x) > 0`, not `
 
 #### Step names that expressions cannot use
 
-The expression library reads a keyword at the *start* of a name, so a step with such a name
-cannot be referenced (`nodes.ask.output.approved` fails with `FLW-E005`). Rename the step. The
-names that cannot be used are:
+Names such as `ask`, `format`, `index`, `trueValue` and `nullValue` work in
+expressions, including `nodes.ask.output.text`. Only exact keywords are refused
+as identifiers: `as`, `break`, `const`, `continue`, `else`, `false`, `for`,
+`function`, `if`, `import`, `in`, `let`, `loop`, `namespace`, `null`, `package`,
+`return`, `true`, `var`, `void` and `while`.
 
-- any name **beginning with** `as`, `break`, `const`, `continue`, `else`, `false`, `for`,
-  `function`, `if`, `import`, `let`, `loop`, `namespace`, `null`, `package`, `return`, `true`,
-  `var`, `void` or `while` (for example `ask`, `asset`, `format`, `letter`, `nullable`);
-- the name `in`.
-
-The match is case-sensitive (`Ask` works). This rule also applies to expressions in
-step inputs (including nested objects and lists) and wait durations on the native engine. Rename an input
-whose name cannot be used; for an output field, use bracket access such as
-`nodes.summary.output["format"]`. Escaped `$${` and `\${` remain literal text.
+The match is case-sensitive. Rename a step or input named exactly like a keyword;
+for output fields use bracket access such as `nodes.summary.output["as"]`.
+The same rules apply to the designer, draft validation, native task inputs
+and wait durations. Strings and comments are preserved, and escaped `$${` and
+`\${` remain literal text.
 
 ### `wait`
 

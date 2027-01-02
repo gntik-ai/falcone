@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { translateNativeDefinition, assertNativeStepsAvailable } from '../../apps/control-plane-executor/src/runtime/native-flow-definition.mjs';
+import { validateFlowDefinition } from '../../packages/internal-contracts/src/flow-definition-validator.mjs';
 import { createNativeCohort } from '../../apps/control-plane-executor/src/runtime/flow-native-cohort.mjs';
 import { harness, identity, flowId } from '../support/workflow-backend.mjs';
 
@@ -80,6 +81,21 @@ test('Old-form definitions keep the old form and the same compiledPlanHash', () 
 });
 
 const graphTask = (id, extra = {}) => ({ id, type: 'task', taskType: 'functions.invoke', input: { actionId: 'f', params: { v: '${input.x}' } }, ...extra });
+test('RC2 preserves ask, format and index expressions at the engine boundary', () => {
+  const nodes = [
+    graphTask('ask', { next: 'format' }),
+    graphTask('format', { input: { actionId: 'f', params: { v: '${nodes.ask.output.text}' } }, next: 'index' }),
+    graphTask('index', { input: { actionId: 'f', params: { v: '${nodes.format.output.text}' } }, next: 'check' }),
+    { id: 'check', type: 'branch', arms: [{ when: 'nodes.index.output.text == "ask format index" // ask format index', next: 'done' }], default: 'done' },
+    graphTask('done'),
+  ];
+  const original = structuredClone(nodes);
+  assert.equal(validateFlowDefinition({ nodes }, { nativeFlow: true }).ok, true);
+  const translated = translateNativeDefinition(body({ apiVersion: 'v1.0', name: 'RC2 names', nodes }));
+  assert.deepEqual(translated.definition.graph.nodes, original);
+  assert.deepEqual(nodes, original);
+});
+
 test('Graph form passes task, sequence, branch, parallel and nested nodes through unchanged', () => {
   const nodes = [
     { id: 'seq', type: 'sequence', steps: ['pick', 'par'], next: 'last' },

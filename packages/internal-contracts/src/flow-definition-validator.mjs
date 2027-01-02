@@ -26,7 +26,7 @@ import { parseFlowCron, flowCatchupMs } from './flow-cron.mjs';
  * FLW-E006 to "the catalog provided to the validator").
  */
 
-import { parse as celParse } from 'cel-js';
+import { parse as celParse } from './cel-parser.mjs';
 
 /**
  * Normative code↔rule table. Kept in sync with flow-definition.json and the
@@ -64,7 +64,7 @@ export const defaultExpressionEngine = Object.freeze({
 
 // cel-js parse() omits lexer errors. Its public CST retains token offsets, so check
 // that every gap contains only the lexer's skipped whitespace or line comments.
-// This uses the public entry point and also works in the console browser bundle.
+// The token-repair adapter preserves offsets and works in the console browser bundle.
 export function hasValidTemplateTokens(source) {
   const result = celParse(source);
   if (!result.isSuccess) return false;
@@ -84,8 +84,8 @@ export function hasValidTemplateTokens(source) {
 }
 
 /**
- * The step an expression names whose id the engine cannot read as a name (cel-js takes a leading
- * `as`, `true`, `null`, … as a keyword). The engine itself is asked, so no word list can drift.
+ * The step an expression names whose id the engine cannot read as a name (an exact
+ * keyword such as `as`, `true` or `null`). Ask the engine so no word list can drift.
  *
  * @returns {string|undefined}
  */
