@@ -15,7 +15,8 @@ the matrix changes exactly `matrixVersion` (`6` to `7`) and
 window start constant. The owner matrix document updates the window and adds
 its revision 7 review record; the compiler runtime configuration document is
 byte-identical.
-The exclusive end remains `2027-02-01` and all compiler and component pins,
+The imported exclusive end metadata remains `2027-02-01`; Falcone does not enforce it.
+All compiler and component pins,
 imports, readiness and qualification fields are unchanged. The separate #2169
 json-transform fixture retains its original source commit.
 
@@ -43,7 +44,7 @@ from the allowance, without retrieving those artifacts.
 
 ## Eligibility and readiness
 
-The preflight mirrors the owner's `scoped_alpha_eligible` reference predicate:
+The preflight checks the owner's eligibility evidence with Falcone's local date policy:
 valid revision 7 matrix, pinned allowance, complete compiler distinct from the
 base (including its digest), exact request profile, toolchain version, Wasmtime
 version, compiler image, component digest and size. Imports must be listed in
@@ -53,8 +54,10 @@ projection and worker metadata must agree. These checks grant no interfaces.
 Installation scope must explicitly be `non-production` and
 `FUNCTIONS_NATIVE_ALPHA` must be `true`. Request fields cannot override either
 installation setting. The UTC date comes from the platform clock, injectable
-as a function in tests; it must be at least `windowStart` (2026-12-23) and less
-than `windowEndExclusive` (2027-02-01). No rehearsal exception is implemented.
+as a function in tests; it must be valid and at least the language's own `windowStart`.
+Administrator decision, 1 January 2027: Functions have no end date on
+non-production installations only. Missing dates and missing or invalid start
+dates refuse. Production, missing and unknown scopes still refuse.
 
 Supply JSON with a `request` object containing `profile`, `version`,
 `wasmtimeVersion`, `compilerImage`, `componentDigest`, `componentSize`,
@@ -70,7 +73,7 @@ FUNCTIONS_INSTALLATION_SCOPE=non-production FUNCTIONS_NATIVE_ALPHA=true \
 
 The command exits 1 while readiness is false. Matching owner pins inside the
 window give `alphaEligible: true`, `alphaReady: false` and
-`COMPONENT_BYTES_MISSING`. Outside the window eligibility refuses. Supplying
+`COMPONENT_BYTES_MISSING`. Before the start date eligibility refuses. Supplying
 bytes does not establish execution or readiness. Raw compiler manifest
 verification is a separate operator-supplied proof; it requires no registry
 access in this run. The [prebuilt alpha path](../../reference/architecture/python-prebuilt-alpha.md)

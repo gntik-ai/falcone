@@ -39,10 +39,10 @@ test('real imported allowance inside window permits eligibility with all eight i
   assert.equal(result.windowStart, '2026-12-23');
   assert.equal(result.windowEndExclusive, '2027-02-01');
 });
-for (const date of ['2026-12-23T00:00:00Z', '2026-12-27T00:00:00Z', '2026-12-28T00:00:00Z', '2027-01-31T23:59:59Z']) test(`window accepts ${date}`, () => {
+for (const date of ['2026-12-23T00:00:00Z', '2026-12-27T00:00:00Z', '2026-12-28T00:00:00Z', '2027-01-31T23:59:59Z', '2027-02-01T00:00:00Z', '2030-01-01']) test(`window accepts ${date}`, () => {
   assert.equal(preflightPythonAlpha({ ...fixture(), clock: () => new Date(date) }).alphaEligible, true);
 });
-for (const date of ['2026-12-22T00:00:00Z', '2027-02-01T00:00:00Z']) test(`real imported window rejects ${date}`, () => {
+for (const date of ['2026-12-22T00:00:00Z']) test(`real imported window rejects ${date}`, () => {
   const result = preflightPythonAlpha({ ...fixture(), clock: () => new Date(date) });
   assert.equal(result.alphaEligible, false);
   assert.deepEqual(result.diagnostics, ['OUTSIDE_ALPHA_WINDOW', 'COMPONENT_BYTES_MISSING']);
@@ -53,8 +53,10 @@ for (const [name, mutate, code] of [
   ['production', f => { f.installationScope = 'production'; }, 'INSTALLATION_SCOPE_REJECTED'],
   ['unknown scope', f => { delete f.installationScope; }, 'INSTALLATION_SCOPE_REJECTED'],
   ['alpha off', f => { f.alphaEnabled = false; }, 'ALPHA_SWITCH_OFF'],
+  ['missing date', f => { f.clock = () => undefined; }, 'OUTSIDE_ALPHA_WINDOW'],
+  ['invalid date', f => { f.clock = () => new Date('invalid'); }, 'OUTSIDE_ALPHA_WINDOW'],
+  ['missing start', f => { delete f.matrix.profiles.python.evidence.januaryAlphaAllowance.windowStart; }, 'OUTSIDE_ALPHA_WINDOW'],
   ['before window', f => { f.clock = () => new Date('2026-12-22T23:59:59Z'); }, 'OUTSIDE_ALPHA_WINDOW'],
-  ['at exclusive end', f => { f.clock = () => new Date('2027-02-01T00:00:00Z'); }, 'OUTSIDE_ALPHA_WINDOW'],
   ['wrong profile', f => { f.request.profile = 'javascript-wasi-v1'; }, 'WRONG_PROFILE'],
   ['wrong profile version', f => { f.request.version = '0.25.2'; }, 'WRONG_PROFILE_VERSION'],
   ['wrong engine version', f => { f.request.wasmtimeVersion = '1.0.0'; }, 'TOOLCHAIN_MISMATCH'],

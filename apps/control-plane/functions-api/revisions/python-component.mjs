@@ -1,3 +1,4 @@
+import { functionAllowanceDateAccepted } from '../../function-allowance-date.mjs';
 import { componentProfiles, languageForBuild, languageForRuntime, languageProvenance, previousLanguageProvenance, helperImports, maxHostCalls, fuelBudget, strayHelperImport, componentLimit } from '../../function-builds/languages.mjs';
 import { nativeAlphaFetchIdentity } from '../../native-alpha-fetch-identity.mjs';
 import { nativeAlphaAllowList } from '../../native-alpha-allowlist.mjs';
@@ -100,9 +101,9 @@ export async function deployPythonComponent(db, scope, input, { env = process.en
   let provenance = isToolchain || allowSourceBuild ? languageProvenance : owner.provenance;
   const limit = componentLimit(profileName);
   if (isToolchain) {
-    const date = (clock?.() ?? new Date()).toISOString().slice(0, 10);
+    const date = clock ? clock() : new Date();
     if (!allowSourceBuild || !sourceBuildEnabled(env) || allowance.readiness !== 'pinned'
-      || date < allowance.windowStart || date >= allowance.windowEndExclusive) refuse(policy.refusalCode);
+      || !functionAllowanceDateAccepted(date, allowance)) refuse(policy.refusalCode);
   } else requirePythonAlpha(env, clock);
   const args = scopeArgs(scope);
   // A source build is the one caller that needs no allow-list entry: the control plane produced the

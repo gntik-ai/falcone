@@ -75,9 +75,9 @@ for (const change of [{ FUNCTIONS_SOURCE_BUILD: 'off' }, { FUNCTIONS_INSTALLATIO
     await refused(goFixture(), { ...as('go'), env: { ...buildEnv, ...change } }, 'GO_BETA_REFUSED');
   });
 }
-for (const date of ['2026-12-22', '2027-02-01']) test(`Go is refused outside its allowance on ${date}`, async () => {
+for (const date of ['2026-12-22']) test(`Go is refused outside its allowance on ${date}`, async () => {
   await refused(goFixture(), { ...as('go'), clock: () => new Date(date) }, 'GO_BETA_REFUSED');
 });
-for (const date of ['2026-12-23', '2027-01-31']) test(`Go is admitted inside its allowance on ${date}`, async () => {
+for (const date of ['2026-12-23', '2027-01-31', '2027-02-01T00:00:00Z', '2030-01-01']) test(`Go is admitted inside its allowance on ${date}`, async () => {
   await admitted(goFixture(), { ...as('go'), clock: () => new Date(date) });
 });
