@@ -62,7 +62,7 @@ function Console({ tenantId, workspaceId }: { tenantId: string; workspaceId: str
   return <>
     <Header onDeploy={s.openCreate} blocked={s.createBlocked} />
     {s.writeReason === 'roleRequired' && <Text id="functions-manage-deploy-denied"><RoleGuidance tenantId={tenantId} /></Text>}
-    {s.inventory.data?.canBuildFromSource === false && <Text id={s.writeReason !== 'roleRequired' ? 'functions-manage-deploy-denied' : undefined}>{t('write.sourceBuildNotAllowed')}</Text>}
+    {s.writeReason !== 'roleRequired' && s.inventory.data?.canBuildFromSource === false && <Text id="functions-manage-deploy-denied">{t('write.sourceBuildNotAllowed')}</Text>}
     {notice && <div role="status" data-testid="functions-notice" className="min-w-0">
       <InlineCallout tone="success" title={t(notice.kind === 'deleted' ? 'deleted.title' : 'form.acceptedTitle')} labels={{ title: t(notice.kind === 'deleted' ? 'deleted.title' : 'form.acceptedTitle') }}
         description={notice.kind === 'deleted' ? t('deleted.message', { name: notice.name }) : t('form.resource', { id: notice.name })} actions={[]} icon={undefined} dismissible={false} open={true} onDismiss={undefined} className="min-w-0" />

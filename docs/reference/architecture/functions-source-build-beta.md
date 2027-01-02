@@ -8,12 +8,32 @@ production or security-qualification claim.
 | Variable | Meaning |
 | --- | --- |
 | `FUNCTIONS_SOURCE_BUILD=beta` | Off by default. Effective only with `FUNCTIONS_NATIVE_ALPHA=true` and `FUNCTIONS_INSTALLATION_SCOPE=non-production`. |
-| `FUNCTIONS_SOURCE_BUILD_TESTERS` | Comma-separated user names allowed to build. Others receive `403 SOURCE_BUILD_NOT_ALLOWED` and nothing is created. |
+| `FUNCTIONS_SOURCE_BUILD_TESTERS` | A comma-separated list of user names, or a single `*` (surrounding spaces ignored) to allow every workspace writer. Missing or empty allows nobody. A `*` mixed with names or embedded in a name fails startup naming this setting. Others receive `403 SOURCE_BUILD_NOT_ALLOWED` and nothing is created. |
 | `FUNCTIONS_BUILD_NAMESPACE` | Namespace of the build Jobs, ConfigMaps and Secrets. |
 | `FUNCTIONS_BUILDER_IMAGE` | Builder image, pinned by digest. |
 | `FUNCTIONS_BUILD_UPLOAD_URL_BASE` | In-cluster base URL the builder posts its result to. |
 | `FUNCTIONS_BUILD_UPLOAD_HOST_IP` | Optional IPv4/IPv6 address. When set, the build pod gets one `hostAliases` entry mapping it to the host name of `FUNCTIONS_BUILD_UPLOAD_URL_BASE` (for build namespaces without DNS); the URL keeps its host name, so TLS still checks it. Any other value is refused as `BUILD_CONFIG_INVALID`. Unset to roll back. |
 | `FUNCTIONS_BUILD_UPLOAD_CA_FILE` / `FUNCTIONS_BUILD_UPLOAD_CA_PEM` | CA the upload container trusts (optional). |
+
+## Source-build access
+
+Deploy, update and rollback require `workspace_owner`, `workspace_admin` or
+`workspace_developer` and a verified binding to the target workspace in the same tenant.
+The name list is an additional restriction; `*` removes only that restriction.
+Inventory `canBuildFromSource` applies both checks. Viewers and tenant administrators
+without a workspace writing role see role guidance in both console languages.
+The identity still carries flat roles and workspace bindings: a developer of A with
+view access to B counts as a writer in B when both bindings are present. This rule
+is unchanged here; workspace-specific roles are outside this change.
+
+All three switches above, `max_functions`, and global/per-workspace concurrent build
+limits remain enforced. Builder result uploads still require the one-time build token;
+`*` grants no upload-token bypass and no cross-tenant access through matching names.
+
+Deploy this version to staging before the companion chart sets `*`. Before that chart
+change, verify staging health and a named tester deployment. To restrict access again,
+restore the name list. Before reverting this version, restore the name list first:
+the previous version treats `*` as a literal user name and would allow nobody.
 
 ## Flow
 
@@ -102,7 +122,7 @@ The revision 18 owner matrix is imported byte-for-byte at
 The previous compiler records from revision 17 at `7aa3cc06786251a278de473908740f0551c1fc17`
 remain accepted with their own pinned provenance. Source builds must match either record exactly;
 Python selects by its complete import list because its compiler image is unchanged. See [Function builder compatibility](../../contracts/language-profile-compatibility.md)
-for compiler matching, import forms and budgets. Java and .NET keep the same beta switch, named testers,
+for compiler matching, import forms and budgets. Java and .NET keep the same beta switch, source-build permission policy,
 non-production scope and start date (2026-12-23 UTC) as Python, with no end date
 (administrator decision, 1 January 2027); no production enablement occurs.
 

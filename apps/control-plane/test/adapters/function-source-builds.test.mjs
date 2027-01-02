@@ -1591,6 +1591,107 @@ postgres('inventory and quick deploy list expose caller source build permission 
   }
 });
 
+postgres('wildcard and named policy agree with workspace authority across deploy, update, rollback and inventory', async pool => {
+  const created = await post(pool, 'permission-target');
+  const kube = fakeKube();
+  const upload = await uploadServer(pool);
+  try {
+    await newRunner(pool, kube).tick();
+    assert.equal((await runBuilder(kube, upload, kube.jobs()[0].metadata.name)).status, 200);
+  } finally { await upload.close(); }
+  const fn = created.body.resourceId;
+  const current = await fakeStore(pool).getFnAction(pool, fn, TENANT);
+  const target = { ...current, version_id: 'fnv_prior', version_number: 1, status: 'retained', plain_settings: {} };
+  const store = { ...fakeStore(pool), listFnActions: async () => [],
+    listFnActionVersions: async () => [{ ...current, version_number: 2, status: 'active' }, target],
+    activateFnActionVersion: async () => target };
+  const roles = [['workspace_owner'], ['workspace_admin'], ['workspace_developer'], ['workspace_viewer'], ['workspace_operator'], ['workspace_auditor'], ['tenant_admin'], ['service_account'], ['service_account', 'workspace_developer']];
+  let sequence = 0;
+  for (const policy of ['*', ' * ', 'tess', 'tess, tom', '', undefined]) {
+    for (const role of roles) for (const place of ['own', 'sibling', 'foreign']) {
+      const who = identity({ roles: role, ...(place === 'sibling' ? { workspaceId: 'w2', workspaceIds: ['w2'] } : place === 'foreign' ? { tenantId: 't2', workspaceId: 'w3', workspaceIds: ['w3'] } : {}) });
+      const allowed = place === 'own' && role.some(r => ['workspace_owner', 'workspace_admin', 'workspace_developer'].includes(r)) && !!policy;
+      const options = { env: { ...env, FUNCTIONS_SOURCE_BUILD_TESTERS: policy }, identity: who, store };
+      for (const handler of ['fnInventory', 'fnListActions']) {
+        const result = await FN_HANDLERS[handler](context(pool, { ...options, params: { workspaceId: 'w1' } }));
+        if (result.statusCode === 200) assert.equal(result.body.canBuildFromSource, allowed, `${handler}: ${policy} ${role}`);
+        else assert.equal(result.statusCode, 403);
+      }
+      for (const action of ['create', 'update', 'rollback']) {
+        const before = await Promise.all(['function_builds', 'fn_actions', 'fn_action_versions', 'function_revisions'].map(table => count(pool, table)));
+        const result = action === 'rollback'
+          ? await FN_HANDLERS.fnRollback(context(pool, { ...options, params: { actionId: fn }, body: { versionId: target.version_id } }))
+          : await FN_HANDLERS.fnDeploy(context(pool, { ...options, params: action === 'update' ? { actionId: fn } : {}, body: deployBody(action === 'create' ? `permission-${++sequence}` : 'permission-target') }));
+        assert.ok(allowed ? result.statusCode === 202 : [403, 404].includes(result.statusCode), `${action}: ${policy} ${role} ${place}: ${JSON.stringify(result.body)}`);
+        if (!allowed) assert.deepEqual(await Promise.all(['function_builds', 'fn_actions', 'fn_action_versions', 'function_revisions'].map(table => count(pool, table))), before);
+      }
+    }
+  }
+});
+
+postgres('wildcard preserves max_functions admission and concurrent build limits across writers', async pool => {
+  const wildcard = { ...env, FUNCTIONS_SOURCE_BUILD_TESTERS: '*' };
+  const before = await count(pool);
+  const denied = await post(pool, 'quota-denied', source, { env: wildcard,
+    quotaOptions: { load: async () => ({ resolveEffectiveLimit: async () => ({ effectiveLimit: 0 }), evaluateQuotaDecision: () => ({ allowed: false }) }) },
+    recordQuotaEnforcement: async () => {} });
+  assert.deepEqual([denied.statusCode, denied.body.code], [402, 'QUOTA_EXCEEDED']);
+  assert.equal(await count(pool), before);
+  assert.equal(await count(pool, 'fn_actions'), 0);
+  const kube = fakeKube();
+  const created = [];
+  for (const [name, workspaceId, username] of [['one', 'w1', 'anna'], ['two', 'w1', 'ben'], ['three', 'w2', 'anna'], ['four', 'w3', 'anna']]) {
+    const result = await post(pool, name, source, { env: wildcard, workspaceId,
+      identity: identity({ username, tenantId: workspaceId === 'w3' ? 't2' : TENANT, workspaceId, workspaceIds: [workspaceId], roles: ['workspace_developer'] }) });
+    assert.equal(result.statusCode, 202);
+    created.push(result.body.buildId);
+  }
+  await newRunner(pool, kube, { env: wildcard }).tick();
+  const builds = (await pool.query('SELECT build_id, status FROM function_builds')).rows;
+  assert.equal(builds.filter(build => build.status === 'building').length, 2);
+  assert.equal(builds.find(build => build.build_id === created[1]).status, 'queued');
+  assert.equal(builds.find(build => build.build_id === created[3]).status, 'queued');
+});
+
+postgres('wildcard writers publish uploaded build results only with their build token', async pool => {
+  const wildcard = { ...env, FUNCTIONS_SOURCE_BUILD_TESTERS: '*' };
+  const kube = fakeKube();
+  const upload = await uploadServer(pool, { env: wildcard });
+  try {
+    for (const role of ['workspace_owner', 'workspace_admin', 'workspace_developer']) {
+      const created = await post(pool, `upload-${role}`, source, { env: wildcard, identity: identity({ username: role, roles: [role] }) });
+      assert.equal(created.statusCode, 202);
+      await newRunner(pool, kube, { env: wildcard }).tick();
+      const job = `fnbuild-${created.body.buildId.slice(4)}`;
+      const before = await count(pool, 'function_revisions');
+      const refused = await postResult(`${upload.url}/v1/internal/function-builds/${created.body.buildId}/result`, 'wrong-token', builderOutput(kube, job));
+      assert.equal(refused.status, 401);
+      assert.equal(await count(pool, 'function_revisions'), before);
+      assert.equal((await runBuilder(kube, upload, job)).status, 200);
+      assert.equal(await count(pool, 'function_revisions'), before + 1);
+    }
+  } finally { await upload.close(); }
+});
+
+postgres('wildcard opens no source builds when a switch is off or the scope is not non-production', async pool => {
+  const wildcard = { ...env, FUNCTIONS_SOURCE_BUILD_TESTERS: '*' };
+  let sequence = 0;
+  for (const disabled of [
+    { FUNCTIONS_SOURCE_BUILD: 'off' }, { FUNCTIONS_SOURCE_BUILD: undefined },
+    { FUNCTIONS_NATIVE_ALPHA: 'false' }, { FUNCTIONS_NATIVE_ALPHA: undefined },
+    { FUNCTIONS_INSTALLATION_SCOPE: 'production' }, { FUNCTIONS_INSTALLATION_SCOPE: undefined },
+    { FUNCTIONS_INSTALLATION_SCOPE: 'unknown' },
+  ]) {
+    const options = { env: { ...wildcard, ...disabled }, deployKnativeService: async () => {} };
+    const result = await post(pool, `disabled-${++sequence}`, source, options);
+    assert.equal(result.statusCode, 202, JSON.stringify(result.body));
+    assert.equal(result.body.buildId, undefined);
+    const inventory = await FN_HANDLERS.fnInventory(context(pool, { ...options, params: { workspaceId: 'w1' }, store: { ...fakeStore(pool), listFnActions: async () => [] } }));
+    assert.equal(inventory.body.canBuildFromSource, undefined);
+  }
+  assert.equal(await count(pool), 0);
+});
+
 for (const date of ['2027-02-01T00:00:00Z', '2030-01-01T00:00:00Z']) {
   for (const language of FUNCTION_LANGUAGES) postgres(`${language.builderLanguage} builds, uploads, lists and fetches without an end date on ${date}`, async pool => {
     const alphaClock = () => new Date(date);

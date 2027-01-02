@@ -17,7 +17,7 @@
 import { PYTHON_DEPLOY_BODY_LIMIT } from './functions-api/revisions/python-component.mjs';
 import { createBuildRunner, setActiveBuildRunner } from './function-builds/runner.mjs';
 import { createPreparer, setActivePreparer } from './function-builds/preparer.mjs';
-import { preparationEnabled, sourceBuildEnabled } from './function-builds/mode.mjs';
+import { preparationEnabled, sourceBuildEnabled, sourceBuildTesters } from './function-builds/mode.mjs';
 import { readNativeWorkerPools } from './synchronous-native-invoke.mjs';
 import { createKubernetesApi } from './kubernetes-api.mjs';
 import http from 'node:http';
@@ -561,6 +561,7 @@ function isBackgroundInvocation(route, rawBody) {
 }
 
 export async function bootstrapControlPlane() {
+  sourceBuildTesters(process.env);
   // A wrong Functions pools file stops the start before anything is touched or bound.
   try { readNativeWorkerPools(process.env); }
   catch (error) {
