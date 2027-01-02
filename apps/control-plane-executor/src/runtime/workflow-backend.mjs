@@ -16,6 +16,10 @@ const deadlineSchema = JSON.parse(readFileSync(new URL('../../../../docs/contrac
 const MAX_HISTORY_ENGINE_PAGES = 10;
 const MAX_INPUT_BYTES = 256 * 1024;
 const MAX_COMMENT_CHARACTERS = 1000;
+// Every reason or code a refusal of the engine may carry; see tests/support/workflow-engine-errors.mjs.
+const ENGINE_REFUSALS = new Set(['invalid_request', 'identity_required', 'not_found', 'unknown_plan', 'unsupported_version', 'invalid_input', 'start_expired',
+  'attributes_limit_exceeded', 'idempotency_conflict', 'commit_not_performed', 'read_unavailable', 'unsupported_node', 'invalid_sequence', 'invalid_value',
+  'immutable_version_conflict', 'already_terminal', 'rerun_unavailable', 'already_decided', 'not_waiting', 'internal_error']);
 const ajv = new Ajv({ strict: false });
 ajv.addFormat('date-time', value => !Number.isNaN(Date.parse(value)));
 ajv.addSchema(schema);
@@ -135,6 +139,12 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
       if (!response && !signal?.aborted) recordFlowEngineResponse(false);
       throw unavailable();
     }
+    // A refusal or failure this version does not know must not be read by its status alone, and its text
+    // stays private. A server failure that names no reason remains unavailability.
+    const refusal = data?.reason ?? data?.code;
+    if (response.status >= 400 && refusal !== undefined && !ENGINE_REFUSALS.has(refusal)) {
+      throw failure(502, 'WORKFLOW_BACKEND_INVALID_RESPONSE', 'Invalid workflow backend response');
+    }
     if (definition) {
       if (response.status === 422) throw failure(422, 'NATIVE_DEFINITION_REJECTED', `Unsupported node: ${data.node ?? data.unsupportedNode ?? data.nodeId ?? 'unknown'}${typeof data.reason === 'string' ? ` (${data.reason})` : ''}`);
       if (![200, 201].includes(response.status)) throw unavailable();
@@ -175,8 +185,9 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
         validate('StartRejection', data);
         throw failure(422, 'INVALID_INPUT', `Invalid run input${data.field ? `: ${data.field}` : ''}`);
       }
-      validate(data?.reason === 'attributes_limit_exceeded' ? 'AttributesLimitExceeded' : 'StartRejection', data);
-      throw Object.assign(failure(422, 'WORKFLOW_START_REJECTED', 'Workflow start rejected'), { reason: data.reason });
+      // The pinned attribute limit refusal names itself with `code`, not `reason`.
+      validate(data?.code === 'attributes_limit_exceeded' ? 'AttributesLimitExceeded' : 'StartRejection', data);
+      throw Object.assign(failure(422, 'WORKFLOW_START_REJECTED', 'Workflow start rejected'), { reason: data.reason ?? data.code });
     }
     if (!(method === 'POST' ? [200, 201] : [200]).includes(response.status)) throw unavailable();
     validate(method === 'POST' ? 'RunReceipt' : 'RunView', data);
@@ -347,7 +358,10 @@ export function createNativeWorkflowBackend({ baseUrl, issuer, audience, caller,
         }
         if (plan && String(plan.version) !== String(prepared.version)) throw failure(422, 'WORKFLOW_START_REJECTED', `Flow version ${prepared.version} has not been accepted into the native cohort; re-admit this published version with the cohort operator command before starting`);
         if (!plan) throw failure(422, 'WORKFLOW_START_REJECTED', 'No native plan published for this flow version');
-        const body = { idempotencyKey: randomUUID(), flowRef: plan.flowRef ?? flowId, definitionVersion: String(prepared.version), compiledPlanHash: plan.compiledPlanHash, ...(input === undefined ? {} : { input }) };
+        // A caller's keyed HTTP start repeats the same engine key, so a lost answer cannot start a second run.
+        // An unkeyed start gets a fresh key and is never resent.
+        const requestKey = params.operation === 'start_execution' && !params.triggerType ? httpIdempotencyContext.getStore()?.requestKey : undefined;
+        const body = { idempotencyKey: requestKey ? `falcone-http:${requestKey}` : randomUUID(), flowRef: plan.flowRef ?? flowId, definitionVersion: String(prepared.version), compiledPlanHash: plan.compiledPlanHash, ...(input === undefined ? {} : { input }) };
         validate('StartRunRequest', body);
         // Definition outages must not leave a new unbound credential on every preparation attempt.
         if (['cron', 'webhook', 'platform_event'].includes(params.triggerType) && !prepared.credential && services.prepareNativeCredential) prepared.credential = await services.prepareNativeCredential(prepared);

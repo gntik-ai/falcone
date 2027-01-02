@@ -9,8 +9,8 @@ import { createNativeRunStore, createBackendLocator, createNativeWorkflowBackend
 export const identity = { tenantId: 'tenant-a', workspaceId: 'workspace-a', workspaceIds: ['workspace-a'], actorId: 'actor-a', roles: ['workspace_admin'] };
 export const flowId = 'order';
 export const runId = 'c9693c60-9cc3-4ad0-87db-415f952665df';
-const listen = async server => { await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); return `http://127.0.0.1:${server.address().port}`; };
-export async function harness(t, { nativeAlpha = true, temporalClient, cohort = () => true, proxy = false, idempotencyPool, pool, temporalAvailable = true, quotaGate, auditSink, definition, readApprovalRoles, apiKeyStore, verifiedIdentities = { verified: identity } } = {}) {
+const listen = async (server, port = 0) => { await new Promise(resolve => server.listen(port, '127.0.0.1', resolve)); return `http://127.0.0.1:${server.address().port}`; };
+export async function harness(t, { nativeAlpha = true, temporalClient, cohort = () => true, proxy = false, idempotencyPool, pool, temporalAvailable = true, quotaGate, auditSink, definition, readApprovalRoles, apiKeyStore, fetchImpl, verifiedIdentities = { verified: identity } } = {}) {
   const calls = [];
   let response = { status: 201, body: { runId, acceptance: 'accepted' } };
   const keys = generateKeyPairSync('ed25519');
@@ -25,8 +25,15 @@ export async function harness(t, { nativeAlpha = true, temporalClient, cohort = 
     const reply = typeof response === 'function' ? await response(calls.at(-1))
       : new URL(req.url, 'http://engine').pathname.endsWith('/nodes') ? { status: 200, body: { runId, nodes: [] } }
       : req.url.includes('/events?') ? { status: 200, body: { events: [], nextAfter: 0, terminal: true } } : response;
+    const text = JSON.stringify(reply.body);
+    if (reply.cut) {
+      // The effect is already recorded by the handler: lose the second half of the answer.
+      res.writeHead(reply.status, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(text) });
+      res.write(text.slice(0, text.length >> 1), () => res.socket.destroy());
+      return;
+    }
     res.writeHead(reply.status, { 'content-type': 'application/json' });
-    res.end(JSON.stringify(reply.body));
+    res.end(text);
   });
   const baseUrl = await listen(engine);
   t.after(() => new Promise(resolve => { engine.closeAllConnections(); engine.close(resolve); }));
@@ -35,7 +42,7 @@ export async function harness(t, { nativeAlpha = true, temporalClient, cohort = 
   runStore.functionCalls = async () => [];
   const locator = createBackendLocator(pool);
   await locator.ensureSchema();
-  const native = createNativeWorkflowBackend({ runStore, baseUrl, issuer: 'facade', audience: 'engine', caller: 'falcone', keyId: 'alpha', privateKey: keys.privateKey.export({ type: 'pkcs8', format: 'pem' }), plans: [{ ...identity, flowId, version: 1, compiledPlanHash: `sha256:${'a'.repeat(64)}` }] });
+  const native = createNativeWorkflowBackend({ runStore, baseUrl, issuer: 'facade', audience: 'engine', caller: 'falcone', keyId: 'alpha', privateKey: keys.privateKey.export({ type: 'pkcs8', format: 'pem' }), fetchImpl, plans: [{ ...identity, flowId, version: 1, compiledPlanHash: `sha256:${'a'.repeat(64)}` }] });
   const workflowBackend = createWorkflowBackend({ nativeAlpha, temporalAvailable, native, cohort, locator });
   const store = createFlowStore({ pool });
   await store.ensureSchema();
@@ -47,6 +54,10 @@ export async function harness(t, { nativeAlpha = true, temporalClient, cohort = 
   const route = `/v1/flows/workspaces/${identity.workspaceId}/flows/${flowId}/executions`;
   return {
     calls, executor, workflowBackend, native, store, locator, runStore, publicUrl,
+    // Stop listening (new connections are refused) and later listen again on the same port.
+    async closeEngine() { await new Promise(resolve => { engine.close(resolve); engine.closeAllConnections(); }); },
+    async reopenEngine() { await listen(engine, Number(new URL(baseUrl).port)); },
+    engineListening: () => engine.listening,
     respond(handler) { response = handler; },
     reply(status, body) { response = { status, body }; },
     async request(method = 'POST', suffix = '', body = {}, headers = {}, path) {

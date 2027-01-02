@@ -82,6 +82,23 @@ starts a replacement run or falls back to Temporal. Retrying clients should use
 bounded exponential backoff and jitter for the same GET. Ambiguous POST transport
 failures are generic unavailable errors, never claims of non-commit.
 
+## Engine outages and refusals
+
+Each engine call is attempted once; there is no automatic resend, backoff or
+switch to another engine. The same client reconnects on the next request. A
+caller can safely repeat a keyed start (`Idempotency-Key`): it reaches the engine
+with the same engine key, so a lost answer does not start a second run. This holds
+while the caller sends the same key and request and the 24-hour HTTP reservation
+has not expired. An unkeyed start, a retry of a run, a changed request or a repeat
+after expiry is a new operation.
+
+`tests/support/workflow-engine-errors.mjs` lists every engine reason per
+operation with the public status, code and retryability. A contract test fails
+when a pinned reason is missing. A 4xx or 5xx answer with a reason or code outside
+the list is `WORKFLOW_BACKEND_INVALID_RESPONSE` (502) without the engine's text. A
+5xx answer with a listed reason, with none, or with a body that is not JSON is
+`WORKFLOW_BACKEND_UNAVAILABLE` (503).
+
 Deploy only to falcone-staging. With the switch off, start and read a flow and verify
 its locator says `temporal`. To roll back, disable new native starts. Keep locator
 writes until the cohort has moved back and existing native runs have ended.
