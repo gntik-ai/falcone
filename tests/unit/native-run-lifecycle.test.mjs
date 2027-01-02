@@ -127,7 +127,7 @@ test('native retry applies quotas before starting engine work or issuing another
 test('native engine outages return 503 for lifecycle and events routes', async t => {
   const h = await harness(t);
   const started = await h.request();
-  h.respond(call => ({ status: 503, body: call.method === 'GET' ? { reason: 'read_unavailable' } : { reason: 'retryable_unavailable', retryable: true } }));
+  h.respond(call => ({ status: 503, body: call.method === 'GET' ? { reason: 'read_unavailable' } : { reason: 'commit_not_performed' } }));
   for (const [method, suffix] of [['GET', '?backend=native'], ['GET', pathFor(started.body.executionId)], ['POST', pathFor(started.body.executionId) + '/cancellations'], ['POST', pathFor(started.body.executionId) + '/retries']]) assert.equal((await h.request(method, suffix)).status, 503);
   const response = await fetch(`${h.publicUrl}/v1/flows/workspaces/${identity.workspaceId}/executions/${encodeURIComponent(started.body.executionId)}/events`, { headers: { authorization: 'Bearer verified' } });
   assert.equal(response.status, 503);

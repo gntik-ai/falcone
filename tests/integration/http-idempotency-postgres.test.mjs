@@ -42,6 +42,51 @@ test('Postgres: concurrent reservations, expiry, stale owners and tenant purge',
     const fresh = await reserveHttpRequest(args);
     assert.equal(fresh.response, undefined);
     await fresh.release();
+    // A released key can be reserved again as the same operation; an expired one is a new operation.
+    const retried = await reserveHttpRequest(args);
+    assert.equal(retried.requestKey, fresh.requestKey);
+    await retried.release();
+    // A release that commits with its reply lost leaves its handle unsettled, so a later release or
+    // completion does run SQL. Neither may touch the newer claim, whether it is in progress or completed.
+    for (const operation of ['release', 'complete']) {
+      for (const state of ['in-progress', 'completed']) {
+        const scoped = { ...args, key: `lost-${operation}-${state}` };
+        const label = `stale ${operation}, successor ${state}`;
+        const updates = [];
+        let loseReply = true;
+        const lossy = { async query(sql, values) {
+          const result = await pool.query(sql, values);
+          if (sql.startsWith('UPDATE')) {
+            updates.push(result.rowCount);
+            if (loseReply) { loseReply = false; throw new Error('fixture lost reply'); }
+          }
+          return result;
+        } };
+        const record = async () => (await pool.query('SELECT *, expires_at::text AS claim FROM public.http_idempotency_records WHERE tenant_id=$1 AND idempotency_key=$2', [tenantId, scoped.key])).rows[0];
+        const stale = await reserveHttpRequest({ ...scoped, pool: lossy });
+        await assert.rejects(stale.release(), /fixture lost reply/);
+        const successor = await reserveHttpRequest(scoped);
+        assert.equal(successor.requestKey, stale.requestKey, label);
+        const finish = () => successor.complete({ statusCode: 201, body: { id: 'flow-3' } });
+        if (state === 'completed') await finish();
+        const before = await record();
+        await (operation === 'release' ? stale.release() : stale.complete({ statusCode: 201, body: { id: 'stale-flow' } }));
+        assert.deepEqual(updates, [1, 0], label);
+        assert.deepEqual(await record(), before, label);
+        if (state === 'in-progress') {
+          assert.equal((await reserveHttpRequest(scoped)).response.body.code, 'IDEMPOTENCY_KEY_IN_PROGRESS', label);
+          await finish();
+        }
+        assert.equal((await reserveHttpRequest(scoped)).response.body.id, 'flow-3', label);
+      }
+    }
+    await pool.query("UPDATE public.http_idempotency_records SET expires_at=clock_timestamp() - interval '1 second' WHERE tenant_id=$1", [tenantId]);
+    const expired = await reserveHttpRequest(args);
+    assert.notEqual(expired.requestKey, fresh.requestKey);
+    await expired.release();
+    const changed = await reserveHttpRequest({ ...args, rawBody: Buffer.from('{"other":true}') });
+    assert.equal(changed.response, undefined);
+    await changed.release();
     assert.equal((await reserveHttpRequest({ ...args, tenantId: otherTenant })).response.body.id, 'other-flow');
   } finally {
     await pool.query('DELETE FROM public.http_idempotency_records WHERE tenant_id = ANY($1)', [[tenantId, otherTenant]]).catch(() => {});

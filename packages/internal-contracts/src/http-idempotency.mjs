@@ -62,8 +62,12 @@ export async function reserveHttpRequest({ pool, key, method, url, rawBody, iden
   principalId ??= identity?.keyId ? `apikey:${identity.keyId}` : subject ? `subject:${subject}` : undefined;
   if (!pool || !principalId) return { response: response(503, 'IDEMPOTENCY_UNAVAILABLE') };
   const scope = [tenantId ?? '', principalId, key];
-  const token = randomUUID();
+  let token = randomUUID();
   const fingerprint = requestFingerprint(method, url, rawBody);
+  // reservation_id identifies the operation and survives a release, so it cannot also identify its
+  // owner. Every claim writes a new expires_at (microseconds, read as text to keep them): settling
+  // matches on it, so a late or repeated release or completion cannot touch a newer claim.
+  let claim;
   let record;
   // A release/purge between conflict and SELECT is harmless: retry the atomic insert.
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -71,15 +75,19 @@ export async function reserveHttpRequest({ pool, key, method, url, rawBody, iden
       (tenant_id, principal_id, idempotency_key, reservation_id, fingerprint, state, expires_at)
       VALUES ($1,$2,$3,$4,$5,'in_progress',clock_timestamp() + interval '24 hours')
       ON CONFLICT (tenant_id, principal_id, idempotency_key) DO UPDATE SET
-        reservation_id=EXCLUDED.reservation_id, fingerprint=EXCLUDED.fingerprint,
+        reservation_id=CASE WHEN http_idempotency_records.expires_at > clock_timestamp()
+          AND http_idempotency_records.fingerprint=EXCLUDED.fingerprint
+          THEN http_idempotency_records.reservation_id ELSE EXCLUDED.reservation_id END, fingerprint=EXCLUDED.fingerprint,
         state='in_progress', expires_at=EXCLUDED.expires_at, response_status=NULL,
         response_body=NULL, response_headers=NULL, replay_available=false
       WHERE http_idempotency_records.expires_at <= clock_timestamp()
-      RETURNING reservation_id`, [...scope, token, fingerprint]);
-    if (won.rows.length) { record = null; break; }
+        OR (http_idempotency_records.state='completed' AND http_idempotency_records.response_status IS NULL)
+      RETURNING reservation_id, expires_at::text AS claim`, [...scope, token, fingerprint]);
+    if (won.rows.length) { ({ reservation_id: token, claim } = won.rows[0]); record = null; break; }
     record = (await pool.query(`SELECT fingerprint, state, response_status, response_body,
       response_headers, replay_available FROM public.http_idempotency_records
-      WHERE tenant_id=$1 AND principal_id=$2 AND idempotency_key=$3 AND expires_at > clock_timestamp()`, scope)).rows[0];
+      WHERE tenant_id=$1 AND principal_id=$2 AND idempotency_key=$3 AND expires_at > clock_timestamp()
+        AND NOT (state='completed' AND response_status IS NULL)`, scope)).rows[0];
     if (record) break;
     if (attempt === 2) return { response: response(409, 'IDEMPOTENCY_KEY_IN_PROGRESS', { 'Retry-After': '1' }) };
   }
@@ -99,10 +107,16 @@ export async function reserveHttpRequest({ pool, key, method, url, rawBody, iden
   const responseCap = Number.isSafeInteger(cap) && cap > 0 ? cap : DEFAULT_RESPONSE_CAP;
   const unavailable = replayUnavailableRoute(new URL(url, 'http://idempotency.local').pathname, route);
   return {
+    // For work that forwards its own idempotency key: stable for repeats of this caller's key and request
+    // after a release, and fresh once the reservation has expired.
+    requestKey: createHash('sha256').update(JSON.stringify([...scope, fingerprint, token])).digest('hex'),
     async release() {
       if (settled) return;
-      await pool.query(`DELETE FROM public.http_idempotency_records
-        WHERE tenant_id=$1 AND principal_id=$2 AND idempotency_key=$3 AND reservation_id=$4`, [...scope, token]);
+      // A released row (completed without a response) is free to reserve again; it only keeps the
+      // operation's identity until it expires.
+      await pool.query(`UPDATE public.http_idempotency_records SET state='completed', response_status=NULL
+        WHERE tenant_id=$1 AND principal_id=$2 AND idempotency_key=$3 AND reservation_id=$4
+          AND expires_at=$5::timestamptz`, [...scope, token, claim]);
       settled = true;
     },
     async complete({ statusCode, body, headers = {} }, transaction = pool) {
@@ -118,8 +132,9 @@ export async function reserveHttpRequest({ pool, key, method, url, rawBody, iden
         .map(([name, value]) => [name.toLowerCase(), String(value)]));
       await transaction.query(`UPDATE public.http_idempotency_records SET state='completed',
         response_status=$5, response_body=$6, response_headers=$7::jsonb, replay_available=$8
-        WHERE tenant_id=$1 AND principal_id=$2 AND idempotency_key=$3 AND reservation_id=$4`,
-      [...scope, token, statusCode, available ? payload : null, JSON.stringify(safeHeaders), available]);
+        WHERE tenant_id=$1 AND principal_id=$2 AND idempotency_key=$3 AND reservation_id=$4
+          AND expires_at=$9::timestamptz`,
+      [...scope, token, statusCode, available ? payload : null, JSON.stringify(safeHeaders), available, claim]);
     },
   };
 }

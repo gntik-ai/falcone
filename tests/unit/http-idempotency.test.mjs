@@ -107,6 +107,40 @@ test('5xx responses and thrown attempts release reservations for a new execution
   assert.equal((await reserveHttpRequest(args(pool))).response, undefined);
 });
 
+// The first release commits but its reply is lost, so the handle stays unsettled and its next call does run SQL.
+for (const operation of ['release', 'complete']) {
+  for (const successor of ['in progress', 'completed']) {
+    test(`a stale ${operation}() after a lost release reply leaves a newer claim that is ${successor} intact`, async () => {
+      const database = idempotencyDatabase();
+      const updates = [];
+      let loseReply = true;
+      const pool = { records: database.records, async query(sql, values) {
+        const result = await database.query(sql, values);
+        if (sql.startsWith('UPDATE')) {
+          updates.push(result.rowCount);
+          if (loseReply) { loseReply = false; throw new Error('fixture lost reply'); }
+        }
+        return result;
+      } };
+      const stale = await reserveHttpRequest(args(pool));
+      await assert.rejects(stale.release(), /fixture lost reply/);
+      const next = await reserveHttpRequest(args(database));
+      assert.equal(next.requestKey, stale.requestKey);
+      const finish = () => next.complete({ statusCode: 201, body: { id: 'flow-2' } });
+      if (successor === 'completed') await finish();
+      const before = structuredClone([...database.records]);
+      await (operation === 'release' ? stale.release() : stale.complete({ statusCode: 201, body: { id: 'stale-flow' } }));
+      assert.deepEqual(updates, [1, 0], 'the stale UPDATE runs and matches no row');
+      assert.deepEqual([...database.records], before);
+      if (successor === 'in progress') {
+        assert.equal((await reserveHttpRequest(args(database))).response.body.code, 'IDEMPOTENCY_KEY_IN_PROGRESS');
+        await finish();
+      }
+      assert.equal((await reserveHttpRequest(args(database))).response.body.id, 'flow-2');
+    });
+  }
+}
+
 test('the 24h expiry boundary permits a new execution and stale owners cannot overwrite it', async () => {
   let now = 0;
   const pool = idempotencyDatabase({ clock: () => now });
