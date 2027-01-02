@@ -361,6 +361,89 @@ function requiredDataScope(method, pathname) {
   return null;
 }
 
+// Every non-GET route must declare its write capability. Missing entries fail closed.
+// 'read' permits POST queries/validation; 'delegated' retains the named-viewer signal,
+// webhook-secret and MCP protocol authorization enforced by those handlers.
+export const EXECUTOR_MUTATION_ACTIONS = Object.freeze({
+  'POST /v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks/{hookId}/pause': 'flow.run',
+  'POST /v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks/{hookId}/resume': 'flow.run',
+  'POST /v1/flows/workspaces/{workspaceId}/flows/{flowId}/webhooks/{hookId}/rotate-secret': 'flow.run',
+  'POST /v1/workspaces/{workspaceId}/api-keys': 'structural',
+  'POST /v1/workspaces/{workspaceId}/api-keys/{keyId}/rotations': 'structural',
+  'DELETE /v1/workspaces/{workspaceId}/api-keys/{keyId}': 'structural',
+  'POST /v1/workspaces/{workspaceId}/docs/notes': 'database.write',
+  'PUT /v1/workspaces/{workspaceId}/docs/notes/{noteId}': 'database.write',
+  'DELETE /v1/workspaces/{workspaceId}/docs/notes/{noteId}': 'database.write',
+  'POST /v1/postgres/workspaces/{workspaceId}/data/{db}/schemas/{schema}/tables/{table}/rows': 'database.write',
+  'POST /v1/postgres/workspaces/{workspaceId}/data/{db}/schemas/{schema}/tables/{table}/bulk/insert': 'database.write',
+  'PATCH /v1/postgres/workspaces/{workspaceId}/data/{db}/schemas/{schema}/tables/{table}/rows/by-primary-key': 'database.write',
+  'DELETE /v1/postgres/workspaces/{workspaceId}/data/{db}/schemas/{schema}/tables/{table}/rows/by-primary-key': 'database.write',
+  'POST /v1/postgres/workspaces/{workspaceId}/data/{db}/schemas/{schema}/tables/{table}/search': 'read',
+  'POST /v1/postgres/databases/{db}/schemas': 'structural',
+  'POST /v1/postgres/databases/{db}/schemas/{schema}/tables': 'structural',
+  'DELETE /v1/postgres/databases/{db}/schemas/{schema}/tables/{table}': 'structural',
+  'POST /v1/postgres/databases/{db}/schemas/{schema}/tables/{table}/columns': 'structural',
+  'POST /v1/postgres/databases/{db}/schemas/{schema}/tables/{table}/indexes': 'structural',
+  'POST /v1/postgres/databases/{db}/schemas/{schema}/tables/{table}/vector-indexes': 'structural',
+  'DELETE /v1/postgres/databases/{db}/schemas/{schema}/tables/{table}/vector-indexes/{indexId}': 'structural',
+  'POST /v1/postgres/databases/{db}/schemas/{schema}/tables/{table}/policies': 'structural',
+  'POST /v1/postgres/databases/{db}/schemas/{schema}/tables/{table}/security': 'structural',
+  'POST /v1/mongo/workspaces/{workspaceId}/data/{db}/collections/{collection}/documents': 'database.write',
+  'PATCH /v1/mongo/workspaces/{workspaceId}/data/{db}/collections/{collection}/documents/{documentId}': 'database.write',
+  'PUT /v1/mongo/workspaces/{workspaceId}/data/{db}/collections/{collection}/documents/{documentId}': 'database.write',
+  'DELETE /v1/mongo/workspaces/{workspaceId}/data/{db}/collections/{collection}/documents/{documentId}': 'database.write',
+  'POST /v1/events/workspaces/{workspaceId}/topics': 'structural',
+  'POST /v1/events/workspaces/{workspaceId}/topics/{topic}/publish': 'structural',
+  'POST /v1/functions/workspaces/{workspaceId}/actions': 'function.deploy',
+  'POST /v1/functions/workspaces/{workspaceId}/actions/{actionId}/invocations': 'function.invoke',
+  'POST /v1/workspaces/{workspaceId}/embedding-providers': 'structural',
+  'PUT /v1/workspaces/{workspaceId}/embedding-providers/{connectionId}': 'structural',
+  'DELETE /v1/workspaces/{workspaceId}/embedding-providers/{connectionId}': 'structural',
+  'PUT /v1/workspaces/{workspaceId}/embedding-provider': 'structural',
+  'DELETE /v1/workspaces/{workspaceId}/embedding-provider': 'structural',
+  'POST /v1/workspaces/{workspaceId}/llm-providers': 'structural',
+  'PUT /v1/workspaces/{workspaceId}/llm-providers/{connectionId}': 'structural',
+  'DELETE /v1/workspaces/{workspaceId}/llm-providers/{connectionId}': 'structural',
+  'POST /v1/workspaces/{workspaceId}/llm-providers/{connectionId}/models/refresh': 'structural',
+  'PUT /v1/workspaces/{workspaceId}/llm-providers/{connectionId}/models': 'structural',
+  'PUT /v1/workspaces/{workspaceId}/llm-provider': 'structural',
+  'DELETE /v1/workspaces/{workspaceId}/llm-provider': 'structural',
+  'PUT /v1/workspaces/{workspaceId}/llm-usage/prices': 'structural',
+  'PUT /v1/workspaces/{workspaceId}/llm-usage/budget': 'structural',
+  'DELETE /v1/workspaces/{workspaceId}/llm-usage/budget': 'structural',
+  'POST /v1/workspaces/{workspaceId}/llm/completions/batches': 'database.write',
+  'POST /v1/workspaces/{workspaceId}/llm/completions/batches/{batchId}/cancel': 'database.write',
+  'DELETE /v1/workspaces/{workspaceId}/llm/completions/batches/{batchId}': 'database.write',
+  'POST /v1/workspaces/{workspaceId}/llm/completions': 'database.write',
+  'PUT /v1/postgres/workspaces/{workspaceId}/data/{db}/schemas/{schema}/tables/{table}/embedding-mapping': 'structural',
+  'DELETE /v1/postgres/workspaces/{workspaceId}/data/{db}/schemas/{schema}/tables/{table}/embedding-mapping': 'structural',
+  'POST /v1/flows/workspaces/{workspaceId}/flows': 'structural',
+  'PATCH /v1/flows/workspaces/{workspaceId}/flows/{flowId}': 'structural',
+  'DELETE /v1/flows/workspaces/{workspaceId}/flows/{flowId}': 'structural',
+  'POST /v1/flows/workspaces/{workspaceId}/flows/{flowId}/validate': 'read',
+  'POST /v1/flows/workspaces/{workspaceId}/flows/{flowId}/versions': 'structural',
+  'POST /v1/flows/workspaces/{workspaceId}/flows/{flowId}/executions': 'flow.run',
+  'POST /v1/flows/workspaces/{workspaceId}/flows/{flowId}/executions/{executionId}/cancellations': 'flow.run',
+  'POST /v1/flows/workspaces/{workspaceId}/flows/{flowId}/executions/{executionId}/retries': 'flow.run',
+  'POST /v1/flows/workspaces/{workspaceId}/flows/{flowId}/executions/{executionId}/signals/{signalName}': 'delegated',
+  'POST /v1/flows/workspaces/{workspaceId}/flows/{flowId}/schedule/pause': 'flow.run',
+  'POST /v1/flows/workspaces/{workspaceId}/flows/{flowId}/schedule/resume': 'flow.run',
+  'POST /v1/flows/workspaces/{workspaceId}/flows/{flowId}/schedule/trigger': 'flow.run',
+  'POST /v1/flows/workspaces/{workspaceId}/triggers/webhooks/{triggerId}': 'delegated',
+  'POST /v1/mcp/workspaces/{workspaceId}/servers': 'structural',
+  'DELETE /v1/mcp/workspaces/{workspaceId}/servers/{serverId}': 'structural',
+  'POST /v1/mcp/workspaces/{workspaceId}/servers/{serverId}/curations': 'structural',
+  'POST /v1/mcp/workspaces/{workspaceId}/servers/{serverId}/versions': 'structural',
+  'POST /v1/mcp/workspaces/{workspaceId}/servers/{serverId}/versions/{version}/approval': 'structural',
+  'POST /v1/mcp/workspaces/{workspaceId}/servers/{serverId}/tool-calls': 'delegated',
+  'POST /v1/mcp/workspaces/{workspaceId}/servers/{serverId}/rpc': 'delegated',
+  'POST /v1/mcp/rpc': 'delegated',
+});
+
+export function executorRouteAction(method, template) {
+  return method === 'GET' ? 'read' : EXECUTOR_MUTATION_ACTIONS[`${method} ${template}`];
+}
+
 const BROAD_STRUCTURAL_ADMIN_ROLES = new Set(['tenant_owner', 'tenant_admin', 'platform_admin', 'superadmin']);
 const WORKSPACE_SCOPED_ROLES = new Set(['workspace_owner', 'workspace_admin', 'workspace_developer', 'workspace_viewer']);
 
@@ -401,37 +484,6 @@ function isHostedMcpRpcRequest(pathname) {
   return /^\/v1\/mcp\/workspaces\/[^/]+\/servers\/[^/]+\/rpc$/.test(pathname);
 }
 
-function isStructuralWriteRequest(method, pathname) {
-  if (method === 'GET') return false;
-  if (/^\/v1\/workspaces\/[^/]+\/llm-usage\/(?:prices|budget)$/.test(pathname)) return method === 'PUT' || method === 'DELETE';
-  if (/^\/v1\/workspaces\/[^/]+\/api-keys(?:\/|$)/.test(pathname)) {
-    return method === 'POST' || method === 'DELETE';
-  }
-  if (/^\/v1\/workspaces\/[^/]+\/embedding-providers(?:\/[^/]+)?$/.test(pathname)) {
-    return method === 'POST' || method === 'PUT' || method === 'DELETE';
-  }
-  if (/^\/v1\/workspaces\/[^/]+\/llm-providers(?:\/[^/]+(?:\/models(?:\/refresh)?)?)?$/.test(pathname)) {
-    return method === 'POST' || method === 'PUT' || method === 'DELETE';
-  }
-  if (/^\/v1\/workspaces\/[^/]+\/(?:embedding-provider|llm-provider)$/.test(pathname)) {
-    return method === 'PUT' || method === 'DELETE';
-  }
-  if (/^\/v1\/postgres\/workspaces\/[^/]+\/data\/[^/]+\/schemas\/[^/]+\/tables\/[^/]+\/embedding-mapping$/.test(pathname)) {
-    return method === 'PUT' || method === 'DELETE';
-  }
-  if (/^\/v1\/events\/workspaces\/[^/]+\/topics$/.test(pathname)) return method === 'POST';
-  if (/^\/v1\/events\/workspaces\/[^/]+\/topics\/[^/]+\/publish$/.test(pathname)) return method === 'POST';
-  if (/^\/v1\/mcp\/workspaces\/[^/]+\/servers$/.test(pathname)) return method === 'POST';
-  if (/^\/v1\/mcp\/workspaces\/[^/]+\/servers\/[^/]+$/.test(pathname)) return method === 'DELETE';
-  if (/^\/v1\/mcp\/workspaces\/[^/]+\/servers\/[^/]+\/curations$/.test(pathname)) return method === 'POST';
-  if (/^\/v1\/mcp\/workspaces\/[^/]+\/servers\/[^/]+\/versions$/.test(pathname)) return method === 'POST';
-  if (/^\/v1\/mcp\/workspaces\/[^/]+\/servers\/[^/]+\/versions\/[^/]+\/approval$/.test(pathname)) return method === 'POST';
-  if (/^\/v1\/flows\/workspaces\/[^/]+\/flows$/.test(pathname)) return method === 'POST';
-  if (/^\/v1\/flows\/workspaces\/[^/]+\/flows\/[^/]+$/.test(pathname)) return method === 'PATCH' || method === 'DELETE';
-  if (/^\/v1\/(flows\/workspaces\/[^/]+\/flows\/[^/]+\/versions|postgres\/databases\/[^/]+\/schemas\/[^/]+\/tables)$/.test(pathname)) return method === 'POST';
-  if (/^\/v1\/postgres\/databases\/[^/]+\/schemas\/[^/]+\/tables\/[^/]+$/.test(pathname)) return method === 'DELETE';
-  return false;
-}
 
 function headerValue(headers, name) {
   const value = headers?.[name];
@@ -1670,7 +1722,7 @@ export function createControlPlaneServer({ publicFlowHooks, registry, apiKeyStor
         && identity.roles?.some(role => ['tenant_owner', 'tenant_admin'].includes(role));
       // Tenant user administrators retain organization scope; ownership is checked below.
       if (tenantAdministrator && workspaceInPath) identity.workspaceId = workspaceInPath;
-      const structuralWrite = !opts?.noAuth && isStructuralWriteRequest(method, url.pathname);
+      const structuralWrite = !opts?.noAuth && executorRouteAction(method, template) === 'structural';
       // Credential workspace binding check: when the authenticated credential explicitly
       // binds a workspace (identity.credentialWorkspaceId is set — from an API key or a JWT
       // with a workspace_id claim), the workspace in the URL path MUST match. A mismatch
@@ -1744,6 +1796,16 @@ export function createControlPlaneServer({ publicFlowHooks, registry, apiKeyStor
         if (!routeScope || (!tenantRoute && (!workspaceToCheck || !workspaceAccess))) {
           return sendJson(res, 403, { code: 'FORBIDDEN', message: 'Caller workspace scope does not include the requested workspace' });
         }
+        const action = executorRouteAction(method, template);
+        if (!action || (action !== 'read' && action !== 'delegated' && action !== 'structural' && !credential
+            && !hasBroadStructuralAdminRole(identity.roles)
+            && !(['database.write', 'function.deploy', 'function.invoke'].includes(action)
+              ? [action, `${action.split('.')[0]}.admin`] : [action])
+              .some(requiredAction => can(accessIdentity, requiredAction, {
+                tenantId: scope.tenant_id, workspaceId: workspaceToCheck,
+              })))) {
+          return sendJson(res, 403, { code: 'FORBIDDEN', message: 'Caller role may not mutate workspace resources' });
+        }
         // Approval signals retain their named-viewer policy in the Flow executor. All other
         // lifecycle mutations require the dedicated run capability before dispatch or streaming.
         if (template.startsWith('/v1/flows/') && method !== 'GET' && !opts?.webhook
@@ -1775,6 +1837,9 @@ export function createControlPlaneServer({ publicFlowHooks, registry, apiKeyStor
         return sendJson(res, 403, { code: 'FORBIDDEN', message: 'Caller workspace scope does not include the requested workspace' });
       }
       if (structuralWrite && resolveWorkspaceTenant && workspaceToCheck && checkedWorkspaceTenant && !owningTenantId) {
+        if (SCOPE_DDL_RE.test(url.pathname)) {
+          return sendJson(res, 403, { code: 'DDL_TARGET_DB_FORBIDDEN', message: 'DDL requires a provisioned workspace database' });
+        }
         return sendJson(res, 404, { code: 'WORKSPACE_NOT_FOUND', message: `workspace ${workspaceToCheck} not found` });
       }
       // API-key scope enforcement (#624): a scoped credential may only perform operations its scopes
