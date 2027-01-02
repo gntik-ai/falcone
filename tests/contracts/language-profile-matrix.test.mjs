@@ -6,10 +6,10 @@ import { createHash } from 'node:crypto';
 import { LANGUAGE_OWNER_COMMIT, languageProvenance, languageMatrix, previousLanguageMatrix, previousLanguageProvenance, FUNCTION_LANGUAGES } from '../../apps/control-plane/function-builds/languages.mjs';
 import { readPythonOwnerImport } from '../../apps/control-plane/python-wasm-preflight.mjs';
 
-test('revision 18 owner matrix is byte-identical and pinned to the Go, Java and .NET capability merge commit', () => {
-  assert.equal(LANGUAGE_OWNER_COMMIT, '7714a6b4165906851058119b96972d2eea117f0c');
-  assert.equal(languageMatrix.matrixVersion, '18');
-  assert.equal(languageProvenance.files[0].sha256, '0c05ee67279aee873c1ce1f58cfdb1c9089bf59c93ee42d2da4bcbe32433125c');
+test('revision 19 owner matrix is byte-identical and pinned to the engine compatibility commit', () => {
+  assert.equal(LANGUAGE_OWNER_COMMIT, '1c2bfb121f88f546e100cd5a5bfe654d1e0dc7ff');
+  assert.equal(languageMatrix.matrixVersion, '19');
+  assert.equal(languageProvenance.files[0].sha256, '9acbcc1e352d93175e181b326e05a269d136235fa39d61961477262474517d2c');
   assert.equal(languageProvenance.files.length, 3);
   for (const file of languageProvenance.files) {
     const bytes = readFileSync(file.path);
@@ -31,11 +31,11 @@ test('the flat control-plane image ships every matrix file required at startup',
   }
 });
 
-test('previous revision 17 has its own immutable owner digest', () => {
-  assert.equal(previousLanguageMatrix.matrixVersion, '17');
-  assert.equal(previousLanguageProvenance.commit, '7aa3cc06786251a278de473908740f0551c1fc17');
+test('previous revision 18 has its own immutable owner digest', () => {
+  assert.equal(previousLanguageMatrix.matrixVersion, '18');
+  assert.equal(previousLanguageProvenance.commit, '7714a6b4165906851058119b96972d2eea117f0c');
   const bytes = readFileSync('docs/contracts/language-profile-matrix.previous.json');
-  assert.equal(previousLanguageProvenance.files[0].sha256, 'b7c136d0df21b59244cb8a2f4d7328490e6850925dbf7950dbfbcfedc3f726d3');
+  assert.equal(previousLanguageProvenance.files[0].sha256, '0c05ee67279aee873c1ce1f58cfdb1c9089bf59c93ee42d2da4bcbe32433125c');
   assert.equal(createHash('sha256').update(bytes).digest('hex'), previousLanguageProvenance.files[0].sha256);
   for (const language of FUNCTION_LANGUAGES) {
     assert.deepEqual(language.previousAllowance.compiler, Object.values(previousLanguageMatrix.profiles[language.matrixProfile].evidence)[0].compiler);

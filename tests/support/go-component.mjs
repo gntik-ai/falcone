@@ -10,7 +10,7 @@ export function goFixture(bytes) {
   payload.build = { profile: profile.id, compiler: structuredClone(allowance.compiler),
     wasmtimeVersion: profile.wasmtimeVersion, entryPoint: allowance.entryPoint, typeChecked: true, wasmTools: '1.258.3',
     wrapper: { originalEntryPoint: 'Main', digest: hash('wrapper') } };
-  Object.assign(payload.manifest, { languageProfile: { name: 'go', version: profile.toolchainVersion }, wasiVersion: profile.wasiVersion,
+  Object.assign(payload.manifest, { engineVersion: profile.wasmtimeVersion, languageProfile: { name: 'go', version: profile.toolchainVersion }, wasiVersion: profile.wasiVersion,
     imports: ['falcone:host/cancellation@0.2.0', 'falcone:host/logging@0.2.0', 'wasi:random/random@0.2.0'] });
   return payload;
 }

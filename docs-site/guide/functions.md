@@ -291,6 +291,7 @@ work. Nothing in a host grant opens ambient network access.
 | `GW_OCI_NOT_AUTHORIZED` | This workspace cannot execute this runtime mode. |
 | `GW_ADMISSION_UNAVAILABLE` | The platform could not decide whether the call may run. |
 | `NO_FUNCTIONS_POOL` | No Functions pool serves this workspace. |
+| `NATIVE_WORKER_ENGINE_UNAVAILABLE` | No worker accepted the call during a pool update. Nothing ran; try the call again. |
 | `busy` | The worker has no free execution slot. |
 | `FUNCTION_QUEUE_FULL` | The workspace has reached its unfinished-call limit. |
 | `IDEMPOTENCY_KEY_CONFLICT` | That key was already used with different input. |

@@ -14,7 +14,7 @@ import { FN_HANDLERS } from '../../apps/control-plane/fn-handlers.mjs';
 import { fnFlowInvoke } from '../../apps/control-plane/flow-function-invoke.mjs';
 import { pinSynchronousInvoke, invokeRefusal, readNativeWorkerPools } from '../../apps/control-plane/synchronous-native-invoke.mjs';
 import { compileSchema } from '../contracts/functions-api/support.mjs';
-import { nativeFixture, workerResult, tokenResponse, identity } from '../support/native-dispatch-fixture.mjs';
+import { nativeFixture, workerResult, workerEngineRefusal, tokenResponse, identity } from '../support/native-dispatch-fixture.mjs';
 
 import { auditEventForRoute, recordRouteAudit } from '../../apps/control-plane/audit-writer.mjs';
 
@@ -831,4 +831,27 @@ test('native invoke takes the fuel of a changed time limit without a new deploym
     const pinned = await pinSynchronousInvoke(f.ctx, f.row);
     assert.equal(pinned.snapshot.projection.budgets.fuel, seconds * 2_000_000_000);
   }
+});
+
+
+test('engine negotiation exhaustion stores one refused activation', async t => {
+  const f = fixture(t);
+  f.manifest.engineVersion = '49.0.5';
+  let time = Date.now();
+  f.ctx.nativeDispatcherOptions = { now: () => time, sleep: async ms => { time += ms; }, random: () => 0 };
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (String(url) === identity.tokenUrl) return tokenResponse();
+    const request = JSON.parse(options.body);
+    f.calls.worker.push(request);
+    return workerEngineRefusal(request);
+  });
+  const response = await FN_HANDLERS.fnInvoke(f.ctx);
+  assert.equal(response.statusCode, 503);
+  assert.equal(response.body.code, 'NATIVE_WORKER_ENGINE_UNAVAILABLE');
+  assert.ok(f.calls.worker.length > 2);
+  assert.equal(new Set(f.calls.worker.map(request => request.activation_id)).size, 1);
+  assert.equal(new Set(f.calls.worker.map(request => request.attempt_id)).size, 1);
+  assert.equal(f.calls.activations.length, 1);
+  assert.equal(f.calls.activations[0].status, 'refused');
+  assert.equal(f.calls.activations[0].callMetadata.error.kind, 'refused');
 });

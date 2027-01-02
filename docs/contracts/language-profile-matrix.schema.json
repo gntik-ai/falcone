@@ -630,7 +630,10 @@
                 ]
               },
               "wasmtimeVersion": {
-                "const": "49.0.5"
+                "enum": [
+                  "49.0.5",
+                  "48.0.12"
+                ]
               }
             }
           }
@@ -688,7 +691,10 @@
                 ]
               },
               "wasmtimeVersion": {
-                "const": "49.0.5"
+                "enum": [
+                  "49.0.5",
+                  "48.0.12"
+                ]
               }
             }
           }
@@ -756,7 +762,10 @@
                 ]
               },
               "wasmtimeVersion": {
-                "const": "49.0.5"
+                "enum": [
+                  "49.0.5",
+                  "48.0.12"
+                ]
               }
             }
           }
@@ -824,7 +833,10 @@
                 ]
               },
               "wasmtimeVersion": {
-                "const": "49.0.5"
+                "enum": [
+                  "49.0.5",
+                  "48.0.12"
+                ]
               }
             }
           }
@@ -892,7 +904,10 @@
                 ]
               },
               "wasmtimeVersion": {
-                "const": "49.0.5"
+                "enum": [
+                  "49.0.5",
+                  "48.0.12"
+                ]
               }
             }
           }
@@ -2324,7 +2339,8 @@
               "15",
               "16",
               "17",
-              "18"
+              "18",
+              "19"
             ]
           }
         },
@@ -2377,7 +2393,8 @@
               "15",
               "16",
               "17",
-              "18"
+              "18",
+              "19"
             ]
           }
         },
@@ -2427,7 +2444,8 @@
             "enum": [
               "16",
               "17",
-              "18"
+              "18",
+              "19"
             ]
           }
         },
@@ -2850,7 +2868,10 @@
       "if": {
         "properties": {
           "matrixVersion": {
-            "const": "18"
+            "enum": [
+              "18",
+              "19"
+            ]
           }
         },
         "required": [
@@ -2986,6 +3007,46 @@
                         "const": "falcone:host/secrets@0.2.0"
                       }
                     }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "matrixVersion": {
+            "const": "19"
+          }
+        },
+        "required": [
+          "matrixVersion"
+        ]
+      },
+      "then": {
+        "properties": {
+          "profiles": {
+            "additionalProperties": {
+              "properties": {
+                "wasmtimeVersion": {
+                  "const": "48.0.12"
+                }
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "profiles": {
+            "additionalProperties": {
+              "properties": {
+                "wasmtimeVersion": {
+                  "not": {
+                    "const": "48.0.12"
                   }
                 }
               }

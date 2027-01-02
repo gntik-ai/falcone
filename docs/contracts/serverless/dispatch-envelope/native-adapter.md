@@ -116,3 +116,24 @@ the Function may have run. Exhausted capacity or an unreachable worker yields
 `503 POOL_AT_CAPACITY` with `retryable: true` for a flow step. Direct calls receive
 `503 busy`, reason `at_capacity`, `retryable: true`, and `Retry-After: 1`, recorded
 as refused.
+
+## Worker engine negotiation
+
+For stored engines 49.0.5 and 48.0.12, dispatch starts with the accepted engine
+remembered for that pool address, or the stored engine when none is remembered.
+Only HTTP 400 with a validated failure envelope whose nested result has status 400,
+code `invalid_request` and reason `engine_version_mismatch` switches to the other
+engine. Successful guest output containing these fields never triggers negotiation.
+The response identity is checked against the engine sent. Refusals never teach the
+bounded per-process pool cache a version; only success, execution failure and timeout answers do.
+The stored revision, manifest, digest and signature remain unchanged.
+
+Resends preserve activation, attempt and deadline and count as one logical call.
+They use the existing pauses and recheck deadline, start limits and `mayStart`.
+Each exact engine refusal alternates to the other known version, including when
+mixed pods behind one address refuse both versions. Negotiation ends ten seconds
+after the first engine refusal, or earlier at the call deadline or existing start
+limit. Pauses are capped so no resend starts after that window. Exhaustion means nothing ran: direct calls return retryable
+`503 NATIVE_WORKER_ENGINE_UNAVAILABLE`, reason `engine_version_mismatch`, with
+`Retry-After: 1`; background calls and flow steps wait within their existing limits.
+A lost response after a resend still means the call may have run.

@@ -1,5 +1,5 @@
 import { functionAllowanceDateAccepted } from '../../function-allowance-date.mjs';
-import { componentProfiles, languageForBuild, languageForRuntime, languageProvenance, previousLanguageProvenance, helperImports, maxHostCalls, fuelBudget, strayHelperImport, componentLimit } from '../../function-builds/languages.mjs';
+import { componentProfiles, languageForBuild, languageForRuntime, languageProvenance, previousLanguageProvenance, previousLanguageMatrix, helperImports, maxHostCalls, fuelBudget, strayHelperImport, componentLimit } from '../../function-builds/languages.mjs';
 import { nativeAlphaFetchIdentity } from '../../native-alpha-fetch-identity.mjs';
 import { nativeAlphaAllowList } from '../../native-alpha-allowlist.mjs';
 import { sourceBuildEnabled } from '../../function-builds/mode.mjs';
@@ -95,10 +95,11 @@ export async function deployPythonComponent(db, scope, input, { env = process.en
   // Every language except Python is admitted by its own toolchain compiler record.
   const isToolchain = policy.checkVariant !== 'python';
   const profileName = language.matrixProfile;
-  const profile = language.profile;
+  const previous = allowSourceBuild && input?.manifest?.engineVersion === previousLanguageMatrix.profiles[profileName].wasmtimeVersion;
+  const profile = !allowSourceBuild && !isToolchain ? owner.matrix.profiles.python : previous ? previousLanguageMatrix.profiles[profileName] : language.profile;
   // Prebuilt Python evidence stays bound to its original owner contract.
-  let allowance = !isToolchain && !allowSourceBuild ? owner.allowance : language.allowance;
-  let provenance = isToolchain || allowSourceBuild ? languageProvenance : owner.provenance;
+  const allowance = !isToolchain && !allowSourceBuild ? owner.allowance : previous ? language.previousAllowance : language.allowance;
+  const provenance = isToolchain || allowSourceBuild ? previous ? previousLanguageProvenance : languageProvenance : owner.provenance;
   const limit = componentLimit(profileName);
   if (isToolchain) {
     const date = clock ? clock() : new Date();
@@ -115,23 +116,13 @@ export async function deployPythonComponent(db, scope, input, { env = process.en
   if (payload.runtimeMode !== 'wasm' || payload.profile !== profileName || build?.profile !== profile.id
     || manifest?.languageProfile?.name !== profileName || manifest.languageProfile.version !== profile.toolchainVersion) refuse('WRONG_PROFILE');
   if (isToolchain) {
-    if (!isDeepStrictEqual(build.compiler, allowance.compiler)) {
-      if (!allowSourceBuild || !isDeepStrictEqual(build.compiler, language.previousAllowance.compiler)) refuse('COMPILER_DIGEST_MISMATCH');
-      allowance = language.previousAllowance;
-      provenance = previousLanguageProvenance;
-    }
+    if (!isDeepStrictEqual(build.compiler, allowance.compiler)) refuse('COMPILER_DIGEST_MISMATCH');
     if (Object.entries(policy.buildClaims).some(([claim, value]) => build[claim] !== value)
       || build.wasmtimeVersion !== profile.wasmtimeVersion || build.wasmTools !== policy.wasmToolsVersion) refuse('TOOLCHAIN_MISMATCH');
   } else {
     if (build.compilerImage !== allowance.compiler.image) refuse('COMPILER_DIGEST_MISMATCH');
     if (build.componentizePy !== allowance.componentizePy || build.cpython !== allowance.cpython
     || build.wasmtimeVersion !== profile.wasmtimeVersion) refuse('TOOLCHAIN_MISMATCH');
-  }
-  // Python's compiler image is unchanged; select one revision by its complete import list.
-  if (!isToolchain && allowSourceBuild && Array.isArray(manifest.imports) && !helperImports(allowance, manifest.imports)
-    && !isDeepStrictEqual([...manifest.imports].sort(), [...allowance.imports].sort())) {
-    allowance = language.previousAllowance;
-    provenance = previousLanguageProvenance;
   }
   if (build.entryPoint !== allowance.entryPoint) refuse('ENTRY_POINT_MISMATCH');
   if ((isToolchain && build.wrapper === null) || (build.wrapper !== null && (!build.wrapper || typeof build.wrapper.originalEntryPoint !== 'string'

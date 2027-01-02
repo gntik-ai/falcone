@@ -106,6 +106,7 @@ export function loadFrozenV1Inventory() {
   delete invokeUnavailable.headers;
   delete schemas.FunctionWorkerBusyError;
   delete schemas.FunctionSecretUnavailableError;
+  delete schemas.FunctionWorkerEngineUnavailableError;
   // Frozen v1 predates versioned Internet host names (issue #2385).
   for (const name of ['FunctionExecutionConfiguration', 'FunctionActionExecutionConfiguration']) delete schemas[name].properties.allowedHosts;
   // Frozen v1 predates native workspace secrets (issue #2383).

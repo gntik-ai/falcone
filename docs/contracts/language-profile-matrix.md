@@ -28,7 +28,7 @@ may use the literal `unqualified` for choices not yet made. `wasiVersion` alone
 also accepts the literal `none`, for a profile whose final component imports no
 WASI interface at all (enabled profiles included); it never applies to another
 version field. The seeds' Wasmtime
-version is `49.0.5`, cross-checked against the workspace's exact dependency pin;
+version is `48.0.12`, cross-checked against the workspace's exact dependency pin;
 this pin alone makes no language compatibility claim. A package catalogue
 revision must identify an immutable list of supported packages and exact package
 versions; unsupported packages are rejected, never installed through a hook.
@@ -615,3 +615,22 @@ records the API, budgets, qualification and approval-only staging deployment.
 Owner and mirror SHA-256:
 `0c05ee67279aee873c1ce1f58cfdb1c9089bf59c93ee42d2da4bcbe32433125c`. Schema SHA-256:
 `6b8d568136aede13c41e219a953b3040f9f04eef0518b6125552f5638f10065f`.
+
+
+### RC 2 long-term engine (revision 19, issue #572)
+
+Revision 19 changes only `wasmtimeVersion`, to `48.0.12` for all five profiles.
+Revision 18 is retained as an immutable fixture; its evidence is historical and
+must not be read as qualification of the new engine. Existing builder tool pins,
+imports, budgets, allowance windows and disabled/qualification status stay fixed.
+The mirror, current revision and engine-negative fixtures are generated with
+`python3 worker/scripts/generate-engine-migration.py`; use `--check` to verify.
+The generator also refreshes WAS-01's exact dependency inventory and contract-file
+hash inventories, without rewriting historical runtime results.
+
+See [engine migration evidence](../qualification/rc2/engine-48.md) for the audit,
+compatibility coverage, measurements and evidence the administrator must repeat.
+Falcone must accept revision 19 before the worker and builder move to staging
+together. This repository does not initiate or queue that deployment. Rollback
+publishes revision-18 content under a higher revision; Falcone must accept it
+before the older images return. Never reuse or lower a published revision number.

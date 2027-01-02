@@ -1,10 +1,10 @@
 {
-  "matrixVersion": "18",
+  "matrixVersion": "19",
   "profiles": {
     "javascript": {
       "id": "javascript-wasi-v1",
       "status": "disabled",
-      "wasmtimeVersion": "49.0.5",
+      "wasmtimeVersion": "48.0.12",
       "wasiVersion": "none",
       "toolchainVersion": "1.41.0",
       "packageCatalogueVersion": "unqualified",
@@ -113,7 +113,7 @@
     "python": {
       "id": "python-wasi-v1",
       "status": "disabled",
-      "wasmtimeVersion": "49.0.5",
+      "wasmtimeVersion": "48.0.12",
       "wasiVersion": "0.2.0",
       "toolchainVersion": "0.25.1",
       "packageCatalogueVersion": "unqualified",
@@ -192,7 +192,7 @@
     "go": {
       "id": "go-wasi-v1",
       "status": "disabled",
-      "wasmtimeVersion": "49.0.5",
+      "wasmtimeVersion": "48.0.12",
       "wasiVersion": "0.2.0",
       "toolchainVersion": "0.44.0",
       "packageCatalogueVersion": "unqualified",
@@ -315,7 +315,7 @@
     "dotnet": {
       "id": "dotnet-wasi-v1",
       "status": "disabled",
-      "wasmtimeVersion": "49.0.5",
+      "wasmtimeVersion": "48.0.12",
       "wasiVersion": "0.2.0",
       "toolchainVersion": "0.8.0-preview00011",
       "packageCatalogueVersion": "2026.11.19",
@@ -483,7 +483,7 @@
     "java": {
       "id": "java-wasi-v1",
       "status": "disabled",
-      "wasmtimeVersion": "49.0.5",
+      "wasmtimeVersion": "48.0.12",
       "wasiVersion": "none",
       "toolchainVersion": "0.14.1",
       "packageCatalogueVersion": "unqualified",

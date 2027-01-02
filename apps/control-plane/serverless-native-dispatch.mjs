@@ -246,6 +246,16 @@ const notDispatched = result => Object.defineProperty(result, 'notDispatched', {
 // Sent, or possibly sent, and no answer came back.
 const unanswered = result => Object.defineProperty(result, 'unanswered', { value: true });
 
+// Only these owner revisions are interchangeable. Cache accepted versions per pool address,
+// bounded independently of the lifetime or number of dispatcher instances.
+const workerEngineVersions = ['49.0.5', '48.0.12'];
+const acceptedWorkerEngines = new Map();
+function rememberWorkerEngine(address, version) {
+  acceptedWorkerEngines.delete(address);
+  acceptedWorkerEngines.set(address, version);
+  if (acceptedWorkerEngines.size > 64) acceptedWorkerEngines.delete(acceptedWorkerEngines.keys().next().value);
+}
+
 export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetimeMs = 300000, metricPool = 'default', fetchImpl = fetch, now = Date.now,
   sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), random = Math.random }) {
   if (!Number.isSafeInteger(maxAttemptLifetimeMs) || maxAttemptLifetimeMs < 60000) fail('INVALID_DISPATCHER_CONFIGURATION');
@@ -259,6 +269,8 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
     const started = now();
     const startBy = started + startWithinMs;
     const retryUntil = Math.min(started + 30000, Date.parse(context.deadline), startBy);
+    let engineRetryUntil = Infinity;
+    let engineMismatch = false;
     let authRetryUntil = Infinity;
     let authFailure;
     let refreshToken = false;
@@ -268,11 +280,13 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
     let busyLogs = [];
     let poolFull = false;
     let revisionStarting = false;
-    const exhausted = () => authFailure ? { ...authFailure, durationMs: now() - started } : revisionStarting ? { revisionStarting: true } : notDispatched({ status: 'failure', ...nativeCallOutcome({ status: 'failure', result: busy }),
+    const exhausted = () => engineMismatch ? notDispatched({ status: 'failure', outcome: 'refused', error: { kind: 'refused', type: 'NATIVE_WORKER_ENGINE_UNAVAILABLE', message: 'No worker accepted the engine version.' },
+      class: 'retryable', result: { code: 'NATIVE_WORKER_ENGINE_UNAVAILABLE', retryable: true },
+      logs: [], durationMs: now() - started, statusCode: 503 }) : authFailure ? { ...authFailure, durationMs: now() - started } : revisionStarting ? { revisionStarting: true } : notDispatched({ status: 'failure', ...nativeCallOutcome({ status: 'failure', result: busy }),
       class: 'retryable', workerStatus: 'failure', result: busy, logs: busyLogs, poolFull,
       durationMs: now() - started, statusCode: 503 });
     const pause = async () => {
-      const until = Math.min(retryUntil, authRetryUntil);
+      const until = Math.min(retryUntil, authRetryUntil, engineMismatch ? engineRetryUntil : Infinity);
       const remaining = until - now();
       if (remaining <= 0) return false;
       await sleep(Math.min(remaining, Math.min(1000, Math.floor(delay * (1 + random() * 0.2)))));
@@ -280,7 +294,10 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
       return now() < until;
     };
     const envelope = buildNativeDispatch(snapshot, input, context);
+    const negotiateEngine = workerEngineVersions.includes(envelope.execute.projection.engine_version);
+    if (negotiateEngine) envelope.execute.projection.engine_version = acceptedWorkerEngines.get(url.href) ?? envelope.execute.projection.engine_version;
     let token;
+    let sent = false;
     // Everything that must not survive a worker that echoes its request.
     const tokens = new Set(envelope.execute.signed_credential ? [envelope.execute.signed_credential] : []);
     try {
@@ -290,10 +307,13 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
         token = await dispatcherToken(refreshToken);
         refreshToken = false;
         tokens.add(token);
-        if (now() >= startBy || (delay > 100 && now() >= Math.min(retryUntil, authRetryUntil)) || (mayStart && !await mayStart())) return exhausted();
+        if ((engineMismatch && now() >= engineRetryUntil) || now() >= startBy || (delay > 100 && now() >= Math.min(retryUntil, authRetryUntil)) || (mayStart && !await mayStart())
+          || (sent && now() >= Math.min(startBy, Date.parse(context.deadline)))
+          || (engineMismatch && now() >= Math.min(engineRetryUntil, retryUntil))) return exhausted();
         // Allow the worker one second to report a deadline result, within the configured lifetime bound.
         let response;
         try {
+          sent = true;
           response = await fetchImpl(url, {
           method: 'POST', redirect: 'error', signal: AbortSignal.timeout(Math.min(maxAttemptLifetimeMs,
             Math.max(60000, Date.parse(context.deadline) - now() + 1000))),
@@ -307,6 +327,7 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
           if (!['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT'].includes(error.cause?.code)) throw error;
           authFailure = undefined;
           authRetryUntil = Infinity;
+          engineMismatch = false;
           revisionStarting = false;
           if (await pause()) continue;
           return exhausted();
@@ -320,6 +341,7 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
         // Authentication can be refused before the worker has a protocol request.
         // Never use this transport mapping for a purported protocol result.
         if ([401, 403].includes(response.status) && body?.type !== 'result') {
+          engineMismatch = false;
           const reason = ['service_identity_denied', 'pool_scope_mismatch'].includes(body?.reason) ? body.reason : undefined;
           console.warn(JSON.stringify({ event: 'native_worker_auth_refused', pool: metricPool, status: response.status, ...(reason ? { reason } : {}) }));
           authFailure = { ...platformFailure('NATIVE_WORKER_AUTH_FAILED', `Native worker authentication failed (HTTP ${response.status}).`), result: { error: `runtime HTTP ${response.status}` },
@@ -331,6 +353,21 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
         }
         authFailure = undefined;
         authRetryUntil = Infinity;
+        const protocolResult = body?.type === 'result' ? validateNativeResult(body, envelope.execute) : undefined;
+        const engineRefusal = protocolResult?.status === 'failure'
+          && protocolResult.result.status === 400 && protocolResult.result.code === 'invalid_request'
+          && protocolResult.result.detail?.reason === 'engine_version_mismatch';
+        if (negotiateEngine && response.status === 400 && engineRefusal) {
+          engineMismatch = true;
+          poolFull = false;
+          revisionStarting = false;
+          // Keep the first refusal as the fixed negotiation window, even across other refusals.
+          if (engineRetryUntil === Infinity) engineRetryUntil = now() + 10000;
+          envelope.execute.projection.engine_version = workerEngineVersions.find(version => version !== envelope.execute.projection.engine_version);
+          if (await pause()) continue;
+          return exhausted();
+        }
+        engineMismatch = false;
         const isBusy = value => value?.status === 503 && value.code === 'busy'
           && value.detail?.reason === 'at_capacity' && value.retryable === true
           && typeof value.message === 'string';
@@ -341,7 +378,7 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
           if (await pause()) continue;
           return exhausted();
         }
-        const result = validateNativeResult(body, envelope.execute);
+        const result = protocolResult ?? validateNativeResult(body, envelope.execute);
         if (result.status === 'failure' && isBusy(result.result)) {
           busy = result.result;
           poolFull = true;
@@ -350,6 +387,7 @@ export function createNativeDispatcher({ workerUrl, identity, maxAttemptLifetime
           if (await pause()) continue;
           return exhausted();
         }
+        if (negotiateEngine && (result.status === 'success' || ['execution_failed', 'timeout'].includes(result.result.code))) rememberWorkerEngine(url.href, envelope.execute.projection.engine_version);
         if (result.status === 'failure' && result.result.code === 'execution_failed'
           && result.result.detail.reason === 'artifact_unavailable') {
           revisionStarting = true;
