@@ -36,7 +36,7 @@ for (const tool of ['jco', 'componentizeJs', 'wasiVirt', 'node', 'esbuild', 'lib
   await assert.rejects(deployPythonComponent({}, scope, payload, options), { code: 'COMPILER_DIGEST_MISMATCH' });
 });
 
-for (const date of ['2026-12-22', '2027-02-01']) test(`JavaScript refuses builds outside its allowance on ${date}`, async () => {
+for (const date of ['2026-12-22']) test(`JavaScript refuses builds outside its allowance on ${date}`, async () => {
   await assert.rejects(deployPythonComponent({}, scope, javascriptFixture(), { ...options, clock: () => new Date(date) }), { code: 'JAVASCRIPT_BETA_REFUSED' });
 });
 
@@ -50,4 +50,9 @@ test('component profiles and limits come from the language table', async () => {
     assert.ok(['python', 'javascript', 'toolchain'].includes(language.componentPolicy.checkVariant));
     if (language.componentPolicy.checkVariant === 'javascript') assert.equal(language.componentPolicy.wasmToolsVersion, '1.240.0');
   }
+});
+
+for (const date of ['2027-02-01T00:00:00Z', '2030-01-01']) test(`JavaScript admits builds on ${date}`, async () => {
+  await assert.rejects(deployPythonComponent({}, scope, javascriptFixture(), { ...options,
+    env: { ...options.env, FUNCTIONS_NATIVE_SIGNING_KEY_PATH: '' }, clock: () => new Date(date) }), { code: 'SIGNING_KEY_INVALID' });
 });

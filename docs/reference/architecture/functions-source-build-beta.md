@@ -103,7 +103,8 @@ The previous compiler records from revision 17 at `7aa3cc06786251a278de473908740
 remain accepted with their own pinned provenance. Source builds must match either record exactly;
 Python selects by its complete import list because its compiler image is unchanged. See [Function builder compatibility](../../contracts/language-profile-compatibility.md)
 for compiler matching, import forms and budgets. Java and .NET keep the same beta switch, named testers,
-non-production scope and window (2026-12-23 through 2027-01-31) as Python; no production enablement occurs.
+non-production scope and start date (2026-12-23 UTC) as Python, with no end date
+(administrator decision, 1 January 2027); no production enablement occurs.
 
 Existing Functions keep their stored runtime and backend selection until their owner redeploys.
 Nothing migrates at startup or on reads. A failed redeployment leaves the previous published revision serving.

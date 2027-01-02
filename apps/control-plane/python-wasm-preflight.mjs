@@ -1,3 +1,4 @@
+import { functionAllowanceDateAccepted } from './function-allowance-date.mjs';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -33,13 +34,14 @@ export function evaluatePythonAlpha({ matrix, installationScope, alphaEnabled, c
   const profile = matrix?.profiles?.python;
   const allowance = profile?.evidence?.januaryAlphaAllowance;
   const compiler = allowance?.compiler;
-  const date = clock().toISOString().slice(0, 10);
+  const instant = clock();
+  const date = instant instanceof Date && Number.isFinite(instant.getTime()) ? instant.toISOString().slice(0, 10) : null;
   const schema = JSON.parse(readFileSync(new URL('upstream/docs/contracts/language-profile-matrix.schema.json', root)));
   if (!new Ajv2020({ strict: false }).compile(schema)(matrix) || matrix?.matrixVersion !== '7') add('INVALID_OWNER_MATRIX');
   if (!allowance) add('OWNER_ALLOWANCE_NOT_PUBLISHED');
   if (installationScope !== 'non-production') add('INSTALLATION_SCOPE_REJECTED');
   if (alphaEnabled !== true) add('ALPHA_SWITCH_OFF');
-  if (!allowance || date < allowance.windowStart || date >= allowance.windowEndExclusive) add('OUTSIDE_ALPHA_WINDOW');
+  if (!functionAllowanceDateAccepted(instant, allowance)) add('OUTSIDE_ALPHA_WINDOW');
   if (allowance?.readiness !== 'pinned') add('OWNER_READINESS_NOT_PINNED');
   if (!compiler || !/^.+@sha256:[a-f0-9]{64}$/.test(compiler.image ?? '')) add('COMPILER_PIN_MISSING');
   if (compiler && (compiler.image === compiler.baseImage || compiler.image?.split('@')[1] === compiler.baseImage?.split('@')[1])) add('BASE_ONLY_COMPILER');
