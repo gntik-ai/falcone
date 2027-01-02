@@ -104,17 +104,41 @@ export function removeConnection(workspaceId: string, connectionId: string) {
 
 // Amounts are millionths of the currency unit, as decimal strings.
 export interface Budget { currency: string; limitMicros: string }
-export interface Price { providerType: string; model: string; mode: string; input_micros_per_mtok: number; output_micros_per_mtok: number }
-export interface Prices { currency: string | null; catalogCurrency: string; entries: Price[] }
-export interface Summary { items: { costMicros?: Record<string, string> }[] }
+export interface Price { providerType: string; model: string; mode: string; input_micros_per_mtok: number; output_micros_per_mtok: number; cache_read_micros_per_mtok?: number | null; cache_write_micros_per_mtok?: number | null; source?: string }
+export interface OwnPrices { priceListId: string; currency: string; entries: Price[] }
+export interface Prices { currency: string | null; catalogCurrency: string; activeList?: OwnPrices | null; entries: Price[] }
+export interface Summary { items: { model?: string; requests?: number; promptTokens?: number; completionTokens?: number; costMicros?: Record<string, string> }[] }
 
 export const readBudget = (workspaceId: string) => requestConsoleSessionJson<Budget | null>(`${usageUrl(workspaceId)}/budget`, {})
 export const saveBudget = (workspaceId: string, budget: Budget) =>
   requestConsoleSessionJson<Budget>(`${usageUrl(workspaceId)}/budget`, { method: 'PUT', body: body({ ...budget, period: 'month' }) })
 export const removeBudget = (workspaceId: string) => requestConsoleSessionJson(`${usageUrl(workspaceId)}/budget`, { method: 'DELETE' })
 export const readPrices = (workspaceId: string) => requestConsoleSessionJson<Prices>(`${usageUrl(workspaceId)}/prices`, {})
+export const savePrices = (workspaceId: string, currency: string, entries: Price[]) =>
+  requestConsoleSessionJson<OwnPrices>(`${usageUrl(workspaceId)}/prices`, { method: 'PUT', body: body({ currency, entries }) })
 export const readSummary = (workspaceId: string, from: Date, to: Date) =>
-  requestConsoleSessionJson<Summary>(`${usageUrl(workspaceId)}/summary?${new URLSearchParams({ from: from.toISOString(), to: to.toISOString() })}`, {})
+  requestConsoleSessionJson<Summary>(`${usageUrl(workspaceId)}/summary?${new URLSearchParams({ groupBy: 'model', from: from.toISOString(), to: to.toISOString() })}`, {})
+
+// Bound each cancellable walk without retaining individual calls in the browser.
+export async function readUnpricedModels(workspaceId: string, from: Date, to: Date, signal: AbortSignal): Promise<{ models: Set<string>; incomplete: boolean }> {
+  const models = new Set<string>()
+  const seen = new Set<string>()
+  let cursor: string | null = null
+  let pages = 0
+  do {
+    signal.throwIfAborted()
+    const query = new URLSearchParams({ from: from.toISOString(), to: to.toISOString(), limit: '500' })
+    if (cursor) query.set('cursor', cursor)
+    const page = await requestConsoleSessionJson<{ items: { model: string; status: string; costMicros: string | null }[]; nextCursor: string | null }>(`${usageUrl(workspaceId)}/ledger?${query}`, { signal })
+    signal.throwIfAborted()
+    pages += 1
+    for (const row of page.items) if (row.status !== 'budget_refused' && row.costMicros === null) models.add(row.model)
+    cursor = page.nextCursor
+    if (cursor && seen.has(cursor)) throw new Error('Repeated ledger cursor')
+    if (cursor) seen.add(cursor)
+  } while (cursor && pages < 20)
+  return { models, incomplete: Boolean(cursor) }
+}
 
 // The API does not report which flows use a connection, so the draft and the published version of
 // every flow are read. A step that names no connection uses the default one.

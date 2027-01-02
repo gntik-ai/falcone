@@ -13,6 +13,8 @@ const REFUSALS: Record<string, string> = {
   BYOK_ENDPOINT_BLOCKED: 'errors.endpointBlocked',
   LLM_CONNECTION_EXISTS: 'errors.connectionExists',
   LLM_CONNECTION_LIMIT_REACHED: 'errors.connectionLimit',
+  INVALID_LLM_PRICES: 'errors.invalidPrices',
+  INVALID_LLM_CURRENCY: 'errors.invalidCurrency',
   LLM_CURRENCY_LOCKED: 'errors.currencyLocked',
 }
 export function errorKey({ status, code }: Failure) {

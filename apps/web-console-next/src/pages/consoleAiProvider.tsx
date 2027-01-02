@@ -20,6 +20,8 @@ function Surface({ workspaceId }: { workspaceId: string }) {
   const writable = canChangeAiProvider(session?.principal?.platformRoles ?? [], session?.principal?.workspaceIds ?? [], workspaceId)
   const [state, setState] = useState<Loaded>({ status: 'loading' })
   const request = useRef(0)
+  const [fixedCurrency, setFixedCurrency] = useState<string | null>(null)
+  const [priceRevision, setPriceRevision] = useState(0)
   const [limitRevision, setLimitRevision] = useState(0)
   // `quiet` reads again after a change without clearing the page. Resolves once the read has settled.
   const load = useCallback((quiet = false) => {
@@ -39,8 +41,8 @@ function Surface({ workspaceId }: { workspaceId: string }) {
       labels={{ title: t('loadError'), message, support: t('errorPanel.support'), retry: t('errorPanel.retry'), retrying: t('errorPanel.retrying'), retryingStatus: t('errorPanel.retrying'), requestId: t('errorPanel.requestId'), copyRequestId: t('errorPanel.copyRequestId'), copied: t('errorPanel.copied'), requestIdCopied: t('errorPanel.copied'), details: t('errorPanel.details') }} /></WorkspaceFailureState>
   }
   return <div className="min-w-0 space-y-8">
-    <Spending workspaceId={workspaceId} writable={writable} onLimitChange={() => setLimitRevision((value) => value + 1)} />
-    <Prices workspaceId={workspaceId} connections={state.connections} revision={limitRevision} />
+    <Spending fixedCurrency={fixedCurrency} revision={priceRevision} workspaceId={workspaceId} writable={writable} onLimitChange={() => setLimitRevision((value) => value + 1)} />
+    <Prices writable={writable} onPricesChange={(next) => { setFixedCurrency(next.currency); setPriceRevision((value) => value + 1) }} workspaceId={workspaceId} connections={state.connections} revision={limitRevision} />
     <Connections workspaceId={workspaceId} writable={writable} provider={state.provider} secrets={state.secrets} connections={state.connections} onChanged={() => load(true)} />
   </div>
 }

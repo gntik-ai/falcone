@@ -31,6 +31,10 @@ const manifest = {
     } },
     'ai-provider.prices': { method: 'GET', path: `${usagePath}/prices`, fixtures: {
       success: { body: { currency: 'USD', catalogCurrency: 'USD', entries: [] } },
+      unfixed: { body: { currency: null, activeList: null, catalogCurrency: 'USD', entries: [{ providerType: 'openai', model: 'synthetic-model', mode: 'sync', source: 'platform', input_micros_per_mtok: 1000000, output_micros_per_mtok: 2000000 }] } },
+    } },
+    'ai-provider.ledger': { method: 'GET', path: `${usagePath}/ledger`, fixtures: {
+      success: { body: { items: [], nextCursor: null } },
     } },
     'ai-provider.summary': { method: 'GET', path: `${usagePath}/summary`, fixtures: {
       success: { body: { items: [{ costMicros: { USD: '250' } }] } },
