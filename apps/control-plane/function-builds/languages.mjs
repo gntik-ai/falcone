@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 import Ajv2020 from 'ajv/dist/2020.js';
 
 const root = new URL('../../../docs/contracts/', import.meta.url);
-export const LANGUAGE_OWNER_COMMIT = '7714a6b4165906851058119b96972d2eea117f0c';
+export const LANGUAGE_OWNER_COMMIT = '1c2bfb121f88f546e100cd5a5bfe654d1e0dc7ff';
+export const PREVIOUS_LANGUAGE_OWNER_COMMIT = '7714a6b4165906851058119b96972d2eea117f0c';
 export const languageProvenance = JSON.parse(readFileSync(new URL('language-profile-provenance.json', root)));
 if (languageProvenance.repository !== 'gntik-ai/falcone-serverless' || languageProvenance.commit !== LANGUAGE_OWNER_COMMIT) throw new Error('INVALID_OWNER_PROVENANCE');
 for (const file of languageProvenance.files) {
@@ -20,7 +21,7 @@ const previousBytes = readFileSync(new URL('language-profile-matrix.previous.jso
 if (previousLanguageProvenance.repository !== languageProvenance.repository
   || previousLanguageProvenance.files.length !== 1
   || previousLanguageProvenance.files[0].path !== 'docs/contracts/language-profile-matrix.previous.json'
-  || previousLanguageProvenance.commit !== '7aa3cc06786251a278de473908740f0551c1fc17'
+  || previousLanguageProvenance.commit !== PREVIOUS_LANGUAGE_OWNER_COMMIT
   || createHash('sha256').update(previousBytes).digest('hex') !== previousLanguageProvenance.files[0].sha256
   || createHash('sha1').update(`blob ${previousBytes.length}\0`).update(previousBytes).digest('hex') !== previousLanguageProvenance.files[0].gitBlob) throw new Error('OWNER_DIGEST_MISMATCH');
 export const previousLanguageMatrix = JSON.parse(previousBytes);

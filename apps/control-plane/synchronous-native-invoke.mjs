@@ -30,6 +30,7 @@ export async function functionsPoolFor(env, { tenantId, workspaceId }) {
 
 export function invokeRefusal(ctx, row, kind) {
   const errors = {
+    engine: [503, 'NATIVE_WORKER_ENGINE_UNAVAILABLE', 'No compatible worker accepted the call during the pool update.', 'engine_version_mismatch'],
     busy: [503, 'busy', 'The worker has no free execution capacity.', 'at_capacity'],
     unbuilt: [409, 'FUNCTION_NOT_BUILT', 'This Function has no built version yet.', null],
     starting: [503, 'REVISION_STARTING', 'The selected function revision is starting.', 'artifact_unavailable'],
@@ -44,7 +45,7 @@ export function invokeRefusal(ctx, row, kind) {
   const requestId = randomUUID();
   return { auditScope: { tenantId: row.tenant_id, workspaceId: row.workspace_id, resourceId: row.resource_id },
     auditRefusalCode: code, statusCode: status, body: { status, code, message, detail: reason ? { reason } : {},
-    retryable: ['admission', 'starting', 'busy', 'secret'].includes(kind), requestId,
+    retryable: ['admission', 'starting', 'busy', 'secret', 'engine'].includes(kind), requestId,
     correlationId: ctx.callerContext?.correlationId ?? requestId, timestamp: new Date().toISOString(),
     resource: { type: 'function_action', id: row.resource_id,
       path: `/v1/functions/actions/${row.resource_id}/invocations` } } };

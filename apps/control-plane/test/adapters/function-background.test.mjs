@@ -19,7 +19,7 @@ import { createRevisions } from '../../functions-api/revisions/index.mjs';
 import { createActiveRevisionBinding } from '../../functions-api/revisions/active-binding.mjs';
 import { createRuntimeCleanupRepository } from '../../runtime-cleanup-repository.mjs';
 import { installInvocationFixture, invocationFixture } from '../../../../tests/helpers/function-invocation-fixture.mjs';
-import { workerResult, tokenResponse, identity as dispatcher } from '../../../../tests/support/native-dispatch-fixture.mjs';
+import { workerEngineRefusal, workerResult, tokenResponse, identity as dispatcher } from '../../../../tests/support/native-dispatch-fixture.mjs';
 
 const read = path => readFileSync(new URL(path, new URL('../../../../', import.meta.url)), 'utf8');
 const record = JSON.parse(read('docs/contracts/serverless/revision-record/fixtures.v2.json')).valid['wasm-catalog'];
@@ -48,11 +48,11 @@ const nativeDispatcherOptions = () => {
 // fn_a and fn_b are in workspace w1, fn_other in w2 of the same tenant.
 const FUNCTIONS = [['fn_a', 't1', 'w1'], ['fn_b', 't1', 'w1'], ['fn_other', 't1', 'w2']];
 
-async function publish(pool, id, tenant, workspace, fuel = 1000) {
-  const inputs = { ...record, profile: 'python', base: { ...record.base, id: 'standard@1.0.0' } };
+async function publish(pool, id, tenant, workspace, fuel = 1000, engine = '1') {
+  const inputs = { ...record, engine_version: engine, profile: 'python', base: { ...record.base, id: 'standard@1.0.0' } };
   for (const key of ['revision_id', 'tenant_id', 'workspace_id', 'function_id']) delete inputs[key];
   const manifest = { manifestVersion: '1', artifactDigest: record.artifact_digest,
-    languageProfile: { name: inputs.profile, version: '1' }, engineVersion: '1', wasiVersion: 'p2', interfaceVersion: '0.2.0',
+    languageProfile: { name: inputs.profile, version: '1' }, engineVersion: engine, wasiVersion: 'p2', interfaceVersion: '0.2.0',
     imports: [], grants: [], budgets: { fuel, memoryBytes: 65536, timeoutMs: 1000, maxHostCalls: 10 },
     effectiveConfiguration: {}, provenance: { ref: 'artifact://provenance', digest: `sha256:${createHash('sha256').update(EVIDENCE).digest('hex')}` },
     sbom: { ref: 'artifact://sbom', digest: record.artifact_digest } };
@@ -937,4 +937,23 @@ scenario('over HTTP the key of a background call is kept with the call', async h
     jwks.closeAllConnections();
     jwks.close();
   }
+});
+
+scenario('a background call accepted before an engine change negotiates when sent and records one activation', async h => {
+  await publish(h.pool, 'fn_a', 't1', 'w1', 1000, '49.0.5');
+  const id = await h.accept('fn_a', { value: 'before-change' });
+  assert.equal(h.worker.calls.length, 0);
+  h.worker.answer = request => request.projection.engine_version === '48.0.12'
+    ? Response.json(workerResult(request))
+    : workerEngineRefusal(request);
+  const control = h.controlPlane({ context: { nativeDispatcherOptions: { sleep: async () => {} } } });
+  await control.runner.drain();
+  assert.equal(h.worker.calls.length, 2);
+  assert.deepEqual(h.worker.calls.map(request => request.projection.engine_version), ['49.0.5', '48.0.12']);
+  assert.equal(h.worker.calls[0].activation_id, h.worker.calls[1].activation_id);
+  assert.equal(h.worker.calls[0].attempt_id, h.worker.calls[1].attempt_id);
+  assert.equal(h.worker.calls[0].deadline, h.worker.calls[1].deadline);
+  assert.equal((await h.state('fn_a', id)).status, 'completed');
+  const rows = await h.pool.query('SELECT activation_id FROM fn_activations WHERE activation_id=$1', [id]);
+  assert.equal(rows.rows.length, 1);
 });

@@ -115,13 +115,13 @@ The .NET language profile is exactly `dotnet@0.8.0-preview00011`. Its catalog ba
 SDK version `10.0.403`, since the frozen worker catalog contract requires a stable three-part version;
 the base digest still authenticates the complete preview compiler record.
 
-The revision 18 owner matrix is imported byte-for-byte at
-`7714a6b4165906851058119b96972d2eea117f0c` into `docs/contracts/language-profile-matrix.*`.
+The revision 19 owner matrix is imported byte-for-byte at
+`1c2bfb121f88f546e100cd5a5bfe654d1e0dc7ff` into `docs/contracts/language-profile-matrix.*`.
 `language-profile-provenance.json` records its hashes and Git blobs. Reproduce the import with
-`node scripts/import-language-profiles.mjs OWNER_CHECKOUT 7714a6b4165906851058119b96972d2eea117f0c`.
-The previous compiler records from revision 17 at `7aa3cc06786251a278de473908740f0551c1fc17`
+`node scripts/import-language-profiles.mjs OWNER_CHECKOUT 1c2bfb121f88f546e100cd5a5bfe654d1e0dc7ff`.
+The previous compiler records from revision 18 at `7714a6b4165906851058119b96972d2eea117f0c`
 remain accepted with their own pinned provenance. Source builds must match either record exactly;
-Python selects by its complete import list because its compiler image is unchanged. See [Function builder compatibility](../../contracts/language-profile-compatibility.md)
+The manifest engineVersion selects the revision because both revisions have the same compiler digests; build.wasmtimeVersion must match it. See [Function builder compatibility](../../contracts/language-profile-compatibility.md)
 for compiler matching, import forms and budgets. Java and .NET keep the same beta switch, source-build permission policy,
 non-production scope and start date (2026-12-23 UTC) as Python, with no end date
 (administrator decision, 1 January 2027); no production enablement occurs.
@@ -129,11 +129,15 @@ non-production scope and start date (2026-12-23 UTC) as Python, with no end date
 Existing Functions keep their stored runtime and backend selection until their owner redeploys.
 Nothing migrates at startup or on reads. A failed redeployment leaves the previous published revision serving.
 Deploy this compatibility change to staging before pinning the next builder, which must use exactly
-the compiler records of the imported revision 18 commit. The present revision 17 builder remains accepted;
-other compiler records, including revision 15, are refused with `COMPILER_DIGEST_MISMATCH`. An administrator
-verifies six builds with the present builder, calls and rollback of a previous version, then six builds after
-pinning the new builder. Before pinning the new builder, rollback is a revert; afterwards, pin the present
-builder first, then revert. Go, Java and .NET versions that use a helper may then need a deployment without it.
+the compiler records of the imported revision 19 commit. The present revision 18 builder remains accepted;
+other compiler records are refused with `COMPILER_DIGEST_MISMATCH`, and inconsistent engine evidence
+with `TOOLCHAIN_MISMATCH`. An administrator verifies six builds with the present builder,
+calls and rollback of a previous version, then six builds after pinning the new builder.
+The normal rollback pins the older worker and builder images while keeping this Falcone change.
+Before reverting Falcone after the pin, return to the older images and replace every stored
+48.0.12 version with an older version or a deployment from the older builder, as detailed below.
 
 Time is UTC, each reading uses one of the 1024 calls, waiting (sleep, timers) does not work, and previously deployed Functions must be deployed again to get it.
 The clock requires no manifest grant and does not imply HTTPS or secrets use.
+
+Revision 19 engine compatibility (staging RC 2): deploy this Falcone change to every control-plane copy before the administrator pins worker and builder together to Wasmtime 48.0.12. Uploads accept revisions 18 and 19; the manifest engine selects the revision and builder evidence must match. Direct calls, background sends and flow steps negotiate 49.0.5/48.0.12 at send time, remembering only a validated accepted result per pool address in bounded process memory. Exact HTTP 400 invalid_request / engine_version_mismatch refusals alternate versions with the dispatcher's short pauses for up to ten seconds within the existing deadline, activation and attempt; exhaustion is a retryable 503 NATIVE_WORKER_ENGINE_UNAVAILABLE, or a not-sent background/flow retry. No stored manifest, digest or signature changes. Preparation (function-builds/preparer.mjs, askWorker) sends component digests only; build cancellation deletes Kubernetes build resources and the native adapter has no worker cancel request, so neither sends an engine version. Events, schedules and webhooks start flows, whose Function steps share this dispatch path. The normal way back pins the older worker and builder together while retaining Falcone compatibility; before reverting Falcone itself, pin the older images and roll back or rebuild Functions whose stored versions name 48.0.12. Find them with `SELECT tenant_id, workspace_id, function_id, revision_id FROM function_revisions WHERE runtime_manifest->>'engineVersion' = '48.0.12';`. Before pinning, a Falcone revert alone suffices.

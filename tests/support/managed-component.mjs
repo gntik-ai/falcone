@@ -11,7 +11,7 @@ export function managedFixture(language, bytes) {
     wasmTools: language === 'java' ? '1.240.0' : '1.258.3',
     wrapper: { originalEntryPoint: entryPoint, digest: hash('wrapper') } };
   if (language === 'java') Object.assign(payload.build, { language, engine: allowance.engine, javascriptProfile: allowance.javascriptProfile });
-  Object.assign(payload.manifest, { languageProfile: { name: language, version: profile.toolchainVersion }, wasiVersion: profile.wasiVersion,
+  Object.assign(payload.manifest, { engineVersion: profile.wasmtimeVersion, languageProfile: { name: language, version: profile.toolchainVersion }, wasiVersion: profile.wasiVersion,
     imports: language === 'java' ? [...allowance.imports] : ['falcone:host/logging@0.2.0', 'wasi:random/random@0.2.0'] });
   return payload;
 }

@@ -255,7 +255,7 @@ test('bbx-933-functions-external-04: public invoke contract represents external 
   const invokeRoute = catalogRoute('post', INVOCATIONS_PATH);
   const alternatives = invokeOperation.responses['503'].content['application/json'].schema.oneOf;
   assert.deepEqual(alternatives.map(branch => branch.$ref), [
-    '#/components/schemas/KnativeUnavailableError', '#/components/schemas/FunctionWorkerBusyError', '#/components/schemas/FunctionSecretUnavailableError',
+    '#/components/schemas/KnativeUnavailableError', '#/components/schemas/FunctionWorkerBusyError', '#/components/schemas/FunctionSecretUnavailableError', '#/components/schemas/FunctionWorkerEngineUnavailableError',
   ]);
   assert.equal(schema('FunctionWorkerBusyError').properties.code.const, 'busy');
   const unavailableSchemaName = alternatives[0].$ref.split('/').at(-1);

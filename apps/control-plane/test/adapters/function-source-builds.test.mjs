@@ -4,7 +4,7 @@ import { javascriptFixture } from '../../../../tests/support/javascript-componen
 import { managedFixture } from '../../../../tests/support/managed-component.mjs';
 import { goFixture } from '../../../../tests/support/go-component.mjs';
 import { fnFlowInvoke } from '../../flow-function-invoke.mjs';
-import { workerResult, tokenResponse, identity as dispatcher } from '../../../../tests/support/native-dispatch-fixture.mjs';
+import { workerEngineRefusal, workerResult, tokenResponse, identity as dispatcher } from '../../../../tests/support/native-dispatch-fixture.mjs';
 import { FUNCTION_LANGUAGES, languageForBuild } from '../../function-builds/languages.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -90,6 +90,7 @@ async function postResult(url, token, { result, component }) {
 // The source builder reports the current Python imports; the fixture's own are the prebuilt ones.
 function pythonBuild(bytes) {
   const payload = fixture(bytes);
+  payload.manifest.engineVersion = payload.build.wasmtimeVersion = languageForBuild('python').profile.wasmtimeVersion;
   payload.manifest.imports = [...languageForBuild('python').allowance.imports];
   return payload;
 }
@@ -1095,20 +1096,22 @@ postgres('cleanup releases capacity when dependent object deletion is forbidden 
 });
 // ---- Go ---------------------------------------------------------------------------------------------
 // The dispatcher's token issuer and the worker, answering over the global fetch.
-async function withWorker(run) {
+async function withWorker(run, engine) {
   const realFetch = globalThis.fetch;
   const requests = [];
   globalThis.fetch = async (url, options) => {
     if (String(url) === dispatcher.tokenUrl) return tokenResponse();
     const request = JSON.parse(options.body);
     requests.push(request);
+    if (engine && request.projection.engine_version !== engine) return workerEngineRefusal(request);
     return Response.json(workerResult(request, { statusCode: 200, body: { hello: 'world' } }));
   };
   try { await run(requests); } finally { globalThis.fetch = realFetch; }
 }
 
 // The same Function called through the public API and by a step of a flow run.
-async function callBoth(pool, fn, language = languageForBuild('go')) {
+async function callBoth(pool, fn, language = languageForBuild('go'), engine) {
+  const storedBefore = (await pool.query('SELECT record, runtime_manifest FROM function_revisions WHERE function_id=$1 ORDER BY revision_id', [fn])).rows;
   const directory = await mkdtemp(join(tmpdir(), 'flow-source-'));
   try {
     const keys = generateKeyPairSync('ed25519');
@@ -1123,10 +1126,14 @@ async function callBoth(pool, fn, language = languageForBuild('go')) {
     const activations = [];
     const store = { ...fakeStore(pool), insertFnActivation: async (_p, activation) => { activations.push(activation); } };
     const signingKey = generateKeyPairSync('ed25519').privateKey;
-    const shared = { env: nativeEnv, store, nativeExecutionKeySource: { getSigningKey: async () => ({ kid: 'test-key', key: signingKey }) } };
+    let at = Date.now();
+    const unavailable = engine === 'unavailable';
+    const shared = { env: nativeEnv, store, nativeExecutionKeySource: { getSigningKey: async () => ({ kid: 'test-key', key: signingKey }) },
+      ...(unavailable ? { nativeDispatcherOptions: { now: () => at, sleep: async ms => { at += ms; } } } : {}) };
     await withWorker(async requests => {
       const api = await FN_HANDLERS.fnInvoke(context(pool, { ...shared, params: { actionId: fn }, body: { parameters: { name: 'api' } } }));
-      assert.deepEqual([api.statusCode, api.body.status], [202, 'completed'], JSON.stringify(api.body));
+      if (unavailable) assert.deepEqual([api.statusCode, api.body.code, api.body.retryable], [503, 'NATIVE_WORKER_ENGINE_UNAVAILABLE', true]);
+      else assert.deepEqual([api.statusCode, api.body.status], [202, 'completed'], JSON.stringify(api.body));
 
       const rawBody = Buffer.from(JSON.stringify({ operationId: 'op', attemptId: 'attempt', actionId: fn, params: { name: 'flow' } }));
       const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -1139,9 +1146,17 @@ async function callBoth(pool, fn, language = languageForBuild('go')) {
         ? { rows: sql.includes('flow_native_runs') ? [{ flow_id: 'flow-a' }] : [] } : pool.query(sql, args) };
       const flow = await fnFlowInvoke(context(flowPool, { ...shared, identity: null, params: { runId: 'run-a' }, rawBody,
         req: { headers: { authorization: `Bearer ${unsigned}.${sign(null, Buffer.from(unsigned), keys.privateKey).toString('base64url')}` } } }));
-      assert.deepEqual([flow.statusCode, flow.body.status], [200, 'success'], JSON.stringify(flow.body));
+      if (unavailable) assert.deepEqual([flow.statusCode, flow.body.code, flow.body.retryable], [503, 'GW_ADMISSION_UNAVAILABLE', true]);
+      else assert.deepEqual([flow.statusCode, flow.body.status], [200, 'success'], JSON.stringify(flow.body));
 
-      assert.deepEqual(requests.map(request => request.params.name), ['api', 'flow']);
+      const accepted = requests.filter(request => !engine || request.projection.engine_version === engine);
+      assert.deepEqual(accepted.map(request => request.params.name), unavailable ? [] : ['api', 'flow']);
+      for (const name of ['api', 'flow']) {
+        const attempts = requests.filter(request => request.params.name === name);
+        assert.equal(new Set(attempts.map(request => request.activation_id)).size, 1);
+        assert.equal(new Set(attempts.map(request => request.attempt_id)).size, 1);
+        assert.equal(new Set(attempts.map(request => request.deadline)).size, 1);
+      }
       for (const { projection } of requests) {
         assert.deepEqual(projection.language_profile, { name: language.matrixProfile, version: language.profile.toolchainVersion });
         if (language.catalogVersion) assert.equal(projection.base.version, language.catalogVersion);
@@ -1150,9 +1165,21 @@ async function callBoth(pool, fn, language = languageForBuild('go')) {
         assert.equal(projection.imports.includes('wasi:random/random@0.2.0'), language.builderLanguage !== 'java');
       }
       assert.deepEqual(activations.map(activation => activation.backend), ['native', 'native']);
-    });
+    }, engine);
+    assert.deepEqual((await pool.query('SELECT record, runtime_manifest FROM function_revisions WHERE function_id=$1 ORDER BY revision_id', [fn])).rows, storedBefore);
   } finally { await rm(directory, { recursive: true, force: true }); }
 }
+
+postgres('engine negotiation exhaustion is a retryable direct refusal and a not-sent flow step', async pool => {
+  const kube = fakeKube();
+  const upload = await uploadServer(pool);
+  try {
+    const language = languageForBuild('go');
+    const build = await queuedBuild(pool, kube, upload, language, language.starterExample, 'engine-unavailable');
+    assert.equal((await build.answer(build.output())).status, 200);
+    await callBoth(pool, build.resourceId, language, 'unavailable');
+  } finally { await upload.close(); }
+});
 
 for (const name of ['go', 'java', 'dotnet']) {
   const language = languageForBuild(name);
@@ -1321,7 +1348,7 @@ for (const environment of [{}, { COLOR: 'blue' }]) {
 }
 
 for (const language of FUNCTION_LANGUAGES) {
-  postgres(`${language.builderLanguage} uploads revision 17 and 18 components with every supported helper combination`, async pool => {
+  postgres(`${language.builderLanguage} uploads revision 18 and 19 components with every supported helper combination`, async pool => {
     const kube = fakeKube();
     const upload = await uploadServer(pool);
     const runner = newRunner(pool, kube);
@@ -1340,6 +1367,7 @@ for (const language of FUNCTION_LANGUAGES) {
           const name = kube.jobs().map(job => job.metadata.name).find(name => !seen.has(name));
           seen.add(name);
           const output = builderOutput(kube, name);
+          output.result.manifest.engineVersion = output.result.build.wasmtimeVersion = allowance === language.previousAllowance ? '49.0.5' : '48.0.12';
           if (language.builderLanguage === 'python') output.result.build.compilerImage = allowance.compiler.image;
           else output.result.build.compiler = structuredClone(allowance.compiler);
           output.result.manifest.imports = http || secrets ? [...allowance.sourceImports,
@@ -1349,6 +1377,8 @@ for (const language of FUNCTION_LANGUAGES) {
           assert.equal(answer.status, 200, JSON.stringify(answer.body));
           kube.end(name, 'Complete');
           const { rows } = await pool.query('SELECT runtime_manifest FROM function_revisions WHERE function_id=$1', [created.body.resourceId]);
+          const evidence = JSON.parse((await upload.objects.get(rows[0].runtime_manifest.provenance.ref.slice('artifact://'.length))).toString());
+          assert.equal(evidence.allowance.sourceCommit, allowance === language.previousAllowance ? '7714a6b4165906851058119b96972d2eea117f0c' : '1c2bfb121f88f546e100cd5a5bfe654d1e0dc7ff');
           assert.equal(rows[0].runtime_manifest.budgets.maxHostCalls, 1024 + (http ? 20 : 0) + (secrets ? 16 : 0));
           assert.ok(rows[0].runtime_manifest.grants.every(grant => grant.interface !== 'falcone:host/clock@0.2.0'));
         }
@@ -1356,6 +1386,24 @@ for (const language of FUNCTION_LANGUAGES) {
     } finally { await upload.close(); }
   });
 }
+
+for (const language of FUNCTION_LANGUAGES) postgres(`${language.builderLanguage} refuses mismatched builder and manifest engines`, async pool => {
+  const kube = fakeKube();
+  const upload = await uploadServer(pool);
+  try {
+    for (const [buildEngine, manifestEngine] of [['49.0.5', '48.0.12'], ['48.0.12', '49.0.5']]) {
+      const python = language.builderLanguage === 'python';
+      const build = await queuedBuild(pool, kube, upload, python ? { ...language, entryPoint: 'handle' } : language,
+        python ? source : language.starterExample, `mixed-${buildEngine}`);
+      const output = build.output();
+      output.result.build.wasmtimeVersion = buildEngine;
+      output.result.manifest.engineVersion = manifestEngine;
+      const answer = await build.answer(output);
+      assert.deepEqual([answer.status, answer.body.code], [422, 'TOOLCHAIN_MISMATCH']);
+      assert.equal(await manifestOf(pool, build.resourceId), undefined);
+    }
+  } finally { await upload.close(); }
+});
 
 // ---- Go, Java and .NET capabilities ------------------------------------------------------------------
 const HELPER_SOURCES = {
@@ -1410,23 +1458,24 @@ for (const name of ['go', 'java', 'dotnet']) {
     } finally { await upload.close(); }
   });
 
-  postgres(`${name} refuses one import too many and a helper import with the previous compiler record`, async pool => {
+  postgres(`${name} refuses one import too many and a mixed builder engine pair`, async pool => {
     const kube = fakeKube();
     const upload = await uploadServer(pool);
     try {
       let sequence = 0;
-      const refused = async (compiler, imports) => {
+      const refused = async (compiler, imports, mixed = false) => {
         const build = await queuedBuild(pool, kube, upload, language, HELPER_SOURCES[name], `${name}-refused-${++sequence}`);
         const output = build.output();
         output.result.build.compiler = structuredClone(compiler);
         output.result.manifest.imports = imports;
+        if (mixed) output.result.build.wasmtimeVersion = '49.0.5';
         const answer = await build.answer(output);
-        assert.deepEqual([answer.status, answer.body.code], [422, 'UNSUPPORTED_IMPORTS'], JSON.stringify(imports));
+        assert.deepEqual([answer.status, answer.body.code], [422, mixed ? 'TOOLCHAIN_MISMATCH' : 'UNSUPPORTED_IMPORTS'], JSON.stringify(imports));
         assert.equal(await manifestOf(pool, build.resourceId), undefined);
       };
       for (const [http, secrets] of HELPER_FORMS.slice(1)) {
         await refused(language.allowance.compiler, [...helperImportList(language.allowance, http, secrets), 'falcone:host/storage@0.2.0']);
-        await refused(language.previousAllowance.compiler, helperImportList(language.allowance, http, secrets));
+        await refused(language.previousAllowance.compiler, helperImportList(language.allowance, http, secrets), true);
       }
       await refused(language.previousAllowance.compiler, ['falcone:host/logging@0.2.0', 'falcone:host/http@0.2.0']);
     } finally { await upload.close(); }
@@ -1515,6 +1564,7 @@ postgres('a version built with revision 15 is still called and rolled back to', 
       const build = await queuedBuild(pool, kube, upload, language, code, actionName, actionId);
       const output = build.output();
       output.result.build.compiler = structuredClone(retired.compiler);
+      output.result.build.wasmtimeVersion = output.result.manifest.engineVersion = '49.0.5';
       return { ...build, reply: await build.answer(output) };
     };
     let first;
@@ -1526,7 +1576,7 @@ postgres('a version built with revision 15 is still called and rolled back to', 
     const scope = { tenant_id: TENANT, workspace_id: 'w1', function_id: fn };
     const read = async () => (await createActiveRevisionBinding(pool).read(scope)).revision_id;
     const old = await read();
-    await callBoth(pool, fn, language);
+    await callBoth(pool, fn, language, '48.0.12');
 
     // The pair is no longer accepted for an upload.
     const again = await publishRetired('retired-again', undefined, language.starterExample);
@@ -1538,6 +1588,7 @@ postgres('a version built with revision 15 is still called and rolled back to', 
     Object.assign(output.result.manifest, { artifactDigest: `sha256:${createHash('sha256').update(componentFor(2)).digest('hex')}` });
     assert.equal((await second.answer(output)).status, 200);
     assert.notEqual(await read(), old);
+    await callBoth(pool, fn, language, '49.0.5');
 
     const current = await fakeStore(pool).getFnAction(pool, fn, TENANT);
     const target = { ...current, version_id: 'fnv_old', version_number: 1, status: 'retained', source_code: language.starterExample, plain_settings: {} };
@@ -1555,7 +1606,7 @@ postgres('a version built with revision 15 is still called and rolled back to', 
     const answer = await postResult(`${upload.url}/v1/internal/function-builds/${rollback.body.buildId}/result`,
       kube.objects.get(`secrets/fn-builds/${job}`).stringData.token, builderOutput(kube, job));
     assert.equal(answer.status, 200, JSON.stringify(answer.body));
-    await callBoth(pool, fn, language);
+    await callBoth(pool, fn, language, '48.0.12');
     // The retained revision itself stays readable.
     assert.ok(await createRevisionRuntimeReader(pool)(scope, old));
   } finally { await upload.close(); }

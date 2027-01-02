@@ -1137,6 +1137,9 @@ async function fnInvoke(ctx) {
   const outcome = await runAuthorizedFunction(ctx, r, { params: invocationInput(ctx.body), caller });
   if (outcome.refusal) return outcome.refusal;
   const { activationId, run, startedAt } = outcome;
+  if (outcome.backend === 'native' && run.notDispatched && run.result?.code === 'NATIVE_WORKER_ENGINE_UNAVAILABLE') {
+    return { ...invokeRefusal(ctx, r, 'engine'), headers: { 'Retry-After': '1' } };
+  }
   if (outcome.backend === 'native' && run.notDispatched && run.result?.code === 'busy') {
     return { ...invokeRefusal(ctx, r, 'busy'), headers: { 'Retry-After': '1' } };
   }

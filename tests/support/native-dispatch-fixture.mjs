@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { validateNativeResult } from '../../apps/control-plane/serverless-native-dispatch.mjs';
 const fixture = JSON.parse(readFileSync(new URL('../../docs/contracts/serverless/dispatch-envelope/fixtures/wasm.internal.json', import.meta.url)));
 export function nativeFixture() {
   const f = structuredClone(fixture);
@@ -28,3 +29,12 @@ export const makeToken = (claims = {}) => ['{"alg":"none"}', JSON.stringify({ is
   .map(part => Buffer.from(part).toString('base64url')).join('.') + '.sig';
 export const testToken = makeToken();
 export const tokenResponse = (claims) => Response.json({ access_token: claims ? makeToken(claims) : testToken, token_type: 'Bearer', expires_in: 60 });
+
+// Worker request.failure envelope: identity echoes the request, including a refused engine.
+export function workerEngineRefusal(request, httpStatus = 400, code = 'invalid_request') {
+  const envelope = { ...workerResult(request), status: 'failure', class: 'non_retryable',
+    result: { status: 400, code, message: 'Wrong engine',
+      detail: { reason: 'engine_version_mismatch' }, retryable: false } };
+  validateNativeResult(envelope, request);
+  return Response.json(envelope, { status: httpStatus });
+}

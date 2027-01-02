@@ -44,7 +44,7 @@ test('knative-contract-02: every Function Knative mutation publishes disabled/un
     const response = operation.responses['503'].content['application/json'].schema;
     if (operation === functions.paths['/v1/functions/actions/{resourceId}/invocations'].post) {
       assert.deepEqual(response.oneOf.map(branch => branch.$ref), [
-        '#/components/schemas/KnativeUnavailableError', '#/components/schemas/FunctionWorkerBusyError', '#/components/schemas/FunctionSecretUnavailableError',
+        '#/components/schemas/KnativeUnavailableError', '#/components/schemas/FunctionWorkerBusyError', '#/components/schemas/FunctionSecretUnavailableError', '#/components/schemas/FunctionWorkerEngineUnavailableError',
       ]);
     } else assert.equal(response.$ref, '#/components/schemas/KnativeUnavailableError');
   }
