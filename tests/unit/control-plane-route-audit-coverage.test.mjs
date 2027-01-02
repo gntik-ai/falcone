@@ -33,7 +33,6 @@ const legacyTypes = {
   "rotateDatabaseCredential": "workspace.database.credential.rotate",
   "registerFunction": "workspace.function.register",
   "iamCreateUser": "iam.user.create",
-  "iamDeleteUser": "iam.user.delete",
   "iamSetUserStatus": "iam.user.status",
   "iamCreateRole": "iam.role.create",
   "iamCreateGroup": "iam.group.create",
@@ -51,8 +50,8 @@ const legacyTypes = {
   "fnRollback": "workspace.function.rollback",
   "fnActivationRerun": "workspace.function.activation.rerun"
 };
-test('#971: all 37 legacy handler mappings retain their exact action types', () => {
-  assert.equal(Object.keys(legacyTypes).length, 37);
+test('#971: all 36 legacy handler mappings retain their exact action types', () => {
+  assert.equal(Object.keys(legacyTypes).length, 36);
   for (const [handler, type] of Object.entries(legacyTypes)) {
     const matching = routes.filter((route) => route.localHandler === handler);
     assert.ok(matching.length, handler);
@@ -97,17 +96,17 @@ test('#971: every string type has an explicit schema category, including seven l
   }
 });
 
-test('#971: exemptions are exactly the 13 D1 routes plus the builder upload, which a one-time build token authenticates', () => {
+test('#971: exemptions are exactly the 13 D1 routes plus the builder upload, which a one-time build token authenticates, and the approver check', () => {
   assert.deepEqual(routes.filter((route) => route.audit?.exempt).map((route) => route.localHandler).sort(), [
     'storagePutObject', 'storageDeleteObject', 'storagePresignObject', 'storageMultipartInitiate',
     'storageMultipartUploadPart', 'storageMultipartComplete', 'storageMultipartAbort',
-    'eventsWorkspaceTopicPublish', 'eventsTopicPublish', 'login', 'signup', 'refresh', 'logout', 'fnBuildUpload'
+    'eventsWorkspaceTopicPublish', 'eventsTopicPublish', 'login', 'signup', 'refresh', 'logout', 'fnBuildUpload', 'approvalOrphaned'
   ].sort());
 });
 
 test('#971: self-recorded routes name a recorder present in their source', () => {
   const self = routes.filter((route) => route.audit?.self);
-  assert.equal(self.length, 12);
+  assert.equal(self.length, 13);
   for (const route of self) {
     let file, recorder;
     if (route.module) {
@@ -124,6 +123,12 @@ test('#971: self-recorded routes name a recorder present in their source', () =>
       recorder = /await recordScopeDenial\(/;
       assert.match(readFileSync(new URL('../../apps/control-plane/audit-writer.mjs', import.meta.url), 'utf8'), /INSERT INTO scope_enforcement_denials/);
       assert.match(route.audit.self, /scope_enforcement_denials/);
+    } else if (route.localHandler === 'iamDeleteUser') {
+      // The handler delegates to the deletion, which writes its one entry with the record it completes (#2535).
+      assert.match(route.audit.self, /tenant-user-handlers/);
+      assert.match(readFileSync(new URL('../../apps/control-plane/tenant-user-handlers.mjs', import.meta.url), 'utf8'),
+        /actionType: 'iam\.user\.delete'/);
+      continue;
     } else if (['putWorkspaceAccess', 'deleteWorkspaceAccess'].includes(route.localHandler)) {
       const source = readFileSync(new URL('../../apps/control-plane/tenant-user-handlers.mjs', import.meta.url), 'utf8');
       assert.match(route.audit.self, /recordAuditEvent/);

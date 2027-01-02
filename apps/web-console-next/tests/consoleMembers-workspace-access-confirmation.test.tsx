@@ -38,6 +38,8 @@ test.each(['grant', 'remove', 'remove without role', 'remove without workspace']
       membershipLoads++
       return Response.json({ items: [{ id: users[0].userId, workspaceId: granted && action !== 'remove without workspace' ? workspaceId : null, workspaceRole: granted && action !== 'remove without role' ? 'workspace_viewer' : null }] })
     },
+    // Only a bound user is looked up before the removal.
+    ...(removing && action !== 'remove without workspace' ? { [`GET /v1/iam/realms/synthetic-realm/users/${users[0].userId}?view=deletion-preview`]: { lastAdministratorOfWorkspace: null } } : {}),
     [`${removing ? 'DELETE' : 'PUT'} ${accessPath}`]: () => { granted = !removing; return Response.json({}, { status: 200 }) },
   })
   render(<MemoryRouter><ConsoleMembersPage /></MemoryRouter>)
@@ -46,6 +48,7 @@ test.each(['grant', 'remove', 'remove without role', 'remove without workspace']
     await chooseOption(screen.getByRole('combobox', { name: en.workspaceRole }), en.workspaceRoles.workspace_admin)
     fireEvent.click(screen.getByRole('button', { name: en.cancel }))
     fireEvent.click(screen.getByRole('button', { name: en.removeWorkspaceAccessNamed.replace('{user}', users[0].username) }))
+    await waitFor(() => expect(screen.getByRole('button', { name: en.confirmRemoval })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: en.confirmRemoval }))
   } else {
     await chooseOption(screen.getByRole('combobox', { name: en.workspace }), workspace.displayName)

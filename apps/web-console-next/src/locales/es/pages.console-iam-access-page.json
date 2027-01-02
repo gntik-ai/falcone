@@ -56,6 +56,8 @@
       "confirm": "No se pudo completar la operación."
     },
     "codes": {
+      "USER_DELETE_SELF": "No puede eliminar su propia cuenta.",
+      "LAST_TENANT_ADMIN": "Es la última persona administradora de la organización. Dé antes el rol a otra persona.",
       "IAM_ASSIGN_ROLE_FAILED": "No se pudo actualizar el acceso IAM. Inténtalo de nuevo o contacta con soporte si el problema continúa.",
       "IAM_REMOVE_ROLE_FAILED": "No se pudo actualizar el acceso IAM. Inténtalo de nuevo o contacta con soporte si el problema continúa.",
       "IAM_GROUP_ADD_FAILED": "No se pudo actualizar el acceso IAM. Inténtalo de nuevo o contacta con soporte si el problema continúa.",

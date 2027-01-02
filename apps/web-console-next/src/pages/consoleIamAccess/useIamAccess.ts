@@ -252,7 +252,9 @@ export function useIamAccess(realm: string, notify: Notify) {
       if (!mounted.current) return
       const failure = failureOf(cause)
       const fixed = statusKey(failure.status)
-      const key = fixed ?? errorKey({ status: failure.status }, 'confirm')
+      // A refused deletion says why; other failures keep the status wording.
+      const refused = failure.code === 'USER_DELETE_SELF' || failure.code === 'LAST_TENANT_ADMIN'
+      const key = fixed ?? errorKey(refused ? failure : { status: failure.status }, 'confirm')
       setConfirm((latest) => (latest ? { ...latest, pending: false, error: key } : latest))
     }
   }

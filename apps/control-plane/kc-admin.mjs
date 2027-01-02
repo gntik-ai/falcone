@@ -478,6 +478,26 @@ export const kcAdmin = {
   },
   async deleteUser(realm, userId) { try { await kc('DELETE', `/realms/${encodeURIComponent(realm)}/users/${encodeURIComponent(userId)}`); } catch (e) { if (e.kcStatus !== 404) throw e; } },
 
+  // Every direct holder of a realm role, with attributes. A role the realm does not have has none.
+  async listRealmRoleUsers(realm, roleName) {
+    const users = [];
+    const size = 100;
+    for (let first = 0; ; first += size) {
+      let page;
+      try {
+        page = (await kc('GET', `/realms/${encodeURIComponent(realm)}/roles/${encodeURIComponent(roleName)}/users?first=${first}&max=${size}&briefRepresentation=false`)).json ?? [];
+      } catch (e) { if (e.kcStatus === 404) return users; throw e; }
+      users.push(...page);
+      if (page.length < size) return users;
+    }
+  },
+  async findUsersByUsername(realm, username) {
+    return (await kc('GET', `/realms/${encodeURIComponent(realm)}/users?username=${encodeURIComponent(username)}&exact=true`)).json ?? [];
+  },
+  async getAccessTokenLifespan(realm) {
+    return (await kc('GET', `/realms/${encodeURIComponent(realm)}`)).json?.accessTokenLifespan ?? null;
+  },
+
   // ---- clients (service accounts = confidential client w/ service account) ----
   async findClient(realm, clientId) {
     const list = (await kc('GET', `/realms/${encodeURIComponent(realm)}/clients?clientId=${encodeURIComponent(clientId)}`)).json ?? [];

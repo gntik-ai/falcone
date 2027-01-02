@@ -139,3 +139,192 @@ async function changeWorkspaceAccess(ctx, remove) {
     return err(502, restored.some(result => result.status === 'rejected') ? 'WORKSPACE_ACCESS_ROLLBACK_FAILED' : 'WORKSPACE_ACCESS_FAILED', safeKeycloakAdminMessage(error));
   }
 }
+
+// ---- user deletion (#2535) --------------------------------------------------------------------
+// The caller has already been authorized for the realm; `tenant` is null for the platform realm.
+const TENANT_ADMIN_ROLES = ['tenant_owner', 'tenant_admin'];
+const WORKSPACE_ADMIN_ROLES = ['workspace_owner', 'workspace_admin'];
+// Tolerance of the token verifier (jwt-trust-policy `clockToleranceSec`), added to the realm's
+// access token lifespan: how long an already issued token keeps working.
+const TOKEN_CLOCK_TOLERANCE_SECONDS = 60;
+const ADMINISTRATOR_SCAN_PAGE = 100;
+
+const userNotFound = () => err(404, 'USER_NOT_FOUND', 'User not found');
+const isServiceAccountUser = user => Boolean(user.serviceAccountClientId)
+  || Boolean(user.username?.startsWith('service-account-'));
+const countsAsAdministrator = user => user.enabled !== false && !isServiceAccountUser(user);
+const roleNames = async (kc, realm, userId) => (await (kc.listEffectiveRealmRoles ?? kc.listUserRealmRoles).call(kc, realm, userId))
+  .map(role => role.name);
+
+async function findUser(kc, realm, userId) {
+  try { return await kc.getUser(realm, userId) ?? null; }
+  catch (error) { if (Number(error?.kcStatus) === 404) return null; throw error; }
+}
+
+// Whether anybody else who counts holds one of the roles, directly or through a group or a composite
+// role. Keycloak's role-members lookup lists direct mappings only, so it is just the quick answer:
+// without one, each remaining candidate's effective roles are read until a holder is found.
+async function hasOtherAdministrator(kc, realm, userId, roles, matches = () => true) {
+  const candidate = other => other.id !== userId && countsAsAdministrator(other) && matches(other);
+  for (const role of roles) if ((await kc.listRealmRoleUsers(realm, role)).some(candidate)) return true;
+  const holds = async other => {
+    try { return (await roleNames(kc, realm, other.id)).some(name => roles.includes(name)); }
+    catch (error) { if (Number(error?.kcStatus) === 404) return false; throw error; }
+  };
+  for (let first = 0; ; first += ADMINISTRATOR_SCAN_PAGE) {
+    const page = await kc.listUsers(realm, { first, max: ADMINISTRATOR_SCAN_PAGE });
+    const candidates = page.filter(candidate);
+    for (let offset = 0; offset < candidates.length; offset += ROLE_READ_CONCURRENCY) {
+      if ((await Promise.all(candidates.slice(offset, offset + ROLE_READ_CONCURRENCY).map(holds))).includes(true)) return true;
+    }
+    if (page.length < ADMINISTRATOR_SCAN_PAGE) return false;
+  }
+}
+
+async function isLastTenantAdministrator(kc, realm, user, roles) {
+  if (!countsAsAdministrator(user) || !roles.some(role => TENANT_ADMIN_ROLES.includes(role))) return false;
+  return !await hasOtherAdministrator(kc, realm, user.id, TENANT_ADMIN_ROLES);
+}
+
+// The workspace this user is the only administrator of, or null.
+// Decision on #2535 (2 January 2027): a warning with the workspace's name, never a refusal, both when
+// deleting the user and when removing their workspace access; a tenant administrator can give the role
+// to somebody else. Only the last administrator of a tenant is refused.
+async function soleAdministeredWorkspace(kc, pool, st, tenant, user, roles) {
+  const workspaceId = attribute(user.attributes?.workspace_id);
+  if (!workspaceId || !countsAsAdministrator(user) || !roles.some(role => WORKSPACE_ADMIN_ROLES.includes(role))) return null;
+  const bound = other => attribute(other.attributes?.workspace_id) === workspaceId;
+  if (await hasOtherAdministrator(kc, tenant.iam_realm, user.id, WORKSPACE_ADMIN_ROLES, bound)) return null;
+  const workspace = await st.getWorkspaceInTenant(pool, tenant.id, workspaceId);
+  return workspace ? { workspaceId, name: workspace.display_name ?? workspace.slug ?? workspaceId } : null;
+}
+
+// API keys do not record who created them, so only service accounts can be listed.
+async function serviceAccountsMadeBy(pool, tenantId, userId) {
+  const { rows } = await pool.query(
+    `SELECT s.id, s.workspace_id, s.display_name, s.kc_client_id, w.display_name AS workspace_name
+       FROM service_accounts s LEFT JOIN workspaces w ON w.id = s.workspace_id
+      WHERE s.tenant_id = $1 AND s.created_by = $2 ORDER BY s.created_at, s.id`,
+    [tenantId, userId]);
+  return rows.map(row => ({
+    serviceAccountId: row.id, name: row.display_name ?? row.kc_client_id ?? row.id,
+    workspaceId: row.workspace_id, workspaceName: row.workspace_name ?? row.workspace_id,
+  }));
+}
+
+const deletionRecord = async (db, realm, userId) => (await db.query(
+  'SELECT actor_id, tenant_id, completed_at FROM user_deletions WHERE realm = $1 AND user_id = $2', [realm, userId])).rows[0] ?? null;
+
+// GET /v1/iam/realms/{realmId}/users/{userId}?view=deletion-preview
+export async function userDeletionPreview(ctx, { realm, tenant }) {
+  const st = ctx.store ?? store, kc = ctx.kcAdmin ?? kcAdmin;
+  const userId = ctx.params.userId;
+  try {
+    const user = await findUser(kc, realm, userId);
+    const record = user ? null : await deletionRecord(ctx.pool, realm, userId);
+    if (!user && !record) return userNotFound();
+    const serviceAccounts = tenant ? await serviceAccountsMadeBy(ctx.pool, tenant.id, userId) : [];
+    let lifespan = null;
+    try { lifespan = await kc.getAccessTokenLifespan(realm); } catch { /* reported below */ }
+    // Never state a bound that was not read: the realm's lifespan may be longer than any default.
+    if (!(lifespan > 0)) return err(502, 'TOKEN_LIFETIME_UNAVAILABLE', 'The access token lifetime could not be read; please retry');
+    const shared = {
+      userId, realmId: realm, serviceAccounts, apiKeyCreatorRecorded: false,
+      tokenValiditySeconds: lifespan + TOKEN_CLOCK_TOLERANCE_SECONDS,
+    };
+    if (!user) return ok(200, { ...shared, deleted: true });
+    const roles = await roleNames(kc, realm, userId);
+    const workspaceId = attribute(user.attributes?.workspace_id) ?? null;
+    const workspace = tenant && workspaceId ? await st.getWorkspaceInTenant(ctx.pool, tenant.id, workspaceId) : null;
+    let refusal = null;
+    if (userId === ctx.identity?.sub) refusal = 'USER_DELETE_SELF';
+    else if (tenant && await isLastTenantAdministrator(kc, realm, user, roles)) refusal = 'LAST_TENANT_ADMIN';
+    return ok(200, {
+      ...shared, deleted: false, username: user.username, refusal,
+      tenantName: tenant?.display_name ?? null,
+      roles: roles.filter(name => name && !name.startsWith('default-roles')),
+      workspace: workspaceId ? { workspaceId, name: workspace?.display_name ?? workspaceId } : null,
+      lastAdministratorOfWorkspace: tenant ? await soleAdministeredWorkspace(kc, ctx.pool, st, tenant, user, roles) : null,
+    });
+  } catch (error) {
+    return err(502, 'IAM_GET_USER_FAILED', safeKeycloakAdminMessage(error));
+  }
+}
+
+// One deletion per realm at a time, across replicas: two deletions at once must not remove both
+// administrators. The session lock and every statement use one connection.
+const deletions = new Map();
+async function serializedPerRealm(pool, realm, run) {
+  const previous = deletions.get(realm) ?? Promise.resolve();
+  const pending = previous.catch(() => {}).then(async () => {
+    if (typeof pool?.connect !== 'function') return run(pool);
+    const client = await pool.connect();
+    let locked = false;
+    try {
+      await client.query('SELECT pg_advisory_lock(hashtext($1)::int8)', [`user-delete:${realm}`]);
+      locked = true;
+      return await run(client);
+    } finally {
+      let discard;
+      if (locked) {
+        try { await client.query('SELECT pg_advisory_unlock(hashtext($1)::int8)', [`user-delete:${realm}`]); }
+        catch (error) { discard = error; } // closing the connection releases the lock
+      }
+      client.release(discard);
+    }
+  });
+  deletions.set(realm, pending);
+  try { return await pending; }
+  finally { if (deletions.get(realm) === pending) deletions.delete(realm); }
+}
+
+// Marks the deletion complete and writes its audit entry in one transaction, once.
+async function completeDeletion(db, ctx, realm, userId) {
+  await db.query('BEGIN');
+  try {
+    const { rows } = await db.query(
+      `UPDATE user_deletions SET completed_at = NOW()
+        WHERE realm = $1 AND user_id = $2 AND completed_at IS NULL RETURNING actor_id, tenant_id`, [realm, userId]);
+    if (rows[0]) {
+      await (ctx.recordAuditEventInTransaction ?? recordAuditEventInTransaction)(db, {
+        actionType: 'iam.user.delete', actorId: rows[0].actor_id, tenantId: rows[0].tenant_id ?? null,
+        correlationId: ctx.callerContext?.correlationId, newState: { userId, realmId: realm },
+      });
+    }
+    await db.query('COMMIT');
+  } catch (error) {
+    try { await db.query('ROLLBACK'); } catch { /* preserve the write error */ }
+    throw error;
+  }
+}
+
+// DELETE /v1/iam/realms/{realmId}/users/{userId}
+export async function deleteRealmUser(ctx, { realm, tenant }) {
+  const kc = ctx.kcAdmin ?? kcAdmin;
+  const userId = ctx.params.userId;
+  if (userId === ctx.identity?.sub) return err(409, 'USER_DELETE_SELF', 'You cannot delete your own account');
+  const deleted = () => ok(200, { userId, realmId: realm, deleted: true });
+  try {
+    return await serializedPerRealm(ctx.pool, realm, async db => {
+      const user = await findUser(kc, realm, userId);
+      if (!user) {
+        // Gone already: succeed only if this route removed it, and finish its audit entry.
+        if (!await deletionRecord(db, realm, userId)) return userNotFound();
+        await completeDeletion(db, ctx, realm, userId);
+        return deleted();
+      }
+      if (tenant && await isLastTenantAdministrator(kc, realm, user, await roleNames(kc, realm, userId))) {
+        return err(409, 'LAST_TENANT_ADMIN', 'The last administrator of the organization cannot be deleted');
+      }
+      await db.query(
+        `INSERT INTO user_deletions (realm, user_id, tenant_id, actor_id) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (realm, user_id) DO UPDATE SET actor_id = EXCLUDED.actor_id WHERE user_deletions.completed_at IS NULL`,
+        [realm, userId, tenant?.id ?? null, ctx.identity?.sub ?? 'unknown']);
+      await kc.deleteUser(realm, userId);
+      await completeDeletion(db, ctx, realm, userId);
+      return deleted();
+    });
+  } catch (error) {
+    return err(502, 'DELETE_USER_FAILED', safeKeycloakAdminMessage(error));
+  }
+}

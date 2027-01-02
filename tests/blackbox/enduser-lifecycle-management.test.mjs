@@ -14,7 +14,8 @@
  *
  * bbx-567-01: owner of the realm's tenant can delete an end-user (calls KC delete)
  * bbx-567-02: owner can disable an end-user (status → enabled:false via KC)
- * bbx-567-03: a DIFFERENT tenant's owner is denied (403, no KC call) — no cross-tenant
+ * bbx-567-03: a DIFFERENT tenant's owner is denied (no KC call) — no cross-tenant; a deletion
+ *             answers 404, like a user that does not exist (#2535)
  * bbx-567-04: superadmin may manage any realm
  * bbx-567-05: status PATCH with no enabled/state → 400 (before any KC call)
  */
@@ -42,6 +43,8 @@ function fakeKc() {
   const calls = [];
   return {
     calls,
+    getUser: async (realm, userId) => ({ id: userId, username: 'end-user', enabled: true }),
+    listUserRealmRoles: async () => [],
     deleteUser: async (realm, userId) => { calls.push(['deleteUser', realm, userId]); },
     setUserEnabled: async (realm, userId, enabled) => { calls.push(['setUserEnabled', realm, userId, enabled]); },
   };
@@ -75,7 +78,8 @@ test('bbx-567-02: realm owner disables an end-user', async () => {
 test('bbx-567-03: a different tenant owner is denied (no cross-tenant)', async () => {
   const kc = fakeKc();
   const del = await HANDLERS.iamDeleteUser(ctx(globexOwner, { kc }));
-  assert.equal(del.statusCode, 403);
+  assert.equal(del.statusCode, 404);
+  assert.equal(del.body.code, 'USER_NOT_FOUND');
   const status = await HANDLERS.iamSetUserStatus(ctx(globexOwner, { kc, body: { enabled: false } }));
   assert.equal(status.statusCode, 403);
   assert.equal(kc.calls.length, 0, 'must not reach Keycloak on a cross-tenant attempt');

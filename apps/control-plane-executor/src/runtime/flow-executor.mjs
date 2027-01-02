@@ -796,6 +796,7 @@ export function createFlowExecutor({
   temporalClient,
   taskTypeCatalog,
   readApprovalRoles,
+  readApprovalOverride,
   resolveSubFlow,
   // Per-tenant/workspace quota gate (change: add-flows-tenancy-isolation-limits). When absent the
   // flows API is unmetered (no-DB black-box default); production injects a gate backed by the
@@ -1300,7 +1301,7 @@ export function createFlowExecutor({
     if (!nodeId && !pinned.definition.nodes?.some(node => node.type === 'approval' && node.approvers !== undefined)) return { canDecide: true, matchedApprover: null };
     const node = pinned.definition.nodes?.find(node => node.id === nodeId && node.type === 'approval');
     if (!node) throw clientError('Unknown approval step', 422, 'UNKNOWN_SIGNAL');
-    const matchedApprover = await matchApprover(node, identity, readApprovalRoles, authorization);
+    const matchedApprover = await matchApprover(node, identity, readApprovalRoles, authorization, readApprovalOverride);
     return { approvers: node.approvers, matchedApprover, canDecide: true };
   }
 
@@ -1674,7 +1675,7 @@ export function createFlowExecutor({
         const node = pinned.definition.nodes?.find(node => node.id === params.nodeId && node.type === 'approval');
         if (!node) return { canDecide: false };
         try {
-          await matchApprover(node, params.identity, readApprovalRoles, params.authorization);
+          await matchApprover(node, params.identity, readApprovalRoles, params.authorization, readApprovalOverride);
           return { approvers: node.approvers, canDecide: true };
         }
         catch (error) {

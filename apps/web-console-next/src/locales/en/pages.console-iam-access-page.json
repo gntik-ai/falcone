@@ -56,6 +56,8 @@
       "confirm": "The operation could not be completed."
     },
     "codes": {
+      "USER_DELETE_SELF": "You cannot delete your own account.",
+      "LAST_TENANT_ADMIN": "This is the last administrator of the organization. Give somebody else the role first.",
       "IAM_ASSIGN_ROLE_FAILED": "IAM access could not be updated. Try again, or contact support if the problem continues.",
       "IAM_REMOVE_ROLE_FAILED": "IAM access could not be updated. Try again, or contact support if the problem continues.",
       "IAM_GROUP_ADD_FAILED": "IAM access could not be updated. Try again, or contact support if the problem continues.",
