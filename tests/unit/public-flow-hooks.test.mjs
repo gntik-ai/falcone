@@ -97,11 +97,29 @@ async function fixture(t) {
       'x-falcone-signature': createHmac('sha256', secret).update(`${timestamp}.`).update(body).digest('hex'),
       ...(delivery === undefined ? {} : { 'x-falcone-delivery': delivery }), ...extra } };
   }
+  function signedV2(secret, body = '{"message":"private input"}', delivery = 'delivery-1') {
+    const request = signed(secret, body, delivery);
+    request.headers['x-falcone-signature-v2'] = createHmac('sha256', secret)
+      .update(`${request.headers['x-falcone-timestamp']}.${delivery}.`).update(body).digest('hex');
+    delete request.headers['x-falcone-signature'];
+    return request;
+  }
   async function post(address, request, pod = 0) {
     const response = await fetch(base(pod) + address, { method: 'POST', ...request });
     return { status: response.status, body: await response.json(), retryAfter: response.headers.get('retry-after') };
   }
-  return { pools, stores, executors, hooks, identity, publish, signed, post, base, runs, calls, audits, logs,
+  async function restartPod(index) {
+    await new Promise(resolve => servers[index].close(resolve));
+    const pool = new pg.Pool({ connectionString: databaseUrl, max: 4, options: `-c search_path=${schema},public` });
+    pools.push(pool);
+    hooks[index] = createPublicFlowHooks({ pool, now,
+      prepare: params => executors[index].prepareWebhookStart(params, backend),
+      send: prepared => backend.sendWebhookStart(prepared, params => executors[index].startTriggeredExecution(params)),
+      accept: (prepared, receipt) => executors[index].acceptWebhookStart(prepared, receipt, backend) });
+    servers[index] = createControlPlaneServer({ registry: {}, publicFlowHooks: hooks[index], logger: { error: (...args) => logs.push(args) } });
+    await new Promise(resolve => servers[index].listen(0, '127.0.0.1', resolve));
+  }
+  return { restartPod, pools, stores, executors, hooks, identity, publish, signed, signedV2, post, base, runs, calls, audits, logs,
     now, advance: ms => { clock += ms; }, mode: value => { mode = value; }, quotaCalls: () => quotaCalls };
 }
 
@@ -191,8 +209,8 @@ pgTest('Missing delivery headers use timestamp and body hashes; persisted reques
 
 pgTest('PostgreSQL limits accepted starts per trigger and refused attempts per address, with Retry-After', async t => {
   const f = await fixture(t), hook = (await f.publish()).triggers.webhooks[0];
-  for (let i = 0; i < 60; i++) assert.equal((await f.post(hook.address, f.signed(hook.secret, undefined, `delivery-${i}`), i % 2)).status, 202);
-  const limited = await f.post(hook.address, f.signed(hook.secret, undefined, 'over-limit'));
+  for (let i = 0; i < 60; i++) assert.equal((await f.post(hook.address, f.signedV2(hook.secret, undefined, `delivery-${i}`), i % 2)).status, 202);
+  const limited = await f.post(hook.address, f.signedV2(hook.secret, undefined, 'over-limit'));
   assert.equal(limited.status, 429); assert.ok(Number(limited.retryAfter) > 0); assert.equal(f.runs.size, 60);
   assert.equal((await f.post(hook.address, f.signed(hook.secret, undefined, 'delivery-0'))).status, 202);
   const wrong = f.signed('wrong');
@@ -337,6 +355,7 @@ pgTest('Workspace purge removes public addresses and cascades delivery records',
   await purgeWorkspace(f.pools[0], f.identity.workspaceId);
   assert.equal((await f.post(hook.address, f.signed(hook.secret))).status, 401);
   assert.equal((await f.pools[0].query('SELECT count(*) FROM flow_hook_deliveries')).rows[0].count, '0');
+  assert.equal((await f.pools[0].query('SELECT count(*) FROM flow_hook_digests')).rows[0].count, '0');
 });
 
 pgTest('Hook-scoped engine keys isolate triggers and replacement addresses', async t => {
@@ -423,7 +442,7 @@ pgTest('Repeated input validation releases Ajv schema cache entries', async t =>
     return result;
   };
   t.after(() => { Ajv.prototype.removeSchema = original; });
-  for (let i = 0; i < 20; i++) assert.equal((await f.post(hook.address, f.signed(hook.secret, undefined, `cache-${i}`))).status, 202);
+  for (let i = 0; i < 20; i++) assert.equal((await f.post(hook.address, f.signedV2(hook.secret, undefined, `cache-${i}`))).status, 202);
   assert.equal(sizes.length, 20);
   assert.equal(new Set(sizes).size, 1);
   assert.ok(sizes[0] <= 1);
@@ -516,7 +535,7 @@ for (const mode of ['claim-failure', 'locator-failure']) {
 
 pgTest('Two pods initialize public hook tables concurrently in an empty schema', async t => {
   const f = await fixture(t);
-  await f.pools[0].query('DROP TABLE flow_hook_deliveries, flow_hook_refusals, flow_public_hooks');
+  await f.pools[0].query('DROP TABLE flow_hook_digests, flow_hook_deliveries, flow_hook_refusals, flow_public_hooks');
   await Promise.all(f.pools.map(pool => ensurePublicHookSchema(pool)));
   assert.equal((await f.pools[0].query('SELECT count(*) FROM flow_public_hooks')).rows[0].count, '0');
 });
@@ -604,8 +623,209 @@ pgTest('Authenticated webhook admission refusals increment exactly one bounded s
   await f.hooks[0].manage({ identity: f.identity, flowId: 'flow', hookId, action: 'pause' });
   await check('paused', () => f.post(hook.address, f.signed(hook.secret)), 401);
   await f.hooks[0].manage({ identity: f.identity, flowId: 'flow', hookId, action: 'resume' });
-  for (let i = 0; i < 60; i++) await f.post(hook.address, f.signed(hook.secret, undefined, `metric-${i}`));
-  await check('quota', () => f.post(hook.address, f.signed(hook.secret, undefined, 'metric-limited')), 429);
+  for (let i = 0; i < 60; i++) await f.post(hook.address, f.signedV2(hook.secret, undefined, `metric-${i}`));
+  await check('quota', () => f.post(hook.address, f.signedV2(hook.secret, undefined, 'metric-limited')), 429);
   f.advance(60001); f.mode('quota');
   await check('quota', () => f.post(hook.address, f.signed(hook.secret, undefined, 'backend-quota')), 429);
+});
+
+pgTest('Legacy signatures share the first run across ids, pods, concurrency and restart', async t => {
+  const f = await fixture(t), hook = (await f.publish()).triggers.webhooks[0];
+  const request = f.signed(hook.secret);
+  const other = structuredClone(request); other.headers['x-falcone-delivery'] = 'other';
+  const absent = structuredClone(request); delete absent.headers['x-falcone-delivery'];
+  const [first, second] = await Promise.all([f.post(hook.address, request), f.post(hook.address, other, 1)]);
+  assert.equal(first.status, 202); assert.deepEqual(second, first);
+  assert.deepEqual(await f.post(hook.address, absent, 1), first);
+  await f.restartPod(0);
+  assert.deepEqual(await f.post(hook.address, other), first);
+  assert.equal(f.runs.size, 1);
+  const rows = (await f.pools[0].query('SELECT * FROM flow_hook_digests')).rows;
+  assert.equal(rows.length, 1);
+  assert.match(rows[0].digest, /^[a-f0-9]{64}$/);
+  const stored = JSON.stringify(rows) + JSON.stringify(f.logs) + JSON.stringify(f.audits);
+  for (const sensitive of [hook.secret, request.headers['x-falcone-signature'], 'private input']) assert.ok(!stored.includes(sensitive));
+});
+
+pgTest('Every accepted legacy retry records its new timestamp digest, including absent ids and future timestamps', async t => {
+  const f = await fixture(t), hook = (await f.publish()).triggers.webhooks[0];
+  const request = f.signed(hook.secret); delete request.headers['x-falcone-delivery'];
+  const first = await f.post(hook.address, request);
+  const withId = structuredClone(request); withId.headers['x-falcone-delivery'] = 'later-id';
+  assert.deepEqual(await f.post(hook.address, withId, 1), first);
+  const originalId = createHash('sha256').update(request.headers['x-falcone-timestamp'] + '.').update(request.body).digest('hex');
+  // Sign almost five minutes ahead, then return the verifier to the original clock.
+  f.advance(299000);
+  const future = f.signed(hook.secret, request.body, originalId);
+  f.advance(-299000);
+  assert.deepEqual(await f.post(hook.address, future), first);
+  await f.restartPod(1);
+  future.headers['x-falcone-delivery'] = 'captured-future';
+  f.advance(590000);
+  assert.deepEqual(await f.post(hook.address, future, 1), first);
+  assert.equal(f.runs.size, 1);
+  assert.equal((await f.pools[0].query('SELECT count(*) FROM flow_hook_digests')).rows[0].count, '2');
+});
+
+pgTest('V2 binds ids, permits independent deliveries, and takes precedence over legacy authentication', async t => {
+  const f = await fixture(t), hook = (await f.publish()).triggers.webhooks[0];
+  const request = f.signedV2(hook.secret, undefined, 'one.with.dots');
+  const changed = structuredClone(request); changed.headers['x-falcone-delivery'] = 'changed';
+  const unknown = await f.post('/v1/flow-hooks/unknown', request);
+  assert.deepEqual(await f.post(hook.address, changed), unknown);
+  delete changed.headers['x-falcone-delivery'];
+  assert.deepEqual(await f.post(hook.address, changed), unknown);
+  const first = await f.post(hook.address, request);
+  const second = await f.post(hook.address, f.signedV2(hook.secret, undefined, 'two'), 1);
+  assert.equal(first.status, 202); assert.equal(second.status, 202);
+  assert.notEqual(first.body.executionId, second.body.executionId);
+  assert.deepEqual(await f.post(hook.address, request, 1), first);
+  const legacy = f.signed(hook.secret, undefined, 'downgrade');
+  assert.deepEqual(await f.post(hook.address, legacy), first);
+  legacy.headers['x-falcone-signature-v2'] = '0'.repeat(64);
+  assert.deepEqual(await f.post(hook.address, legacy), unknown);
+  assert.equal(f.runs.size, 2);
+});
+
+pgTest('Both accepted headers prevent legacy replay and signature forms cannot be exchanged', async t => {
+  const f = await fixture(t), hook = (await f.publish()).triggers.webhooks[0];
+  const legacy = f.signed(hook.secret), v2 = f.signedV2(hook.secret);
+  const both = { ...v2, headers: { ...legacy.headers, ...v2.headers } };
+  const first = await f.post(hook.address, both);
+  assert.equal(first.status, 202);
+  legacy.headers['x-falcone-delivery'] = 'replay';
+  assert.deepEqual(await f.post(hook.address, legacy, 1), first);
+  const exchanged = f.signedV2(hook.secret);
+  exchanged.headers['x-falcone-signature-v2'] = legacy.headers['x-falcone-signature'];
+  assert.equal((await f.post(hook.address, exchanged)).status, 401);
+  delete exchanged.headers['x-falcone-signature-v2'];
+  exchanged.headers['x-falcone-signature'] = v2.headers['x-falcone-signature-v2'];
+  assert.equal((await f.post(hook.address, exchanged)).status, 401);
+  // Moving the delimiter from an id containing a dot into the body preserves the signed
+  // bytes, but cannot create another valid JSON-object delivery.
+  const dotted = f.signedV2(hook.secret, undefined, 'prefix.suffix');
+  dotted.headers['x-falcone-delivery'] = 'prefix'; dotted.body = 'suffix.' + dotted.body;
+  assert.equal((await f.post(hook.address, dotted)).status, 400);
+  assert.equal(f.runs.size, 1);
+});
+
+for (const mode of ['quota', 'claim-failure', 'locator-failure', 'timeout']) {
+  pgTest(`Legacy digest recovery under another id after ${mode} starts one run`, async t => {
+    const f = await fixture(t), hook = (await f.publish()).triggers.webhooks[0];
+    const request = f.signed(hook.secret);
+    f.mode(mode);
+    assert.notEqual((await f.post(hook.address, request)).status, 202);
+    f.mode(undefined); request.headers['x-falcone-delivery'] = 'recovery';
+    const recovered = await f.post(hook.address, request, 1);
+    assert.equal(recovered.status, 202);
+    request.headers['x-falcone-delivery'] = 'third';
+    assert.deepEqual(await f.post(hook.address, request), recovered);
+    assert.equal(f.runs.size, 1);
+  });
+}
+
+pgTest('A rejected input does not reserve a legacy digest and cleanup removes digest records', async t => {
+  const f = await fixture(t), hook = (await f.publish()).triggers.webhooks[0];
+  const request = f.signed(hook.secret, '{}');
+  assert.equal((await f.post(hook.address, request)).status, 400);
+  assert.equal((await f.pools[0].query('SELECT count(*) FROM flow_hook_digests')).rows[0].count, '0');
+  await f.publish('flow', { ...definition, inputs: {} });
+  request.headers['x-falcone-delivery'] = 'valid-now';
+  assert.equal((await f.post(hook.address, request, 1)).status, 202);
+  assert.equal((await f.pools[0].query('SELECT count(*) FROM flow_hook_digests')).rows[0].count, '1');
+  f.advance(31 * 86400000); await f.hooks[1].prune();
+  assert.equal((await f.pools[0].query('SELECT count(*) FROM flow_hook_digests')).rows[0].count, '0');
+  assert.equal((await f.post(hook.address, f.signed(hook.secret, '{}'))).status, 202);
+  await f.publish('flow', { ...definition, triggers: [] });
+  assert.equal((await f.pools[0].query('SELECT count(*) FROM flow_hook_digests')).rows[0].count, '0');
+});
+
+pgTest('Both forms accept rotated secrets and legacy digest identity ignores signature spelling and secret', async t => {
+  const f = await fixture(t), hook = (await f.publish()).triggers.webhooks[0];
+  const rotated = await f.hooks[0].manage({ identity: f.identity, flowId: 'flow', hookId: hook.address.split('/').at(-1), action: 'rotate' });
+  const first = await f.post(hook.address, f.signed(hook.secret));
+  const newer = f.signed(rotated.secret, undefined, 'new-secret');
+  newer.headers['x-falcone-signature'] = newer.headers['x-falcone-signature'].toUpperCase();
+  assert.deepEqual(await f.post(hook.address, newer, 1), first);
+  for (const [id, secret] of [['old-v2', hook.secret], ['new-v2', rotated.secret]]) {
+    assert.equal((await f.post(hook.address, f.signedV2(secret, undefined, id))).status, 202);
+  }
+  assert.equal(f.runs.size, 3);
+  f.advance(600000);
+  assert.equal((await f.post(hook.address, f.signedV2(hook.secret, undefined, 'expired'))).status, 401);
+  assert.equal((await f.post(hook.address, f.signedV2(rotated.secret, undefined, 'current'))).status, 202);
+});
+
+pgTest('A fresh retry digest survives the original delivery retention boundary until its timestamp expires', async t => {
+  const f = await fixture(t), hook = (await f.publish()).triggers.webhooks[0];
+  const first = await f.post(hook.address, f.signed(hook.secret));
+  f.advance(30 * 86400000 - 1000);
+  const retry = f.signed(hook.secret);
+  assert.deepEqual(await f.post(hook.address, retry), first);
+  f.advance(2000); await f.hooks[1].prune();
+  retry.headers['x-falcone-delivery'] = 'captured-near-expiry';
+  assert.deepEqual(await f.post(hook.address, retry, 1), first);
+  assert.equal(f.runs.size, 1);
+  f.advance(300000); await f.hooks[0].prune();
+  assert.equal((await f.pools[0].query('SELECT count(*) FROM flow_hook_digests')).rows[0].count, '0');
+});
+
+pgTest('A hook rate refusal reserves no digest and can recover under another legacy id', async t => {
+  const f = await fixture(t), hook = (await f.publish()).triggers.webhooks[0];
+  for (let i = 0; i < 60; i++) assert.equal((await f.post(hook.address, f.signedV2(hook.secret, undefined, `fill-${i}`))).status, 202);
+  const request = f.signed(hook.secret, '{"message":"rate refusal"}', 'limited');
+  assert.equal((await f.post(hook.address, request, 1)).status, 429);
+  assert.equal((await f.pools[0].query('SELECT count(*) FROM flow_hook_digests')).rows[0].count, '1');
+  f.advance(60001); request.headers['x-falcone-delivery'] = 'allowed';
+  const recovered = await f.post(hook.address, request, 1);
+  assert.equal(recovered.status, 202);
+  request.headers['x-falcone-delivery'] = 'replay';
+  assert.deepEqual(await f.post(hook.address, request), recovered);
+  assert.equal(f.runs.size, 61);
+});
+
+pgTest('Tenant purge removes digest records along with their hooks', async t => {
+  const { purgeTenant } = await import('../../apps/control-plane/tenant-store.mjs');
+  const f = await fixture(t), hook = (await f.publish()).triggers.webhooks[0];
+  assert.equal((await f.post(hook.address, f.signed(hook.secret))).status, 202);
+  await f.pools[0].query('CREATE TABLE workspaces (id text PRIMARY KEY, tenant_id text)');
+  await f.pools[0].query('INSERT INTO workspaces VALUES ($1,$2)', [f.identity.workspaceId, f.identity.tenantId]);
+  await f.pools[0].query('CREATE TABLE tenants (id text PRIMARY KEY)');
+  await f.pools[0].query('INSERT INTO tenants VALUES ($1)', [f.identity.tenantId]);
+  await purgeTenant(f.pools[0], f.identity.tenantId);
+  assert.equal((await f.pools[0].query('SELECT count(*) FROM flow_hook_digests')).rows[0].count, '0');
+  assert.equal((await f.pools[0].query('SELECT count(*) FROM flow_public_hooks')).rows[0].count, '0');
+});
+
+pgTest('An accepted v2 delivery takes precedence over an interrupted digest reservation for legacy replay', async t => {
+  const f = await fixture(t), hook = (await f.publish()).triggers.webhooks[0];
+  f.mode('claim-failure');
+  assert.equal((await f.post(hook.address, f.signedV2(hook.secret, undefined, 'pending'))).status, 500);
+  f.mode(undefined);
+  const both = f.signedV2(hook.secret, undefined, 'accepted');
+  both.headers['x-falcone-signature'] = f.signed(hook.secret).headers['x-falcone-signature'];
+  const accepted = await f.post(hook.address, both, 1);
+  assert.equal(accepted.status, 202);
+  const replay = f.signed(hook.secret, undefined, 'legacy-replay');
+  assert.deepEqual(await f.post(hook.address, replay), accepted);
+  assert.equal(f.runs.size, 2);
+});
+
+pgTest('A failed digest insert leaves no pending delivery to start separately on retry', async t => {
+  const f = await fixture(t), hook = (await f.publish()).triggers.webhooks[0];
+  await f.pools[0].query(`CREATE FUNCTION reject_hook_digest() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'Digest persistence interrupted'; END $$`);
+  await f.pools[0].query(`CREATE TRIGGER reject_hook_digest BEFORE INSERT ON flow_hook_digests
+    FOR EACH ROW EXECUTE FUNCTION reject_hook_digest()`);
+  const request = f.signed(hook.secret);
+  assert.notEqual((await f.post(hook.address, request)).status, 202);
+  assert.equal((await f.pools[0].query('SELECT count(*) FROM flow_hook_deliveries')).rows[0].count, '0');
+  assert.equal((await f.pools[0].query('SELECT count(*) FROM flow_hook_digests')).rows[0].count, '0');
+  assert.equal(f.runs.size, 0);
+  await f.pools[0].query('DROP TRIGGER reject_hook_digest ON flow_hook_digests');
+  request.headers['x-falcone-delivery'] = 'another-id';
+  const recovered = await f.post(hook.address, request, 1);
+  assert.equal(recovered.status, 202);
+  assert.deepEqual(await f.post(hook.address, f.signed(hook.secret)), recovered);
+  assert.equal(f.runs.size, 1);
 });

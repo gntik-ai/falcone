@@ -172,7 +172,7 @@ function runPrinted(command, args, env) {
   });
 }
 
-test('printed curl and Node requests reach the real public-hook verifier', { timeout: 45000 }, async t => {
+test('printed curl, Node and console requests reach the real public-hook verifier', { timeout: 45000 }, async t => {
   const page = guidePages.find(page => page.path.endsWith('flow-examples.md'));
   const masterKey = randomBytes(32).toString('base64url');
   const secret = randomBytes(32).toString('base64url');
@@ -185,10 +185,12 @@ test('printed curl and Node requests reach the real public-hook verifier', { tim
   const query = async (sql, values = []) => {
     if (sql.startsWith('SELECT h.*')) return { rows: [row] };
     if (sql.includes('pg_try_advisory_lock')) return { rows: [{ locked: true }] };
+    if (sql.startsWith('WITH accepted_delivery')) return { rows: [] };
+    if (sql.startsWith('INSERT INTO flow_hook_digests')) return { rows: [] };
     if (sql.startsWith('SELECT * FROM flow_hook_deliveries')) return { rows: deliveries.has(values[1]) ? [deliveries.get(values[1])] : [] };
     if (sql.startsWith('SELECT count(*)')) return { rows: [{ count: deliveries.size }] };
-    if (sql.startsWith('INSERT INTO flow_hook_deliveries')) {
-      const delivery = { prepared: values[2], execution_id: values[3], created_at: values[4] };
+    if (sql.startsWith('WITH delivery AS')) {
+      const delivery = { delivery_id: values[1], prepared: values[2], execution_id: values[3], created_at: values[4] };
       deliveries.set(values[1], delivery);
       return { rows: [delivery] };
     }
@@ -237,6 +239,17 @@ test('printed curl and Node requests reach the real public-hook verifier', { tim
   }
   assert.equal(admitted.length, 2);
   for (const request of admitted) assert.deepEqual(request.input, { message: 'hello' });
+  // Render the same shell template used in both console languages and execute it.
+  const consoleSource = readFileSync(resolve(root, 'apps/web-console-next/src/pages/flowStarts/PublishedStarts.tsx'), 'utf8');
+  const template = /const example = (`[^`]+`)/.exec(consoleSource)?.[1];
+  assert.ok(template);
+  const consoleCommand = new Function('address', `return ${template}`)(env.HOOK_URL);
+  row.definition_json = { ...row.definition_json, inputs: {} };
+  const consoleResult = await runPrinted('bash', ['-c', consoleCommand], { ...env, FLOW_HOOK_SECRET: secret });
+  assert.equal(consoleResult.code, 0, consoleResult.stderr);
+  assert.equal(statuses.at(-1), 202);
+  assert.deepEqual(admitted.at(-1).input, {});
+
 });
 
 test('native compiler fixtures match their recorded upstream bytes', async () => {

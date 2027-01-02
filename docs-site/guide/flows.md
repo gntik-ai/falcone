@@ -456,10 +456,12 @@ Use `Content-Type: application/json` and a JSON object matching the flow's decla
 with at most **256 KiB** of raw request bytes. Include these headers:
 
 - `x-falcone-timestamp`: Unix time in seconds, within five minutes of Falcone's clock.
-- `x-falcone-signature`: hexadecimal `HMAC-SHA256(secret, timestamp + "." + rawBody)`.
+- `x-falcone-signature-v2`: hexadecimal `HMAC-SHA256(secret, timestamp + "." + deliveryId + "." + rawBody)`.
   Sign the exact bytes sent, including whitespace and Unicode encoding.
-- `x-falcone-delivery`: optional delivery identifier, 1–128 characters. Reusing an identifier
-  returns the same run for 30 days on the same address. Different addresses have independent identifiers. Without it, Falcone uses `SHA-256(timestamp + "." + rawBody)`.
+- `x-falcone-delivery`: required delivery identifier for v2, 1–128 characters. Reusing an identifier
+  returns the same run for 30 days on the same address. Different addresses have independent identifiers.
+
+The old `x-falcone-signature` form still accepts `HMAC-SHA256(secret, timestamp + "." + rawBody)` with an optional delivery id (defaulting to `SHA-256(timestamp + "." + rawBody)`). With that form, the same timestamp and body return the first run even under another id or without one; when the v2 header is present, it alone decides authentication and requires an id.
 
 An accepted delivery returns **`202 {"executionId":"…"}`**. Unknown addresses, paused hooks,
 and incorrect or expired signatures all return the same **401**. Invalid JSON, content type,

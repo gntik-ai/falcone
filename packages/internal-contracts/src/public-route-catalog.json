@@ -2365,7 +2365,6 @@
         "X-API-Version",
         "X-Correlation-Id",
         "X-Requested-With",
-        "x-falcone-signature",
         "x-falcone-timestamp"
       ],
       "gatewayAuthMode": "none",
@@ -2386,7 +2385,6 @@
       "qosBurst": 30,
       "rateLimitClass": "data-write",
       "requiredHeaders": [
-        "x-falcone-signature",
         "x-falcone-timestamp"
       ],
       "requiredPlanFlags": [],

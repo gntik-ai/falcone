@@ -597,9 +597,11 @@ nodes:
 
 **Expected result:** A valid request returns HTTP 202 with an execution ID. The run pauses for one second, then completes.
 
-Sign the timestamp, a dot and the exact body bytes with HMAC-SHA256. The timestamp
+Sign the timestamp, a dot, the delivery ID, another dot and the exact body bytes with HMAC-SHA256. The timestamp
 is Unix seconds, within five minutes of the server clock. Keep the delivery ID
 when retrying an uncertain response. Set a new ID for a new delivery.
+
+The old `x-falcone-signature` header still accepts `HMAC-SHA256(secret, timestamp + "." + rawBody)` and does not require an id. The same timestamp and body then return the first run under another id or without one; if v2 is present, only v2 is checked and an id is required.
 
 This shell example requires Node and curl. Both programs use the exported values.
 The secret stays in memory. Run this block as printed:
@@ -607,13 +609,14 @@ The secret stays in memory. Run this block as printed:
 ```bash example-signature=curl
 body='{"message":"hello"}'
 timestamp=$(date +%s)
-export body timestamp
-signature=$(node --input-type=module -e 'import { createHmac } from "node:crypto"; process.stdout.write(createHmac("sha256", process.env.HOOK_SECRET).update(process.env.timestamp + "." + process.env.body).digest("hex"));')
+delivery=example-curl-1
+export body timestamp delivery
+signature=$(node --input-type=module -e 'import { createHmac } from "node:crypto"; process.stdout.write(createHmac("sha256", process.env.HOOK_SECRET).update(process.env.timestamp + "." + process.env.delivery + "." + process.env.body).digest("hex"));')
 curl --fail-with-body -sS -X POST "$HOOK_URL" \
   -H 'content-type: application/json' \
   -H "x-falcone-timestamp: $timestamp" \
-  -H "x-falcone-signature: $signature" \
-  -H 'x-falcone-delivery: example-curl-1' \
+  -H "x-falcone-signature-v2: $signature" \
+  -H "x-falcone-delivery: $delivery" \
   --data-binary "$body"
 ```
 
@@ -623,15 +626,16 @@ Or save this Node example as `send-hook.mjs` and run `node send-hook.mjs`:
 import { createHmac } from 'node:crypto';
 const body = JSON.stringify({ message: 'hello' });
 const timestamp = String(Math.floor(Date.now() / 1000));
+const deliveryId = 'example-node-1';
 const signature = createHmac('sha256', process.env.HOOK_SECRET)
-  .update(timestamp + '.').update(body).digest('hex');
+  .update(timestamp + '.' + deliveryId + '.').update(body).digest('hex');
 const response = await fetch(process.env.HOOK_URL, {
   method: 'POST',
   headers: {
     'content-type': 'application/json',
     'x-falcone-timestamp': timestamp,
-    'x-falcone-signature': signature,
-    'x-falcone-delivery': 'example-node-1',
+    'x-falcone-signature-v2': signature,
+    'x-falcone-delivery': deliveryId,
   },
   body,
 });

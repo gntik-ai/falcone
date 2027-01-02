@@ -1005,3 +1005,18 @@ test('control-plane contract enforces versioning, authorization, family metadata
   assert.equal(document.components.schemas.WebSocketSession.required.includes('reconnect'), true);
   assert.equal(document.components.schemas.WebSocketSession.properties.reconnect.required.includes('resumeMode'), true);
 });
+
+test('public flow hook contracts expose optional legacy and v2 signatures with one shared operation', () => {
+  const family = readJson('apps/control-plane-executor/openapi/families/flows.openapi.json');
+  const aggregate = readJson('apps/control-plane-executor/openapi/control-plane.openapi.json');
+  const path = '/v1/flow-hooks/{hookId}';
+  assert.deepEqual(family.paths[path], aggregate.paths[path]);
+  const operation = family.paths[path].post;
+  for (const name of ['x-falcone-signature', 'x-falcone-signature-v2']) {
+    const parameter = operation.parameters.find(p => p.name === name);
+    assert.equal(parameter.required, false);
+    assert.equal(parameter.schema.pattern, '^[a-fA-F0-9]{64}$');
+  }
+  assert.match(operation.description, /When v2 is present it alone decides authentication/);
+  assert.match(operation.parameters.find(p => p.name === 'x-falcone-signature-v2').description, /Requires x-falcone-delivery/);
+});
